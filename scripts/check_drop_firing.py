@@ -5,7 +5,7 @@ of the Admiral's four test songs through the shipped trigger clock.
 READ-ONLY against the live checkout's storage (default /home/javi/SpotFX,
 override with --live-root): every file it reads is COPIED into a throwaway
 temp directory first and every store it touches is repointed there
-(scripts/check_drop_detector.py's own isolation, reused). Nothing reaches
+(scripts/_drop_offline.py's own isolation, shared). Nothing reaches
 the room: the trigger clock's fire paths are recorders, so this is a dry
 run of WHAT WOULD FIRE, tick by tick at the production 200 ms cadence.
 
@@ -56,6 +56,20 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import _drop_offline as offline           # noqa: E402
+
+# The Admiral's own four test songs (drop-detection plan report 5.1): the
+# three EDM examples he named plus 100 Millones, "not an EDM song but has a
+# drop". This list used to live in the now-retired
+# scripts/check_drop_detector.py; the firing proof is not the hand-trigger
+# accuracy check and keeps its own copy.
+SONGS: list[tuple[str, str, bool]] = [
+    ("Contra", "spotify:track:2zVg53xdC6RMpthWju6LRT", True),
+    ("Dopamine", "spotify:track:7vFKcXQ39f74XNrZmXADIT", True),
+    ("Pop Off", "spotify:track:4PolqZLqReEqc3yURJtzc4", True),
+    ("100 Millones", "spotify:track:4Ixc50wY5pbUvNEogTQ2wL", False),
+]
 
 MODES = ("transitions", "analysed", "triggers_only", "full")
 
@@ -124,10 +138,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--live-root", default="/home/javi/SpotFX")
     args = ap.parse_args()
-    import check_drop_detector as cdd
-
     tmp = Path(tempfile.mkdtemp(prefix="check_drop_firing_"))
-    cdd._isolate(Path(args.live_root), tmp)
+    missing = offline.isolate(Path(args.live_root), tmp, [u for _n, u, _e in SONGS],
+                              triggers=True)
+    for name, uri, _e in SONGS:
+        if uri not in missing:
+            raise SystemExit(f"no captured audio shape for {name} ({uri}) "
+                             f"under {args.live_root}")
     from spectra import config as scfg
     scfg.INTENSITY_SCALE_MARKS_FILE = tmp / "spectra" / "marks.json"
     from spectra.services import drop_detector, drop_firing, drop_sequences, midsong_generator as mg
@@ -140,7 +157,7 @@ def main() -> int:
     print("|---|---|---|---:|---:|---:|---:|")
     notes: list[str] = []
     pre_drop_notes: list[str] = []
-    for name, uri, _is_edm in cdd.SONGS:
+    for name, uri, _is_edm in SONGS:
         carried: dict[str, str] = {}
         drop_sequences.ensure_detected(uri)
         stored = trigger_store.list_for_song(uri)

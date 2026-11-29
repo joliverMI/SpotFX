@@ -15,7 +15,7 @@ import { useToast } from '../components/Toast';
 import HelpLink from '../help/HelpLink';
 import {
   useRoomControls, useSaveRoomControls, useTestbedAudioPin, useTestbedAudioUnpin,
-  useTestbedDropReferenceSet, useTestbedEngineMarks, useTestbedLyrics, useTestbedMarks,
+  useTestbedEngineMarks, useTestbedLyrics, useTestbedMarks,
   useTestbedPromotions, useTestbedReferenceSet, useTestbedSongs, useTestbedWaveform,
 } from '../queries';
 import type {
@@ -316,12 +316,11 @@ export default function TestbedPage() {
     );
   };
   const showDropKnobs = dropKnobsRelevant([engineA, engineB]);
-  const { data: dropReferenceSet, isLoading: dropReferenceSetLoading } = useTestbedDropReferenceSet(
-    confidentScore, suggestedScore, floorScore, showDropKnobs,
-  );
-  // The plan's own four-song table, recomputed at the current knobs on
-  // every drag — shown regardless of which song is currently selected,
-  // since it judges the four PINNED reference songs, not this one.
+  // The transition engines' own reference set, recomputed at the current
+  // knobs on every drag — shown regardless of which song is currently
+  // selected, since it judges the PINNED reference songs, not this one.
+  // (The Drops lane's four-song table is gone: the Admiral retired the
+  // hand-trigger accuracy check, 2026-11-29 — see DropKnobsPanel.tsx.)
   const { data: referenceSet, isLoading: referenceSetLoading } = useTestbedReferenceSet(
     windowBeats, sensitivity, direction, transitionsPerMinute,
   );
@@ -719,8 +718,6 @@ export default function TestbedPage() {
                 roomDefaults={roomDropDefaults}
                 onUseAsRoomDefault={useDropsAsRoomDefault}
                 useAsRoomDefaultPending={saveRoomControls.isPending}
-                referenceSet={dropReferenceSet}
-                referenceSetLoading={dropReferenceSetLoading}
               />
             )}
             <TestbedMetricsPanel

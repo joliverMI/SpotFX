@@ -250,8 +250,8 @@ def test_one_pre_drop_per_drop_the_higher_score_names_the_kind():
 
 def test_an_exact_tie_is_a_spike(monkeypatch):
     found = {"status": "found", "score": 1.2, "ms": 19000, "lead": 1000, "margins": {"x": 1.2}}
-    monkeypatch.setattr(P, "spike", lambda s, d: dict(found))
-    monkeypatch.setattr(P, "intro", lambda s, d: dict(found, ms=18000, lead=2000))
+    monkeypatch.setattr(P, "spike", lambda s, d, **kw: dict(found))
+    monkeypatch.setattr(P, "intro", lambda s, d, **kw: dict(found, ms=18000, lead=2000))
     assert P.detect(object(), D).kind == P.KIND_SPIKE
 
 

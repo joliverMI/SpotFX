@@ -45,7 +45,7 @@ from pydantic import BaseModel, Field
 
 from spectra.models.trigger import TriggerAction
 from spectra.services import (analysis_reader, lyrics_emphasis, lyrics_timeline,
-                              rhythmic_edges, room_controls, testbed_audio, testbed_drop_reference, testbed_engines,
+                              rhythmic_edges, room_controls, testbed_audio, testbed_engines,
                               testbed_marks, testbed_metrics, testbed_promote,
                               testbed_reference_set, trigger_store)
 
@@ -419,23 +419,6 @@ async def reference_set(
         "direction": direction, "transitions_per_minute": transitions_per_minute,
         "songs": rows,
     }
-
-
-@router.get("/drop-reference-set")
-async def drop_reference_set(
-    confident_score: Optional[float] = Query(None, ge=_DROP_GE, le=_DROP_LE),
-    suggested_score: Optional[float] = Query(None, ge=_DROP_GE, le=_DROP_LE),
-    floor_score: Optional[float] = Query(None, ge=_FLOOR_GE, le=_FLOOR_LE),
-):
-    """The drop-detection plan's own four-song table (report section 5.1:
-    Contra / Dopamine / Pop Off / 100 Millones), live at the caller's
-    thresholds (omitted = the room's own) — found / extra at each tier,
-    timing, and lull/charge placement against his own marks. Off the loop
-    (spectra/services/testbed_drop_reference.py)."""
-    return await asyncio.to_thread(
-        testbed_drop_reference.compute,
-        confident_score=confident_score, suggested_score=suggested_score,
-        floor_score=floor_score)
 
 
 @router.get("/audio/status")

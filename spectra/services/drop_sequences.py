@@ -236,7 +236,8 @@ from typing import Any, Optional
 import numpy as np
 
 from spectra import config
-from spectra.services import analysis_reader, drop_detector, predrop_detector
+from spectra.services import (analysis_reader, drop_detector, drop_edit_log,
+                              predrop_detector)
 
 logger = logging.getLogger(__name__)
 
@@ -1430,7 +1431,12 @@ def _place(uri: str, entry: dict, handle: str, drop_ms: int,
         if got is None:
             got = drop_detector._to_beat(analysis.song, drop_ms - 2 * analysis.song.beat_len)
         return int(got)
-    return int(drop_detector.place_charge(analysis.prep, lull_ms if lull_ms is not None else drop_ms))
+    # genres=None deliberately: the genre "no charge" default shapes what the
+    # detector PROPOSES, never his own ＋ Charge, which must always place one
+    # (drop_detector.place_charge's own docstring).
+    charge = drop_detector.place_charge(
+        analysis.prep, lull_ms if lull_ms is not None else drop_ms, genres=None)
+    return int(charge) if charge is not None else None
 
 
 def _op_pre_drop_fill(entry: dict, key: str, placed: Optional[tuple[int, str]],
@@ -1538,8 +1544,11 @@ def _added_record(uri: str, drop_ms: int, lull_ms: Optional[int],
             if lull_ms is None:
                 lull_ms = drop_detector.place_lull(analysis.prep, drop_ms)
             if charge_ms is None:
+                # genres=None: a sequence he ADDS gets the charge the rules
+                # place, never the genre "no charge" default (_place's note)
                 charge_ms = drop_detector.place_charge(
-                    analysis.prep, lull_ms if lull_ms is not None else drop_ms)
+                    analysis.prep, lull_ms if lull_ms is not None else drop_ms,
+                    genres=None)
         except drop_detector.Unavailable:
             pass
     # A filled lull or charge never reaches back past the drop before this
@@ -1702,8 +1711,15 @@ def _changed(uri: str) -> None:
 def apply_edit(uri: str, op: str, **kw) -> EditResult:
     """THE edit entry point the API and Sonic use: one named edit, locked,
     with his edits before and after it (the undo pair). Raises
-    SequenceNotFound, InvalidEdit or EditConflict, writing nothing."""
+    SequenceNotFound, InvalidEdit or EditConflict, writing nothing.
+
+    THE PER-EDIT LOG rides on that same pair: because this is the ONE choke
+    point every edit goes through, recording the before/after here records
+    every one of his drop edits going forward, exactly once, whichever
+    surface made it (spectra/services/drop_edit_log.py — it never raises,
+    so a log that cannot be written never fails an edit that happened)."""
     res = _apply_edit(uri, op, **kw)
+    drop_edit_log.record(uri, op, res.before, res.after)
     _changed(uri)
     return res
 

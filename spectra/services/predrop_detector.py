@@ -83,6 +83,8 @@ from typing import Optional
 
 import numpy as np
 
+from spectra.services import drop_tuning
+
 PREDROP_VERSION = "1"
 
 KIND_SPIKE = "spike"
@@ -226,10 +228,20 @@ def _hit(s: Shape, j: int) -> dict:
 
 
 def spike(s: Shape, drop_ms: float, wmin: float = SPIKE_SEARCH_MS[0],
-          wmax: float = SPIKE_SEARCH_MS[1], th: Optional[dict] = None) -> dict:
+          wmax: float = SPIKE_SEARCH_MS[1], th: Optional[dict] = None, *,
+          lead_target_ms: Optional[float] = None,
+          lead_width_ms: float = 900.0) -> dict:
     """The spike rule at a drop: {"status": found | weak | none |
     no_capture, "score", and, for a hit, its ms, lead, margins, weakest}.
-    `th` overrides bars by their study names (the sensitivity check)."""
+    `th` overrides bars by their study names (the sensitivity check).
+
+    THE LEAD PREFERENCE (the retune, spectra/services/drop_tuning.py). Among
+    the hits that PASS, the shipped rule takes the biggest jump wherever it
+    sits, which is why the rules return a 2.5-4.7 s lead where he wants
+    ~0.85 s. With a `lead_target_ms` each passing hit's jump is weighted by
+    how near its lead sits to his own (`drop_tuning.lead_preference`), so a
+    slightly smaller jump at the right distance wins. No target = the
+    shipped ranking, unweighted."""
     T = dict(PEAK_MIN=SPIKE_PEAK_MIN, RATIO_MIN=SPIKE_RATIO_MIN,
              LOCAL_ISO_MIN=SPIKE_LOCAL_ISO_MIN, GLOBAL_ISO_MIN=SPIKE_GLOBAL_ISO_MIN,
              LATER_MAX=SPIKE_LATER_MAX, AFTER_MAX=SPIKE_AFTER_MAX,
@@ -280,8 +292,10 @@ def spike(s: Shape, drop_ms: float, wmin: float = SPIKE_SEARCH_MS[0],
         h["score"] = float(min(margins.values()))
         h["weakest"] = min(margins, key=margins.get)
         h["ok"] = h["score"] >= FOUND_SCORE
-        key = (h["ok"], h["jump"] if h["ok"] else h["score"])
-        if best is None or key > (best["ok"], best["jump"] if best["ok"] else best["score"]):
+        h["lead_pref"] = drop_tuning.lead_preference(lead, lead_target_ms, lead_width_ms)
+        h["rank"] = h["jump"] * h["lead_pref"]
+        key = (h["ok"], h["rank"] if h["ok"] else h["score"])
+        if best is None or key > (best["ok"], best["rank"] if best["ok"] else best["score"]):
             best = h
     if best is None:
         return dict(status="none", score=0.0)
@@ -314,8 +328,17 @@ def _entry_tests(e: dict, T: dict) -> dict:
 
 
 def intro(s: Shape, drop_ms: float, wmin: float = INTRO_SEARCH_MS[0],
-          wmax: float = INTRO_SEARCH_MS[1], th: Optional[dict] = None) -> dict:
-    """The vocal-intro rule at a drop, in the spike's result shape."""
+          wmax: float = INTRO_SEARCH_MS[1], th: Optional[dict] = None, *,
+          lead_target_ms: Optional[float] = None,
+          lead_width_ms: float = 900.0) -> dict:
+    """The vocal-intro rule at a drop, in the spike's result shape.
+
+    THE LEAD PREFERENCE (the retune): the shipped rule takes the EARLIEST
+    passing entry ("the phrase's own start"), which is where its 3-4.5 s
+    leads come from while his own vocal pre-drops sit at a median 887 ms.
+    With a `lead_target_ms` the passing entry whose lead sits nearest his
+    wins instead (`drop_tuning.lead_preference`); no target = the earliest,
+    as shipped."""
     T = dict(ENTRY_MIN=INTRO_ENTRY_MIN, RATIO_MIN=INTRO_RATIO_MIN,
              SHARP_MS=INTRO_SHARP_MS, HOLD_MIN=INTRO_HOLD_MIN,
              BASS_MAX=INTRO_BASS_MAX, RAMP_MAX=INTRO_RAMP_MAX)
@@ -348,14 +371,18 @@ def intro(s: Shape, drop_ms: float, wmin: float = INTRO_SEARCH_MS[0],
         score = float(min(m.values()))
         h = dict(ms=o, lead=lead, entry=entry, before=before, ratio=ratio, rise_ms=rise_ms,
                  held=held, bass_after=bass, ramp=ramp, margins=m, score=score,
-                 weakest=min(m, key=m.get), ok=score >= FOUND_SCORE)
+                 weakest=min(m, key=m.get), ok=score >= FOUND_SCORE,
+                 lead_pref=drop_tuning.lead_preference(lead, lead_target_ms, lead_width_ms))
         if best is None:
             best = h
         elif h["ok"] and not best["ok"]:
             best = h
         elif h["ok"] and best["ok"]:
-            if h["ms"] < best["ms"]:
-                best = h          # the phrase's own start
+            if lead_target_ms is None:
+                if h["ms"] < best["ms"]:
+                    best = h      # the phrase's own start
+            elif h["lead_pref"] > best["lead_pref"]:
+                best = h          # the lead nearest his own
         elif not h["ok"] and not best["ok"] and h["score"] > best["score"]:
             best = h
     if best is None:
@@ -403,13 +430,18 @@ def _as_pre_drop(kind: str, r: dict) -> Optional[PreDrop]:
                    weakest=r.get("weakest"))
 
 
-def detect(s: Optional[Shape], drop_ms: float) -> Optional[PreDrop]:
+def detect(s: Optional[Shape], drop_ms: float, *,
+           lead_target_ms: Optional[float] = None,
+           lead_width_ms: float = 900.0) -> Optional[PreDrop]:
     """The pre-drop of a drop, or None: both rules at their search windows,
-    the higher score naming the kind (a spike on an exact tie)."""
+    the higher score naming the kind (a spike on an exact tie). The two
+    lead arguments are the retune's own preference, passed to both rules so
+    they agree (spectra/services/drop_tuning.py)."""
     if s is None:
         return None
-    found = [p for p in (_as_pre_drop(KIND_SPIKE, spike(s, drop_ms)),
-                         _as_pre_drop(KIND_INTRO, intro(s, drop_ms))) if p is not None]
+    kw = dict(lead_target_ms=lead_target_ms, lead_width_ms=lead_width_ms)
+    found = [p for p in (_as_pre_drop(KIND_SPIKE, spike(s, drop_ms, **kw)),
+                         _as_pre_drop(KIND_INTRO, intro(s, drop_ms, **kw))) if p is not None]
     if not found:
         return None
     return max(found, key=lambda p: (p.score, p.kind == KIND_SPIKE))

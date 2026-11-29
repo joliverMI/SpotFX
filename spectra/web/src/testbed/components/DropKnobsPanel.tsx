@@ -1,27 +1,27 @@
 /** The Drops lane's controls (drop-detection plan, phase 2) — the two
- * thresholds the detector sorts its drops into tiers by, "Use as room
- * default", and the plan's own four-song table recomputed at the sliders on
- * every drag (spectra/services/testbed_drop_reference.py), so a threshold
- * is judged on all four songs at once: found and extra at each tier,
- * nothing false on the three EDM songs, the timing of the found drops, and
- * how near the placed lulls and charges sit to his.
+ * thresholds the detector sorts its drops into tiers by, the energy floor,
+ * and "Use as room default".
+ *
+ * THE FOUR-SONG TABLE THAT USED TO SIT HERE IS GONE (the Admiral,
+ * 2026-11-29: "Retire the hand-trigger accuracy check"). It scored the
+ * detector against his hand-placed drop triggers on Contra / Dopamine /
+ * Pop Off / 100 Millones, which is the baseline he retired: the detector
+ * is now measured against his own drop-sequence EDITS instead, offline and
+ * on held-out songs (scripts/check_drop_training.py, data/drop-training/
+ * report.md). Nothing replaced it on this page, because that measurement
+ * is not a per-drag number.
  *
  * Shown only while a `drops` lane is selected in either A/B slot
  * (dropKnobs.ts::dropKnobsRelevant). Nothing here fires anything: the
  * thresholds tuned here decide which detections are confident, and only
  * those fire on their own (spectra/services/drop_firing.py). */
 import HelpLink from '../../help/HelpLink';
-import type { TestbedDropReferenceSet } from '../../types';
 import {
   DEFAULT_CONFIDENT_SCORE, DEFAULT_DROP_FLOOR, DEFAULT_SUGGESTED_SCORE,
   MAX_DROP_FLOOR, MAX_DROP_SCORE, MIN_DROP_FLOOR, MIN_DROP_SCORE,
   dropDefaultsDiffer,
 } from '../dropKnobs';
 import type { DropKnobValues } from '../dropKnobs';
-
-function ms(v: number | null | undefined): string {
-  return v == null ? '—' : `${Math.round(v)} ms`;
-}
 
 function Slider({
   id, label, value, onChange, fallback, min, max,
@@ -55,7 +55,7 @@ function Slider({
 
 export default function DropKnobsPanel({
   confident, suggested, floor, onConfidentChange, onSuggestedChange, onFloorChange,
-  roomDefaults, onUseAsRoomDefault, useAsRoomDefaultPending, referenceSet, referenceSetLoading,
+  roomDefaults, onUseAsRoomDefault, useAsRoomDefaultPending,
 }: {
   confident: number;
   suggested: number;
@@ -66,12 +66,8 @@ export default function DropKnobsPanel({
   roomDefaults: DropKnobValues | null | undefined;
   onUseAsRoomDefault: () => void;
   useAsRoomDefaultPending: boolean;
-  referenceSet: TestbedDropReferenceSet | undefined;
-  referenceSetLoading: boolean;
 }) {
   const differs = dropDefaultsDiffer({ confident, suggested, floor }, roomDefaults);
-  const edm = referenceSet?.edm_total;
-  const total = referenceSet?.total;
   return (
     <div style={{ marginBottom: 12 }}>
       <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
@@ -110,75 +106,6 @@ export default function DropKnobsPanel({
           {useAsRoomDefaultPending ? 'Saving…' : 'Use as room default'}
         </button>
       </div>
-      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 }}>
-        Contra / Dopamine / Pop Off / 100 Millones at these thresholds — a drop is
-        found within one beat of yours
-      </div>
-      {referenceSetLoading || !referenceSet ? (
-        <p className="empty-note" style={{ fontSize: 12 }}>Loading…</p>
-      ) : (
-        <div style={{ overflowX: 'auto' }}>
-          <table className="testbed-metrics-table">
-            <thead>
-              <tr>
-                <th>Song</th>
-                <th>Your drops</th>
-                <th>Found</th>
-                <th>Extra</th>
-                <th>Confident found</th>
-                <th>Confident extra</th>
-                <th>Median miss</th>
-                <th>Lull ≤ 1 beat</th>
-                <th>Charge ≤ 2 beats</th>
-              </tr>
-            </thead>
-            <tbody>
-              {referenceSet.songs.map((r) => (
-                <tr key={r.uri}>
-                  <td title={r.edm ? 'EDM' : 'not EDM'}>{r.name}{r.edm ? '' : ' *'}</td>
-                  {!r.available || !r.score ? (
-                    <td colSpan={8} style={{ color: 'var(--text-muted)', textAlign: 'center' }}>
-                      {r.reason ?? 'no analysis yet'}
-                    </td>
-                  ) : (
-                    <>
-                      <td>{r.score.his_drops}</td>
-                      <td>{r.score.found}</td>
-                      <td title={Object.entries(r.score.extras_by_kind).map(([k, n]) => `${n} on your ${k}`).join(', ')}>
-                        {r.score.extra}
-                      </td>
-                      <td>{r.score.confident_found}</td>
-                      <td style={r.edm && r.score.confident_extra > 0 ? { color: 'var(--danger)', fontWeight: 600 } : undefined}>
-                        {r.score.confident_extra}
-                      </td>
-                      <td>{ms(r.score.median_abs_ms)}</td>
-                      <td>{r.score.lull_within_1_beat} of {r.score.lull_compared}</td>
-                      <td>{r.score.charge_within_2_beats} of {r.score.charge_compared}</td>
-                    </>
-                  )}
-                </tr>
-              ))}
-              {total && (
-                <tr style={{ fontWeight: 600 }}>
-                  <td>All four</td>
-                  <td>{total.his_drops}</td>
-                  <td>{total.found}</td>
-                  <td>{total.extra}</td>
-                  <td>{total.confident_found}</td>
-                  <td>{total.confident_extra}{edm ? ` (EDM: ${edm.confident_extra})` : ''}</td>
-                  <td>{ms(total.median_abs_ms)}</td>
-                  <td>{total.lull_within_1_beat} of {total.lull_compared}</td>
-                  <td>{total.charge_within_2_beats} of {total.charge_compared}</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-          <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-            * 100 Millones is not EDM: every chorus returns the bass after a break, and you
-            chose which one is the drop — its extras sit on your own scene changes and flares.
-          </p>
-        </div>
-      )}
     </div>
   );
 }

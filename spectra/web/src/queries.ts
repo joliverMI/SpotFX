@@ -20,7 +20,7 @@ import type {
   SceneSaveResult, SceneV2, SecondAccountState, SettingChangeEntry, SettingsMessageResult, SettingsRegistry, SonicAppliedChange,
   Liveness, SonicUsageSummary, SpectraTrigger, SpotColorSetCard, TestSessionStatus,
   LyricEventSettings, LyricEvents, LyricMatches, SungLabelEdit, SungLabelsPageData,
-  TestbedDropReferenceSet, TestbedEngineMarks, TestbedLyrics, TestbedMarks, TestbedPromoteRequest, TestbedPromoteResult,
+  TestbedEngineMarks, TestbedLyrics, TestbedMarks, TestbedPromoteRequest, TestbedPromoteResult,
   TestbedPromotionLogEntry, TestbedReferenceSet, TestbedSong, TestbedWaveform,
   TranscribeResult, UndoResult, WordShapePreview,
 } from './types';
@@ -1682,21 +1682,6 @@ export function useSetLyricEventSettings() {
   });
 }
 
-/** The drop-detection plan's own four-song table (Contra / Dopamine /
- * Pop Off / 100 Millones), live at the page's drop thresholds and energy
- * floor — spectra/services/testbed_drop_reference.py. Only fetched while
- * a Drops lane is shown. */
-export function useTestbedDropReferenceSet(
-  confidentScore: number, suggestedScore: number, floorScore: number, enabled: boolean,
-) {
-  return useQuery({
-    queryKey: ['testbed-drop-reference-set', confidentScore, suggestedScore, floorScore],
-    queryFn: () => apiGet<TestbedDropReferenceSet>(
-      `/testbed/drop-reference-set?confident_score=${confidentScore}`
-      + `&suggested_score=${suggestedScore}&floor_score=${floorScore}`),
-    enabled,
-  });
-}
 
 /** The plan's own four-song acceptance table, live (data/transition-
  * alignment-plan/report.md section 4/5 task 4) — the `generator:preview`

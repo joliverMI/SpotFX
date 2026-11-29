@@ -176,23 +176,3 @@ def test_song_listing_counts_his_drops_lulls_and_charges():
     assert "drops" in row["engines"]
 
 
-def test_drop_reference_set_reports_every_named_song_even_with_nothing_captured():
-    body = _client().get("/api/testbed/drop-reference-set").json()
-    assert [r["name"] for r in body["songs"]] == ["Contra", "Dopamine", "Pop Off", "100 Millones"]
-    assert all(not r["available"] for r in body["songs"])
-    assert body["confident_score"] == 1.0 and body["suggested_score"] == 0.7
-
-
-def test_drop_reference_set_scores_a_captured_song(monkeypatch):
-    from spectra.services import testbed_drop_reference
-    monkeypatch.setattr(testbed_drop_reference, "DROP_REFERENCE_SONGS",
-                        [("Synth", URI, True)])
-    _song()
-    _his(44_000, "drop")
-    _his(40_100, "lull")
-    _his(35_200, "charge")
-    body = _client().get("/api/testbed/drop-reference-set").json()
-    score = body["songs"][0]["score"]
-    assert (score["his_drops"], score["found"], score["confident_found"]) == (1, 1, 1)
-    assert score["lull_within_1_beat"] == 1 and score["charge_within_2_beats"] == 1
-    assert body["edm_total"]["confident_extra"] == 0

@@ -315,7 +315,6 @@ const realFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (url.includes('/testbed/promotions')) return json([]);
   if (url.includes('/testbed/reference-set')) return json({ songs: [] });
-  if (url.includes('/testbed/drop-reference-set')) return json({ songs: [], total: null, edm_total: null });
   if (url.includes('/room-controls')) {
     return json({ transition_window_beats: 8, transition_edge_sensitivity: 0.5, transitions_per_minute: 8,
                   drop_confident_score: 1.2, drop_suggested_score: 0.9, drop_floor: 0.5 });
