@@ -170,7 +170,18 @@ Five things:
   frame sent, audio listening).
 - **CAPS AND PARKING ARE TWO OWNERS IN `fx/device_rate.py`.** Resting caps
   (`energy.resting_fps`, Matrix 20 / Strips 20 / Singles 10, a mode's own
-  `fps` wins) are pushed with the mode's plan; PARKING (2 frames/s for a
+  `fps` wins) are pushed with the mode's plan — but NOT until the entry's
+  glide has finished (`house._enter`'s "THE RESTING CAPS LAND AFTER THE
+  GLIDE", `_settle_caps`/`_forget_pending_caps`, 2026-11-29): a cap is a
+  RESTING ceiling, and pushed on the transition's first frame it rendered
+  the hand-over itself at 8-17 fps on the 1D strips, which is what made
+  them flicker on every house-mode change (the crystal never showed it —
+  its hook asks 60 of a device configured at 30, so no cap of its own ever
+  bites and its rate never moves). The way OUT already lifts them at the
+  start of the fade (`_let_go`). A step-down, a hand-in to the music or a
+  standby inside the glide drops what was deferred, unpushed; `reapply()`
+  inside it replaces what is waiting. The status names a waiting cap
+  (`fixtures.caps_in_s` / `caps_waiting`). PARKING (2 frames/s for a
   virtual none of whose devices takes frames — a dummy like `radial-dummy`,
   withheld, a frozen Hue area, an inactive driver) is decided per frame on
   the render thread (VENDOR #47). Never 0: the render-plane dead-man needs

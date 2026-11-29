@@ -35,7 +35,16 @@ subdevice, e131/ddp/udp/dummy. `E131Device.deactivate()`'s own direct
 `flush()` of a blackout frame is deliberately NOT routed through it. Held
 frames are COPIED (`assemble_frame` can hand back the device's own buffer)
 into a bounded deque and released on the next frame's arrival once due — no
-timer, no thread in the write path. `fx/device_timing.py` holds the
+timer, no thread in the write path. **A release is ALWAYS ONE FRAME**
+(`_release_due`, 2026-11-29): where several held frames come due at once the
+NEWEST is shown and the superseded ones dropped. In steady state at any rate
+exactly one frame is due per arrival, so the pacing is the single emit it
+always was; what this bounds is a CHANGE OF THE VIRTUAL'S FRAME RATE — a
+house mode's resting cap taking the single-pixel strips from ~49 fps to 10
+made every frame of the primed delay (97 ms on the porch rail, 75 ms on the
+TV backlight) due on one arrival, and the old "release every due frame" loop
+flushed that backlog as a burst the fixture showed as a flicker. A changed
+delay still drains before the new one applies, also as one frame. `fx/device_timing.py` holds the
 arithmetic and the process-global delay map; **`fx/` may not import
 `spectra/`**, so SPECTRA PUSHES (`device_settings.push_offsets`, called on
 every save and at `live_host.activate` against the host's own roster) and

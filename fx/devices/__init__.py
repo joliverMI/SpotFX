@@ -346,8 +346,15 @@ class Device(BaseRegistry):
         if buffer is None:
             buffer = self._timing_buffer = collections.deque()
         if delay != self._timing_delay_s:
-            while buffer:
-                self._emit_frame(buffer.popleft()[1])
+            # A CHANGED delay drains everything already held first, so held
+            # frames can never be reordered by an edit — as ONE frame, for
+            # the reason _release_due gives: the drained frames are all
+            # past their landing time and the newest is the one in step.
+            if buffer:
+                newest = None
+                while buffer:
+                    newest = buffer.popleft()[1]
+                self._emit_frame(newest)
             self._timing_delay_s = delay
         if delay <= 0.0:
             self._emit_frame(frame)
@@ -357,10 +364,50 @@ class Device(BaseRegistry):
         # assemble_frame() may hand back self._pixels itself, which the next
         # update_pixels overwrites in place — a held frame must be a copy.
         buffer.append((now + delay, np.array(frame, copy=True)))
-        while len(buffer) > device_timing.MAX_BUFFERED_FRAMES:
-            self._emit_frame(buffer.popleft()[1])
-        while buffer and buffer[0][0] <= now:
-            self._emit_frame(buffer.popleft()[1])
+        self._release_due(buffer, now)
+
+    @staticmethod
+    def _release_due_count(buffer, now, max_held: int) -> int:
+        """How many held frames this arrival releases: every frame whose
+        landing time has passed, and enough of the oldest to keep the queue
+        under `max_held` whatever the delay (device_timing's own overflow
+        rule — the delay degrades, the stream never stalls)."""
+        due = 0
+        n = len(buffer)
+        while due < n and buffer[due][0] <= now:
+            due += 1
+        return max(due, n - max_held)
+
+    def _release_due(self, buffer, now) -> None:
+        """Release what this arrival has made due — AS ONE FRAME.
+
+        ONLY THE NEWEST DUE FRAME IS SHOWN, the earlier ones dropped. In
+        steady state at any rate exactly one frame is due per arrival, so
+        this is the single `_emit_frame` the loop above always was, and the
+        pacing is byte-identical (tests/test_device_timing_landing.py).
+
+        It differs only where several frames come due at once, which is
+        what a CHANGE OF THE VIRTUAL'S FRAME RATE does: a house mode's
+        resting cap takes his single-pixel strips from ~49 fps to 10 and
+        the TV backlight's virtual from 30 to 20, and the frames already
+        held for this device's delay (97 ms on the porch rail, 75 ms on the
+        TV backlight) all become due on the next, now much later, arrival.
+        Flushing that backlog back-to-back puts ~100 ms of motion on the
+        fixture in one burst — the flicker the Admiral saw on the 1D strips
+        every time house lighting went on (2026-11-29). Their landing times
+        have passed either way; the newest is the one closest to now, so it
+        is the one that keeps the fixture in step, and the superseded ones
+        are not worth a burst.
+        """
+        from fx import device_timing
+
+        due = self._release_due_count(buffer, now, device_timing.MAX_BUFFERED_FRAMES)
+        if due <= 0:
+            return
+        newest = None
+        for _ in range(due):
+            newest = buffer.popleft()[1]
+        self._emit_frame(newest)
 
     def assemble_frame(self):
         """

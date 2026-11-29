@@ -66,7 +66,11 @@ picture.
 ═══ WHAT A MODE DOES WHILE IT RESTS ═══
 
   * per-fixture LEVEL / OFF   show_output.set_base — faded over the glide
-  * frame-rate CAPS           fx/device_rate.py (VENDOR #43) — only lowers
+  * frame-rate CAPS           fx/device_rate.py (VENDOR #43) — only lowers,
+                              and only ONCE THE ENTRY'S GLIDE HAS FINISHED
+                              (_enter's own "THE RESTING CAPS LAND AFTER THE
+                              GLIDE": a resting energy ceiling must not
+                              render the hand-over into or out of the mode)
   * MOTION                    the effect's registry-tagged motion param
                               (config/effect_params.json "motion": true),
                               written as a glide AND carried into the
@@ -411,6 +415,11 @@ class _Runtime:
     #: start, so a process that never sets a mode never pokes the gate
     hue_key: Any = None
     caps_pushed: bool = False
+    #: THE RESTING CAPS WAIT FOR THE GLIDE (see _enter): the caps the mode
+    #: asks for, and the clock they are pushed at — None once pushed (or
+    #: once the layer stepped down and they are owed to nobody).
+    caps_pending: Optional[dict] = None
+    caps_due_at: Optional[float] = None
     base_pushed: bool = False
     #: (vid, param) -> the value the scene authored, captured before motion
     motion_authored: dict = field(default_factory=dict)
@@ -1160,10 +1169,16 @@ async def reapply() -> None:
             mode = current_mode()
             kind, _reason = gate()
             if mode is not None and kind is None and _rt.phase == PHASE_RESTING:
-                from fx import device_rate
                 caps = build_plan(mode).caps
-                device_rate.set_caps(caps)
-                _rt.caps_pushed = bool(caps)
+                if _rt.caps_due_at is not None:
+                    # An entry's glide is still running: the re-resolved
+                    # caps replace what it deferred rather than landing on
+                    # the transition the deferral exists to protect.
+                    _rt.caps_pending = dict(caps)
+                else:
+                    from fx import device_rate
+                    device_rate.set_caps(caps)
+                    _rt.caps_pushed = bool(caps)
         except Exception:                                # noqa: BLE001
             logger.exception("house: re-applying the energy settings failed")
     await tick()
@@ -1276,6 +1291,7 @@ def _go_standby(why: str) -> None:
     installed either way."""
     if _rt.phase != PHASE_STANDBY:
         _record("standby", {"reason": why})
+    _forget_pending_caps()
     if _rt.caps_pushed:
         from fx import device_rate
         device_rate.clear()
@@ -1299,6 +1315,10 @@ async def _let_go(*, fade_s: float, write_motion: bool) -> None:
     _rt.music_levels = {}
     _rt.music_mode_id = None
     _rt.music_mode_updated_ms = None
+    # The way out lifts the caps at the START of the fade (the fade back is
+    # the same hand-over as the way in and is owed the same full rate), and
+    # anything an entry's glide still has deferred is dropped unpushed.
+    _forget_pending_caps()
     if _rt.caps_pushed:
         device_rate.clear()
         _rt.caps_pushed = False
@@ -1371,11 +1391,36 @@ async def _enter(mode: HouseMode, glide_s: float, *, why: str,
     _rt.music_levels = {}
     _rt.music_mode_id = None
     _rt.music_mode_updated_ms = None
-    device_rate.set_caps(plan.caps)
-    _rt.caps_pushed = bool(plan.caps)
+    now = deps.clock()
+    # THE RESTING CAPS LAND AFTER THE GLIDE, NOT ON ITS FIRST FRAME (the
+    # Admiral, 2026-11-29: "when I change from house mode on to off and
+    # vice versa, the 1d strips like TV Backlight get really flashy and
+    # stroby... something wrong with how it transitions").
+    #
+    # A mode's per-fixture `fps` is an ENERGY ceiling for a mode AT REST
+    # (house_energy.py's RESTING CAPS). Pushed here, at the instant the
+    # entry begins, it governs the GLIDE itself: his Standard mode asks 10
+    # fps of the porch rail and the dining table (measured 49 -> 8.5) and
+    # 20 of the TV backlight's virtual (30 -> 17.5), so the scene
+    # crossfade, the base fade, the colour-set glide and the motion glide —
+    # the hand-over he should see as one clean fade — were all rendered at
+    # the resting rate from their very first frame, and the rate STEP
+    # itself dumped each fixture's held timing frames in one burst
+    # (fx/devices/__init__.py _release_due). The crystal never showed any
+    # of it: its hook asks 60 of a device configured at 30, so no cap of
+    # its own ever bites and its rate never moves — exactly the 1D-only
+    # asymmetry he reported.
+    #
+    # So the room keeps its full rate for the length of the glide and the
+    # caps are pushed once it has finished (_settle_caps, from _maintain on
+    # the next tick). The saving lands a few seconds later, which costs
+    # nothing the energy phase was measured for.
+    device_rate.set_caps({})
+    _rt.caps_pushed = False
+    _rt.caps_pending = dict(plan.caps)
+    _rt.caps_due_at = now + glide_s
     # OFF MEANS NO STREAM: the fade to black above runs first (capped by the
     # output layer's own longest fade); the switch-off waits for it.
-    now = deps.clock()
     fade_done = now + min(glide_s, show_output.MAX_FADE_MS / 1000.0) + OFF_AFTER_FADE_S
     _rt.off_ready = {did: (now if did in already_dark else fade_done)
                      for did in plan.power_off}
@@ -1400,9 +1445,35 @@ async def _enter(mode: HouseMode, glide_s: float, *, why: str,
                       "off": len(plan.states), "problems": _rt.last_problems})
 
 
+def _settle_caps() -> None:
+    """Push the resting frame-rate caps the entry deferred, once its glide
+    has finished (THE RESTING CAPS LAND AFTER THE GLIDE in `_enter`).
+    Idempotent, and a no-op whenever nothing is owed — a mode with no caps
+    at all never defers anything."""
+    if _rt.caps_due_at is None:
+        return
+    if deps.clock() < _rt.caps_due_at:
+        return
+    from fx import device_rate
+    caps = _rt.caps_pending or {}
+    device_rate.set_caps(caps)
+    _rt.caps_pushed = bool(caps)
+    _rt.caps_pending = None
+    _rt.caps_due_at = None
+
+
+def _forget_pending_caps() -> None:
+    """The layer is no longer driving (stepped down, handed the room to the
+    music, on standby): caps deferred by an entry are owed to nobody."""
+    _rt.caps_pending = None
+    _rt.caps_due_at = None
+
+
 async def _maintain(mode: HouseMode, now: float) -> None:
-    """While resting: the flow clock, and motion re-applied if someone
-    else fired a scene under the mode (a Light Show step, a pin)."""
+    """While resting: the deferred resting caps, the flow clock, and motion
+    re-applied if someone else fired a scene under the mode (a Light Show
+    step, a pin)."""
+    _settle_caps()
     every = mode.flow.scene_every_min
     if (every > 0 and _rt.last_scene_at is not None
             and now - _rt.last_scene_at >= every * 60.0):
@@ -1948,6 +2019,14 @@ def status_dict() -> dict:
             "caps": {show_output_label(d, labels): v
                      for d, v in device_rate.caps().items()},
         }
+        if _rt.caps_due_at is not None:
+            # Honest about WHY nothing is capped yet: the entry's glide is
+            # still running and the resting caps are waiting for it.
+            out["fixtures"]["caps_in_s"] = round(
+                max(0.0, _rt.caps_due_at - deps.clock()), 1)
+            out["fixtures"]["caps_waiting"] = {
+                show_output_label(d, labels): v
+                for d, v in (_rt.caps_pending or {}).items()}
     except Exception:                                    # noqa: BLE001
         pass
     if _rt.motion_applied:
