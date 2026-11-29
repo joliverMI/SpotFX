@@ -660,8 +660,12 @@ that, reading the op names out of `_apply_edit`'s own source.
 
 `tests/test_drop_detector.py`, `tests/test_drop_sequences.py`,
 `tests/test_drop_console.py`, `tests/test_drop_firing.py`,
-`tests/test_drop_floor.py`, `scripts/check_drop_detector.py`,
-`scripts/check_drop_firing.py`; the Drops panel's: `tests/
+`tests/test_drop_floor.py`, `tests/test_drop_tuning.py`,
+`tests/test_drop_training.py`, `tests/test_drop_edit_log.py`,
+`scripts/check_drop_training.py` (the detector's measure since the
+hand-trigger accuracy check was retired, 2026-11-29 — `scripts/
+check_drop_detector.py` and `scripts/check_drop_floor.py` are GONE; see
+`docs/agents/drop-training.md`), `scripts/check_drop_firing.py`; the Drops panel's: `tests/
 test_drop_parts.py` (parts, Testing, and the show-side sweep on 100
 Millones' real detection), `tests/test_drop_panel_his_rows.py` (his own
 drops across both stores, on copies of his real Pop Off and Dopamine),

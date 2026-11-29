@@ -352,13 +352,16 @@ def _isolated_drop_sequences(tmp_path, monkeypatch):
     reached with no DI seam from services/engine.py's song-change edge, so
     every test gets its own empty file and a cold analysis memo."""
     from spectra import config as scfg
-    from spectra.services import drop_detector, drop_sequences
+    from spectra.services import drop_detector, drop_edit_log, drop_sequences
     monkeypatch.setattr(scfg, "DROP_SEQUENCES_FILE", tmp_path / "drop_sequences.json")
+    monkeypatch.setattr(scfg, "DROP_EDIT_LOG_FILE", tmp_path / "drop_edit_log.json")
     drop_sequences.reset()
     drop_detector.reset_memo()
+    drop_edit_log.reset()
     yield
     drop_sequences.reset()
     drop_detector.reset_memo()
+    drop_edit_log.reset()
 
 
 @pytest.fixture(autouse=True)

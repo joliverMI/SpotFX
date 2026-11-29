@@ -2029,48 +2029,6 @@ export interface TestbedReferenceSetRow {
   metrics: TestbedMetrics | null;
 }
 
-/** One song's row of the drop-detection plan's four-song table
- * (spectra/services/drop_scoring.py's score_song). */
-export interface TestbedDropScore {
-  beat_ms: number;
-  his_drops: number;
-  found: number;
-  detected: number;
-  extra: number;
-  confident_found: number;
-  confident_detected: number;
-  confident_extra: number;
-  extras: { drop_ms: number; tier: string; his_mark_here: string }[];
-  extras_by_kind: Record<string, number>;
-  missed: number[];
-  drop_errors_ms: number[];
-  median_abs_ms: number | null;
-  worst_abs_ms: number | null;
-  within_50ms: number;
-  lull_compared: number;
-  lull_within_1_beat: number;
-  charge_compared: number;
-  charge_within_2_beats: number;
-}
-
-export interface TestbedDropReferenceRow {
-  name: string;
-  uri: string;
-  edm: boolean;
-  available: boolean;
-  reason: string | null;
-  score: TestbedDropScore | null;
-}
-
-export interface TestbedDropReferenceSet {
-  confident_score: number;
-  suggested_score: number;
-  floor_score: number;
-  songs: TestbedDropReferenceRow[];
-  total: Partial<TestbedDropScore> | null;
-  edm_total: Partial<TestbedDropScore> | null;
-}
-
 export interface TestbedReferenceSet {
   window_beats: number;
   sensitivity: number;

@@ -184,6 +184,7 @@ time-related.
 | Absorb Music | `docs/agents/absorb-and-jukebox.md`, `.claude/skills/absorb-music` |
 | The Jukebox (sets, credits, guests, the capture lane, the TV relay) | `docs/agents/absorb-and-jukebox.md` |
 | The music-analysis test bed (`/testbed`), lyrics, beat-snap, rhythmic edges, the scene-change planner, drop detection | `docs/agents/testbed-and-drops.md`, `.claude/skills/drop-detection`, `.claude/skills/sung-labels` |
+| The drop detector's TUNABLES (`drop_tuning.py`), training it on his drop edits, the per-edit log, the apply-to-unedited-songs script, why the hand-trigger accuracy check is gone | `docs/agents/drop-training.md` |
 | Touch panning, the global song timeline / `show_clock_ms`, Home, the grouped nav/one-bar layout, the design-fidelity gate, the TV display plan | `docs/agents/ui-timeline-and-tv.md`, `.claude/skills/tv-display` |
 
 ## Maintaining this file and `docs/agents/`

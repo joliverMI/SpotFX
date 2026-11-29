@@ -988,15 +988,26 @@ Plan: `/home/javi/fleet-spotfx/data/drop-detection-plan/report.md` (approved
 `phase_partner.py` above). **`spectra/services/drop_detector.py` and
 `drop_sequences.py` are the binding statements.** Five things:
 
-- **THE DETECTOR IS THE PLAN'S METHOD B, PORTED LINE FOR LINE** — the
-  arithmetic is the measured thing. `scripts/check_drop_detector.py`
-  (read-only against live storage, on temp copies) holds its raw output
-  identical to the testbed's on Contra / Dopamine / Pop Off / 100 Millones
-  and the plan's numbers (11 of 13; 9 of 13 confident, 0 false on the EDM
-  songs — that script now detects at `drop_floor=0.0` so the floor below
-  doesn't move this acceptance). Change a rule and that script tells you
-  what moved; bump `DETECTOR_VERSION` whenever an unchanged song would
-  detect differently.
+- **THE DETECTOR WAS THE PLAN'S METHOD B, PORTED LINE FOR LINE, AND IS NOW
+  THAT PLUS A RETUNE MEASURED ON HIS OWN EDITS** (detector version "3",
+  2026-11-29). Every retunable number lives in ONE frozen value,
+  `spectra/services/drop_tuning.py`: `BASELINE` is each rule exactly as it
+  shipped, `TUNED` is what ships, and `ACTIVE` is what `detect()` uses when
+  a caller names none. Bump `DETECTOR_VERSION` whenever an unchanged song
+  would detect differently — the stamp carries that version and NOT the
+  tuning's own fields, deliberately, so a sweep's throwaway tuning can
+  never restamp his store.
+  **THE MEASURE IS HIS OVERRIDE STORE, NOT HIS HAND-PLACED TRIGGERS.**
+  `scripts/check_drop_training.py` (read-only, isolated temp copies) scores
+  any tuning against his 268 drop-sequence labels — confirmed, dismissed,
+  added, charge-off, every moved handle — and FAILS when a retune is worse
+  out of sample. The hand-trigger acceptance that used to sit here
+  (`drop_scoring.py`, `check_drop_detector.py`, `check_drop_floor.py`, the
+  Drops lane's four-song table) was RETIRED on his word, 2026-11-29:
+  "Retire the hand-trigger accuracy check." Its findings survive in the
+  module docstrings that state them; the scripts that recomputed them are
+  gone. See `docs/agents/drop-training.md` for the retune, what it changed,
+  and the three levers that were measured and left off.
 - **THE DROP FLOOR (2026-10-06, the Admiral's own setting, default 0.7):
   a candidate is only kept if the TOP BAR'S OWN "⚡ Energy" NUMBER,
   EXACTLY AS DISPLAYED, clears it at the drop's moment** — at the time,
@@ -1039,6 +1050,12 @@ Plan: `/home/javi/fleet-spotfx/data/drop-detection-plan/report.md` (approved
   on the then-plain measure — at 0.95, 0 of his 11 detector-found drops
   survived; at 0.7, 9 of 11 did. His own fallback rule decided the
   default: 0.7, since 0.95 kept none of them and 0.7 kept nearly all.
+  **That script is GONE** (2026-11-29, with the rest of the hand-trigger
+  accuracy check): it scored the floor against his 13 hand-placed drops,
+  which is the baseline he retired. The finding above is the record; it is
+  also stated in `drop_detector.final_energy_at`'s own docstring. Nothing
+  recomputes it any more, and a future change to the floor is measured by
+  `scripts/check_drop_training.py` against his edits instead.
 - **IT READS ONLY THE STORED AUDIO SHAPE AND THE BEATS, AND EVERY TIME IS
   SONG TIME** (the `.npz` is captured in song time; beats shift by its first
   timestamp). The test bed's `_estimate_for` must NOT shift the Drops lane
@@ -1048,10 +1065,12 @@ Plan: `/home/javi/fleet-spotfx/data/drop-detection-plan/report.md` (approved
   edits, keyed `drop:<detected ms>` and re-attached within two beats after a
   re-detection — never rows in triggers.json (an edit there would stamp
   `authored` and silence the song's analysed show under My triggers only).
-- **HIS OWN TRIGGERS WIN IN THE VIEW, NOT IN THE TEST BED.** `view()` stands
-  a detection down as `matches_yours` within two beats of his enabled
-  charge/lull/drop; the Drops lane and `drop_scoring.score_song` score the
-  detector's raw proposal, or every match would stand down and score zero.
+- **HIS OWN TRIGGERS WIN IN THE VIEW.** `view()` stands a detection down as
+  `matches_yours` within two beats of his enabled charge/lull/drop. Nothing
+  SCORES the detector against those triggers any more (the retired check
+  above); `scripts/check_drop_training.py` scores the detector's raw
+  proposal against his override store, where a stand-down cannot distort it
+  because the store never consults his triggers.
 - **WHAT FIRES IS `drop_firing.py`** (phase 5, below) — this store only says
   what each sequence IS.
 

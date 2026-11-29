@@ -6,9 +6,11 @@ and keep the three as one sequence. Plan and evidence:
 /home/javi/fleet-spotfx/data/drop-detection-plan/report.md (sections 5-7)
 and its testbed/ (dd_feat.py, dd_methods.py, drop_testbed.py). This module
 is METHOD B of that testbed, ported line for line — the arithmetic is the
-measured thing, so it is reproduced exactly rather than re-derived, and
-scripts/check_drop_detector.py holds the port to the testbed's own output
-on the four test songs.
+measured thing, so it is reproduced exactly rather than re-derived. The
+port's fidelity to the testbed's own output on the four test songs used to
+be held by the now-retired scripts/check_drop_detector.py; a retune's
+fidelity to his own edits is now held by scripts/check_drop_training.py
+instead.
 
 WHAT IT READS. Only what every captured song already has: the stored audio
 shape (`<stem>.npz` — total/low/high energy every ~12 ms, ALREADY IN SONG
@@ -149,14 +151,20 @@ from typing import Optional
 import numpy as np
 
 from spectra import config
-from spectra.services import analysis_reader, predrop_detector
+from spectra.services import analysis_reader, drop_tuning, predrop_detector, song_genres
+from spectra.services.drop_tuning import ACTIVE as ACTIVE_TUNING, Tuning
 
 logger = logging.getLogger(__name__)
 
-DETECTOR_VERSION = "2"     # "2": the re-anchor and the stored pre-drop
+DETECTOR_VERSION = "3"     # "3": the retune from his edits (drop_tuning.py)
 """Bump whenever detection or placement changes what an unchanged song
 would produce: it is part of every stored detection's stamp, so a bump
-re-detects every song on its next play (drop_sequences.py)."""
+re-detects every song on its next play (drop_sequences.py). "2" was the
+re-anchor and the stored pre-drop; "3" is the retune measured on his own
+edits (spectra/services/drop_tuning.py — the lull's ring window, the genre
+"no charge" default, the pre-drop's lead preference). The stamp does NOT
+carry the tuning's own fields, deliberately: this one version is the whole
+statement, so a sweep's throwaway tuning can never restamp his store."""
 
 FRAME_MS = 12.0
 ATTACK_MIN_RISE = 0.12        # every bass spike the rules count or snap to
@@ -195,6 +203,10 @@ class SongData:
     beat_ms: np.ndarray      # song ms (float)
     duration_ms: int
     mid: Optional[np.ndarray] = None   # the pre-drop rules' vocal intro reads it
+    genres: list[str] = field(default_factory=list)
+    """The song's own genres (spectra/services/song_genres.py), lowercased
+    — what the genre "no charge" default reads. `[]` means "we can't tell",
+    which no genre default ever matches."""
 
     @property
     def beat_len(self) -> float:
@@ -248,7 +260,8 @@ def load_song(uri: str) -> SongData:
     except (TypeError, ValueError):
         duration = int(t[-1])
     return SongData(uri=uri, stem=stem, t=t, low=low, high=high, total=total,
-                    tempo=tempo, beat_ms=beat_ms, duration_ms=duration, mid=mid)
+                    tempo=tempo, beat_ms=beat_ms, duration_ms=duration, mid=mid,
+                    genres=song_genres.genres_for(uri))
 
 
 # ── the shape, prepared (dd_feat.prep) ─────────────────────────────────────
@@ -524,7 +537,8 @@ def strongest_attack_near(p: Prep, t_ms: float, radius_ms: float,
 
 # ── placing the lull and the charge (dd_methods.place_lull / place_charge) ──
 
-def blob_start(p: Prep, end_ms: float, band: str = "low", back_beats: float = 4.0) -> float:
+def blob_start(p: Prep, end_ms: float, band: str = "low",
+               back_beats: float = drop_tuning.LULL_BLOB_BACK_BEATS) -> float:
     """Start of the last contiguous loud run that ends at end_ms (the final
     hit and its tail before the music goes quiet)."""
     s = p.song
@@ -553,40 +567,59 @@ def blob_start(p: Prep, end_ms: float, band: str = "low", back_beats: float = 4.
     return float(t[start])
 
 
-def place_lull(p: Prep, drop_ms: float) -> Optional[int]:
+def place_lull(p: Prep, drop_ms: float, *,
+               tuning: Tuning = ACTIVE_TUNING) -> Optional[int]:
     """The lull rule `tail` (report section 6.1). None when there is no
-    break of at least 3/4 beat before the drop."""
+    break of at least 3/4 beat before the drop.
+
+    THE RETUNE's one lever here is `lull_ring_beats`, the window in which
+    the lull snaps back to the last hit's OWN ONSET rather than to where
+    the bass measures quiet: 34 of his 43 lull moves are earlier (median
+    -1.53 beats), and that onset is where he puts it. Widening the window
+    moves the lull earlier exactly on the hits that ring on and leaves a
+    clean short break where it already was (spectra/services/
+    drop_tuning.py)."""
     B = p.song.beat_len
     bs_low, bs_tot = break_bounds(p, drop_ms)
     c_any = min(bs_low, bs_tot)
     if drop_ms - c_any < 0.75 * B:
         return None
     c_low = bs_low if drop_ms - bs_low >= 0.75 * B else c_any
-    ev = blob_start(p, c_low)
+    ev = blob_start(p, c_low, back_beats=tuning.lull_blob_back_beats)
     d = c_low - ev
-    if d <= 1.25 * B:
-        return int(c_low)
-    if d <= 3.0 * B:
-        return int(ev)
-    return int(max(c_any, c_low - B))
+    if d <= tuning.lull_short_beats * B:
+        placed = c_low
+    elif d <= tuning.lull_ring_beats * B:
+        placed = ev
+    else:
+        placed = max(c_any, c_low - B)
+    return int(max(0.0, placed - tuning.lull_bias_beats * B))
 
 
 CHARGE_BACK_MIN_BEATS = 5.5
 CHARGE_BACK_MAX_BEATS = 16.5
 CHARGE_DEFAULT_BEATS = 10.0
+"""The shipped charge window and fallback. Kept as names because the timing
+record cites them (docs/SPECTRA_TIMING_CONVENTIONS.md); the values a run
+actually uses are its `Tuning`'s (spectra/services/drop_tuning.py), whose
+own defaults are these."""
 
 
 def _to_beat(s: SongData, t_ms: float) -> int:
     return int(s.beat_ms[int(np.argmin(np.abs(s.beat_ms - t_ms)))])
 
 
-def place_charge(p: Prep, anchor_ms: float) -> int:
-    """The charge rule `build2` (report section 6.2), anchored on the lull."""
+def charge_evidence(p: Prep, anchor_ms: float, *,
+                    tuning: Tuning = ACTIVE_TUNING) -> tuple[Optional[float], float]:
+    """(the beat the strongest build sits on, its score) in the charge
+    window before `anchor_ms` — the rule `build2`'s own measurement, split
+    out so the training harness can score a build's strength against his
+    own charge-off edits without placing anything."""
     s = p.song
     B = s.beat_len
-    best_t, best_sc = None, 0.06
-    beats = s.beat_ms[(s.beat_ms >= anchor_ms - CHARGE_BACK_MAX_BEATS * B)
-                      & (s.beat_ms <= anchor_ms - CHARGE_BACK_MIN_BEATS * B)]
+    best_t, best_sc = None, 0.0
+    beats = s.beat_ms[(s.beat_ms >= anchor_ms - tuning.charge_back_max_beats * B)
+                      & (s.beat_ms <= anchor_ms - tuning.charge_back_min_beats * B)]
     for b in beats:
         e = p.mean("total", b, b + 4 * B) - p.mean("total", b - 4 * B, b)
         h = p.mean("high", b, b + 4 * B) - p.mean("high", b - 4 * B, b)
@@ -595,9 +628,32 @@ def place_charge(p: Prep, anchor_ms: float) -> int:
         roll = ((a1[1] - a1[0]) - (a0[1] - a0[0])) / 4.0
         sc = abs(e) + max(0.0, h) + 0.12 * max(0.0, roll)
         if sc > best_sc:
-            best_sc, best_t = sc, b
-    if best_t is None:
-        return _to_beat(s, anchor_ms - CHARGE_DEFAULT_BEATS * B)
+            best_sc, best_t = sc, float(b)
+    return best_t, best_sc
+
+
+def place_charge(p: Prep, anchor_ms: float, *, tuning: Tuning = ACTIVE_TUNING,
+                 genres: Optional[list[str]] = None) -> Optional[int]:
+    """The charge rule `build2` (report section 6.2), anchored on the lull.
+
+    THE GENRE "NO CHARGE" DEFAULT (the Admiral, 2026-11-29, proposal 1).
+    On a `no_charge_genres` song the build must clear a RAISED bar
+    (`no_charge_score_floor`) before a charge is placed, and a song where
+    nothing stands out gets NO charge instead of the
+    `charge_default_beats` fallback — "no charge unless the build is
+    clearly there". `genres=None` switches the genre rule off entirely,
+    which is what his own ＋ Charge action passes: a default shapes what
+    the detector PROPOSES, never what he asks for by hand.
+
+    None when there is no charge for this drop."""
+    s = p.song
+    B = s.beat_len
+    floor = tuning.charge_floor_for(genres)
+    best_t, best_sc = charge_evidence(p, anchor_ms, tuning=tuning)
+    if best_t is None or best_sc <= floor:
+        if not tuning.charge_fallback_for(genres):
+            return None
+        return _to_beat(s, anchor_ms - tuning.charge_default_beats * B)
     hit = strongest_attack_near(p, best_t, 0.5 * B, min_rise=ATTACK_MIN_RISE)
     return int(hit[0]) if hit else int(best_t)
 
@@ -732,10 +788,13 @@ def raw_drops(analysis: SongAnalysis, floor: float) -> list[tuple[int, Candidate
     return sorted(out, key=lambda x: (x[0], x[1].score))
 
 
-def place_sequence(p: Prep, drop_ms: int) -> tuple[Optional[int], Optional[int], float]:
-    """(lull, charge, break_beats) for a drop — the recommended rules."""
-    L = place_lull(p, drop_ms)
-    C = place_charge(p, L) if L is not None else None
+def place_sequence(p: Prep, drop_ms: int, *, tuning: Tuning = ACTIVE_TUNING,
+                   genres: Optional[list[str]] = None,
+                   ) -> tuple[Optional[int], Optional[int], float]:
+    """(lull, charge, break_beats) for a drop — the recommended rules at
+    this tuning, with the song's genres for the "no charge" default."""
+    L = place_lull(p, drop_ms, tuning=tuning)
+    C = place_charge(p, L, tuning=tuning, genres=genres) if L is not None else None
     bs_low, bs_tot = break_bounds(p, drop_ms)
     return L, C, round((drop_ms - min(bs_low, bs_tot)) / p.song.beat_len, 2)
 
@@ -796,9 +855,15 @@ def apply_spacing(seqs: list[DetectedSequence], beat_len: float,
 
 def detect(analysis: SongAnalysis, *, confident_score: float = CONFIDENT_SCORE,
            suggested_score: float = SUGGESTED_SCORE,
-           drop_floor: float = DROP_FLOOR) -> SongDetection:
+           drop_floor: float = DROP_FLOOR,
+           tuning: Tuning = ACTIVE_TUNING) -> SongDetection:
     """Drop sequences for one analysed song at these thresholds, with the
-    guards applied. Cheap: all the audio work is in `analysis`."""
+    guards applied. Cheap: all the audio work is in `analysis`.
+
+    `tuning` is the detector's own retunable numbers (drop_tuning.py);
+    passing `drop_tuning.BASELINE` reproduces the rules as they shipped,
+    which is how the training harness scores baseline against retune on
+    the same analysis."""
     song = analysis.song
     p = analysis.prep
     B = song.beat_len
@@ -834,8 +899,12 @@ def detect(analysis: SongAnalysis, *, confident_score: float = CONFIDENT_SCORE,
             continue
         # the lull and charge lead into the hit the drop was found on — its
         # pre-drop, when the re-anchor moved the drop — so they stay put
-        lull, charge, brk = place_sequence(p, found_ms)
-        pre = predrop_detector.detect(analysis.shape, drop_ms)
+        lull, charge, brk = place_sequence(p, found_ms, tuning=tuning,
+                                           genres=song.genres)
+        pre = predrop_detector.detect(
+            analysis.shape, drop_ms,
+            lead_target_ms=tuning.predrop_lead_target_ms,
+            lead_width_ms=tuning.predrop_lead_width_ms)
         seq = DetectedSequence(
             key=drop_key(drop_ms), drop_ms=int(drop_ms), lull_ms=lull, charge_ms=charge,
             score=round(cand.score, 3), tier=tier, break_beats=brk,
@@ -874,7 +943,9 @@ def _apply_cap(seqs: list[DetectedSequence], duration_ms: int) -> None:
 
 def detect_uri(uri: str, *, confident_score: float = CONFIDENT_SCORE,
                suggested_score: float = SUGGESTED_SCORE,
-               drop_floor: float = DROP_FLOOR) -> SongDetection:
+               drop_floor: float = DROP_FLOOR,
+               tuning: Tuning = ACTIVE_TUNING) -> SongDetection:
     """analyse + detect for one song (raises Unavailable)."""
     return detect(analyse(uri), confident_score=confident_score,
-                  suggested_score=suggested_score, drop_floor=drop_floor)
+                  suggested_score=suggested_score, drop_floor=drop_floor,
+                  tuning=tuning)

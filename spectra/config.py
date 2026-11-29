@@ -48,6 +48,13 @@ SHOW_CUES_FILE = SPECTRA_STORAGE / "show_cues.json"
 # drop_sequences.py) — never stored as rows in triggers.json, the show_cues
 # precedent.
 DROP_SEQUENCES_FILE = SPECTRA_STORAGE / "drop_sequences.json"
+# THE PER-EDIT LOG (drop-training plan, proposal 3): one appended record per
+# drop edit of his, before and after, so the next training pass has HISTORY
+# and not just the last-write `at` on each override
+# (spectra/services/drop_edit_log.py). Separate from the store for the same
+# reason SETTINGS_LOG_FILE is separate from the settings: an append-only
+# audit trail must never grow the file every edit rewrites.
+DROP_EDIT_LOG_FILE = SPECTRA_STORAGE / "drop_edit_log.json"
 # HOUSE LIGHTING (spectra/services/house.py): his authored modes and the
 # runtime "which mode, set by whom" record — two files for the same reason
 # as the Light Show's pair.
