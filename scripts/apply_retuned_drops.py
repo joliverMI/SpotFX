@@ -57,8 +57,11 @@ SAFETY
     read back and parsed.
   * The retuned detection is computed in an ISOLATED temp tree
     (scripts/_drop_offline.py) — his audio shapes and profiles are read,
-    never written — and merged into his store by a single atomic
-    read-modify-write at the end, through the store's own writer.
+    never written — and merged into his store THROUGH THE STORE'S OWN
+    WRITER (`drop_sequences._mutate`, hence `_write`): one locked atomic
+    read-modify-write per song, in the file's own `indent=1` format, so a
+    run of this script leaves a diff of only the songs it changed and
+    never a whole-file reformat.
   * Nothing here restarts a unit, changes a setting, or touches a light.
     The live `spectra.service` keeps running the code it was started with;
     a deploy is a separate, separately-approved step.
@@ -277,6 +280,8 @@ def main() -> int:
                                          stamp=_c["stamp"],
                                          detected_at=int(time.time() * 1000))
                     return True
+                # the store's own locked writer: its format (indent=1) and
+                # its atomic temp-file replace, never a hand-rolled dump
                 drop_sequences._mutate(uri, write)
                 wrote += 1
             print(f"- WROTE **{wrote}** songs' detections into `{store_file}`\n")
