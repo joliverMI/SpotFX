@@ -1401,7 +1401,7 @@ async def _enter(mode: HouseMode, glide_s: float, *, why: str,
     # (house_energy.py's RESTING CAPS). Pushed here, at the instant the
     # entry begins, it governs the GLIDE itself: his Standard mode asks 10
     # fps of the porch rail and the dining table (measured 49 -> 8.5) and
-    # 20 of the TV backlight's virtual (30 -> 17.5), so the scene
+    # 20 of the TV backlight's virtual (measured 25 -> 17.5), so the scene
     # crossfade, the base fade, the colour-set glide and the motion glide —
     # the hand-over he should see as one clean fade — were all rendered at
     # the resting rate from their very first frame, and the rate STEP
