@@ -19,11 +19,6 @@ reviewed push-to-real button.
                                                        four pinned reference songs, at these knobs
                                                        (data/transition-alignment-plan/report.md
                                                        section 4/5 task 4)
-  GET    /api/testbed/drop-reference-set?confident_score=&suggested_score=&floor_score=
-                                                       the drop detector on Contra / Dopamine /
-                                                       Pop Off / 100 Millones against his marks
-                                                       (drop-detection plan, section 5.1; floor_score
-                                                       added for the drop-floor setting, 2026-10-06)
   GET    /api/testbed/audio/status?uri=                pin/WAV status
   POST   /api/testbed/audio/pin?uri=                    pin (copy + peaks)
   DELETE /api/testbed/audio/pin?uri=                    unpin

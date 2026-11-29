@@ -1,7 +1,9 @@
 """The drop detector (spectra/services/drop_detector.py) on SYNTHETIC audio
 shapes — never his storage. The port's fidelity to the plan's testbed on
-the four real songs is held by scripts/check_drop_detector.py; these hold
-the rules themselves: where a drop, its lull and its charge land, what is
+the four real songs used to be held by the now-retired
+scripts/check_drop_detector.py; a retune's fidelity to his own edits is now
+held by scripts/check_drop_training.py instead. These hold the rules
+themselves: where a drop, its lull and its charge land, what is
 not a drop, and the guards."""
 from __future__ import annotations
 
