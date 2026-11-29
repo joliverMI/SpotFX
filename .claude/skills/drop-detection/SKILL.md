@@ -125,6 +125,42 @@ report.md` 3.6). Six things not visible cold:
   with an unsaved edit HOLDS its save until he chooses
   (`timeline/store.ts` `changedElsewhere`).
 
+## ONE SEQUENCE PER DROP — a moved drop is listed once (2026-11-29)
+
+The Admiral: "song don't be shy and others are showing overlapping drop
+sequences. I've seen others where it seemed like they were all duplicated."
+Four things:
+
+- **A RE-CAPTURE SHIFTS THE WHOLE SONG.** The detection stamp carries the
+  audio shape's own first and last timestamp (`song_inputs`), so a fresh
+  capture starting at a different point in the track re-detects every drop
+  a beat or more from where it was — one shift, every drop of the song.
+- **PAIRING IS TWO PASSES, NOT ONE** (`_pair_overrides`, read by BOTH
+  `view()` and `_resolve_detected_key`): `MATCH_BEATS` (two beats) first,
+  then `MOVED_MATCH_BEATS` (eight) for what is still unpaired — but only
+  where no other drop of the song lies between the two (`_clear_span`).
+  Before the MOVED pass, a drop moved past two beats orphaned his override
+  as a `detection_lost` row AND listed the same drop again beside it: the
+  overlapping/duplicated sequences above (23 of them over four songs —
+  FINA 16, every shift ≈ −1730 ms).
+- **A DISMISSAL NEVER TRAVELS** (`_is_dismissal`). "Not a drop" is about a
+  place in the music; his two-beat rule for it is explicit and tested, and
+  past that the detection is deliberately offered again. Only a confirmed
+  or edited override follows its drop.
+- **THE GUARD** is `_stand_down_duplicates`: a bare detection is never
+  listed beside one of HIS at the same drop, and the row that goes is the
+  DETECTION — the regenerable cache — never his. Nothing was ever stored
+  twice; this whole defect lived in the merged view.
+
+`scripts/dedupe_overlapping_drops.py` (dry run by default) audits a store
+for either shape and, with `--apply`, re-keys a MOVED-paired override onto
+the drop the detector now finds (his edit byte for byte, only the key
+moves, `rekeyed_from` recorded). It is hygiene, not a repair — the pairing
+fix removes the doubled row without touching data. Report: `/home/javi/
+fleet-spotfx/data/drops-overlap-dup/report.md`. Proofs:
+`tests/test_drop_sequences.py`'s "ONE SEQUENCE PER DROP" section,
+`tests/test_dedupe_overlapping_drops.py`.
+
 ## Detection is cheap to re-run and never touches his edits
 
 `ensure_detected(uri, force=False)` re-detects only when the stored
