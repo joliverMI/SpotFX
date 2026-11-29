@@ -67,13 +67,19 @@ SAFETY
     keeps running throughout and can write a DIFFERENT song through its
     own locked read-modify-write at the same moment. `apply_one_song`
     re-stats the store file from inside the closure the store's own lock
-    just ran its own `_read()` for, and backs off (bounded retries) when
-    the file changed since this call started — which NARROWS the
-    lost-update window to the few microseconds between that re-stat and
-    this same call's own `_write`, and does NOT close it. Only a lock
-    shared with the live service could; that is deliberately out of scope
-    here. `--apply`'s own post-write verification checks every song THIS
-    RUN wrote for exactly that, rather than trusting the retry alone —
+    just ran its own `_read()` for, and ABORTS BY RAISING — never by
+    returning False — when the file changed since this call started:
+    `_mutate_tracked` calls `_write(data)` UNCONDITIONALLY once the
+    closure returns, so a False return would still flush that call's own
+    (now possibly stale) whole-store snapshot over the file; raising out
+    of the closure is what actually leaves the file's bytes untouched.
+    This NARROWS the lost-update window to the few microseconds between
+    that re-stat and this same call's own `_write`, and does NOT close
+    it. Only a lock shared with the live service could; that is
+    deliberately out of scope here. `--apply`'s own post-write
+    verification checks every song THIS RUN wrote for exactly that, and
+    separately checks that no song carrying an edit of his at the start
+    has lost it by the end — rather than trusting the retry alone —
     which is why firstmate runs this script at a quiet moment.
   * Nothing here restarts a unit, changes a setting, or touches a light.
     The live `spectra.service` keeps running the code it was started with;
@@ -167,6 +173,21 @@ class SongWriteResult:
     post_edits: dict
 
 
+class _Abort(Exception):
+    """Raised from inside apply_one_song's write closure to make
+    `drop_sequences._mutate_tracked` abort WITHOUT writing. That function
+    calls `_write(data)` UNCONDITIONALLY once the closure returns — so
+    returning False does not stop the write, it only leaves this song's
+    own entry unchanged while still flushing the rest of `data` (a
+    whole-store snapshot, possibly stale by now) back over the file.
+    Raising propagates out of `fn(entry)` before `_write` is ever reached,
+    which is what actually leaves the file's bytes untouched."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
 def apply_one_song(uri: str, c: dict, store_file: Path,
                     retries: int = RETRY_LIMIT) -> SongWriteResult:
     """Write one song's retuned `detected` block through the store's own
@@ -178,73 +199,89 @@ def apply_one_song(uri: str, c: dict, store_file: Path,
     then again from INSIDE the closure the store's lock just ran its own
     `_read()` for — the moment it has the freshest possible view and is
     about to decide what to write. A mismatch means some other write
-    landed in between: this attempt backs off, writing nothing, and is
-    retried against a fresh read, up to `retries` times. The existing
-    never-touch-his-edits check runs in that same fresh view, so a song
-    that gained an edit of his mid-run is still caught on every attempt."""
+    landed in between: the closure raises `_Abort("conflict")` rather than
+    returning False (see `_Abort`'s own docstring for why), so the store's
+    `_write` is never reached and the file is left byte-untouched; this
+    attempt is then retried against a fresh read, up to `retries` times.
+    The existing never-touch-his-edits check runs in that same fresh view
+    and aborts the same way (`_Abort("refused")`), so a song that gained
+    an edit of his mid-run is still caught, untouched, on every attempt."""
     from spectra.services import drop_sequences, drop_training
     pre_edits = drop_sequences.edits_of(drop_sequences.stored(uri))
     for _ in range(retries + 1):
         stat_before = _file_stat_tuple(store_file)
-        conflicted = False
-        refused = False
 
         def write(e):
-            nonlocal conflicted, refused
             if stat_before is not None and _file_stat_tuple(store_file) != stat_before:
-                conflicted = True
-                return False
+                raise _Abort("conflict")
             if drop_training.has_his_edits(e):
-                refused = True
-                return False
+                raise _Abort("refused")
             e["detected"] = dict(c["detected"], stamp=c["stamp"],
                                  detected_at=int(time.time() * 1000))
             return True
 
-        if drop_sequences._mutate(uri, write):
-            post_edits = drop_sequences.edits_of(drop_sequences.stored(uri))
-            return SongWriteResult("wrote", pre_edits, post_edits)
-        if refused:
-            return SongWriteResult("refused", pre_edits, pre_edits)
+        try:
+            drop_sequences._mutate(uri, write)
+        except _Abort as exc:
+            if exc.reason == "refused":
+                return SongWriteResult("refused", pre_edits, pre_edits)
+            continue
+        post_edits = drop_sequences.edits_of(drop_sequences.stored(uri))
+        return SongWriteResult("wrote", pre_edits, post_edits)
     return SongWriteResult("conflict", pre_edits, pre_edits)
 
 
 @dataclass
 class RunVerification:
-    """What `--apply` checks after writing. `corrupted` — a song THIS RUN
-    WROTE whose overrides/added differ from what they were immediately
-    before its own write: something other than this run's own closure
-    touched them, a real failure. `drifted` — every OTHER song whose
+    """What `--apply` checks after writing — three disjoint predicates,
+    only the first two are failures:
+
+    `corrupted` — a song THIS RUN WROTE whose overrides/added differ from
+    what they were immediately before its own write (SongWriteResult's own
+    pre/post, taken right around that one write): something other than
+    this run's own closure touched them, a real failure.
+
+    `lost_edits` — a song that carried an edit of his at the START of the
+    run and carries none at the END: the catastrophic clobber "never touch
+    his edits" exists to catch, however it happened. A real failure, and
+    the one this script can never silently pass.
+
+    `drifted` — every other song (written or not, including a WRITTEN song
+    gaining an edit of his any time AFTER its own clean write) whose
     overrides/added changed during the run: his own legitimate edit,
-    landing while this run was going, never a failure. `still_edited` — of
-    the songs with an edit of his at the start, how many still do."""
+    landing while this run was going. Never a failure.
+
+    `still_edited` — of the songs with an edit of his at the start, how
+    many still do (== len(edited) - len(lost_edits))."""
     corrupted: list[str]
+    lost_edits: list[str]
     drifted: list[str]
     still_edited: int
 
 
 def verify_run(store_before: dict, store_after: dict,
                results: dict[str, SongWriteResult], edited: list[str]) -> RunVerification:
-    """Rescored against the ACTUAL predicate this run must hold — "did our
-    own write corrupt anything", never "did anything change since start" —
-    the gap the prior version of this check got both directions of wrong
-    (a clobbered song could pass it silently; his own legitimate edit
-    elsewhere could fail it)."""
+    """Rescored against the ACTUAL predicates this run must hold — "did our
+    own write corrupt the song it touched" and "did an edited song lose its
+    edits", never "did anything change since start" — the gap an earlier
+    version of this check got wrong in both directions (a clobbered song
+    could pass it silently; his own legitimate edit, including one landing
+    on a written song strictly after its own clean write, could fail it)."""
     from spectra.services import drop_sequences, drop_training
-    wrote_uris = {u for u, r in results.items() if r.outcome == "wrote"}
-    integrity_failed = [u for u, r in results.items()
-                        if r.outcome == "wrote" and r.post_edits != r.pre_edits]
-    now_has_edits = [u for u in wrote_uris
-                     if drop_training.has_his_edits(store_after.get(u))]
+    corrupted = sorted(u for u, r in results.items()
+                       if r.outcome == "wrote" and r.post_edits != r.pre_edits)
+    lost_edits = sorted(u for u in edited
+                        if not drop_training.has_his_edits(store_after.get(u)))
+    exclude = set(corrupted) | set(lost_edits)
     drifted = sorted(
         u for u in store_before
-        if u not in wrote_uris
+        if u not in exclude
         and drop_sequences.edits_of(store_before.get(u) or {})
             != drop_sequences.edits_of(store_after.get(u) or {}))
     still_edited = sum(1 for u in edited
                        if drop_training.has_his_edits(store_after.get(u)))
-    corrupted = sorted(set(integrity_failed) | set(now_has_edits))
-    return RunVerification(corrupted=corrupted, drifted=drifted, still_edited=still_edited)
+    return RunVerification(corrupted=corrupted, lost_edits=lost_edits,
+                           drifted=drifted, still_edited=still_edited)
 
 
 def main() -> int:
@@ -389,6 +426,9 @@ def main() -> int:
         wrote_uris: list[str] = []
         refused: list[str] = []
         conflicts: list[str] = []
+        corrupted: list[str] = []
+        lost_edits: list[str] = []
+        drifted: list[str] = []
         if args.apply and changed:
             # the config paths put back first so the writer below writes
             # his real file, never the temp copy
@@ -420,18 +460,28 @@ def main() -> int:
 
             after_store = offline.read_store(live_root)
             verification = verify_run(store, after_store, results, edited)
+            corrupted = verification.corrupted
+            lost_edits = verification.lost_edits
+            drifted = verification.drifted
             print(f"- verification: songs with his edits still "
                   f"**{verification.still_edited}** of {len(edited)}")
-            if verification.drifted:
-                print(f"- {len(verification.drifted)} song(s) outside this "
-                      f"run's own writes changed during the run — his own "
+            if drifted:
+                print(f"- {len(drifted)} song(s) changed during the run "
+                      f"outside what it wrote, or gained an edit of his "
+                      f"after a written song's own clean write — his own "
                       f"legitimate edits, not a failure: "
-                      f"{', '.join(verification.drifted)}\n")
-            if verification.corrupted:
-                print("FAILED: a song this run wrote had its edits altered "
-                      f"across its own write — restore the backup at "
-                      f"{backup_path}: {', '.join(verification.corrupted)}",
+                      f"{', '.join(drifted)}\n")
+            if corrupted:
+                print("FAILED: a song this run wrote had its own edits "
+                      f"altered across its own write — restore the backup "
+                      f"at {backup_path}: {', '.join(corrupted)}",
                       file=sys.stderr)
+            if lost_edits:
+                print("FAILED: a song carrying an edit of his at the start "
+                      f"of this run has none at the end — restore the "
+                      f"backup at {backup_path}: {', '.join(lost_edits)}",
+                      file=sys.stderr)
+            if corrupted or lost_edits:
                 return 1
             if conflicts:
                 print("INCOMPLETE: some song(s) were skipped by write "
@@ -458,6 +508,9 @@ def main() -> int:
             "wrote": wrote,
             "refused_uris": sorted(refused),
             "conflict_uris": sorted(conflicts),
+            "corrupted_uris": sorted(corrupted),
+            "lost_edit_uris": sorted(lost_edits),
+            "drifted_uris": sorted(drifted),
             "thresholds": {"confident": confident, "suggested": suggested,
                            "floor": floor},
         }
