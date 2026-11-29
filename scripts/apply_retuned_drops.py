@@ -62,6 +62,19 @@ SAFETY
     read-modify-write per song, in the file's own `indent=1` format, so a
     run of this script leaves a diff of only the songs it changed and
     never a whole-file reformat.
+  * THAT LOCK IS PROCESS-LOCAL (`drop_sequences._lock`, a threading.RLock)
+    — it gives this script no protection against `spectra.service`, which
+    keeps running throughout and can write a DIFFERENT song through its
+    own locked read-modify-write at the same moment. `apply_one_song`
+    re-stats the store file from inside the closure the store's own lock
+    just ran its own `_read()` for, and backs off (bounded retries) when
+    the file changed since this call started — which NARROWS the
+    lost-update window to the few microseconds between that re-stat and
+    this same call's own `_write`, and does NOT close it. Only a lock
+    shared with the live service could; that is deliberately out of scope
+    here. `--apply`'s own post-write verification checks every song THIS
+    RUN wrote for exactly that, rather than trusting the retry alone —
+    which is why firstmate runs this script at a quiet moment.
   * Nothing here restarts a unit, changes a setting, or touches a light.
     The live `spectra.service` keeps running the code it was started with;
     a deploy is a separate, separately-approved step.
@@ -81,7 +94,9 @@ import shutil
 import sys
 import tempfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -117,6 +132,119 @@ def describe(before: list[tuple], after: list[tuple]) -> list[str]:
             if bv != av:
                 lines.append(f"seq {i + 1}: {name} {bv} → {av}")
     return lines
+
+
+RETRY_LIMIT = 3
+"""Bounded attempts for one song's write when the store changed under us
+(apply_one_song's own check) — a few retries, not an unbounded loop: a real
+conflict here means `spectra.service` is genuinely writing at the same
+moment, and retrying forever would just contend with it forever too."""
+
+
+def _file_stat_tuple(path: Path) -> Optional[tuple]:
+    """(mtime_ns, size, inode) for the optimistic-concurrency check in
+    apply_one_song, or None if the file does not exist (yet)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size, st.st_ino)
+
+
+@dataclass
+class SongWriteResult:
+    """One song's write attempt. `outcome` is "wrote" (written), "refused"
+    (he edited this song — never touched) or "conflict" (the store kept
+    changing under us past RETRY_LIMIT attempts — not written; re-run the
+    script later to pick it up). `pre_edits`/`post_edits` are this song's
+    overrides/added (drop_sequences.edits_of) immediately before this
+    function started and immediately after a successful write — identical
+    unless something other than this function's own closure touched them,
+    which is the one thing the post-write verification in main() treats as
+    a real failure."""
+    outcome: str
+    pre_edits: dict
+    post_edits: dict
+
+
+def apply_one_song(uri: str, c: dict, store_file: Path,
+                    retries: int = RETRY_LIMIT) -> SongWriteResult:
+    """Write one song's retuned `detected` block through the store's own
+    locked writer (`drop_sequences._mutate`, hence `_write`) — see the
+    module docstring's SAFETY section for what this narrows and what it
+    does not close.
+
+    Each attempt re-stats the store file right before calling `_mutate`,
+    then again from INSIDE the closure the store's lock just ran its own
+    `_read()` for — the moment it has the freshest possible view and is
+    about to decide what to write. A mismatch means some other write
+    landed in between: this attempt backs off, writing nothing, and is
+    retried against a fresh read, up to `retries` times. The existing
+    never-touch-his-edits check runs in that same fresh view, so a song
+    that gained an edit of his mid-run is still caught on every attempt."""
+    from spectra.services import drop_sequences, drop_training
+    pre_edits = drop_sequences.edits_of(drop_sequences.stored(uri))
+    for _ in range(retries + 1):
+        stat_before = _file_stat_tuple(store_file)
+        conflicted = False
+        refused = False
+
+        def write(e):
+            nonlocal conflicted, refused
+            if stat_before is not None and _file_stat_tuple(store_file) != stat_before:
+                conflicted = True
+                return False
+            if drop_training.has_his_edits(e):
+                refused = True
+                return False
+            e["detected"] = dict(c["detected"], stamp=c["stamp"],
+                                 detected_at=int(time.time() * 1000))
+            return True
+
+        if drop_sequences._mutate(uri, write):
+            post_edits = drop_sequences.edits_of(drop_sequences.stored(uri))
+            return SongWriteResult("wrote", pre_edits, post_edits)
+        if refused:
+            return SongWriteResult("refused", pre_edits, pre_edits)
+    return SongWriteResult("conflict", pre_edits, pre_edits)
+
+
+@dataclass
+class RunVerification:
+    """What `--apply` checks after writing. `corrupted` — a song THIS RUN
+    WROTE whose overrides/added differ from what they were immediately
+    before its own write: something other than this run's own closure
+    touched them, a real failure. `drifted` — every OTHER song whose
+    overrides/added changed during the run: his own legitimate edit,
+    landing while this run was going, never a failure. `still_edited` — of
+    the songs with an edit of his at the start, how many still do."""
+    corrupted: list[str]
+    drifted: list[str]
+    still_edited: int
+
+
+def verify_run(store_before: dict, store_after: dict,
+               results: dict[str, SongWriteResult], edited: list[str]) -> RunVerification:
+    """Rescored against the ACTUAL predicate this run must hold — "did our
+    own write corrupt anything", never "did anything change since start" —
+    the gap the prior version of this check got both directions of wrong
+    (a clobbered song could pass it silently; his own legitimate edit
+    elsewhere could fail it)."""
+    from spectra.services import drop_sequences, drop_training
+    wrote_uris = {u for u, r in results.items() if r.outcome == "wrote"}
+    integrity_failed = [u for u, r in results.items()
+                        if r.outcome == "wrote" and r.post_edits != r.pre_edits]
+    now_has_edits = [u for u in wrote_uris
+                     if drop_training.has_his_edits(store_after.get(u))]
+    drifted = sorted(
+        u for u in store_before
+        if u not in wrote_uris
+        and drop_sequences.edits_of(store_before.get(u) or {})
+            != drop_sequences.edits_of(store_after.get(u) or {}))
+    still_edited = sum(1 for u in edited
+                       if drop_training.has_his_edits(store_after.get(u)))
+    corrupted = sorted(set(integrity_failed) | set(now_has_edits))
+    return RunVerification(corrupted=corrupted, drifted=drifted, still_edited=still_edited)
 
 
 def main() -> int:
@@ -258,50 +386,58 @@ def main() -> int:
             print()
 
         wrote = 0
+        wrote_uris: list[str] = []
+        refused: list[str] = []
+        conflicts: list[str] = []
         if args.apply and changed:
-            # ONE atomic read-modify-write of HIS store, through the store's
-            # own writer, with the config paths put back first so the writer
-            # writes his file and not the temp copy.
+            # the config paths put back first so the writer below writes
+            # his real file, never the temp copy
             from spectra import config as scfg
             scfg.DROP_SEQUENCES_FILE = store_file
             drop_sequences.reset()
-            refused = []
-            for uri, c in changed.items():
-                def write(e, _c=c, _uri=uri):
-                    # THE ONE RULE, checked HERE and not against the scan's
-                    # snapshot: `e` is the entry the store's own lock just
-                    # read, so a song he edited WHILE this run was scanning
-                    # (the scan takes minutes) is still caught. Returning
-                    # False leaves the entry exactly as it was.
-                    if drop_training.has_his_edits(e):
-                        refused.append(_uri)
-                        return False
-                    e["detected"] = dict(_c["detected"],
-                                         stamp=_c["stamp"],
-                                         detected_at=int(time.time() * 1000))
-                    return True
-                # the store's own locked writer: its format (indent=1) and
-                # its atomic temp-file replace, never a hand-rolled dump
-                if drop_sequences._mutate(uri, write):
+            results: dict[str, SongWriteResult] = {}
+            for uri in sorted(changed):
+                res = apply_one_song(uri, changed[uri], store_file)
+                results[uri] = res
+                if res.outcome == "wrote":
                     wrote += 1
+                    wrote_uris.append(uri)
+                elif res.outcome == "refused":
+                    refused.append(uri)
+                else:
+                    conflicts.append(uri)
             if refused:
                 print(f"- SKIPPED **{len(refused)}** song(s) that gained an edit "
                       f"of his while this run was scanning: "
                       f"{', '.join(sorted(refused))}\n")
+            if conflicts:
+                print(f"- SKIPPED **{len(conflicts)}** song(s) where the store "
+                      f"kept changing under us (the live service writing at "
+                      f"the same moment) past {RETRY_LIMIT} retries — re-run "
+                      f"this script to pick them up: "
+                      f"{', '.join(sorted(conflicts))}\n")
             print(f"- WROTE **{wrote}** songs' detections into `{store_file}`\n")
+
             after_store = offline.read_store(live_root)
-            still_edited = [u for u in edited
-                            if drop_training.has_his_edits(after_store.get(u))]
-            same_edits = all(
-                (after_store.get(u) or {}).get("overrides") == (store.get(u) or {}).get("overrides")
-                and (after_store.get(u) or {}).get("added") == (store.get(u) or {}).get("added")
-                for u in store)
-            print(f"- verification: his edits unchanged on every song: "
-                  f"**{same_edits}**; songs with his edits still "
-                  f"**{len(still_edited)}** of {len(edited)}")
-            if not same_edits or len(still_edited) != len(edited):
-                print("FAILED: an edit of his changed — restore the backup "
-                      f"at {backup_path}", file=sys.stderr)
+            verification = verify_run(store, after_store, results, edited)
+            print(f"- verification: songs with his edits still "
+                  f"**{verification.still_edited}** of {len(edited)}")
+            if verification.drifted:
+                print(f"- {len(verification.drifted)} song(s) outside this "
+                      f"run's own writes changed during the run — his own "
+                      f"legitimate edits, not a failure: "
+                      f"{', '.join(verification.drifted)}\n")
+            if verification.corrupted:
+                print("FAILED: a song this run wrote had its edits altered "
+                      f"across its own write — restore the backup at "
+                      f"{backup_path}: {', '.join(verification.corrupted)}",
+                      file=sys.stderr)
+                return 1
+            if conflicts:
+                print("INCOMPLETE: some song(s) were skipped by write "
+                      "contention with the live service — nothing was "
+                      "corrupted, the backup does not need restoring; "
+                      "re-run this script to pick them up", file=sys.stderr)
                 return 1
 
         out = {
@@ -320,6 +456,8 @@ def main() -> int:
             "changed_by_retune_uris": sorted(by_retune),
             "unavailable": [{"uri": u, "why": w} for u, w in unavailable],
             "wrote": wrote,
+            "refused_uris": sorted(refused),
+            "conflict_uris": sorted(conflicts),
             "thresholds": {"confident": confident, "suggested": suggested,
                            "floor": floor},
         }

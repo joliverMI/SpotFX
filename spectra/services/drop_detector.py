@@ -6,9 +6,11 @@ and keep the three as one sequence. Plan and evidence:
 /home/javi/fleet-spotfx/data/drop-detection-plan/report.md (sections 5-7)
 and its testbed/ (dd_feat.py, dd_methods.py, drop_testbed.py). This module
 is METHOD B of that testbed, ported line for line — the arithmetic is the
-measured thing, so it is reproduced exactly rather than re-derived, and
-scripts/check_drop_detector.py holds the port to the testbed's own output
-on the four test songs.
+measured thing, so it is reproduced exactly rather than re-derived. The
+port's fidelity to the testbed's own output on the four test songs used to
+be held by the now-retired scripts/check_drop_detector.py; a retune's
+fidelity to his own edits is now held by scripts/check_drop_training.py
+instead.
 
 WHAT IT READS. Only what every captured song already has: the stored audio
 shape (`<stem>.npz` — total/low/high energy every ~12 ms, ALREADY IN SONG
