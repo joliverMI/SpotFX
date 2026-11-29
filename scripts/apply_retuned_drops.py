@@ -75,7 +75,6 @@ Run from repo root:
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import os
 import shutil
@@ -266,24 +265,29 @@ def main() -> int:
             from spectra import config as scfg
             scfg.DROP_SEQUENCES_FILE = store_file
             drop_sequences.reset()
+            refused = []
             for uri, c in changed.items():
-                entry = copy.deepcopy(store.get(uri) or {})
-                if drop_training.has_his_edits(entry):
-                    # cannot happen (unedited by construction) — but this is
-                    # the one rule that must hold even if it could
-                    print(f"REFUSED to write {uri}: it carries his edits",
-                          file=sys.stderr)
-                    return 2
-
-                def write(e, _c=c):
+                def write(e, _c=c, _uri=uri):
+                    # THE ONE RULE, checked HERE and not against the scan's
+                    # snapshot: `e` is the entry the store's own lock just
+                    # read, so a song he edited WHILE this run was scanning
+                    # (the scan takes minutes) is still caught. Returning
+                    # False leaves the entry exactly as it was.
+                    if drop_training.has_his_edits(e):
+                        refused.append(_uri)
+                        return False
                     e["detected"] = dict(_c["detected"],
                                          stamp=_c["stamp"],
                                          detected_at=int(time.time() * 1000))
                     return True
                 # the store's own locked writer: its format (indent=1) and
                 # its atomic temp-file replace, never a hand-rolled dump
-                drop_sequences._mutate(uri, write)
-                wrote += 1
+                if drop_sequences._mutate(uri, write):
+                    wrote += 1
+            if refused:
+                print(f"- SKIPPED **{len(refused)}** song(s) that gained an edit "
+                      f"of his while this run was scanning: "
+                      f"{', '.join(sorted(refused))}\n")
             print(f"- WROTE **{wrote}** songs' detections into `{store_file}`\n")
             after_store = offline.read_store(live_root)
             still_edited = [u for u in edited
