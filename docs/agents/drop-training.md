@@ -32,10 +32,15 @@ own drops, a half-edit with no state) or any added sequence. A `mine:`
 override carries no label but is still a song he has touched.
 
 `scripts/apply_retuned_drops.py` counts the skipped songs, re-checks the
-predicate immediately before each write, and verifies afterwards that every
-song's `overrides` and `added` are byte-identical to what they were. It
-writes only the `detected` block, which the store's own contract calls a
-regenerable cache.
+predicate immediately before each write — aborting that one write,
+untouched, on a conflicting concurrent write or a newly-landed edit of
+his — and afterwards verifies two things, each a real failure: no song it
+wrote had its own `overrides`/`added` altered across that write, and no
+song that carried an edit of his at the start carries none at the end.
+Any other song changing during the run — his own edit landing elsewhere,
+or on a written song strictly after its own clean write — is not a
+failure. It writes only the `detected` block, which the store's own
+contract calls a regenerable cache.
 
 ## What the retune actually changed, and what it did not
 
