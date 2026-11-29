@@ -103,12 +103,13 @@ def test_his_edit_keeps_pairing_with_the_moved_drop_and_asks_nothing():
 
 
 def test_the_pairing_reads_where_the_drop_was_found_not_only_where_it_is():
-    # two beats at 300 ms is 600: the moved drop alone (766 ms off) would
-    # leave his edit an orphan — where it was found pairs it
-    _store([_moved()], HIS_EDIT, beat=300.0)
+    # at a 90 ms beat the moved drop alone (766 ms off) is past BOTH pairing
+    # reaches — two beats and MOVED_MATCH_BEATS' eight (720 ms) — so his edit
+    # would be an orphan; where it was found is what pairs it
+    _store([_moved()], HIS_EDIT, beat=90.0)
     s = _one(_view())
     assert s["detected_key"] == "drop:70350" and not s["detection_lost"]
-    _store([_moved(reanchored_from=None)], HIS_EDIT, beat=300.0)
+    _store([_moved(reanchored_from=None)], HIS_EDIT, beat=90.0)
     lost = [q for q in _view()["sequences"] if q["key"] == "drop:69584"]
     assert lost and lost[0]["detection_lost"]
 

@@ -382,3 +382,110 @@ def test_a_song_not_detected_yet_says_so_and_still_shows_his_added_ones():
     v = _view()
     assert v["status"] == "not_detected"
     assert [s["state"] for s in v["sequences"]] == ["added"]
+
+
+# ── ONE SEQUENCE PER DROP: a drop the re-detection MOVED is listed once ───
+# The Admiral, 2026-11-29: "For dj, song don't be shy and others are showing
+# overlapping drop sequences. I've seen others where it seemed like they were
+# all duplicated." A fresh capture starting at a different point in the track
+# shifts the whole song's timebase at once, so every drop was re-found more
+# than MATCH_BEATS away; each of his overrides orphaned as a `detection_lost`
+# row and the same drop, found again, was listed beside it. His live store had
+# 23 such pairs over four songs (FINA 16, Explícale 5, Don't Be Shy 1, one
+# more 1). MOVED_MATCH_BEATS + `_pair_overrides`' MOVED pass are the fix.
+
+def test_a_drop_the_redetection_moved_past_two_beats_is_still_listed_once():
+    from spectra.services import drop_sequences as ds
+    _set_detected([(44_000, 40_000, 35_000)])
+    ds.confirm(URI, "drop:44000")
+    _set_detected([(45_400, 41_400, 36_400)])          # 2.8 beats: Don't Be Shy
+    s = _only(_view())
+    assert s["key"] == "drop:44000" and s["detected_key"] == "drop:45400"
+    assert s["state"] == "confirmed" and not s["detection_lost"]
+    assert s["drop_ms"] == 45_400 and s["needs_review"]
+    assert any("keep yours" in n for n in s["notes"])
+    assert ds.set_handle(URI, "drop:45400", "lull", 41_000) == "drop:44000"
+    assert len(ds.stored(URI)["overrides"]) == 1        # never a second override
+
+
+def test_a_whole_song_shift_pairs_every_override_rather_than_doubling_them():
+    from spectra.services import drop_sequences as ds
+    drops = [(40_000, 36_000, 31_000), (70_000, 66_000, 61_000),
+             (100_000, 96_000, 91_000)]
+    _set_detected(drops)
+    for d, _, _ in drops:
+        ds.confirm(URI, f"drop:{d}")
+    shift = -1_730                                      # FINA's own shift
+    _set_detected([(d + shift, lu + shift, ch + shift) for d, lu, ch in drops])
+    seqs = _view()["sequences"]
+    assert len(seqs) == 3, seqs
+    assert not any(s["detection_lost"] for s in seqs)
+    assert [s["drop_ms"] for s in seqs] == [d + shift for d, _, _ in drops]
+    assert [s["key"] for s in seqs] == [f"drop:{d}" for d, _, _ in drops]
+
+
+def test_the_moved_pass_never_steals_a_neighbours_drop():
+    """The clear-span guard: another drop of this song's lies between his
+    orphaned override and the only candidate left, so no pair forms — his
+    stays his, and the far detection stays a new one."""
+    from spectra.services import drop_sequences as ds
+    _set_detected([(44_000, 40_000, 35_000), (45_200, 41_200, 36_200)])
+    ds.confirm(URI, "drop:44000")
+    ds.confirm(URI, "drop:45200")
+    _set_detected([(45_000, 41_000, 36_000), (46_500, 42_500, 37_500)])
+    seqs = _view()["sequences"]
+    # his 45200 keeps the near detection; 44000 has only 46500 left, and the
+    # pair his 45200/45000 sits between them
+    assert next(s for s in seqs if s["key"] == "drop:45200")["detected_key"] == "drop:45000"
+    lost = next(s for s in seqs if s["key"] == "drop:44000")
+    assert lost["detection_lost"] and lost["state"] == "confirmed"
+    assert next(s for s in seqs if s["key"] == "drop:46500")["state"] == "confident"
+
+
+def test_a_drop_moved_further_than_the_moved_reach_is_still_lost():
+    from spectra.services import drop_sequences as ds
+    _set_detected([(44_000, 40_000, 35_000)])
+    ds.confirm(URI, "drop:44000")
+    _set_detected([(49_000, 45_000, 40_000)])           # 10 beats: not the same drop
+    seqs = _view()["sequences"]
+    assert next(s for s in seqs if s["key"] == "drop:44000")["detection_lost"]
+    assert next(s for s in seqs if s["key"] == "drop:49000")["state"] == "confident"
+
+
+def test_a_dismissal_never_travels_with_a_moved_drop():
+    """"Not a drop" is about a place in the music: the two-beat rule stands,
+    and beyond it the detection is offered again (never paired, never
+    silently dismissed somewhere he did not say)."""
+    from spectra.services import drop_sequences as ds
+    _set_detected([(44_000, 40_000, 35_000)])
+    ds.dismiss(URI, "drop:44000")
+    _set_detected([(45_400, 41_400, 36_400)])           # 2.8 beats: offered again
+    seqs = _view()["sequences"]
+    assert next(s for s in seqs if s["key"] == "drop:44000")["state"] == "dismissed"
+    assert next(s for s in seqs if s["key"] == "drop:45400")["state"] == "confident"
+
+
+def test_the_guard_lists_one_drop_once_whatever_the_pairing_did():
+    """`_stand_down_duplicates`, the invariant behind the pairing, read on
+    its own: a bare detection is never listed beside one of HIS at the same
+    drop — the DETECTION goes, because the detection is a regenerable cache
+    and his edits are not. The pairing is what normally prevents this ever
+    arising; this is the backstop."""
+    from spectra.services import drop_sequences as ds
+    his = ds.SequenceView(key="drop:44000", origin="detected", state="confirmed",
+                          charge_ms=35_000, lull_ms=40_000, drop_ms=44_000,
+                          detection_lost=True)
+    bare = ds.SequenceView(key="drop:44200", origin="detected", state="confident",
+                           charge_ms=35_200, lull_ms=40_200, drop_ms=44_200)
+    far = ds.SequenceView(key="drop:60000", origin="detected", state="confident",
+                          charge_ms=51_000, lull_ms=56_000, drop_ms=60_000)
+    views = [his, bare, far]
+    ds._stand_down_duplicates(views, BEAT)
+    assert views == [his, far]                       # the bare duplicate stood down
+    assert his.needs_review and any("listed once, as yours" in n for n in his.notes)
+    # his own added sequence beside a detection is two things he can see
+    added = ds.SequenceView(key="add1", origin="added", state="added",
+                            charge_ms=35_000, lull_ms=40_000, drop_ms=44_000)
+    both = [added, bare]
+    ds._stand_down_duplicates(both, BEAT)
+    assert both == [added, bare]

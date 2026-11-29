@@ -2019,10 +2019,11 @@ export const HELP_SECTIONS: HelpSection[] = [
           {
             id: 'drop-sequence-review-moved',
             title: 'When the analysis moves a sequence you confirmed',
-            keywords: 'kept saved re-analysis redetect moved more than a beat keep mine take the new place lost no longer finds let it go dismissed never offered again within two beats added untouched how edits are kept',
+            keywords: 'kept saved re-analysis redetect moved more than a beat keep mine take the new place lost no longer finds let it go dismissed never offered again within two beats added untouched how edits are kept duplicated overlapping listed twice recapture whole song shifted',
             body: [
               'How your edits are kept: an untouched detection saves nothing and may move if the analysis improves. A confirm is saved against the drop it was found at and stays through re-analysis. A handle you dragged keeps YOUR time, always — the dotted line follows the analysis to its new place. A dismissal means that moment is never offered again (within two beats). A drop you added is never touched by the analysis.',
               'If the analysis later finds a sequence you confirmed or edited more than a beat away from where it was, the detail box asks: "Keep mine" pins the place you last saw, "Take the new place" moves it to where the analysis puts it now (your confirm and any lull/charge you switched off stay). If the analysis no longer finds it at all, it stays yours as you left it, and you can "Keep it" or "Let it go".',
+              'A drop is only ever listed ONCE. A re-capture of a song can start at a different point in the track and shift its whole timebase, so every drop is re-found a beat or two from where it was; your edit follows its drop up to about eight beats, as long as no other drop of the song lies between, and the detail box asks the question above. Beyond that reach it is a different drop: yours stays yours, and the new one is offered on its own. A dismissal is the exception — "not a drop" is about a place in the music, so it never travels, and past two beats a detection there is offered again.',
             ],
           },
         ],

@@ -51,9 +51,20 @@ another tab), so an undo can never silently overwrite a newer edit.
 place, or take the new one). A whole-sequence move is ONE edit
 (`set_handles`). Nothing here fires anything: drop_firing.py decides that.
 
-KEYS SURVIVE RE-DETECTION. A re-detected sequence keeps an override whose
-key's drop lies within MATCH_BEATS (two beats) of its new drop — nearest
-first, one override per detection. An override nothing matches any more
+KEYS SURVIVE RE-DETECTION, AND A DROP IS LISTED ONCE. A re-detected
+sequence keeps an override whose key's drop lies within MATCH_BEATS (two
+beats) of its new drop — nearest first, one override per detection. Past
+that, a confirmed or edited override still FOLLOWS its drop up to
+MOVED_MATCH_BEATS, where nothing else of the song's lies between the two
+(`_pair_overrides`); a dismissal never travels. That wider reach is not a
+nicety: the stamp carries the audio shape's own first and last timestamp,
+so a fresh capture starting at a different point in the track shifts the
+whole song's timebase and re-finds EVERY drop a beat or more away — and
+within two beats alone every override of that song orphaned while the same
+drops, found again, were listed beside them. His live store held 23 such
+doubled drops over four songs (2026-11-29). `_stand_down_duplicates` is
+the invariant behind the pairing, and `scripts/dedupe_overlapping_drops.py`
+audits a store for either shape. An override nothing matches any more
 is kept as a fact he stated: a dismissal stays a dismissal; a confirmed
 or edited sequence stays HIS, drawn from the snapshot taken when he first
 touched it plus his own handle times (`detection_lost`, `needs_review`).
@@ -233,6 +244,23 @@ MATCH_BEATS = 2.0
 """Two beats: how near a re-detected drop must sit to keep his override,
 how near a detection may come to a dismissal before it is blocked, and how
 near one of his own phase triggers must sit for a detection to stand down."""
+
+MOVED_MATCH_BEATS = 8.0
+"""ONE SEQUENCE PER DROP, even when a re-detection moved it further than
+MATCH_BEATS. A fresh capture that starts at a different point in the track
+shifts the whole song's timebase at once (`song_inputs` carries the audio
+shape's own first and last timestamp, so the stamp goes stale and every
+drop is re-found a beat or more away), and a single drop can be re-found a
+bar off on its own. Beyond MATCH_BEATS an override and a detection still
+pair when they are nearest-first partners within this reach and no other
+drop of the song lies between them (`_pair_overrides`' MOVED pass), so the
+moved drop asks for review — the designed "keep yours, or take the new
+place" — instead of being listed TWICE: his orphaned override as a
+`detection_lost` sequence beside the very same drop found again. That
+double listing is what the Admiral saw as overlapping and duplicated drop
+sequences (2026-11-29); `_stand_down_duplicates` is the guard behind this
+pairing, and `scripts/dedupe_overlapping_drops.py` cleaned the stores
+written before it."""
 
 REVIEW_BEATS = 1.0
 """A confirmed or edited sequence whose detection has since moved further
@@ -582,27 +610,134 @@ def _det_distance(seq: dict, ms: int) -> int:
     return d
 
 
+def _override_keys(overrides: dict) -> list[tuple[int, str]]:
+    """His detection-keyed overrides as (drop ms, key), nearest-first
+    ordering left to the caller. `mine:` keys (his own drops' pre-drops)
+    name no detection and are left out."""
+    out = []
+    for k in overrides:
+        k_ms = drop_detector.key_ms(k)
+        if k_ms is not None and isinstance(overrides.get(k), dict):
+            out.append((k_ms, k))
+    out.sort()
+    return out
+
+
+def _is_dismissal(ov: dict) -> bool:
+    """"Not a drop" — his own dismissal, or the one a row of his writes on
+    the detection standing in for his drop (`dismissed_for`)."""
+    return isinstance(ov, dict) and (ov.get("state") == STATE_DISMISSED
+                                     or bool(ov.get("dismissed_for")))
+
+
+def _pair_overrides(entry: dict, beat: Optional[float] = None, *,
+                    moved: bool = True) -> dict[int, str]:
+    """{detection index: his override key} — which of his overrides each
+    re-detected sequence carries. ONE override per detection and one
+    detection per override, in two passes:
+
+      MATCH_BEATS  every pair within two beats, nearest first (the module
+                   docstring's KEYS SURVIVE RE-DETECTION).
+      MOVED        then, for what is still unpaired, a pair within
+                   MOVED_MATCH_BEATS — nearest first again — but only when
+                   no OTHER drop of the song (another detection, or another
+                   of his override keys) lies between the two. That "clear
+                   span" test is what keeps the wider reach from stealing a
+                   neighbour's drop: a pair only forms where there is
+                   plainly nothing else it could be.
+
+    A DISMISSAL NEVER TRAVELS. "Not a drop" is a statement about a place in
+    the music, not about a drop that can move, and the docstring's own rule
+    is that a dismissal blocks a re-detection within two beats and no
+    further — beyond that the detection is deliberately offered again. So
+    the MOVED pass skips dismissals (`_is_dismissal`); only a confirmed or
+    edited override, which says "this drop is mine", follows its drop.
+
+    `view()` and `_resolve_detected_key` both read THIS, so a moved drop
+    lands on the override he already made rather than minting a second one
+    (the module docstring's own warning). `moved=False` leaves the MOVED
+    pass out — what paired within two beats alone, which is what
+    `scripts/dedupe_overlapping_drops.py` re-keys against."""
+    beat = float(beat) if beat else _beat_ms(entry)
+    overrides = entry.get("overrides") or {}
+    dets = _detected_list(entry)
+    keys = _override_keys(overrides)
+
+    by_seq: dict[int, str] = {}
+    used: set[str] = set()
+
+    def assign(reach: float, clear_span: bool) -> None:
+        cands = []
+        for k_ms, okey in keys:
+            if okey in used:
+                continue
+            if clear_span and _is_dismissal(overrides[okey]):
+                continue
+            for i, s in enumerate(dets):
+                if i in by_seq:
+                    continue
+                d = _det_distance(s, k_ms)
+                if d <= reach:
+                    cands.append((d, k_ms, okey, i))
+        cands.sort()
+        for _, k_ms, okey, i in cands:
+            if okey in used or i in by_seq:
+                continue
+            if clear_span and not _clear_span(dets, keys, i, okey, k_ms):
+                continue
+            used.add(okey)
+            by_seq[i] = okey
+
+    assign(MATCH_BEATS * beat, clear_span=False)
+    if moved and MOVED_MATCH_BEATS > MATCH_BEATS:
+        assign(MOVED_MATCH_BEATS * beat, clear_span=True)
+    return by_seq
+
+
+def _clear_span(dets: list[dict], keys: list[tuple[int, str]],
+                i: int, okey: str, k_ms: int) -> bool:
+    """Nothing else of this song's lies between detection `i` and override
+    `okey` — no other detected drop and no other override key of his. The
+    MOVED pass' own guard; see `_pair_overrides`."""
+    lo, hi = sorted((int(dets[i]["drop_ms"]), int(k_ms)))
+    for j, s in enumerate(dets):
+        if j == i:
+            continue
+        if lo < int(s["drop_ms"]) < hi:
+            return False
+    for o_ms, other in keys:
+        if other == okey:
+            continue
+        if lo < o_ms < hi:
+            return False
+    return True
+
+
 def _resolve_detected_key(entry: dict, key: str) -> tuple[str, Optional[dict]]:
     """The override key an edit to `key` belongs to, and the detection it
-    is made against (None when only an override answers). An existing
-    override within MATCH_BEATS wins, so one detection never carries two."""
+    is made against (None when only an override answers). The pairing is
+    `_pair_overrides`, so one detection never carries two overrides and a
+    moved drop keeps the override he already made."""
     k_ms = drop_detector.key_ms(key)
     if k_ms is None:
         raise SequenceNotFound(f"not a detection key: {key!r}")
-    reach = MATCH_BEATS * _beat_ms(entry)
     overrides = entry.get("overrides") or {}
     dets = _detected_list(entry)
-    okey = key if key in overrides else None
-    if okey is None:
-        # a key naming a detection measures from that detection (its first
-        # place too, when the re-anchor moved it)
-        anchor = next((d for d in dets if d.get("key") == key), None) or {"drop_ms": k_ms}
-        near = sorted((_det_distance(anchor, drop_detector.key_ms(k)), k) for k in overrides
-                      if drop_detector.key_ms(k) is not None
-                      and _det_distance(anchor, drop_detector.key_ms(k)) <= reach)
-        okey = near[0][1] if near else None
+    by_seq = _pair_overrides(entry)
+    if key in overrides:
+        i = next((j for j, o in by_seq.items() if o == key), None)
+        return key, (dets[i] if i is not None else None)
+    i = next((j for j, d in enumerate(dets) if d.get("key") == key), None)
+    if i is not None:
+        return (by_seq.get(i) or dets[i]["key"]), dets[i]
+    # a key naming neither: the nearest of each within two beats, as before
+    reach = MATCH_BEATS * _beat_ms(entry)
+    anchor = {"drop_ms": k_ms}
+    near = sorted((_det_distance(anchor, k_i), k) for k_i, k in _override_keys(overrides)
+                  if _det_distance(anchor, k_i) <= reach)
+    okey = near[0][1] if near else None
     target_ms = drop_detector.key_ms(okey) if okey else k_ms
-    near_det = sorted((_det_distance(d, target_ms), i) for i, d in enumerate(dets)
+    near_det = sorted((_det_distance(d, target_ms), j) for j, d in enumerate(dets)
                       if _det_distance(d, target_ms) <= reach)
     det = dets[near_det[0][1]] if near_det else None
     if okey is None and det is None:
@@ -1901,6 +2036,52 @@ def _orphan_view(okey: str, ov: dict) -> Optional[SequenceView]:
     return v
 
 
+def _stand_down_duplicates(views: list[SequenceView], beat: float) -> None:
+    """THE GUARD BEHIND THE PAIRING: one sequence per drop. A bare
+    re-detection is never listed beside one of HIS at the same drop — if
+    one ever is, the DETECTION goes, because the detection is a
+    regenerable cache and his edits are not (the module docstring's
+    opening). Mutates `views` in place.
+
+    WITH THE PAIRING AS IT STANDS THIS CANNOT FIRE, and that is the point
+    of it: a bare detection within MATCH_BEATS of an orphaned override was
+    a pass-1 candidate, so the only way neither took it is that one of the
+    two is already paired — and then it is not bare, or not an orphan. The
+    guard is the invariant made executable rather than left a comment, for
+    whoever next narrows a reach, loosens `_clear_span`, or adds a third
+    source of rows: it fails loud as a removed row instead of quietly
+    showing the Admiral a drop twice (MOVED_MATCH_BEATS).
+    `tests/test_drop_sequences.py` reads it directly for that reason.
+
+    "His" is an override he made that no longer has its detection
+    (`detection_lost`) — the only way a second listing of one drop can
+    arise. A paired sequence already carries its detection, and an added
+    one he placed himself near a detection is two things he can see and
+    separate; neither is touched here."""
+    reach = MATCH_BEATS * beat
+    his = [v for v in views if v.detection_lost]
+    if not his:
+        return
+    drop = []
+    for v in views:
+        if v.detection_lost or v.origin != "detected":
+            continue
+        if v.state not in (STATE_CONFIDENT, STATE_SUGGESTED):
+            continue                                  # paired: already his
+        near = sorted((abs(v.drop_ms - h.drop_ms), h.drop_ms) for h in his
+                      if abs(v.drop_ms - h.drop_ms) <= reach)
+        if not near:
+            continue
+        drop.append(v)
+        kept = next(h for h in his if h.drop_ms == near[0][1])
+        kept.notes.append(
+            f"the analysis now finds this drop at {v.drop_ms} ms: it is listed once, "
+            "as yours")
+        kept.needs_review = kept.state != STATE_DISMISSED
+    for v in drop:
+        views.remove(v)
+
+
 def _drop_automatic_out_of_order(v: SequenceView) -> None:
     """His times always win: an AUTOMATIC lull or charge that no longer
     sits before his own handle (RAMP_FLOOR_MS apart) is left out, and
@@ -2071,23 +2252,8 @@ def view(uri: str, *, triggers: Optional[list] = None,
     seqs = _detected_list(entry)
     overrides = entry.get("overrides") or {}
 
-    pairs = []
-    for okey in overrides:
-        k = drop_detector.key_ms(okey)
-        if k is None:
-            continue
-        for i, s in enumerate(seqs):
-            d = _det_distance(s, k)
-            if d <= reach:
-                pairs.append((d, okey, i))
-    pairs.sort()
-    by_seq: dict[int, str] = {}
-    used: set[str] = set()
-    for _, okey, i in pairs:
-        if okey in used or i in by_seq:
-            continue
-        used.add(okey)
-        by_seq[i] = okey
+    by_seq = _pair_overrides(entry, beat)
+    used = set(by_seq.values())
 
     views: list[SequenceView] = []
     for i, s in enumerate(seqs):
@@ -2099,6 +2265,8 @@ def view(uri: str, *, triggers: Optional[list] = None,
         v = _orphan_view(okey, ov)
         if v is not None:
             views.append(v)
+
+    _stand_down_duplicates(views, beat)
 
     phase_marks = [m for m in marks if m.kind in PHASE_CLASSES]
     for v in views:
