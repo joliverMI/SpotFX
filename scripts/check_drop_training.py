@@ -224,7 +224,7 @@ def refit_kfold(folds, songs: dict, base, thresholds, grid: list, lever: str):
     49 songs in sample. Here the choice is remade inside each fold and
     never sees the songs it is scored on, so the summed held-out score is
     out of sample with respect to the tuning itself."""
-    from spectra.services import drop_training, drop_tuning
+    from spectra.services import drop_tuning
     rows, base_scores, pick_scores = [], {}, {}
     for k, (train, held) in enumerate(folds):
         best, best_h = None, None
@@ -245,7 +245,6 @@ def refit_kfold(folds, songs: dict, base, thresholds, grid: list, lever: str):
                      "train_headline": best_h,
                      "baseline": bt, "chosen": ct})
     all_held = [u for _tr, h in folds for u in h]
-    _ = drop_training
     return rows, summed(base_scores, all_held), summed(pick_scores, all_held)
 
 
