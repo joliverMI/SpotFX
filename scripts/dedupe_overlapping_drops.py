@@ -61,8 +61,10 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -138,6 +140,25 @@ def _song_report(uri: str, entry: dict) -> dict | None:
             "orphans": orphans, "doubled": doubled}
 
 
+def _atomic_write(path: Path, data: dict) -> None:
+    """Write `data` as JSON to `path` the same way drop_sequences._write()
+    does: a tempfile beside it, then `os.replace()` — so a concurrent reader
+    (the live `spectra.service`, which reads this exact file on every
+    `view()`/`stored()` call) never sees a partial file."""
+    directory = str(path.parent) or "."
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".drop_sequences", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def _rekey(entry: dict, rekey: list[dict]) -> int:
     """Move each override onto the key the detector now finds. His edit
     travels byte for byte; only the key moves. Returns how many moved."""
@@ -196,7 +217,7 @@ def main() -> int:
         moved = 0
         for r in reports:
             moved += _rekey(store[r["uri"]], r["rekey"])
-        Path(path).write_text(json.dumps(store, ensure_ascii=False), encoding="utf-8")
+        _atomic_write(Path(path), store)
         applied = {"backup": str(backup), "rekeyed": moved,
                    "songs": len([r for r in reports if r["rekey"]])}
 
