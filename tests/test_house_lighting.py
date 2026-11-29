@@ -174,6 +174,16 @@ def _mode(world, name="Standard", **kw) -> HouseMode:
     return house_store.put_mode(HouseMode(**base))
 
 
+def _settle(world, glide_s: float = 30.0):
+    """Let the entry's glide finish and tick once more. The RESTING CAPS
+    LAND AFTER THE GLIDE (house.py's `_enter`, 2026-11-29): the hand-over
+    into a mode is rendered at the room's full rate and the mode's energy
+    ceiling is pushed only once the glide is over, so every caps assertion
+    below is a post-glide one."""
+    world.clock.now += glide_s
+    _run(world.house.tick())
+
+
 # ═══ 1. model and store ═════════════════════════════════════════════════════
 
 def test_a_held_hue_look_needs_a_colour_temperature_or_a_colour():
@@ -368,6 +378,8 @@ def test_fixture_hooks_push_levels_off_and_caps_later_wins(world):
                               "dev-tv": pytest.approx(0.4),
                               "dev-porch": pytest.approx(0.4)}
     assert base["states"] == {"dev-tv": "dark"}
+    assert device_rate.caps() == {}, "the glide is rendered at the room's full rate"
+    _settle(world)
     assert device_rate.caps() == {"dev-crystal": 20.0, "dev-tv": 20.0, "dev-porch": 10.0}
 
 
@@ -624,6 +636,7 @@ def test_standby_writes_nothing_and_resumes_afterwards(world, monkeypatch):
     _mode(world, "Standard", fixtures=[FixtureHook(fps=10, motion=0.2)])
     _run(world.house.set_mode(mode="Standard", source="spectra"))
     glides = len(world.cond.executor.glides)
+    _settle(world)
     assert device_rate.caps()
     monkeypatch.setattr(world.house, "gate", lambda: ("standby", "a preview is holding the room"))
     _run(world.house.tick())
@@ -634,6 +647,7 @@ def test_standby_writes_nothing_and_resumes_afterwards(world, monkeypatch):
     _run(world.house.tick())
     assert world.house.status_dict()["phase"] == "resting"
     assert len(world.fires) == 1, "the scene is still the mode's — kept"
+    _settle(world)
     assert device_rate.caps() == {"dev-crystal": 10.0, "dev-tv": 10.0, "dev-porch": 10.0}
 
 
@@ -858,6 +872,7 @@ def test_a_calm_mode_gets_the_librarys_resting_caps_without_asking(world):
     from fx import device_rate
     _mode(world, "Standard")
     _run(world.house.set_mode(mode="Standard", source="spectra"))
+    _settle(world)
     assert device_rate.caps() == {"dev-crystal": 20.0, "dev-porch": 10.0}
 
 
@@ -866,6 +881,7 @@ def test_a_modes_own_fps_wins_over_the_resting_default(world):
     _mode(world, "Night light", fixtures=[
         FixtureHook(target=HouseTarget(kind="category", id="Matrix"), fps=15)])
     _run(world.house.set_mode(mode="Night light", source="spectra"))
+    _settle(world)
     assert device_rate.caps() == {"dev-crystal": 15.0, "dev-porch": 10.0}
 
 
@@ -873,6 +889,7 @@ def test_resting_caps_are_lifted_when_the_music_show_takes_the_room(world):
     from fx import device_rate
     _mode(world, "Standard")
     _run(world.house.set_mode(mode="Standard", source="spectra"))
+    _settle(world)
     assert device_rate.caps()
     world.state["playing"] = True
     _run(world.house.tick())
@@ -885,6 +902,8 @@ def test_an_emptied_resting_table_lands_at_once(world):
     from spectra.services import house_store
     _mode(world, "Standard")
     _run(world.house.set_mode(mode="Standard", source="spectra"))
+    _settle(world)
+    assert device_rate.caps(), "the resting caps are in force before the edit"
     house_store.put_settings(HouseSettings(energy=HouseEnergy(resting_fps={})))
     _run(world.house.reapply())
     assert device_rate.caps() == {}

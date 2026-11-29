@@ -16,7 +16,7 @@ description: >
 # House lighting engine
 
 `spectra/services/house.py`'s module docstring (and docs/agents/house-lighting.md's "HOUSE
-LIGHTING" sections, phases 1-4) are the binding statements. Eight things
+LIGHTING" sections, phases 1-4) are the binding statements. Nine things
 worth knowing cold:
 
 1. **INERT UNLESS THREE THINGS ARE ALL TRUE**: a mode is set, SPECTRA
@@ -58,13 +58,27 @@ worth knowing cold:
    changes, not until the next tick. `house_console.set_house_mode`
    already resolves a mode by name (exact, then close match) — reuse that
    pattern, don't add id-based lookup.
-5. **THE ENERGY BLOCK ACTS ONLY WHILE THE LAYER IS ACTIVE** (same gate as
+5. **A RESTING CAP WAITS FOR THE GLIDE** (2026-11-29, his report: "when I
+   change from house mode on to off and vice versa, the 1d strips like TV
+   Backlight get really flashy and stroby"). `house._enter` pushes NO caps
+   and records what the mode wants (`_rt.caps_pending`/`caps_due_at`);
+   `_settle_caps` (from `_maintain`) pushes them once the glide is over,
+   and `_forget_pending_caps` drops them unpushed when the layer steps
+   down, hands in to the music or goes on standby inside the glide. Don't
+   "fix" a cap that isn't in force yet by pushing it in `_enter` again:
+   the hand-over into and out of a mode is owed the room's FULL rate, and
+   a 1D strip whose cap is below its configured rate (his 10 fps singles,
+   20 fps TV-backlight virtual against 62/30) shows a capped transition as
+   a flicker. The second half of that fix is in `fx/devices/__init__.py`
+   (`_release_due`: a frame-rate change may not burst the per-device
+   timing buffer) — see `docs/agents/devices-and-ownership.md`.
+6. **THE ENERGY BLOCK ACTS ONLY WHILE THE LAYER IS ACTIVE** (same gate as
    #1) — `resting_fps`/`park_idle`/`send_on_change`/`keepalive_s`/
    `audio_pause_after_s` are real-time knobs over `fx/device_rate.py` and
    `fx/device_output.py`; an energy edit re-enters the current mode
    (`house.reapply()`) so a changed default lands now, not at the next
    mode switch.
-6. **"PLAYING" MEANS PLAYING ON AN ALLOWED DEVICE (the Admiral,
+7. **"PLAYING" MEANS PLAYING ON AN ALLOWED DEVICE (the Admiral,
    2026-10-09)** — `house.deps.playing`/`_default_playing` (NOT
    `bridge.is_playing()` directly) is the choke point `mode.music ==
    "show"`'s hand-in/hand-out, `scene_deferral()` and
@@ -95,7 +109,7 @@ worth knowing cold:
    hands in to them; the rest of the stand-down is
    `spectra/services/absorb_hold.py`.
 
-7. **A WLED'S BRIGHTNESS IS HOME ASSISTANT'S (the Admiral, 2026-10-12,
+8. **A WLED'S BRIGHTNESS IS HOME ASSISTANT'S (the Admiral, 2026-10-12,
    `data/wled-bri-audit/report.md`)** — `house_fixtures.py`'s "BRIGHTNESS
    IS HOME ASSISTANT'S" / "POWER FOLLOWS THE MODE" docstring sections are
    the binding statement. No payload anywhere carries `bri` (or `maxbri`):
@@ -110,7 +124,7 @@ worth knowing cold:
    `house.RETIRED_SETTINGS`). Mode `level`/`music_level` are pixel
    brightness and MULTIPLY with HA's brightness. Don't add a brightness
    write back to "fix" a dim fixture — ask HA (River) instead.
-8. **A TV STRIP'S POWER IS HOME ASSISTANT'S TOO (2026-11-12,
+9. **A TV STRIP'S POWER IS HOME ASSISTANT'S TOO (2026-11-12,
    fm/tv-handback-no-off)** — the one exception to "power follows the
    mode": a TV strip (`HouseSettings.tv_strips`,
    `house_fixtures.is_tv_strip`) is never sent `{"on": ...}` by any path
