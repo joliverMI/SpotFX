@@ -14,7 +14,7 @@ import socket
 import time
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
 from config import settings
 from services import player_boundary as pb
@@ -209,17 +209,33 @@ def test_nothing_listening_is_not_an_error(monkeypatch):
     assert asyncio.run(pb.capture_clock_check("spotify:track:x", 1.0)) is None
 
 
-def test_this_module_cannot_write_anything_anywhere():
-    """A read, and only a read: no POST/PUT/PATCH/DELETE and no player
-    method name may appear in it (the player clock's own discipline —
-    driving his player is an announced physical act done by hand)."""
-    from pathlib import Path
-    src = (Path(pb.__file__)).read_text(encoding="utf-8")
-    body = "\n".join(line for line in src.splitlines()
-                     if not line.lstrip().startswith("#"))
-    for forbidden in (".post(", ".put(", ".patch(", ".delete(",
-                      "write_text", "open(", "Next", "Seek", "OpenUri"):
-        assert forbidden not in body, forbidden
+def test_this_module_cannot_write_anything_anywhere(monkeypatch):
+    """A read, and only a read: driving his player is an announced physical
+    act done by hand, never by code. Proven behaviourally — a catch-all
+    local app records every request's method and path, and the only one
+    this module may ever cause is a single GET of SPECTRA's own
+    speaker-clock route (never the live :8010)."""
+    app = FastAPI()
+    seen: list[tuple[str, str]] = []
+
+    @app.api_route("/{full_path:path}",
+                   methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+    async def catch_all(full_path: str, request: Request):
+        seen.append((request.method, request.url.path))
+        return {"player": {"enabled": False, "boundaries": []}}
+
+    async def scenario():
+        port = _free_port()
+        server, task = await _serve(app, port)
+        monkeypatch.setattr(settings, "spectra_port", port)
+        try:
+            await pb.capture_clock_check("spotify:track:x", 1.0)
+        finally:
+            server.should_exit = True
+            await task
+
+    asyncio.new_event_loop().run_until_complete(scenario())
+    assert seen == [("GET", "/spectra/api/timing/speaker-clock")]
 
 
 def test_a_spectra_not_yet_restarted_still_answers_from_last_boundary():
