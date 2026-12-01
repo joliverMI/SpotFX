@@ -1292,6 +1292,41 @@ def test_an_interval_of_zero_never_rerolls(world):
     assert world.house.status_dict()["colour"]["next_reroll_in_s"] is None
 
 
+def test_a_flow_clock_that_fires_nothing_does_not_starve_the_reroll(world):
+    """His Standard, exactly: one scene in the pool (so the flow clock comes
+    due every minute and fires nothing, _flow_scene declining because the
+    only candidate is the scene already showing), re-roll every 3 min.
+    _maintain used to reset the RE-ROLL clock whenever the FLOW clock came
+    due, fire or no fire, so a 3-minute re-roll under a 1-minute scene clock
+    could never arrive (0 colour changes in 20 minutes)."""
+    _mode(world, "Standard", flow={**REROLL, "scene_every_min": 1.0},
+          scenes=[ScenePick(scene_id=world.scenes["Star"].id)])
+    _run(world.house.set_mode(mode="Standard", source="spectra"))
+    _settle(world)
+    at_rest = len(world.applies)
+    for _ in range(20 * 60):          # twenty quiet minutes, ticked each second
+        world.clock.now += 1.0
+        _run(world.house.tick())
+    assert len(world.applies) - at_rest >= 5, (
+        "the re-roll clock was reset by the flow clock every 60 s and never "
+        "reached its 180 s interval")
+
+
+def test_the_same_mode_rerolls_when_the_flow_clock_is_off(world):
+    """Control: scene_every_min 0 and nothing else changed. Isolates the
+    cause above to _maintain's re-roll stamp rather than the mode, the
+    pool or the clock."""
+    _mode(world, "Standard", flow={**REROLL, "scene_every_min": 0.0},
+          scenes=[ScenePick(scene_id=world.scenes["Star"].id)])
+    _run(world.house.set_mode(mode="Standard", source="spectra"))
+    _settle(world)
+    at_rest = len(world.applies)
+    for _ in range(20 * 60):
+        world.clock.now += 1.0
+        _run(world.house.tick())
+    assert len(world.applies) - at_rest >= 5
+
+
 def test_music_pauses_the_reroll_and_the_clock_slides_rather_than_banking(world):
     """`music: "ignore"` keeps the mode RESTING while music plays, which is
     exactly the case the pause has to cover — and the end of the music owes

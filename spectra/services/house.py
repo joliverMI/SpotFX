@@ -1795,10 +1795,15 @@ async def _maintain(mode: HouseMode, now: float) -> None:
             and now - _rt.last_scene_at >= every * 60.0):
         look = await _flow_scene(mode)
         _rt.last_scene_at = now
-        # A scene fire lands its own colours: the re-roll interval restarts
-        # from it rather than adding a second colour change seconds later.
-        _rt.last_reroll_at = now
         if look.get("scene_fired"):
+            # A scene fire lands its own colours: the re-roll interval
+            # restarts from it rather than adding a second colour change
+            # seconds later. ONLY on an actual fire - resetting it when
+            # _flow_scene DECLINED (a pool holding nothing but the scene
+            # already showing, a pinned Force Scene, a skipped fire)
+            # starves every re-roll interval longer than the flow clock's
+            # own, and his Standard is 1 min against 3.
+            _rt.last_reroll_at = now
             _record("flow", {"mode": mode.name, **{k: v for k, v in look.items()
                                                   if k != "problems"}})
             await _apply_motion(mode, mode.transitions.clock_glide_s)

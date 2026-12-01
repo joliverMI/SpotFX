@@ -117,6 +117,12 @@ def validate_mode(mode: HouseMode) -> tuple[list[str], list[str]]:
         if mode.flow.reroll_every_min <= 0:
             warnings.append("colour re-roll is on with an interval of 0 "
                             "minutes, so the colours never re-roll")
+        if 0 < mode.flow.scene_every_min < mode.flow.reroll_every_min:
+            warnings.append(
+                f"colour re-roll every {mode.flow.reroll_every_min:g} min "
+                f"sits under a scene clock of {mode.flow.scene_every_min:g} "
+                "min, and a scene fire lands its own colours, so the re-roll "
+                "rarely gets the last word")
     areas = [lk.area for lk in mode.hue]
     if len(areas) != len(set(areas)):
         problems.append("a Hue area appears twice")
