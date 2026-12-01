@@ -308,5 +308,6 @@ walking the real model.
 `tests/test_enable_house_colour_reroll.py`,
 `tests/test_seasons_window.py`, `tests/test_seasons_overlay.py`,
 `tests/test_seasons_api.py`, `tests/test_season_console.py`,
-`tests/test_seed_seasons.py`,
-`scripts/check_house_summary.mjs`, `scripts/check_mode_chip_hold.mjs`.
+`tests/test_seed_seasons.py`, `tests/test_season_types_contract.py`,
+`scripts/check_house_summary.mjs`, `scripts/check_mode_chip_hold.mjs`,
+`scripts/check_season_types_contract.mjs`.
