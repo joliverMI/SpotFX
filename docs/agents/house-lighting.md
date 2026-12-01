@@ -368,6 +368,47 @@ bulbs outside the room) and the seam-wiring fields (`tv_strips`,
 no Spectra setting at all (Home Assistant's, 2026-10-12). See the
 `house-lighting` skill.
 
+**THE MEDIA LIGHTING FLAG (the Admiral, 2026-11-30, routed through River):
+"i want a button on my media dashboard that toggles 'media lighting'. When
+it's on, the automatic lighting changes with media, including when music
+plays on serenity, run as they do now ... When it's toggled off, none of
+these change automatically."** Home Assistant's
+`input_boolean.media_lighting`, POSTed to `/house/media-lighting` on every
+change and at HA's own start, kept in `HouseState.media_lighting`
+(None = never reported, which reads as ON, so shipping it changed nothing).
+`house.media_lighting()` is the one predicate, and it arms exactly two
+things:
+
+- **the TV modes** — `media_mode()` answers None while the flag is down, so
+  a playing or paused source never overlays "TV" / "TV paused": the clock's
+  mode stays and every fixture keeps its clock look. **The TV strip is NOT
+  part of this**: `house_fixtures.lend_reasons` reads `media_active()` and
+  `tv_music` for itself, so Hyperion still gets the strip exactly as before.
+- **every mode's music policy** — `effective_music()` / `effective_music_hue()`
+  answer `"ignore"` / `"hold"` for EVERY mode while the flag is down,
+  whatever the mode authored, so music on Serenity reads like silence to the
+  house. They are the ONE pair of readers for these two fields: a new site
+  reading `mode.music`/`mode.music_hue` directly would silently ignore the
+  flag. No stored mode is ever written by any of this.
+
+A flip applies on the spot (`set_media_lighting`): OFF falls straight
+through `_tick_locked`'s show branch into the re-enter branch and glides
+back to the clock mode over `MEDIA_LIGHTING_OFF_GLIDE_S` (5 s, his own
+number); ON enters the TV mode or hands in to the show on the next tick.
+Surfaced in `/house/media-lighting`, `status_dict()`'s `media_lighting` and
+`music.policy`/`music.hue` (with the authored `mode_policy`/`mode_hue`
+beside them), the heartbeat's `media_lighting` boolean, and the House page's
+Home Assistant card (`houseSummary.seamLines`). Party's precedence is
+untouched — HA stops sending media reports while Party is on. The ONE data
+change it needed, Evening's `music_hue` `hold` -> `room` so music takes the
+room in Standard, Evening and Dim, is a deploy-time script rather than a
+live edit: `scripts/migrate_media_lighting_modes.py` (dry run by default,
+backs the file up, raw-dict edit of two keys, leaves `updated_ms` alone,
+idempotent). Spec: `tests/test_house_media_lighting.py`; wire shapes in
+`docs/HOUSE_HA_SEAM.md`'s R18; help topic `house-ha-seam` (folded in rather
+than given its own topic, since that one is already linked from the House
+page's Home Assistant card — the exact place the flag's own status renders).
+
 **THE MUSIC-DEVICE GATE (the Admiral, 2026-10-09): "When I'm playing
 music on devices that aren't Serenity or Serenity guest the system
 should not change from the standard house lighting to the music reactive

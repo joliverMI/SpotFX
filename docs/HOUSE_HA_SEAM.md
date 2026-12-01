@@ -52,10 +52,11 @@ Standard in the middle of the night.
 
 | Call | Body | Answer | Replaces (R#) |
 |---|---|---|---|
-| `GET /house/heartbeat` | — | `{"state", "lighting_ok", "house_enabled", "mode", "clock_mode", "ha_value", "phase", "media", "tv_music", "tv_strip", "tv_strip_borrowed_by_voice", "voice", "voice_borrow", "withheld", "owner", "uptime_s", "at_ms"}` | R17's fallback read |
+| `GET /house/heartbeat` | — | `{"state", "lighting_ok", "house_enabled", "mode", "clock_mode", "ha_value", "phase", "media", "tv_music", "media_lighting", "tv_strip", "tv_strip_borrowed_by_voice", "voice", "voice_borrow", "withheld", "owner", "uptime_s", "at_ms"}` | R17's fallback read |
 | `PUT /house/mode` *(phase 1)* | `{"ha_mode": "<lighting_mode>", "source": "ha"}` | `status`: applied / unchanged / held_manual / unmapped | R1 |
 | `PUT /house/tv-music` | `{"on": true \| false}` | `status`: recorded / unchanged; `tv_strip` | R6 |
 | `PUT /house/media` | `{"source": "roku" \| "switch" \| "bluray" \| …, "state": "playing" \| "paused" \| "idle" \| "stopped"}` | `status`: applied / recorded / unchanged; `note` when no mode answers | R7 |
+| `GET` / `POST /house/media-lighting` *(2026-11-30)* | `{"on": true \| false, "source": "ha"}` | `status`: applied / recorded / unchanged; `media_lighting`: `{"on", "reported", "since_ms", "source"}` | R18 |
 | `PUT /house/fixture/{id}` | `{"state": "on" \| "off"}` and/or `{"lent_to": "hyperion" \| null}` | `status`: recorded / unchanged; `override`, `applied`, `acting` | R6, R9 |
 | `GET /house/fixtures` | — | every override, what was applied, rechecks | — |
 | `POST /house/voice` | `{"state": "listening" \| "processing" \| "responding" \| "idle"}` | `status`: painted / cleared / skipped / unchanged | R8 |
@@ -132,6 +133,45 @@ the WLEDs report `live: false`. Re-assert the mode (R1) when it comes back.
   is still lent). With no clock mode set, media never switches the house on.
 - Switch and Blu-ray need new HA triggers (River's media-lights list); the
   call shape is the same for every source.
+
+### Media lighting — the arming flag (R18, 2026-11-30)
+
+His ask, routed through River: one button on his media dashboard
+(`input_boolean.media_lighting`) that arms every automatic lighting change
+media and music make. HA POSTs it on every change and at its own start,
+with a 5 s timeout, and carries on if the call fails.
+
+- **Never reported reads as ON**, so shipping the endpoint changed nothing.
+  The flag is kept in `house_state.json` and survives a restart.
+- **ON is exactly the behaviour that predates the flag**: the TV / TV paused
+  modes overlay, and each mode's own `music` / `music_hue` policy applies.
+- **OFF disarms two things.** `media_mode()` answers None, so a playing or
+  paused source never overlays a TV mode — the clock's mode stays and every
+  fixture keeps its clock look; and `effective_music()` / `effective_music_hue()`
+  answer `"ignore"` / `"hold"` for EVERY mode, so music on Serenity reads
+  like silence to the house (no hand-in, no scene changes, no flares, Hue
+  held at the mode's look). No mode's stored data is ever written.
+- **THE TV STRIP IS NOT ARMED BY IT.** `house_fixtures.lend_reasons` reads
+  `media_active()` and `tv_music` directly, so Hyperion still gets the strip
+  for the Roku, the Switch or the Blu-ray whenever `tv_music` is false or a
+  source is on, flag or no flag.
+- **A flip lands at once.** OFF leaves the TV mode or the music takeover and
+  glides back to the clock mode over `house.MEDIA_LIGHTING_OFF_GLIDE_S` (5 s,
+  his own number). ON enters the TV mode, or hands the room to the show, on
+  the very next tick if media or music is live then.
+- The flag appears in `GET /house/media-lighting`, in `/house/mode` (and the
+  `lighting` key of `/api/engine/status`) as
+  `media_lighting: {"on", "reported", "since_ms", "source"}`, and in
+  `/house/heartbeat` as a plain `media_lighting` boolean. `status.music`
+  reports the EFFECTIVE `policy`/`hue` plus the mode's authored
+  `mode_policy`/`mode_hue`.
+- Party mode's precedence is untouched: HA stops sending media reports while
+  Party is on, so the flag never meets it.
+- The one DATA change it needed — Evening's `music_hue` `hold` -> `room`, so
+  music takes the room in Standard, Evening and Dim — is
+  `scripts/migrate_media_lighting_modes.py`, run once at deploy (dry run by
+  default, backs the file up, idempotent). The code half ships without
+  touching his modes.
 
 ### Buttons (R9)
 

@@ -102,6 +102,18 @@ console.log('§5 the Home Assistant card says what the seam is doing, and only t
   const idle = hs.seamLines({ ...base, clock_mode: { id: 'c', name: 'Evening' },
     media: { source: 'roku', state: 'idle', since_ms: 1, active: false, mode: null, words: [] } });
   ok(idle[0] === 'Media: roku idle (no TV mode).', `idle is reported but never overlays a mode: ${idle[0]}`);
+  const playing = { source: 'roku', state: 'playing', since_ms: 1, active: true, mode: null, words: ['TV (roku)', 'TV'] };
+  const disarmed = hs.seamLines({ ...base, clock_mode: { id: 'c', name: 'Evening' },
+    media: playing, media_lighting: { on: false, reported: true, since_ms: 1, source: 'ha' } });
+  ok(disarmed[0].startsWith('Media lighting is off'), `the flag is named first: ${disarmed[0]}`);
+  ok(disarmed[0].includes('Evening keeps the room') && disarmed[0].includes('TV strip still goes to Hyperion'),
+    `and says what still happens: ${disarmed[0]}`);
+  ok(disarmed[1] === 'Media: roku is playing — no TV mode while media lighting is off.',
+    `media lighting off is never blamed on "no mode answers to": ${disarmed[1]}`);
+  const armed = hs.seamLines({ ...base, clock_mode: { id: 'c', name: 'Evening' },
+    media: playing, media_lighting: { on: true, reported: true, since_ms: 1, source: 'ha' } });
+  ok(armed.length === 1 && armed[0].includes('no mode answers to'),
+    `armed, the flag says nothing at all: ${JSON.stringify(armed)}`);
   const fx = (o) => ({ device: 'crystal', name: 'Crystal', target: null, why: null, in_flight: false,
     override: null, applied: null, ...o });
   ok(hs.fixtureLine(fx({ target: 'on', applied: { target: 'on', outcome: 'landed', detail: '', at_ms: 1 } })) === null,

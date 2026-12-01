@@ -134,6 +134,24 @@ worth knowing cold:
    confirmed streaming" gate is retired — it darkened the strip under a
    playing Roku. `tests/test_house_fixtures.py::
    test_no_path_ever_writes_power_to_the_tv_strip` holds it.
+10. **MEDIA LIGHTING ARMS THE WHOLE AUTOMATIC SIDE (the Admiral,
+   2026-11-30, routed through River)** — Home Assistant's
+   `input_boolean.media_lighting`, POSTed to `/house/media-lighting`.
+   `house.media_lighting()` is the predicate (never reported = ON). While
+   it is OFF, `media_mode()` answers None (no TV / TV paused overlay — the
+   clock mode and every fixture's clock look stay) and
+   `effective_music()` / `effective_music_hue()` answer `"ignore"` /
+   `"hold"` for EVERY mode. **READ THOSE TWO FUNCTIONS, NEVER
+   `mode.music` / `mode.music_hue` DIRECTLY** — a new direct reader
+   silently ignores the flag, which is the one way to break this feature
+   without failing a test you thought to write. The TV strip's loan to
+   Hyperion is deliberately OUTSIDE the flag
+   (`house_fixtures.lend_reasons` reads `media_active()`/`tv_music`
+   itself). A flip applies at once, OFF over
+   `MEDIA_LIGHTING_OFF_GLIDE_S` (5 s). No stored mode is written: the one
+   data change (Evening's `music_hue` `hold` -> `room`) is
+   `scripts/migrate_media_lighting_modes.py`, run at deploy.
+   `tests/test_house_media_lighting.py` holds all of it.
 
 ## Sonic reach
 
@@ -146,7 +164,9 @@ worth knowing cold:
 `set_house_energy`, `set_house_voice_look`. Deleting a mode, and anything
 that writes Home Assistant's own facts (mains, TV Music, media, voice
 state) stay out — River's side of the seam, or an irreversible act on his
-authored library.
+authored library. The MEDIA LIGHTING flag (2026-11-30) is one of those
+Home Assistant facts: it has no Sonic op, since his own control for it is
+the media dashboard's button. `house_status` reports it.
 
 Build item C13's own discipline: every `HouseSettings` field must be
 either reachable through a write op or on a named read-only list —
@@ -159,4 +179,4 @@ walking the real model.
 `tests/test_house_engine_hooks.py`, `tests/test_house_fixtures.py`,
 `tests/test_house_energy.py`, `tests/test_house_voice.py`,
 `tests/test_house_console.py`, `tests/test_house_seam_api.py`,
-`scripts/check_house_summary.mjs`.
+`tests/test_house_media_lighting.py`, `scripts/check_house_summary.mjs`.

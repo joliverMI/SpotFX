@@ -175,6 +175,38 @@ word no mode answers to changes nothing about the mode (the status says
 so). Media changes glide over the target mode's button glide. Lending the
 TV strip to Hyperion while a source is on is house_fixtures.py's half.
 
+═══ MEDIA LIGHTING — THE ARMING FLAG (the Admiral, 2026-11-30) ═══
+
+His ask, routed through River: "i want a button on my media dashboard that
+toggles 'media lighting'. When it's on, the automatic lighting changes with
+media, including when music plays on serenity, run as they do now ... When
+it's toggled off, none of these change automatically."
+
+Home Assistant's `input_boolean.media_lighting` is reported to POST
+/api/house/media-lighting and kept in house_state.json. Never reported
+reads as ON, so the endpoint shipping changes nothing. `media_lighting()`
+is the one predicate; it ARMS two things and nothing else:
+
+  * THE TV MODES — `media_mode()` answers None while the flag is off, so
+    the media centre never overlays "TV" / "TV paused". The clock's mode
+    stays and every fixture keeps its clock look. THE TV STRIP IS NOT PART
+    OF THIS: house_fixtures.lend_reasons reads `media_active()` and
+    `tv_music` directly, so Hyperion still gets the strip for the Roku,
+    the Switch or the Blu-ray exactly as today.
+  * THE PER-MODE MUSIC POLICY — `effective_music()` answers "ignore" and
+    `effective_music_hue()` answers "hold" for EVERY mode while the flag
+    is off, whatever the mode itself authored. Music on Serenity then
+    reads like silence to the house: no hand-in, no scene changes, no
+    flares, and Hue stays held at the mode's own look.
+
+A FLIP APPLIES AT ONCE (`set_media_lighting`). OFF leaves a TV mode or a
+music takeover and glides back to the clock mode over
+MEDIA_LIGHTING_OFF_GLIDE_S (5 s, his own number). ON enters the TV mode or
+hands the room to the music show on the very next tick if media or music is
+live at that moment. The flag never takes or releases the room and changes
+no mode's stored data — Party mode's own precedence is untouched (Home
+Assistant stops sending media reports while Party is on).
+
 ═══ ENERGY (phase 3) ═══
 
 spectra/services/house_energy.py is the binding statement; the parts that
@@ -232,6 +264,10 @@ RESUME_GLIDE_S = 3.0
 #: a mode's "off" switches a WLED off this long AFTER its fade to black is
 #: done, so the last streamed frame it holds is black
 OFF_AFTER_FADE_S = 0.5
+#: MEDIA LIGHTING off: the glide back to the clock mode (the Admiral's
+#: own number, 2026-11-30 — "returns the house to the clock lighting
+#: right away, with a 5 s fade")
+MEDIA_LIGHTING_OFF_GLIDE_S = 5.0
 MAX_RECENT = 12
 
 PHASE_INACTIVE = "inactive"
@@ -484,11 +520,44 @@ def media_words(source: Optional[str], state: Optional[str]) -> list[str]:
     return out
 
 
+def media_lighting(st=None) -> bool:
+    """THE MEDIA LIGHTING FLAG (see this module's own "MEDIA LIGHTING"
+    section) — Home Assistant's input_boolean.media_lighting as last
+    reported. True when it has never been reported, so shipping the
+    endpoint changes nothing about the room. Never raises: an unreadable
+    state reads as ON, which is today's behaviour."""
+    try:
+        st = st or house_store.state()
+    except Exception:                                    # noqa: BLE001
+        logger.exception("house: media-lighting state unreadable — reading as on")
+        return True
+    return True if st.media_lighting is None else bool(st.media_lighting)
+
+
+def effective_music(mode: HouseMode, st=None) -> str:
+    """`mode.music`, EXCEPT that media lighting off reads as "ignore" for
+    every mode: his ask is that no automatic lighting change follows the
+    music while the flag is down, whatever a mode authored. The mode's own
+    stored policy is never altered — only what the engine acts on."""
+    return mode.music if media_lighting(st) else "ignore"
+
+
+def effective_music_hue(mode: HouseMode, st=None) -> str:
+    """`mode.music_hue`, EXCEPT that media lighting off reads as "hold" —
+    "the Hue lights hold the house look" (his answer, 2026-11-30). Pairs
+    with `effective_music` above; the stored value is untouched."""
+    return mode.music_hue if media_lighting(st) else "hold"
+
+
 def media_mode(st=None) -> Optional[HouseMode]:
     """The mode the media centre selects right now, or None (no source on,
-    no clock mode set, or no mode answers to the media word)."""
+    no clock mode set, no mode answers to the media word, or MEDIA LIGHTING
+    is off — the flag disarms the TV modes, never the TV strip's own
+    loan to Hyperion, which house_fixtures.py decides for itself)."""
     st = st or house_store.state()
     if st.mode_id is None or not media_active(st):
+        return None
+    if not media_lighting(st):
         return None
     for word in media_words(st.media_source, st.media_state):
         hit = house_store.mode_for_ha(word)
@@ -629,7 +698,7 @@ def _live_mode() -> Optional[HouseMode]:
 def _resting_now(mode: HouseMode, playing: Optional[bool]) -> bool:
     """Is the mode's look the room's look right now (live read, so the
     hooks are right before the supervisor's next tick)."""
-    if mode.music != "show":
+    if effective_music(mode) != "show":
         return True
     if playing is True:
         return False
@@ -646,8 +715,10 @@ def scene_deferral() -> Optional[str]:
         mode = _live_mode()
         if mode is None:
             return None
-        if mode.music in ("calm", "ignore"):
-            return f"house mode {mode.name!r} keeps its look while music plays ({mode.music})"
+        policy = effective_music(mode)
+        if policy in ("calm", "ignore"):
+            return (f"house mode {mode.name!r} keeps its look while music "
+                    f"plays ({policy}{'' if media_lighting() else ' — media lighting is off'})")
         if _resting_now(mode, deps.playing()):
             return f"house mode {mode.name!r} is resting — it owns the scene"
         return None
@@ -695,8 +766,10 @@ def response_deferral() -> Optional[str]:
         if confirmed_wrong_device():
             return (f"house mode {mode.name!r} — playing on a device "
                     "outside the allowed list")
-        if mode.music != "ignore":
+        if effective_music(mode) != "ignore":
             return None
+        if not media_lighting():
+            return "media lighting is off — music changes nothing automatically"
         return f"house mode {mode.name!r} ignores music"
     except Exception:                                    # noqa: BLE001
         logger.exception("house: response_deferral failed — not deferring")
@@ -854,9 +927,10 @@ def pending_hue_directive() -> Optional[HueDirective]:
 def _directive_for(mode: HouseMode) -> Optional[HueDirective]:
     ramp = _rt.hue_ramp_ms or int(mode.transitions.clock_glide_s * 1000)
     if not _resting_now(mode, deps.playing()):
-        if mode.music_hue == "room":
+        hue_policy = effective_music_hue(mode)
+        if hue_policy == "room":
             return None
-        if mode.music_hue == "join":
+        if hue_policy == "join":
             # Every area follows the show's stream: a directive that holds
             # nothing (released through the gate's own two-phase ease).
             return HueDirective(looks=(("*", "show", None, None, 100.0),),
@@ -881,8 +955,8 @@ def take_frozen_areas(config_dir=None) -> list[str]:
         mode = current_mode()
         if mode is None:
             return []
-        if (mode.music == "show" and deps.playing() is True
-                and mode.music_hue != "hold"):
+        if (effective_music(mode) == "show" and deps.playing() is True
+                and effective_music_hue(mode) != "hold"):
             return []
         held = {lk.area for lk in mode.hue if lk.look in ("hold", "off")}
         if not held:
@@ -1053,6 +1127,71 @@ async def set_media(*, source: Optional[str], state: str,
     return out
 
 
+def media_lighting_status(st=None) -> dict:
+    """What GET /api/house/media-lighting, the `lighting` payload and the
+    House page all read. `reported` is False until Home Assistant has sent
+    the flag even once — `on` is True there, which is today's behaviour."""
+    st = st or house_store.state()
+    return {"on": media_lighting(st),
+            "reported": st.media_lighting is not None,
+            "since_ms": st.media_lighting_ms,
+            "source": st.media_lighting_source or None}
+
+
+async def set_media_lighting(on: bool, *, source: str = "ha") -> dict:
+    """Record Home Assistant's input_boolean.media_lighting and apply it NOW
+    (his answer, 2026-11-30: OFF "returns the house to the clock lighting
+    right away, with a 5 s fade"; ON "applies the media or music lighting
+    right away"). Idempotent — the same value again is a no-op, so HA's
+    report at every start is a cheap heartbeat. Returns {"status",
+    "media_lighting", "lighting"} — status: applied (the room moved) /
+    recorded (the flag changed, nothing was playing to move) / unchanged.
+
+    This writes NOTHING to a mode: the flag only changes what the engine
+    acts on (`effective_music`, `media_mode`), never his stored data."""
+    on = bool(on)
+    st = house_store.state()
+    if st.media_lighting is not None and bool(st.media_lighting) == on:
+        return {"status": "unchanged",
+                "media_lighting": media_lighting_status(st),
+                "lighting": status_dict()}
+    before_mode = current_mode()
+    before_phase = _rt.phase
+    st.media_lighting = on
+    st.media_lighting_ms = now_ms()
+    st.media_lighting_source = source or ""
+    if not on:
+        # The glide back to the clock mode. Set whatever the room is doing:
+        # a flag flipped down during a music takeover keeps the SAME mode id
+        # (the clock's), so the mode-change test below cannot see it, and
+        # _tick_locked's re-enter branch reads st.glide_s for both cases.
+        st.glide_s = MEDIA_LIGHTING_OFF_GLIDE_S
+    else:
+        after = current_mode()
+        if after is not None:
+            st.glide_s = after.transitions.button_glide_s
+    house_store.save_state()
+    after_mode = current_mode()
+    _record("media_lighting", {"on": on, "from": source,
+                               "mode": after_mode.name if after_mode else None,
+                               "previous_mode": before_mode.name if before_mode else None})
+    try:
+        from spectra.services import house_fixtures
+        house_fixtures.kick()
+    except Exception:                                    # noqa: BLE001
+        logger.exception("house: fixture kick after the media-lighting flag failed")
+    await tick()
+    moved = ((before_mode.id if before_mode else None)
+             != (after_mode.id if after_mode else None)) or _rt.phase != before_phase
+    out = {"status": "applied" if moved else "recorded",
+           "media_lighting": media_lighting_status(),
+           "lighting": status_dict()}
+    if not moved:
+        out["note"] = ("recorded — no media or music was driving the room, so "
+                       "nothing moved")
+    return out
+
+
 # ── the supervisor ─────────────────────────────────────────────────────────
 
 async def tick() -> None:
@@ -1107,7 +1246,10 @@ async def _tick_locked() -> None:
     elif playing is False and _rt.quiet_since is None:
         _rt.quiet_since = now
 
-    if mode.music == "show":
+    # MEDIA LIGHTING off reads as "ignore" here too, so a flag flipped down
+    # mid-show falls straight through to the re-enter branch below and the
+    # room glides back to the clock mode over the flip's own 5 s glide.
+    if effective_music(mode) == "show":
         if playing is True and _rt.phase != PHASE_MUSIC:
             await _hand_in(mode)
             await _sync_hue()
@@ -1948,6 +2090,7 @@ def status_dict() -> dict:
         "words": media_words(st.media_source, st.media_state) if media_on else [],
     }
     out["tv_music"] = st.tv_music
+    out["media_lighting"] = media_lighting_status(st)
     out["seam_active"] = layer_active()
     out["seam_reason"] = inactive_reason()
     # Surfaced so the Mode button can say "not applied while a house mode
@@ -1988,8 +2131,13 @@ def status_dict() -> dict:
             allowlist = list(load_room_controls().music_device_allowlist)
         except Exception:                                    # noqa: BLE001
             logger.exception("house: music device allowlist read failed for status")
-        out["music"] = {"playing": playing, "policy": mode.music,
-                        "hue": mode.music_hue,
+        # `policy`/`hue` are what the engine ACTS ON (media lighting off
+        # reads as ignore/hold for every mode); `mode_policy`/`mode_hue` are
+        # what the mode itself authored, so the two are never confused.
+        out["music"] = {"playing": playing,
+                        "policy": effective_music(mode, st),
+                        "hue": effective_music_hue(mode, st),
+                        "mode_policy": mode.music, "mode_hue": mode.music_hue,
                         "returns_in_s": round(returns_in, 1) if returns_in is not None else None,
                         "device": device_name,
                         "device_allowed": (_music_device_allowed(device_name)
@@ -2144,6 +2292,7 @@ def heartbeat() -> dict:
         out["media"] = ({"source": st.media_source, "state": st.media_state}
                         if media_active(st) else None)
         out["tv_music"] = st.tv_music
+        out["media_lighting"] = media_lighting(st)
         out["withheld"] = device_output.withheld()
         out["mains_off"] = sorted(st.mains_off)
         try:

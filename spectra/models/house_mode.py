@@ -439,6 +439,21 @@ class HouseState(BaseModel):
     media_source: Optional[str] = None
     media_state: Optional[str] = None
     media_since_ms: Optional[int] = None
+    # ── THE MEDIA LIGHTING FLAG (the Admiral, 2026-11-30, routed through
+    #    River: "i want a button on my media dashboard that toggles 'media
+    #    lighting' ... When it's toggled off, none of these change
+    #    automatically") — Home Assistant's input_boolean.media_lighting as
+    #    last reported to POST /api/house/media-lighting. It ARMS every
+    #    automatic lighting change media makes: the TV / TV paused modes and
+    #    the per-mode music policy. See spectra/services/house.py's own
+    #    "MEDIA LIGHTING" section for what off means.
+    #: None = Home Assistant has never reported it, which reads as ON (so
+    #: nothing changes on the day the endpoint ships). Kept across restarts
+    #: with the rest of this file.
+    media_lighting: Optional[bool] = None
+    media_lighting_ms: Optional[int] = None
+    #: who last reported it ("ha" for Home Assistant's own POST)
+    media_lighting_source: str = ""
     #: per-fixture overrides (device id -> FixtureOverride)
     fixtures: dict[str, FixtureOverride] = Field(default_factory=dict)
     #: phase 3: fixtures whose MAINS Home Assistant reports OFF (his kitchen
