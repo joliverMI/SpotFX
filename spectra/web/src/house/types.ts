@@ -97,6 +97,10 @@ export interface LightingStatus {
   //    house_voice.py, house.py MEDIA) ──
   clock_mode?: { id: string; name: string } | null;
   media?: SeamMedia;
+  /** THE MEDIA LIGHTING FLAG (Home Assistant's input_boolean.media_lighting).
+   * Off disarms the TV modes and every mode's music policy; the TV strip's
+   * loan to Hyperion is unaffected. */
+  media_lighting?: MediaLighting;
   tv_music?: boolean | null;
   seam_active?: boolean;
   seam_reason?: string | null;
@@ -129,6 +133,10 @@ export interface HouseEnergyStatus {
 export interface SeamMedia {
   source: string | null; state: string | null; since_ms: number | null;
   active: boolean; mode: string | null; words: string[];
+}
+
+export interface MediaLighting {
+  on: boolean; reported: boolean; since_ms: number | null; source: string | null;
 }
 
 export interface SeamTvStrip { devices: string[]; owner: string; why: string | null; streaming: string[] }

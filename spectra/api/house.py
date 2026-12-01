@@ -24,6 +24,15 @@ and ACTED ON only while a mode drives the room):
   GET    /api/house/fixtures       every override and what was applied
   PUT    /api/house/tv-music       {"on": true|false} — OFF lends the TV strip
   POST                             to Hyperion, ON takes it back
+  GET    /api/house/media-lighting the MEDIA LIGHTING flag
+  POST                             {"on": true|false, "source": "ha"} —
+  PUT                              Home Assistant's own
+                                   input_boolean.media_lighting. ON (the
+                                   default, until HA first reports) is
+                                   today's behaviour; OFF disarms every
+                                   automatic lighting change media and
+                                   music make, EXCEPT the TV strip's loan
+                                   to Hyperion, which is unaffected
   PUT    /api/house/media          {"source": "roku", "state": "playing" |
   POST                             "paused" | "idle" | "stopped"} — drives
                                    the TV mode and lends the TV strip
@@ -196,6 +205,11 @@ class MediaRequest(BaseModel):
     origin: str = "ha"
 
 
+class MediaLightingRequest(BaseModel):
+    on: bool
+    source: str = "ha"
+
+
 class VoiceRequest(BaseModel):
     state: str
     source: str = "ha"
@@ -279,6 +293,31 @@ async def put_media(body: MediaRequest):
 @router.post("/media")
 async def post_media(body: MediaRequest):
     return await _media(body)
+
+
+@router.get("/media-lighting")
+async def get_media_lighting() -> dict:
+    """The flag as last reported, plus whether it has ever been reported."""
+    return {"media_lighting": house.media_lighting_status(),
+            "lighting": house.status()}
+
+
+async def _media_lighting(body: MediaLightingRequest):
+    return await house.set_media_lighting(body.on, source=body.source)
+
+
+@router.post("/media-lighting")
+async def post_media_lighting(body: MediaLightingRequest):
+    """Home Assistant reports input_boolean.media_lighting — on every change
+    and at its own start (spectra/services/house.py's MEDIA LIGHTING
+    section). Idempotent and always 200; it never takes or releases the room
+    and never writes a mode."""
+    return await _media_lighting(body)
+
+
+@router.put("/media-lighting")
+async def put_media_lighting(body: MediaLightingRequest):
+    return await _media_lighting(body)
 
 
 @router.post("/voice")

@@ -152,10 +152,19 @@ export function seamLines(l: LightingStatus | undefined): string[] {
       ? `TV strip: Spectra drives it${l.tv_music === true ? ' (TV Music on)' : ''}.`
       : `TV strip: ${strip.owner} — ${strip.why ?? 'lent'}.`);
   }
+  const ml = l.media_lighting;
+  if (ml && !ml.on) {
+    out.push('Media lighting is off — the TV modes and the music show are both disarmed;'
+      + ` ${l.clock_mode?.name ?? 'the clock\'s mode'} keeps the room. The TV strip still goes to Hyperion.`);
+  }
   const m = l.media;
   if (m?.active) {
+    // Media lighting off is its OWN reason the TV mode is not showing: never
+    // blame it on "no mode answers to" (one does — it is simply disarmed).
     out.push(`Media: ${m.source ?? 'a source'} is ${m.state}`
-      + (m.mode ? ` → ${m.mode}.` : ` — no mode answers to ${m.words.map((w) => `"${w}"`).join(' or ')}, so ${l.clock_mode?.name ?? 'the clock\'s mode'} stays.`));
+      + (m.mode ? ` → ${m.mode}.` : ml && !ml.on
+        ? ' — no TV mode while media lighting is off.'
+        : ` — no mode answers to ${m.words.map((w) => `"${w}"`).join(' or ')}, so ${l.clock_mode?.name ?? 'the clock\'s mode'} stays.`));
   } else if (m?.source && m.state) {
     // Reported but not active (e.g. idle — a home screen, not paused):
     // never selects a mode, so there is nothing to overlay or clear.
