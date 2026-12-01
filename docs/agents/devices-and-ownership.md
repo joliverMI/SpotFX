@@ -94,11 +94,19 @@ update — and `fx_seam`'s loop `raise_for_status()`es each write in turn, so
 that refusal also dropped every write QUEUED AFTER it (his porch rail and
 dining table, which follow the strips). `fx_seam._refuses_for_no_effect` /
 `_seed_effect` now turn exactly that one refusal into the CREATE
-(`set_virtual_effect`, the POST) and carry on; every other 400 still
+(`set_virtual_effect`, the POST) and carry on; every other failure still
 raises. Counted as `first_effects_set` on the seam's `stats()`.
-`tests/test_fx_seam_first_effect.py` is the regression, including the
-negative control. **Registering a WLED while house lighting is on also
-powers it ON within about a second** — `house_fixtures`' default target for
+**Over HTTP (spot-effects owning, the real external LedFX) this refusal —
+and every other `invalid_request` failure — arrives as an ordinary HTTP 200
+with a failed body**, not a 400: LedFX's own `invalid_request` defaults its
+`resp_code` to 200 "so that snackbar works", so `raise_for_status()` alone
+never catches it there and a failed write would otherwise vanish silently.
+`fx_seam._raise_for_failed_body` now raises on any such 200-disguised
+failure once `_refuses_for_no_effect` has ruled out the one recognized
+exception. `tests/test_fx_seam_first_effect.py` is the regression, covering
+both transports and the negative control on each. **Registering a WLED
+while house lighting is on also powers it ON within about a second** —
+`house_fixtures`' default target for
 any controllable WLED with no mode row is `TARGET_ON` ("streamed — its
 power follows the house mode"). Check the fixture's power before adding one
 at night.
