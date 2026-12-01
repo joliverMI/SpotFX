@@ -249,6 +249,18 @@ console.log('§7 house seasons: the chip and the Now line name the season only w
   ok(hs.overlaySummary(hs.blankOverlay()) === 'nothing set', 'an empty overlay');
   ok(hs.overlaySummary({ ...hs.blankOverlay(), color_sets: [{ card_id: 'c', weight: 1 }] })
     === '1 colour', 'one colour');
+
+  // An explicitly-emptied pool means something different per `mix`: under
+  // "replace" it suppresses the mode's own pool (so it reads as set);
+  // under "add" it appends nothing, the same no-op as leaving it unset.
+  ok(hs.overlaySummary({ ...hs.blankOverlay(), scenes: [], mix: 'replace' }) === 'no scenes',
+    'an emptied pool under replace reads as set');
+  ok(hs.overlaySummary({ ...hs.blankOverlay(), color_sets: [], mix: 'replace' }) === 'no colours',
+    'the same for an emptied colour pool under replace');
+  ok(hs.overlaySummary({ ...hs.blankOverlay(), scenes: [], mix: 'add' }) === 'nothing set',
+    'an emptied pool under add is the same no-op as unset');
+  ok(hs.overlaySummary({ ...hs.blankOverlay(), color_sets: [], mix: 'add' }) === 'nothing set',
+    'the same for an emptied colour pool under add');
 }
 
 if (failures) {

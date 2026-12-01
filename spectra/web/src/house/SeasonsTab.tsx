@@ -404,7 +404,7 @@ function OverlayCard({ name, overlay, mode, scenes, colorSets, edit, onRemove }:
         <button onClick={onRemove}>Remove</button>
       </div>
 
-      <PoolEditor label="Scenes" items={scenes}
+      <PoolEditor label="Scenes" items={scenes} mix={overlay.mix}
         picks={overlay.scenes?.map((p) => p.scene_id) ?? null}
         hisCount={mode?.scenes.length ?? 0}
         onChange={(ids) => edit((o) => {
@@ -412,7 +412,7 @@ function OverlayCard({ name, overlay, mode, scenes, colorSets, edit, onRemove }:
             : ids.map((id) => ({ scene_id: id, weight: 1 } as ScenePick));
         })} />
 
-      <PoolEditor label="Colours" items={colorSets}
+      <PoolEditor label="Colours" items={colorSets} mix={overlay.mix}
         picks={overlay.color_sets?.map((p) => p.card_id) ?? null}
         hisCount={mode?.color_sets.length ?? 0}
         onChange={(ids) => edit((o) => {
@@ -454,10 +454,12 @@ function OverlayCard({ name, overlay, mode, scenes, colorSets, edit, onRemove }:
 /** A pool is three states, not two: HIS (null — the season leaves it alone),
  * or a list the season shows instead of / as well as his. The "his own
  * stands" row is what makes that visible rather than looking like an empty
- * list the season is imposing. */
-function PoolEditor({ label, items, picks, hisCount, onChange }: {
+ * list the season is imposing. An EMPTY season list means something
+ * different per `mix`: under "replace" the season shows nothing here;
+ * under "add" it is a no-op, since it adds nothing to his own pool. */
+function PoolEditor({ label, items, picks, hisCount, mix, onChange }: {
   label: string; items: { id: string; name: string }[];
-  picks: string[] | null; hisCount: number;
+  picks: string[] | null; hisCount: number; mix: PoolMix;
   onChange: (ids: string[] | null) => void;
 }) {
   const byId = new Map(items.map((i) => [i.id, i.name]));
@@ -486,7 +488,11 @@ function PoolEditor({ label, items, picks, hisCount, onChange }: {
               </li>
             ))}
             {picks.length === 0 && (
-              <li className="muted">nothing chosen — the season would show nothing here</li>
+              <li className="muted">
+                {mix === 'replace'
+                  ? 'nothing chosen — the season would show nothing here'
+                  : 'nothing chosen — adds nothing to this mode’s own'}
+              </li>
             )}
           </ul>
           <select value="" aria-label={`Add to ${label}`}

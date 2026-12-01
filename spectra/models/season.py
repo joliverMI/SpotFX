@@ -189,7 +189,12 @@ class ModeOverlay(BaseModel):
 
     scenes / color_sets  None = his pool stands. A list REPLACES his
                          (`mix: "replace"`, the default) or is appended to
-                         it (`mix: "add"`).
+                         it (`mix: "add"`). An EMPTY list means something
+                         different under each: under "replace" it is the
+                         season showing nothing here; under "add" it adds
+                         nothing to his pool, so it is the same no-op as
+                         leaving the field unset (`is_empty`'s own
+                         `_pool_is_set`).
     fixtures             merged into his BY TARGET — the season's hook wins
                          for the targets it names and his others are left
                          alone. This is what lets a season give Evening and
@@ -207,17 +212,24 @@ class ModeOverlay(BaseModel):
     flow: Optional[FlowOverlay] = None
     notes: str = ""
 
+    def _pool_is_set(self, pool: Optional[list]) -> bool:
+        """`scenes`/`color_sets` are three-state (None = his pool stands,
+        [] = the season shows nothing here, a list = replace/add) under
+        `mix: "replace"`; under `mix: "add"` an empty list adds nothing to
+        his own pool (`seasons._pool`'s `mine + theirs`), so it is a no-op
+        and reads as unset rather than as a suppression."""
+        if pool is None:
+            return False
+        return bool(pool) or self.mix == "replace"
+
     @property
     def is_empty(self) -> bool:
         """An overlay that would change nothing at all. `stamp()` treats a
         mode carrying one as untouched, so no glide is spent on it.
 
-        `scenes`/`color_sets` are three-state (None = his pool stands, []
-        = the season shows nothing here, a list = replace/add), so an
-        explicitly emptied pool is set even though it is falsy; `fixtures`/
-        `hue` have no None state, so an empty list there genuinely is
-        unset."""
-        return not (self.scenes is not None or self.color_sets is not None
+        `fixtures`/`hue` have no None state, so an empty list there
+        genuinely is unset."""
+        return not (self._pool_is_set(self.scenes) or self._pool_is_set(self.color_sets)
                     or self.fixtures or self.hue
                     or (self.flow and self.flow.patch()))
 

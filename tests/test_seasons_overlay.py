@@ -312,6 +312,24 @@ def test_an_explicitly_emptied_scene_pool_is_not_empty_and_fires_nothing(
     assert seasons.overlaid_mode_names() == ["Standard"]
 
 
+def test_an_emptied_pool_under_add_mix_is_empty_and_costs_no_glide(seasons_world):
+    """Under `mix: "add"` an empty list appends nothing to the mode's own
+    pool — the same no-op as leaving the field unset at all, unlike the
+    `mix: "replace"` case above."""
+    world = seasons_world
+    from spectra.services import house, seasons
+    mode = _standard(world)
+    _run(house.set_mode(mode=mode.id, source="spectra"))
+    _settle(world)
+    before = len(world.fires)
+    _put(name="Christmas", modes={"Standard": ModeOverlay(scenes=[], mix="add")})
+    _run(seasons.set_season(season="Christmas", source="spectra"))
+    _settle(world)
+    assert len(world.fires) == before, "no re-enter for a no-op overlay"
+    assert seasons.stamp(house.current_mode()) == "", "it costs no glide"
+    assert seasons.overlaid_mode_names() == []
+
+
 def test_an_explicitly_emptied_colour_pool_is_not_empty_and_lands_no_colour(
         seasons_world):
     """The same promise for `color_sets=[]` alone: the colour pool is

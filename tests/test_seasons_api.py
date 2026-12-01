@@ -249,6 +249,21 @@ def test_warnings_do_not_refuse_the_save(client):
     assert any("no house mode is called" in w for w in r.json()["warnings"])
 
 
+def test_sets_nothing_warning_respects_the_mix(client):
+    """An explicitly emptied pool is a real suppression under `mix:
+    "replace"` (sets something) but a no-op under `mix: "add"` (appends
+    nothing, same as leaving it unset) — the warning must track that."""
+    r = _create(client, name="Christmas Add",
+                modes={"Standard": {"scenes": [], "mix": "add"}})
+    assert r.status_code == 200
+    assert any("sets nothing" in w for w in r.json()["warnings"])
+
+    r = _create(client, name="Christmas Replace",
+                modes={"Standard": {"scenes": [], "mix": "replace"}})
+    assert r.status_code == 200
+    assert not any("sets nothing" in w for w in r.json()["warnings"])
+
+
 def test_a_malformed_season_is_422_with_the_field_named(client):
     r = client.post("/api/house/seasons", json={"name": "   "})
     assert r.status_code == 422 and "name" in r.json()["detail"]

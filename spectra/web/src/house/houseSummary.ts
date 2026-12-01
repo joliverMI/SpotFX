@@ -149,11 +149,24 @@ export function anchorWords(a: DateAnchor): string {
   return base;
 }
 
+/** A `scenes`/`color_sets` pool's own bit of the summary, or null when it
+ * is unset — matching ModeOverlay.is_empty's own `_pool_is_set`: an empty
+ * list is a suppression under `mix: "replace"` but a no-op under "add"
+ * (it appends nothing to his pool), so it only counts as set there. */
+function poolBit(overlay: ModeOverlay, pool: unknown[] | null, singular: string,
+                 none: string): string | null {
+  if (pool == null) return null;
+  if (pool.length) return `${pool.length} ${singular}${pool.length === 1 ? '' : 's'}`;
+  return overlay.mix === 'replace' ? none : null;
+}
+
 /** One line per mode a season changes, for the season list. */
 export function overlaySummary(overlay: ModeOverlay): string {
   const bits: string[] = [];
-  if (overlay.scenes?.length) bits.push(`${overlay.scenes.length} scene${overlay.scenes.length === 1 ? '' : 's'}`);
-  if (overlay.color_sets?.length) bits.push(`${overlay.color_sets.length} colour${overlay.color_sets.length === 1 ? '' : 's'}`);
+  const scenesBit = poolBit(overlay, overlay.scenes, 'scene', 'no scenes');
+  if (scenesBit) bits.push(scenesBit);
+  const coloursBit = poolBit(overlay, overlay.color_sets, 'colour', 'no colours');
+  if (coloursBit) bits.push(coloursBit);
   if (overlay.fixtures.length) bits.push(`${overlay.fixtures.length} fixture setting${overlay.fixtures.length === 1 ? '' : 's'}`);
   if (overlay.hue.length) bits.push(`${overlay.hue.length} Hue look${overlay.hue.length === 1 ? '' : 's'}`);
   if (overlay.flow && Object.values(overlay.flow).some((v) => v != null)) bits.push('flow');
