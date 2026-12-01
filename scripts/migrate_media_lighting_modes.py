@@ -127,7 +127,7 @@ def plan(path: Path, names: list[str]) -> tuple[str, str, list[str], list[str]]:
 
 
 def _verify(before: str, after: str, names: list[str]) -> None:
-    """Prove nothing but this script's own two keys on the named modes moved:
+    """Prove nothing but this script's own one key on the named modes moved:
     put the ORIGINAL values back into the `after` tree and require it to
     reproduce `before`'s parsed tree exactly."""
     old = json.loads(before)
