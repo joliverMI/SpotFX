@@ -694,6 +694,24 @@ def test_put_on_tv_widening_parses_from_its_structured_tool_result():
     assert result["rejected"][0]["op"] == "put_on_tv"
 
 
+def test_the_season_widening_parses_from_its_structured_tool_result():
+    """HOUSE SEASONS (spectra/services/seasons.py; the Admiral, 2026-12-01)
+    on the CURRENT manifest. `set_season` applies at once — it writes only
+    which overlay is on, never a mode — so the change must be read from its
+    structured tool_result, never from the model's reply prose."""
+    from spectra.services import settings_agent_cli as sac
+
+    result = sac._parse_transcript(
+        _load("cli_transcript_synthetic_season_applied.json"))
+    assert result["rejected"] == []
+    assert len(result["changes"]) == 1
+    change = result["changes"][0]
+    assert change["status"] == "applied"
+    assert change["summary"].startswith("put the house in Christmas")
+    assert change["seasons"]["overlaid_modes"] == ["Standard", "Evening", "Dim"]
+    assert result.get("degraded") is None
+
+
 def test_the_lyrics_domain_widening_parses_from_its_structured_tool_result():
     """The lyrics plan step 3's Sonic coverage follow-up (spectra/services/
     lyric_console.py, PR #499's own missing Sonic operation) on the CURRENT

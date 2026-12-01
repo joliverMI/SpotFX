@@ -172,7 +172,7 @@ time-related.
 | The SPECTRA app process, the S2 evolution engine (drift conductor, response engine, bridge, flare kinds, colour journey, dwell, mode availability, Force Scene/Colour, House Modes overriding display) | `docs/agents/spectra-engine-core.md` |
 | Sonic / the settings console, per-item mode availability, per-scene colour-set preference, likelihood curves, minimum dwell, scrubbing previews | `docs/agents/sonic-and-colour.md` |
 | The Light Show (`/show`) | `docs/agents/light-show.md`, `.claude/skills/sonic-ops` |
-| House lighting (`/house`), HA seam, Hue scope | `docs/agents/house-lighting.md`, `.claude/skills/house-lighting`, `.claude/skills/house-scenes` |
+| House lighting (`/house`), HA seam, Hue scope, HOUSE SEASONS (the dated overlay on a mode: `seasons.py`, `season_clock.py`, the Seasons tab, `seed_seasons.py`) | `docs/agents/house-lighting.md`, `.claude/skills/house-lighting`, `.claude/skills/house-scenes` |
 | The room light-field map (`/rooms`), room effects, commissioning | `docs/agents/rooms-and-capture.md` |
 | The night run (unattended/self-taking), pretake/release pings, the window, the contamination witness | `docs/agents/night-run-and-capture-client.md` |
 | The unattended-capture client, the capture-client host/service, instrument visibility (`--doctor`) | `docs/agents/night-run-and-capture-client.md` |

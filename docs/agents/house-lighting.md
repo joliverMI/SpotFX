@@ -665,3 +665,104 @@ that window so the first tap of a double tap cannot navigate and then be
 toggled on top of; a middle/modifier click stays the browser's own, and
 the keyboard path is unchanged (Enter/Space navigate on release, a held
 Enter toggles). Proof: `node scripts/check_mode_chip_hold.mjs` §5–§6.
+
+## HOUSE SEASONS — a dated OVERLAY on the resting modes (2026-12-01)
+
+The Admiral: "Same with the seasons mode, i do want that, but let's build
+it in parallel and dive deep on how to do it", then "for house seasons, go
+ahead and build". His answers on the four open shapes, same day: the modes
+it overlays — "yes, as described" (Standard / Evening / Dim); the dates —
+"On by default. Toggleable in settings."; his own colours — "My old 'calm'
+color sets and scenes should apply when no holiday is on", timed "restore
+with phase 1"; and Winter — "use home assistant".
+
+Design: `/home/javi/fleet-spotfx/data/seasons-mode-design/report.md`, with
+`explainer.html` beside it. `.claude/skills/house-lighting` item 12 is the
+binding statement for the mechanism. The facts that belong in this file:
+
+- **It is an OVERLAY, not a pool swap, and that is the whole point.**
+  `house.current_mode()` returns `seasons.overlay(mode)` — his authored
+  mode with the season's pools, fixture hooks, Hue looks and flow numbers
+  laid over a `model_copy`. `house_modes.json` is read and never written,
+  so turning a season off restores his look exactly because nothing ever
+  changed it. The alternative the holiday-effects plan first proposed
+  (`set_house_mode_pool` on the three modes) replaces his pool wholesale
+  and leaves no undo — and that had already happened by hand: on
+  2026-11-30 Standard carried `Calm`, Evening `Calm - Evening` and Dim
+  `Night Light`, and by 2026-12-01 all three had been replaced with holiday
+  sets, with the old references surviving only in one backup file written
+  for an unrelated migration. `scripts/restore_house_resting_colours.py`
+  carries those three values and puts them back.
+
+- **One insertion point reaches thirteen consumers.** Everything in
+  `house.py` that reads a mode already gets it from `current_mode()`, so
+  the scene pool, the colour pool, `build_plan`'s levels/dark/caps,
+  `motion_targets`, `mode_off_devices`, `hue_directive`, `music_levels`,
+  the two flow clocks, `house_fixtures` and `status_dict` are all seasonal
+  at once and none of them knows a season exists. Don't add a fourteenth
+  path that reads `house_store.get_mode()` directly for a look —
+  `clock_mode()` is raw on purpose and only because it is a label.
+
+- **Five fields are structurally unreachable** (`models/season.py`'s
+  `FORBIDDEN_KEYS`, asserted in `build_overlay`): `music`, `music_hue`,
+  `ha_aliases`, `id`, `name` — plus `transitions`. A season therefore
+  cannot disarm the music show or move a Home Assistant alias, which is
+  the whole reason this needs no change on River's side and no new
+  `input_select` option. A dedicated "Holiday Standard" MODE would have
+  needed exactly that: an alias belongs to one mode
+  (`house_store.put_mode` raises `ModeConflict`), so it could only answer
+  to `Daytime` by taking it from Standard.
+
+- **The boundary is one `_enter`**, from one more comparison in
+  `_tick_locked` beside the `updated_ms` one, keyed on
+  `seasons.stamp(mode)`. The stamp is MODE-AWARE, so a season that does
+  not name the showing mode costs no glide at all. A press glides over the
+  mode's `button_glide_s`, the date clock over its `clock_glide_s` — a
+  date change is a clock change, exactly like 18:30. A `music: "show"`
+  mode returns earlier in `_tick_locked`, so a flip mid-song lands at the
+  hand-out with no extra code.
+
+- **The sleep clause is a safety rule, not a nicety.** AGENTS.md: a new
+  automated path that can touch light checks the gate BEFORE acting, and
+  an automatic date window is such a path. `seasons.quiet_mode_reason()`
+  records the flip and paints nothing while the effective mode ignores
+  music and never moves (his Night light) or switches every fixture off
+  (his Away); `api/house.py::validate_season` REFUSES a flow overlay on
+  the first shape at authoring time. Both are computed from the mode's own
+  stored shape — no mode name is hardcoded, so a renamed or rebuilt mode
+  keeps the fence.
+
+- **The date language needs all three anchors.** `fixed` (a month and a
+  day), `nth_weekday` (Thanksgiving is the 4th Thursday of November, so no
+  fixed date can hold "the day after" it) and `easter` (the computus),
+  each with a day offset. `season_clock.py` is pure and has no I/O, which
+  is what makes `tests/test_seasons_window.py` able to check it against
+  real calendar dates. A window whose end resolves before its start WRAPS
+  New Year, handled by trying this year's and last year's anchoring rather
+  than by a December special case. When two seasons claim one day — and
+  Christmas and New Year's Eve really do, on 30 Dec, 31 Dec and 1 Jan —
+  the higher `priority` wins, then the NARROWER window; every seeded
+  season is `priority: 0`, so narrower-wins decides and New Year's Eve has
+  those three days with nothing authored.
+
+- **Two seasons ship with no dates at all, each for its own reason.**
+  Hanukkah is lunisolar and not computable from a weekday rule; Winter is
+  Home Assistant's, from the weather, by his own instruction. Both use the
+  same `POST /api/house/season` a press makes, documented with its
+  `rest_command` payload in `spectra/api/house.py`'s "FOR HOME ASSISTANT"
+  block — River writes the automation, and SPECTRA deliberately has no
+  weather condition of its own.
+
+- **The deploy pair, and why neither touches a live process.**
+  `scripts/seed_seasons.py` writes the ten seasons (colour pools ONLY —
+  no scene pool, no fixture hook, no flow overlay, each left to him for a
+  stated reason, with the holiday scene's own hook written out in the
+  docstring) and `scripts/restore_house_resting_colours.py` puts his three
+  pools back underneath them. Both are dry-run by default, back up first,
+  resolve every card by NAME against his own file, and are idempotent;
+  the restore leaves `updated_ms` alone so the running engine spends no
+  glide on it. Turning the season ON is deliberately NOT in either script:
+  `house_state.json` is held in memory by the running process and written
+  through on every change, so a file edit underneath it would simply be
+  overwritten — the restore script prints the `curl` for the live route
+  instead.

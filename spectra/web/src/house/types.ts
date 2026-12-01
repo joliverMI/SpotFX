@@ -119,6 +119,8 @@ export interface LightingStatus {
     switching_off?: Record<string, number> };
   motion?: { virtual: string; param: string; value: number }[];
   hue?: { looks: { area: string; look: string; mirek: number | null; color: string | null; brightness: number }[] } | null;
+  /** HOUSE SEASONS: which dated overlay is on and what the dates say. */
+  season?: SeasonStatus;
   error?: string;
   // ── phase 2: the Home Assistant seam (spectra/services/house_fixtures.py,
   //    house_voice.py, house.py MEDIA) ──
@@ -191,6 +193,117 @@ export interface SeamFixtures {
 export interface SeamVoice {
   state: string; since_ms: number | null; fixtures: string[];
   skipped: { fixture: string; reason: string }[];
+}
+
+/** HOUSE SEASONS (spectra/models/season.py, spectra/services/seasons.py) —
+ * a dated OVERLAY on his modes. A season changes what a mode LOOKS like;
+ * it never changes which mode is set, and it never writes the mode, so
+ * turning one off restores his authored look exactly. */
+export type AnchorKind = 'fixed' | 'nth_weekday' | 'easter';
+export type PoolMix = 'replace' | 'add';
+
+export interface DateAnchor {
+  kind: AnchorKind;
+  month: number | null;
+  day: number | null;
+  /** Monday = 0 … Sunday = 6 */
+  weekday: number | null;
+  /** 1..5 from the start of the month, -1..-5 from its end */
+  n: number | null;
+  /** what expresses "the day AFTER Thanksgiving" (+1) */
+  offset_days: number;
+}
+
+export interface SeasonWindow { start: DateAnchor; end: DateAnchor }
+
+/** Only the six HouseFlow numbers, each optional — an absent field means
+ * HIS value stands. There is no season default. */
+export interface FlowOverlay {
+  scene_every_min: number | null;
+  journey_deg_per_min: number | null;
+  intensity: number | null;
+  colour_change: ColourChange | null;
+  reroll_every_min: number | null;
+  reroll_fade_s: number | null;
+}
+
+/** What a season lays over ONE mode. `scenes`/`color_sets` null = his pool
+ * stands; `fixtures` and `hue` MERGE into his by target and by area, so a
+ * season can give one fixture a setting the mode does not have without
+ * restating the ones it does. */
+export interface ModeOverlay {
+  scenes: ScenePick[] | null;
+  color_sets: ColorPick[] | null;
+  mix: PoolMix;
+  fixtures: FixtureHook[];
+  hue: HueLook[];
+  flow: FlowOverlay | null;
+  notes: string;
+}
+
+export interface Season {
+  id?: string;
+  name: string;
+  notes: string;
+  /** is this season a candidate for the date clock at all */
+  auto: boolean;
+  windows: SeasonWindow[];
+  /** overrides the narrower-window tie-break; every seeded season is 0 */
+  priority: number;
+  /** mode NAME -> overlay */
+  modes: Record<string, ModeOverlay>;
+  created_ms?: number;
+  updated_ms?: number;
+}
+
+/** One row of GET /api/house/seasons' `summary`, with each window already
+ * resolved to this year's dates. */
+export interface SeasonRow {
+  id: string;
+  name: string;
+  notes: string;
+  auto: boolean;
+  priority: number;
+  active: boolean;
+  in_window: boolean;
+  windows: string[];
+  modes: string[];
+}
+
+export interface SeasonsResponse {
+  seasons: Season[];
+  summary: SeasonRow[];
+  auto_enabled: boolean;
+  active_season_id: string | null;
+}
+
+/** The `season` key on the house status — what the Mode chip, the Now
+ * panel and Home Assistant all read. */
+export interface SeasonStatus {
+  season: { id: string; name: string } | null;
+  source: string | null;
+  since_ms: number | null;
+  manual: boolean;
+  /** THE DATE CLOCK's switch (the Admiral: "On by default. Toggleable in settings.") */
+  auto_enabled: boolean;
+  /** what the dates say today, which can differ from what is on */
+  clock_season: string | null;
+  window: string | null;
+  next_change: string | null;
+  next_change_season: string | null;
+  overlaid_modes: string[];
+  count: number;
+  /** why a season flip is not being painted right now — the sleep clause */
+  deferred?: string;
+}
+
+export interface SetSeasonResponse {
+  status: 'applied' | 'unchanged' | 'unknown_season';
+  reason?: string;
+  season?: string | null;
+  known_seasons?: string[];
+  auto_enabled?: boolean;
+  seasons?: SeasonStatus;
 }
 
 export interface SetModeResponse {

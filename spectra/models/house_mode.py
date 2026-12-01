@@ -486,6 +486,24 @@ class HouseState(BaseModel):
     media_lighting_ms: Optional[int] = None
     #: who last reported it ("ha" for Home Assistant's own POST)
     media_lighting_source: str = ""
+    # ── HOUSE SEASONS (spectra/services/seasons.py; the Admiral,
+    #    2026-12-01) — which dated OVERLAY is on. Kept here rather than in a
+    #    third file so a restart keeps the season exactly as it keeps the
+    #    mode. A season only ever changes what a mode LOOKS like; `mode_id`
+    #    above is still the mode that is set. ──
+    #: the Season.id that is on, or None for "no season"
+    season_id: Optional[str] = None
+    #: who put it on: "auto" (the date clock), "spectra"/"sonic" (a person),
+    #: "ha" (Home Assistant's own POST)
+    season_source: str = ""
+    season_since_ms: Optional[int] = None
+    #: a PERSON's pick holds until the date clock's answer CHANGES, exactly
+    #: as a manual MODE pick holds until Home Assistant's value changes.
+    #: `season_clock_answer` is the clock's answer AT THE MOMENT of that
+    #: pick (a Season.id, or "" for "no season"), which is what "changes" is
+    #: measured against.
+    season_manual: bool = False
+    season_clock_answer: Optional[str] = None
     #: per-fixture overrides (device id -> FixtureOverride)
     fixtures: dict[str, FixtureOverride] = Field(default_factory=dict)
     #: phase 3: fixtures whose MAINS Home Assistant reports OFF (his kitchen

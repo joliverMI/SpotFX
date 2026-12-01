@@ -48,6 +48,45 @@ and ACTED ON only while a mode drives the room):
                                    bulbs a mode leaves alone
                                    {"hue_excluded_lights": [...]}
 
+HOUSE SEASONS — the dated overlay (spectra/services/seasons.py is the
+binding statement; spectra/models/season.py the shape):
+
+  GET    /api/house/seasons        his seasons, which is on, and what the
+                                   date clock says
+  POST   /api/house/seasons        create / update one season
+  DELETE /api/house/seasons/{id}
+  GET    /api/house/season         the season that is on, who set it, the
+                                   window it is in, the next date change
+  POST   /api/house/season         turn one on:  {"season": "Christmas"}
+  PUT                              turn it off:  {"clear": true}
+                                   the date clock: {"auto": true|false}
+
+  ── FOR HOME ASSISTANT ──────────────────────────────────────────────────
+  Two seasons ship with NO DATES on purpose and are Home Assistant's to
+  drive: Winter (the Admiral, 2026-12-01: "use home assistant" — River's
+  automation turns it on from the weather) and Hanukkah (lunisolar, so no
+  window can compute it). Both are turned on and off with the same call a
+  person's press makes, on Spectra's own port 8010:
+
+    rest_command:
+      spectra_season_on:
+        url: "http://<spectra>:8010/spectra/api/house/season"
+        method: POST
+        content_type: "application/json"
+        payload: '{"season": "Winter", "source": "ha"}'
+      spectra_season_off:
+        url: "http://<spectra>:8010/spectra/api/house/season"
+        method: POST
+        content_type: "application/json"
+        payload: '{"clear": true, "source": "ha"}'
+
+  Idempotent, so an automation may re-send the same season as a heartbeat.
+  It never takes or releases the room and never writes a house mode. An
+  unknown season NAME is 404 — a typo in a request, not a heartbeat. Read
+  it back from GET /spectra/api/house/season, or from the `season` key of
+  GET /spectra/api/engine/status's `lighting`.
+  ─────────────────────────────────────────────────────────────────────────
+
 Selecting a mode is idempotent (the same value again is a no-op, so HA's
 5-minute re-assert is a cheap heartbeat) and always 200 with a `status`
 word: applied / unchanged / held_manual / unmapped / cleared. An unknown
@@ -64,7 +103,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
 from spectra.models.house_mode import HouseMode
-from spectra.services import house, house_store
+from spectra.models.season import FORBIDDEN_KEYS, Season
+from spectra.services import house, house_store, seasons, seasons_store
 
 router = APIRouter(prefix="/api/house", tags=["spectra-house"])
 
@@ -400,6 +440,159 @@ async def put_settings(body: dict):
         return await house.apply_settings_patch(dict(body or {}))
     except ValueError as exc:
         return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
+# ── house seasons: the dated overlay ──────────────────────────────────────
+
+class SeasonRequest(BaseModel):
+    season: Optional[str] = None
+    clear: bool = False
+    auto: Optional[bool] = None
+    source: str = "spectra"
+
+
+def validate_season(season: Season) -> tuple[list[str], list[str]]:
+    """(problems, warnings), the same split validate_mode uses: a problem
+    REFUSES the save because the season would silently do nothing or do
+    something it must never do; a warning is something he may be part-way
+    through authoring.
+
+    The refusals are the design's two hard rules
+    (spectra/services/seasons.py): a season may not set `music`,
+    `music_hue`, `ha_aliases`, `id`, `name` or `transitions` on a mode, and
+    it may not give colour or scene MOVEMENT to a mode he deliberately made
+    static — his Night light, which runs while the house sleeps."""
+    from spectra.services import color_sets, scene_store
+    problems: list[str] = []
+    warnings: list[str] = []
+    mode_names = {m.name.strip().lower(): m for m in house_store.list_modes()}
+    if not season.modes:
+        warnings.append("this season does not overlay any mode, so turning it "
+                        "on changes nothing")
+    for name, ov in season.modes.items():
+        mode = mode_names.get(name.strip().lower())
+        if mode is None:
+            warnings.append(f"no house mode is called {name!r}, so this "
+                            f"overlay does nothing")
+        if ov.is_empty:
+            warnings.append(f"the overlay on {name!r} sets nothing")
+        for pick in (ov.scenes or []):
+            if scene_store.get_by_id(pick.scene_id) is None:
+                problems.append(f"{name}: no scene {pick.scene_id!r}")
+        for pick in (ov.color_sets or []):
+            if color_sets.get_by_id(pick.card_id) is None:
+                problems.append(f"{name}: no colour set or group "
+                                f"{pick.card_id!r}")
+        # THE SLEEP CLAUSE, at authoring time (AGENTS.md: a new automated
+        # path that can touch light checks the gate BEFORE acting). A mode
+        # that ignores music and never moves on its own is one he made quiet
+        # for a reason; a season may change how it LOOKS but never set it
+        # moving.
+        if mode is not None and ov.flow is not None and ov.flow.moves_colour:
+            f = mode.flow
+            static = (f.scene_every_min <= 0 and f.journey_deg_per_min <= 0
+                      and (f.colour_change != "reroll" or f.reroll_every_min <= 0))
+            if mode.music == "ignore" and static:
+                problems.append(
+                    f"{name}: this mode ignores music and never changes on its "
+                    f"own, so a season may not give it a scene clock, a colour "
+                    f"journey or a colour re-roll")
+        if ov.flow is not None and ov.flow.reroll_every_min is not None \
+                and ov.flow.reroll_every_min > 0 and mode is not None \
+                and ov.color_sets is None and not mode.color_sets:
+            warnings.append(f"{name}: the overlay re-rolls colours but neither "
+                            f"it nor the mode has colour sets to draw from")
+    for w in season.windows:
+        from spectra.services import season_clock
+        if season_clock.resolve_window(w, 2027) is None:
+            problems.append(f"the window {season_clock.window_words(w)!r} cannot "
+                            f"be worked out")
+    if season.auto and not season.windows:
+        warnings.append("this season follows the date clock but has no dates, "
+                        "so the clock never selects it")
+    return problems, warnings
+
+
+@router.get("/seasons")
+async def get_seasons() -> dict:
+    return {"seasons": [s.model_dump() for s in seasons_store.list_seasons()],
+            "summary": seasons.summary(),
+            "auto_enabled": seasons_store.auto_enabled(),
+            "active_season_id": house_store.state().season_id}
+
+
+@router.post("/seasons")
+async def post_season(body: dict):
+    raw = dict(body or {})
+    named = sorted(set(raw.get("modes") or {}) & set(FORBIDDEN_KEYS))
+    if named:
+        return JSONResponse(status_code=422, content={
+            "detail": "; ".join(f"a season may not set {k!r}: {FORBIDDEN_KEYS[k]}"
+                                for k in named)})
+    try:
+        season = Season(**raw)
+    except ValidationError as exc:
+        return JSONResponse(status_code=422, content={
+            "detail": "; ".join(f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}"
+                                for e in exc.errors())})
+    problems, warnings = validate_season(season)
+    if problems:
+        return JSONResponse(status_code=422, content={"detail": "; ".join(problems),
+                                                      "problems": problems})
+    try:
+        saved = seasons_store.put_season(season)
+    except seasons_store.SeasonConflict as exc:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+    if saved.id == house_store.state().season_id:
+        await house.tick()       # an edit to the season that is ON lands now
+    return {"season": saved.model_dump(), "warnings": warnings}
+
+
+@router.delete("/seasons/{season_id}")
+async def delete_season(season_id: str):
+    was_on = house_store.state().season_id == season_id
+    if not seasons_store.delete_season(season_id):
+        return JSONResponse(status_code=404, content={"detail": "no such season"})
+    out: dict = {"deleted": season_id}
+    if was_on:
+        res = await seasons.set_season(clear=True, source="spectra")
+        out["cleared"] = True
+        out["seasons"] = res["seasons"]
+    return out
+
+
+@router.get("/season")
+async def get_season() -> dict:
+    return {"season": seasons.status(), "summary": seasons.summary()}
+
+
+async def _select_season(body: SeasonRequest):
+    out: dict = {}
+    if body.auto is not None:
+        out = await seasons.set_auto_enabled(body.auto)
+        if body.season is None and not body.clear:
+            return out
+    res = await seasons.set_season(season=body.season, clear=body.clear,
+                                  source=body.source)
+    if res.get("status") == "unknown_season":
+        return JSONResponse(status_code=404,
+                            content={"detail": res["reason"], **res})
+    if out:
+        res["auto_enabled"] = out.get("auto_enabled")
+    return res
+
+
+@router.post("/season")
+async def post_select_season(body: SeasonRequest):
+    """Home Assistant's own call too — see this module's "FOR HOME
+    ASSISTANT" block for the rest_command payload. Idempotent, always 200
+    with a status word, and it never takes or releases the room."""
+    return await _select_season(body)
+
+
+@router.put("/season")
+async def put_select_season(body: SeasonRequest):
+    return await _select_season(body)
 
 
 @router.get("/targets")

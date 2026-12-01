@@ -1,7 +1,9 @@
 /** House lighting's words — the Mode chip and the House page's "Now" panel
  * read the SAME sentences from here (no DOM, so
  * scripts/check_house_summary.mjs can drive it directly). */
-import type { HouseMode, LightingStatus, SeamFixture } from './types';
+import type {
+  DateAnchor, HouseMode, LightingStatus, ModeOverlay, Season, SeamFixture,
+} from './types';
 
 export function sourceWord(source: string | null | undefined): string {
   switch (source) {
@@ -26,8 +28,15 @@ export function chipLine(l: LightingStatus | undefined): { text: string; tone: C
     return { text: 'Mode: none', tone: 'off', title: `No house mode is set.${ha}` };
   }
   const who = l.source === 'ha' ? ' · HA' : l.manual ? ' · manual' : '';
-  const base = `Mode: ${l.mode.name}${who}`;
-  const title = `${l.mode.name}, set by ${sourceWord(l.source)}. ${phaseLine(l)}`;
+  // HOUSE SEASONS: name it beside the mode, but only when it actually
+  // changes the mode that is showing — a season that overlays no live mode
+  // would be a word on the chip for nothing.
+  const season = l.season?.season && (l.season.overlaid_modes ?? []).some(
+    (m) => m.toLowerCase() === l.mode?.name.toLowerCase())
+    ? ` · ${l.season.season.name}` : '';
+  const base = `Mode: ${l.mode.name}${season}${who}`;
+  const title = `${l.mode.name}, set by ${sourceWord(l.source)}.${
+    season ? ` ${l.season?.season?.name} is on.` : ''} ${phaseLine(l)}`;
   if (l.enabled === false) return { text: `${base} · off`, tone: 'off', title };
   switch (l.phase) {
     case 'resting': return { text: base, tone: 'on', title };
@@ -78,6 +87,86 @@ export function blankMode(name: string): HouseMode {
     transitions: { clock_glide_s: 90, button_glide_s: 5, music_debounce_s: 60, music_return_glide_s: 20 },
     notes: '',
   };
+}
+
+/** THE SEASON LINE for the Now panel: which season, who put it on, and
+ * either the window it is in or that it has no dates. Null when none is
+ * on and the dates have nothing to say either. */
+export function seasonLine(l: LightingStatus | undefined): string | null {
+  const s = l?.season;
+  if (!s) return null;
+  if (!s.season) {
+    if (!s.auto_enabled) {
+      return s.count ? 'No season — the season dates are off.' : null;
+    }
+    if (s.next_change && s.next_change_season) {
+      return `No season — ${s.next_change_season} starts ${s.next_change}.`;
+    }
+    return s.count ? 'No season right now.' : null;
+  }
+  const bits = [`Season: ${s.season.name}`];
+  if (s.source) bits.push(`put on by ${sourceWord(s.source)}`);
+  if (s.window) bits.push(s.window);
+  if (s.manual && s.auto_enabled && s.clock_season !== s.season.name) {
+    bits.push(`your pick holds — the dates say ${s.clock_season ?? 'no season'}`);
+  }
+  if (s.overlaid_modes?.length) bits.push(`changes ${s.overlaid_modes.join(', ')}`);
+  return `${bits.join(' · ')}.`;
+}
+
+/** An anchor as a person would say it — the same sentence
+ * spectra/models/season.py's DateAnchor.words() builds, so the editor and
+ * the status cannot disagree. */
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday',
+  'Saturday', 'Sunday'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep',
+  'Oct', 'Nov', 'Dec'];
+/** An nth-weekday anchor spells its month in full, matching
+ * spectra/models/season.py's DateAnchor.words() (calendar.month_name), so
+ * the page and the status say the same sentence. A plain date uses the
+ * abbreviation, as that one does too (calendar.month_abbr). */
+const MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'];
+
+export function anchorWords(a: DateAnchor): string {
+  let base: string;
+  if (a.kind === 'easter') {
+    base = 'Easter';
+  } else if (a.kind === 'nth_weekday' && a.weekday != null && a.n) {
+    const n = Math.abs(a.n);
+    const th = n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th';
+    const where = a.n < 0 ? 'from the end of' : 'of';
+    base = `the ${n}${th} ${WEEKDAYS[a.weekday]} ${where} ${MONTHS_FULL[(a.month ?? 1) - 1]}`;
+  } else if (a.month != null && a.day != null) {
+    base = `${a.day} ${MONTHS[a.month - 1]}`;
+  } else {
+    base = 'an unfinished date';
+  }
+  if (a.offset_days) {
+    const n = Math.abs(a.offset_days);
+    base += ` ${a.offset_days > 0 ? '+' : '-'} ${n} ${n === 1 ? 'day' : 'days'}`;
+  }
+  return base;
+}
+
+/** One line per mode a season changes, for the season list. */
+export function overlaySummary(overlay: ModeOverlay): string {
+  const bits: string[] = [];
+  if (overlay.scenes?.length) bits.push(`${overlay.scenes.length} scene${overlay.scenes.length === 1 ? '' : 's'}`);
+  if (overlay.color_sets?.length) bits.push(`${overlay.color_sets.length} colour${overlay.color_sets.length === 1 ? '' : 's'}`);
+  if (overlay.fixtures.length) bits.push(`${overlay.fixtures.length} fixture setting${overlay.fixtures.length === 1 ? '' : 's'}`);
+  if (overlay.hue.length) bits.push(`${overlay.hue.length} Hue look${overlay.hue.length === 1 ? '' : 's'}`);
+  if (overlay.flow && Object.values(overlay.flow).some((v) => v != null)) bits.push('flow');
+  return bits.join(' · ') || 'nothing set';
+}
+
+export function blankOverlay(): ModeOverlay {
+  return { scenes: null, color_sets: null, mix: 'replace', fixtures: [], hue: [],
+    flow: null, notes: '' };
+}
+
+export function blankSeason(name: string): Season {
+  return { name, notes: '', auto: false, windows: [], priority: 0, modes: {} };
 }
 
 /** An sRGB approximation of a colour temperature, for a swatch only

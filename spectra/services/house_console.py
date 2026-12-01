@@ -16,8 +16,22 @@ park_idle, send_on_change, keepalive_s, audio_pause_after_s) or
 Serenity's voice-state colours — see the "HOUSE-WIDE SETTINGS" comment
 below for the mechanism.
 
+WIDENED AGAIN 2026-12-01 TO HOUSE SEASONS (spectra/services/seasons.py's
+dated overlays — the Admiral asked for the feature and for the date clock to
+be "On by default. Toggleable in settings."): reading the seasons and which
+is on, turning one on or off, switching the date clock, creating a season by
+name, and editing one season's overlay on one mode — its scene or colour
+pool, and one fixture setting. A season never changes WHICH mode is set and
+can never reach `music`/`music_hue`/`ha_aliases`/`transitions`
+(spectra/models/season.py's FORBIDDEN_KEYS), so widening Sonic here cannot
+widen it into the music show.
+
 EXCLUDED, BY NAME: deleting a mode (an irreversible act on his authored
-library — the House page's button, his press); taking or releasing the room
+library — the House page's button, his press); DELETING A SEASON, for
+exactly the same reason, and the same button; a season's DATE WINDOWS (the
+anchors are a small structured language, not a sentence — the page and
+scripts/seed_seasons.py author them, and getting one wrong by voice would
+move his whole house on the wrong day); taking or releasing the room
 (no domain here has that authority; settings_agent.py's boundary argument);
 anything that writes Home Assistant (River's side of the seam);
 `hue_excluded_lights` (a safety fence around bulbs outside the room) and
@@ -52,6 +66,8 @@ MUSIC_HUE_CHOICES = ("hold", "join", "room")
 TARGET_KIND_CHOICES = ("everything", "category", "fixture")
 HUE_LOOK_CHOICES = ("hold", "off", "show", "remove")
 POOL_CHOICES = ("scenes", "color_sets")
+#: A season's pool semantics (spectra/models/season.py's PoolMix).
+POOL_MIX_CHOICES = ("replace", "add")
 #: set_house_energy's own keys — resting_fps is keyed further by a
 #: category/fixture `target` (see that op's own docstring); the other four
 #: are plain HouseEnergy scalars.
@@ -355,6 +371,204 @@ async def _op_set_house_mode_pool(mode: str, pool: str, names: list[str],
             "summary": f"{m.name}: {label} — " + (", ".join(names) or "none")}
 
 
+# ═══ HOUSE SEASONS (2026-12-01) — the dated overlay. Every write goes
+# through the season model's own validation and seasons_store.put_season,
+# the same save the Seasons tab's POST makes, so a Sonic edit can never be
+# a shape the page could not have saved. ══════════════════════════════════
+
+def _resolve_season(name_or_id: str):
+    from spectra.services import seasons_store
+    hit = seasons_store.find_season(name_or_id or "")
+    if hit is not None:
+        return hit, None
+    names = [x.name for x in seasons_store.list_seasons()]
+    return None, _reject(f"no season called {name_or_id!r}",
+                         close_matches=_close(name_or_id, names),
+                         known_seasons=names)
+
+
+def _save_season(season, data: dict):
+    """One season through its own model and store — the page's own save."""
+    from spectra.models.season import Season
+    from spectra.services import seasons_store
+    try:
+        new = Season(**data)
+    except ValidationError as exc:
+        return None, _reject("; ".join(
+            f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}" for e in exc.errors()))
+    try:
+        return seasons_store.put_season(new), None
+    except seasons_store.SeasonConflict as exc:
+        return None, _reject(str(exc))
+
+
+async def _after_season_edit(saved) -> None:
+    if saved.id == house_store.state().season_id:
+        await house.tick()
+
+
+def _op_list_seasons() -> dict:
+    from spectra.services import seasons, seasons_store
+    return {"seasons": seasons.summary(),
+            "season_now": seasons.status(),
+            "dates_enabled": seasons_store.auto_enabled()}
+
+
+async def _op_set_season(season: str) -> dict:
+    from spectra.services import seasons
+    if (season or "").strip().lower() in ("", "none", "off", "clear"):
+        res = await seasons.set_season(clear=True, source="sonic")
+        return {"status": "applied", "seasons": res["seasons"],
+                "summary": "took the house out of its season — the modes are "
+                           "back to exactly what you authored"}
+    target, err = _resolve_season(season)
+    if err:
+        return err
+    res = await seasons.set_season(season=target.id, source="sonic")
+    word = "already in" if res["status"] == "unchanged" else "put the house in"
+    modes = ", ".join(seasons.overlaid_mode_names()) or "no modes"
+    return {"status": "applied", "seasons": res["seasons"],
+            "summary": f"{word} {target.name} — it changes {modes}"}
+
+
+async def _op_set_season_dates_enabled(on: bool) -> dict:
+    from spectra.services import seasons
+    res = await seasons.set_auto_enabled(on)
+    now = res["seasons"]
+    where = (f"; today the dates say {now['clock_season']}"
+             if on and now.get("clock_season") else "")
+    return {"status": "applied", "seasons": now,
+            "summary": f"the season dates are now "
+                       f"{'on' if res['auto_enabled'] else 'off'}{where}"}
+
+
+def _op_create_season(name: str, notes: str = "") -> dict:
+    from spectra.models.season import Season
+    from spectra.services import seasons_store
+    try:
+        new = Season(name=name, notes=notes)
+    except ValidationError as exc:
+        return _reject(str(exc.errors()[0]["msg"]))
+    try:
+        saved = seasons_store.put_season(new)
+    except seasons_store.SeasonConflict as exc:
+        return _reject(str(exc))
+    return {"status": "applied", "season_id": saved.id,
+            "summary": f"created the season {saved.name!r} — empty, and with no "
+                       f"dates, so nothing happens until you give it a scene or "
+                       f"colour pool on a mode"}
+
+
+async def _op_set_season_pool(season: str, mode: str, pool: str, names: list[str],
+                              weights: Optional[list[float]] = None,
+                              mix: str = "replace") -> dict:
+    from spectra.models.season import ModeOverlay
+    from spectra.services import color_sets, scene_store
+    target, err = _resolve_season(season)
+    if err:
+        return err
+    m, err = _resolve_mode(mode)
+    if err:
+        return err
+    if pool not in POOL_CHOICES:
+        return _reject(f"pool must be one of {list(POOL_CHOICES)}")
+    if mix not in POOL_MIX_CHOICES:
+        return _reject(f"mix must be one of {list(POOL_MIX_CHOICES)}")
+    if weights is not None and len(weights) != len(names):
+        return _reject("give one weight per name, or none")
+    if pool == "scenes":
+        items = [(x.id, x.name) for x in scene_store.list_all()]
+        what = "scene"
+    else:
+        items = [(c.id, c.name) for c in color_sets.list_all()]
+        what = "colour set or group"
+    picks = []
+    for i, nm in enumerate(names or []):
+        hit, err = _by_name(items, nm, what)
+        if err:
+            return err
+        w = float(weights[i]) if weights is not None else 1.0
+        picks.append(ScenePick(scene_id=hit, weight=w).model_dump() if pool == "scenes"
+                     else ColorPick(card_id=hit, weight=w).model_dump())
+    data = target.model_dump()
+    overlay = data["modes"].get(m.name) or ModeOverlay().model_dump()
+    # An empty list means "stop overlaying this pool", which is a different
+    # thing from replacing it with nothing: None hands the pool back to him.
+    overlay[pool] = picks or None
+    overlay["mix"] = mix
+    data["modes"][m.name] = overlay
+    saved, err = _save_season(target, data)
+    if err:
+        return err
+    await _after_season_edit(saved)
+    label = "scenes" if pool == "scenes" else "colours"
+    if not picks:
+        return {"status": "applied",
+                "summary": f"{saved.name} on {m.name}: {label} back to the "
+                           f"mode's own"}
+    return {"status": "applied",
+            "summary": f"{saved.name} on {m.name}: {label} {mix} — "
+                       + ", ".join(names)}
+
+
+async def _op_set_season_fixture(season: str, mode: str,
+                                 target_kind: str = "everything",
+                                 target_name: Optional[str] = None,
+                                 level: Optional[float] = None,
+                                 motion: Optional[float] = None,
+                                 fps: Optional[int] = None,
+                                 off: Optional[bool] = None,
+                                 music_level: Optional[float] = None,
+                                 remove: bool = False) -> dict:
+    from spectra.models.season import ModeOverlay
+    target, err = _resolve_season(season)
+    if err:
+        return err
+    m, err = _resolve_mode(mode)
+    if err:
+        return err
+    hook_target, err = _resolve_target(target_kind, target_name)
+    if err:
+        return err
+    data = target.model_dump()
+    overlay = data["modes"].get(m.name) or ModeOverlay().model_dump()
+    hooks = list(overlay.get("fixtures") or [])
+    key = hook_target.model_dump()
+    idx = next((i for i, h in enumerate(hooks) if h["target"] == key), None)
+    label = hook_target.id or "everything"
+    if remove:
+        if idx is None:
+            return _reject(f"{target.name} has no fixture setting for {label} "
+                           f"on {m.name}")
+        hooks.pop(idx)
+        summary = (f"{target.name} on {m.name}: removed the fixture setting for "
+                   f"{label} — it goes back to the mode's own")
+    else:
+        hook = hooks[idx] if idx is not None else \
+            FixtureHook(target=hook_target).model_dump()
+        for field_name, v in (("level", level), ("motion", motion), ("fps", fps),
+                              ("off", off), ("music_level", music_level)):
+            if v is not None:
+                hook[field_name] = v
+        if idx is None:
+            hooks.append(hook)
+        else:
+            hooks[idx] = hook
+        bits = [f"{k} {hook[k]}" for k in ("level", "motion", "fps", "music_level")
+                if hook.get(k) is not None]
+        if hook.get("off"):
+            bits.append("off")
+        summary = (f"{target.name} on {m.name}: {label} — "
+                   + (", ".join(bits) or "nothing set"))
+    overlay["fixtures"] = hooks
+    data["modes"][m.name] = overlay
+    saved, err = _save_season(target, data)
+    if err:
+        return err
+    await _after_season_edit(saved)
+    return {"status": "applied", "summary": summary}
+
+
 # ═══ HOUSE-WIDE SETTINGS (Sonic coverage audit build, 2026-10-06) — read
 # all of HouseSettings, and change the cutover switch, the energy knobs,
 # and Serenity's voice-state colours. Deliberately NOT here, by name,
@@ -562,6 +776,106 @@ OPERATIONS: dict[str, SonicOperation] = {
                                      "weights": {"type": "array", "items": {"type": "number"}}},
                       "required": ["mode", "pool", "names"], "additionalProperties": False},
         handler=_op_set_house_mode_pool),
+    "list_seasons": SonicOperation(
+        name="list_seasons", domain="house", kind="read",
+        summary="The house SEASONS — every season, the dates each resolves "
+                "to this year, which one is on, which modes it changes, and "
+                "whether the season dates run themselves.",
+        instructions="Call this before any other season operation: it is "
+                    "where the exact season names come from. A season with no "
+                    "windows is turned on by hand or by Home Assistant; "
+                    "`season_now.clock_season` is what the dates say today, "
+                    "which can differ from what is on when someone picked by "
+                    "hand.",
+        input_schema={"type": "object", "properties": {},
+                      "additionalProperties": False},
+        handler=_op_list_seasons),
+    "set_season": SonicOperation(
+        name="set_season", domain="house", kind="write",
+        summary="Put the house in a season, or take it out of one — 'put the "
+                "house in Christmas', 'take the house out of Christmas'. A "
+                "season changes what the resting modes LOOK like; it never "
+                "changes which mode is set.",
+        instructions="Give an exact season name from list_seasons, or "
+                    "'off'/'none' to clear it. This is a person's pick, so it "
+                    "holds until the season dates next say something "
+                    "different. His authored modes are never written: taking "
+                    "a season off restores them exactly.",
+        input_schema={"type": "object",
+                      "properties": {"season": {"type": "string"}},
+                      "required": ["season"], "additionalProperties": False},
+        handler=_op_set_season),
+    "set_season_dates_enabled": SonicOperation(
+        name="set_season_dates_enabled", domain="house", kind="write",
+        summary="Turn the season DATES on or off — whether seasons come and "
+                "go by their own calendar, or only when someone picks one.",
+        instructions="On is the default. Turning it off leaves whatever "
+                    "season is on exactly where it is; turning it on lets "
+                    "today's dates stand at once.",
+        input_schema={"type": "object",
+                      "properties": {"on": {"type": "boolean"}},
+                      "required": ["on"], "additionalProperties": False},
+        handler=_op_set_season_dates_enabled),
+    "create_season": SonicOperation(
+        name="create_season", domain="house", kind="write",
+        summary="Create a new, empty season by name. A name that already "
+                "exists is REJECTED, never overwritten.",
+        instructions="The new season has no dates and overlays no mode, so "
+                    "nothing happens until set_season_pool or "
+                    "set_season_fixture gives it something to change. Date "
+                    "windows are authored on the House page's Seasons tab, "
+                    "not here.",
+        input_schema={"type": "object",
+                      "properties": {"name": {"type": "string"},
+                                     "notes": {"type": "string"}},
+                      "required": ["name"], "additionalProperties": False},
+        handler=_op_create_season),
+    "set_season_pool": SonicOperation(
+        name="set_season_pool", domain="house", kind="write",
+        summary="Set the scene pool or colour pool a season shows on ONE "
+                "mode — 'make Christmas use the Christmas colours on "
+                "Standard'.",
+        instructions="pool: scenes | color_sets. names are exact names; an "
+                    "unknown one is rejected with close matches. mix "
+                    "'replace' (the default) swaps the mode's own pool for "
+                    "the length of the season; 'add' appends to it. An EMPTY "
+                    "names list stops the season overlaying that pool, so "
+                    "the mode's own comes back.",
+        input_schema={"type": "object",
+                      "properties": {"season": {"type": "string"},
+                                     "mode": {"type": "string"},
+                                     "pool": {"type": "string", "enum": list(POOL_CHOICES)},
+                                     "names": {"type": "array", "items": {"type": "string"}},
+                                     "weights": {"type": "array", "items": {"type": "number"}},
+                                     "mix": {"type": "string", "enum": list(POOL_MIX_CHOICES)}},
+                      "required": ["season", "mode", "pool", "names"],
+                      "additionalProperties": False},
+        handler=_op_set_season_pool),
+    "set_season_fixture": SonicOperation(
+        name="set_season_fixture", domain="house", kind="write",
+        summary="Set a season's own per-fixture setting on ONE mode — level "
+                "(%), resting motion (0..1), frame-rate cap, off, or music "
+                "level. It wins over the mode's setting for that fixture "
+                "only while the season is on.",
+        instructions="Only the fields you pass change; remove=true drops the "
+                    "season's setting for that fixture so the mode's own "
+                    "comes back. The mode's OTHER fixtures are untouched, "
+                    "which is how a season gives one fixture a setting a mode "
+                    "does not have. A fixture target needs the live room; a "
+                    "category never does.",
+        input_schema={"type": "object",
+                      "properties": {"season": {"type": "string"},
+                                     "mode": {"type": "string"},
+                                     "target_kind": {"type": "string", "enum": list(TARGET_KIND_CHOICES)},
+                                     "target_name": {"type": "string"},
+                                     "level": {"type": "number", "minimum": 0, "maximum": 200},
+                                     "motion": {"type": "number", "minimum": 0, "maximum": 1},
+                                     "fps": {"type": "integer", "minimum": 1, "maximum": 60},
+                                     "off": {"type": "boolean"},
+                                     "music_level": {"type": "number", "minimum": 0, "maximum": 200},
+                                     "remove": {"type": "boolean"}},
+                      "required": ["season", "mode"], "additionalProperties": False},
+        handler=_op_set_season_fixture),
     "get_house_settings": SonicOperation(
         name="get_house_settings", domain="house", kind="read",
         summary="Read the house-wide seam settings: the cutover switch, "

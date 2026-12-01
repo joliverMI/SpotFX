@@ -198,6 +198,59 @@ console.log('§6 phase 4: switched off never claims a look, and left-alone bulbs
     `hue line: "${hue}"`);
 }
 
+console.log('§7 house seasons: the chip and the Now line name the season only when it is changing the mode that is showing');
+{
+  const xmas = {
+    season: { id: 's1', name: 'Christmas' }, source: 'spectra', since_ms: 1,
+    manual: true, auto_enabled: true, clock_season: 'Christmas',
+    window: '27 Nov → 6 Jan', next_change: '2027-01-07',
+    next_change_season: null, overlaid_modes: ['Standard', 'Evening', 'Dim'],
+    count: 10,
+  };
+  const on = hs.chipLine({ ...base, season: xmas });
+  ok(on.text === 'Mode: Evening · Christmas · HA', `the chip names it: "${on.text}"`);
+  ok(on.title.includes('Christmas is on'), 'and says so in the tooltip');
+
+  // A season that overlays no mode that is showing is not a word on the chip.
+  const elsewhere = hs.chipLine({ ...base, season: { ...xmas, overlaid_modes: ['Standard'] } });
+  ok(elsewhere.text === 'Mode: Evening · HA',
+    `a season that does not change Evening is not named: "${elsewhere.text}"`);
+  ok(hs.chipLine(base).text === 'Mode: Evening · HA', 'no season key at all: unchanged');
+
+  const line = hs.seasonLine({ ...base, season: xmas });
+  ok(line === 'Season: Christmas · put on by you · 27 Nov → 6 Jan · changes Standard, Evening, Dim.',
+    `the Now line: "${line}"`);
+
+  // His pick holding against the calendar is the one thing that could read
+  // as a bug if it were silent.
+  const held = hs.seasonLine({ ...base, season: { ...xmas, clock_season: 'New Year\'s Eve' } });
+  ok(held.includes("your pick holds — the dates say New Year's Eve"),
+    `a manual pick against the dates says so: "${held}"`);
+
+  // No season on, and nothing the dates have to say about it.
+  const none = { ...xmas, season: null, source: null, window: null, manual: false };
+  ok(hs.seasonLine({ ...base, season: { ...none, next_change: '2027-10-01', next_change_season: 'Halloween' } })
+    === 'No season — Halloween starts 2027-10-01.', 'it names what is next');
+  ok(hs.seasonLine({ ...base, season: { ...none, auto_enabled: false, next_change: null, next_change_season: null } })
+    === 'No season — the season dates are off.', 'and says when the dates are off');
+  ok(hs.seasonLine({ ...base, season: { ...none, count: 0, next_change: null, next_change_season: null } }) === null,
+    'with no seasons at all it says nothing');
+  ok(hs.seasonLine(base) === null, 'no season key at all: nothing');
+
+  // The date language, spelled the same way the model spells it.
+  ok(hs.anchorWords({ kind: 'fixed', month: 10, day: 1, weekday: null, n: null, offset_days: 0 })
+    === '1 Oct', 'a plain date');
+  ok(hs.anchorWords({ kind: 'nth_weekday', month: 11, day: null, weekday: 3, n: 4, offset_days: 1 })
+    === 'the 4th Thursday of November + 1 day', 'the day after Thanksgiving');
+  ok(hs.anchorWords({ kind: 'easter', month: null, day: null, weekday: null, n: null, offset_days: -7 })
+    === 'Easter - 7 days', 'the week before Easter');
+
+  // A pool left alone reads as nothing set, not as an empty imposition.
+  ok(hs.overlaySummary(hs.blankOverlay()) === 'nothing set', 'an empty overlay');
+  ok(hs.overlaySummary({ ...hs.blankOverlay(), color_sets: [{ card_id: 'c', weight: 1 }] })
+    === '1 colour', 'one colour');
+}
+
 if (failures) {
   console.log(`\n${failures} failure(s)`);
   process.exit(1);
