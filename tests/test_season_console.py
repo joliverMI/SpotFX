@@ -229,6 +229,29 @@ def test_add_is_recorded_as_add(console):
     assert overlay.mix == "add"
 
 
+def test_setting_one_pools_mix_never_resets_the_others(console):
+    """`mix` is ONE field shared between `scenes` and `color_sets` on a
+    mode's overlay — editing one pool must never silently reset the mix
+    an earlier call set for the OTHER pool, but an explicit mix on that
+    later call still wins."""
+    from spectra.services import seasons_store
+    _call("create_season", name="Christmas")
+    _call("set_season_pool", season="Christmas", mode="Standard",
+          pool="color_sets", names=["Christmas Classic"], mix="add")
+    overlay = seasons_store.find_season("Christmas").overlay_for("Standard")
+    assert overlay.mix == "add"
+
+    _call("set_season_pool", season="Christmas", mode="Standard",
+          pool="scenes", names=["House Fish"])
+    overlay = seasons_store.find_season("Christmas").overlay_for("Standard")
+    assert overlay.mix == "add", "an unrelated edit with mix omitted"
+
+    _call("set_season_pool", season="Christmas", mode="Standard",
+          pool="scenes", names=["House Fish"], mix="replace")
+    overlay = seasons_store.find_season("Christmas").overlay_for("Standard")
+    assert overlay.mix == "replace", "an explicit mix still changes it"
+
+
 def test_a_season_fixture_setting_round_trips_and_removes(console):
     from spectra.services import seasons_store
     _call("create_season", name="Christmas")

@@ -137,6 +137,36 @@ def test_an_unknown_season_name_is_404(client):
     assert r.json()["known_seasons"] == ["Christmas"]
 
 
+def test_an_empty_or_source_only_payload_never_clears_a_season(client):
+    """`{}` and a payload naming neither `season` nor `clear` (such as
+    River's automation with a templated season name that rendered empty)
+    must never be read as a clear — only an explicit `clear: true` or an
+    off-word `season` takes the house out of its season."""
+    _create(client)
+    client.post("/api/house/season", json={"season": "Christmas"})
+    assert client.get("/api/house/season").json()["season"]["season"]["name"] \
+        == "Christmas"
+
+    r = client.post("/api/house/season", json={})
+    assert r.status_code == 422
+    assert client.get("/api/house/season").json()["season"]["season"]["name"] \
+        == "Christmas"
+
+    r = client.post("/api/house/season", json={"source": "ha"})
+    assert r.status_code == 422
+    assert client.get("/api/house/season").json()["season"]["season"]["name"] \
+        == "Christmas"
+
+    r = client.post("/api/house/season", json={"clear": True})
+    assert r.status_code == 200
+    assert client.get("/api/house/season").json()["season"]["season"] is None
+
+    client.post("/api/house/season", json={"season": "Christmas"})
+    r = client.post("/api/house/season", json={"season": "off"})
+    assert r.status_code == 200
+    assert client.get("/api/house/season").json()["season"]["season"] is None
+
+
 def test_the_date_clock_switch_is_the_same_route(client):
     r = client.post("/api/house/season", json={"auto": False})
     assert r.status_code == 200 and r.json()["auto_enabled"] is False

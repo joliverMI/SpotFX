@@ -82,9 +82,12 @@ binding statement; spectra/models/season.py the shape):
 
   Idempotent, so an automation may re-send the same season as a heartbeat.
   It never takes or releases the room and never writes a house mode. An
-  unknown season NAME is 404 — a typo in a request, not a heartbeat. Read
-  it back from GET /spectra/api/house/season, or from the `season` key of
-  GET /spectra/api/engine/status's `lighting`.
+  unknown season NAME is 404 — a typo in a request, not a heartbeat. A
+  payload naming NEITHER `season` NOR `clear` (a templated value that
+  rendered empty, say) is 422 rather than a silent clear — it changes
+  nothing he did not ask for. Read it back from GET /spectra/api/house/
+  season, or from the `season` key of GET /spectra/api/engine/status's
+  `lighting`.
   ─────────────────────────────────────────────────────────────────────────
 
 Selecting a mode is idempotent (the same value again is a no-op, so HA's
@@ -579,6 +582,9 @@ async def _select_season(body: SeasonRequest):
                                   source=body.source)
     if res.get("status") == "unknown_season":
         return JSONResponse(status_code=404,
+                            content={"detail": res["reason"], **res})
+    if res.get("status") == "no_season_given":
+        return JSONResponse(status_code=422,
                             content={"detail": res["reason"], **res})
     if out:
         res["auto_enabled"] = out.get("auto_enabled")

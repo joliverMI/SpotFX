@@ -337,16 +337,30 @@ def _apply(season_id: Optional[str], *, source: str, manual: bool,
     return {"status": "applied", "season_id": season_id, "before": before}
 
 
+#: The EXPLICIT off-words a person or Home Assistant may send. Deliberately
+#: NOT "" — a missing or blank `season` is not a request to clear, it is no
+#: request at all (a templated value that rendered empty, say), and must
+#: never be read as one.
+OFF_WORDS = ("none", "off", "clear")
+
+
 async def set_season(*, season: Optional[str] = None, clear: bool = False,
                      source: str = "spectra") -> dict:
     """Put a season on, or take it off — a PERSON's act (or Home
     Assistant's), so it is MANUAL and holds until the date clock's answer
     next changes. Always returns a status word; an unknown name answers
-    "unknown_season" rather than guessing."""
-    if clear or (season or "").strip().lower() in ("", "none", "off", "clear"):
+    "unknown_season" rather than guessing, and a missing or blank name with
+    `clear` not set answers "no_season_given" rather than silently taking
+    the house out of its season."""
+    given = (season or "").strip().lower()
+    if clear or given in OFF_WORDS:
         res = _apply(None, source=source, manual=True,
                      clock_answer=_clock_answer() or NO_SEASON)
         res["season"] = None
+    elif not given:
+        return {"status": "no_season_given",
+                "reason": "no season name was given, and clear was not set "
+                          "— nothing changed"}
     else:
         hit = seasons_store.find_season(season or "")
         if hit is None:

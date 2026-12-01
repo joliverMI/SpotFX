@@ -1105,10 +1105,13 @@ async def create_season(name: str, notes: str = "") -> dict:
 async def set_season_pool(season: str, mode: str, pool: _PoolEnum,
                           names: list[str],
                           weights: Optional[list[float]] = None,
-                          mix: _PoolMixEnum = "replace") -> dict:
+                          mix: Optional[_PoolMixEnum] = None) -> dict:
     """Set the scene pool or colour pool a season shows on one mode. mix
     'replace' swaps the mode's own for the length of the season, 'add'
-    appends; an empty names list hands the pool back to the mode."""
+    appends; an empty names list hands the pool back to the mode. Omit mix
+    to leave it exactly as it already is -- it is shared with the OTHER
+    pool on this same mode, so editing scenes must not silently reset a
+    colour-pool mix (or vice versa) that was set in an earlier call."""
     return await _call("set_season_pool", season=season, mode=mode, pool=pool,
                        names=names, weights=weights, mix=mix)
 

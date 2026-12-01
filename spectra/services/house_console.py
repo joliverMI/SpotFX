@@ -475,7 +475,7 @@ def _op_create_season(name: str, notes: str = "") -> dict:
 
 async def _op_set_season_pool(season: str, mode: str, pool: str, names: list[str],
                               weights: Optional[list[float]] = None,
-                              mix: str = "replace") -> dict:
+                              mix: Optional[str] = None) -> dict:
     from spectra.models.season import ModeOverlay
     from spectra.services import color_sets, scene_store
     target, err = _resolve_season(season)
@@ -486,7 +486,7 @@ async def _op_set_season_pool(season: str, mode: str, pool: str, names: list[str
         return err
     if pool not in POOL_CHOICES:
         return _reject(f"pool must be one of {list(POOL_CHOICES)}")
-    if mix not in POOL_MIX_CHOICES:
+    if mix is not None and mix not in POOL_MIX_CHOICES:
         return _reject(f"mix must be one of {list(POOL_MIX_CHOICES)}")
     if weights is not None and len(weights) != len(names):
         return _reject("give one weight per name, or none")
@@ -510,19 +510,21 @@ async def _op_set_season_pool(season: str, mode: str, pool: str, names: list[str
     # An empty list means "stop overlaying this pool", which is a different
     # thing from replacing it with nothing: None hands the pool back to him.
     overlay[pool] = picks or None
-    overlay["mix"] = mix
+    if mix is not None:
+        overlay["mix"] = mix
     data["modes"][key] = overlay
     saved, err = _save_season(target, data)
     if err:
         return err
     await _after_season_edit(saved)
     label = "scenes" if pool == "scenes" else "colours"
+    effective_mix = overlay.get("mix") or "replace"
     if not picks:
         return {"status": "applied",
                 "summary": f"{saved.name} on {m.name}: {label} back to the "
                            f"mode's own"}
     return {"status": "applied",
-            "summary": f"{saved.name} on {m.name}: {label} {mix} — "
+            "summary": f"{saved.name} on {m.name}: {label} {effective_mix} — "
                        + ", ".join(names)}
 
 
@@ -853,10 +855,15 @@ OPERATIONS: dict[str, SonicOperation] = {
                 "Standard'.",
         instructions="pool: scenes | color_sets. names are exact names; an "
                     "unknown one is rejected with close matches. mix "
-                    "'replace' (the default) swaps the mode's own pool for "
-                    "the length of the season; 'add' appends to it. An EMPTY "
-                    "names list stops the season overlaying that pool, so "
-                    "the mode's own comes back.",
+                    "'replace' swaps the mode's own pool for the length of "
+                    "the season; 'add' appends to it. mix is SHARED between "
+                    "the scenes and color_sets pools on one mode, so OMIT it "
+                    "when you are not deciding it now — it then leaves "
+                    "whatever is already stored (a brand-new overlay "
+                    "defaults to 'replace') rather than silently resetting "
+                    "the other pool's own choice. An EMPTY names list stops "
+                    "the season overlaying that pool, so the mode's own "
+                    "comes back.",
         input_schema={"type": "object",
                       "properties": {"season": {"type": "string"},
                                      "mode": {"type": "string"},
