@@ -100,9 +100,22 @@ _NO_EFFECT_REFUSAL = "has no active effect"
 
 
 def _refuses_for_no_effect(resp) -> bool:
-    """True only for that one refusal. Deliberately narrow: every other 400
-    is a real error and must still raise exactly as it did before."""
-    if getattr(resp, "status_code", None) != 400:
+    """True only for that one refusal. Deliberately narrow: every other
+    failure is a real error and must still raise exactly as it did before.
+
+    The two transports carry the SAME body shape
+    ({"status": "failed", "payload": {"type": "error", "reason": ...}}) at
+    DIFFERENT status codes. The in-process facade's `_invalid` (fx/
+    facade.py) answers 400. The real external LedFX server's
+    `invalid_request` (ledfx/api/__init__.py) defaults its `resp_code` to
+    200 "so that snackbar works" — so over HTTP (spot-effects owning) this
+    exact refusal arrives as an ordinary 200 with a failed body, where
+    `resp.raise_for_status()` never raises and the write silently vanished.
+    Both codes are checked here; a 200 additionally requires the body's own
+    `status` to read "failed", so an ordinary successful 200 is never
+    mistaken for this."""
+    status_code = getattr(resp, "status_code", None)
+    if status_code not in (400, 200):
         return False
     try:
         body = resp.json()
@@ -110,6 +123,8 @@ def _refuses_for_no_effect(resp) -> bool:
         return False                                     # not JSON: not this
     if not isinstance(body, dict):
         return False
+    if status_code == 200 and body.get("status") != "failed":
+        return False                                     # an ordinary 200 success
     payload = body.get("payload")
     reason = ((payload.get("reason") if isinstance(payload, dict) else None)
               or body.get("reason") or "")

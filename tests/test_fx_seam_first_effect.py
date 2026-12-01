@@ -186,5 +186,77 @@ def test_the_detector_only_matches_that_one_refusal():
     assert not _refuses_for_no_effect(FacadeResponse({"status": "success"}, 200))
     assert not _refuses_for_no_effect(FacadeResponse(
         {"payload": {"reason": "has no active effect"}}, 500)), \
-        "only a 400 is this refusal"
+        "only a 400 or 200 is this refusal"
     assert not _refuses_for_no_effect(FacadeResponse({"payload": "not-a-dict"}, 400))
+
+
+def test_the_detector_also_matches_the_real_ledfx_200_shape():
+    """The real external LedFX server (ledfx/api/__init__.py's
+    invalid_request) answers this exact refusal with resp_code defaulted to
+    200 "so that snackbar works" — a different status code than the
+    in-process facade's 400, carrying the identical body. Both must be
+    recognised, and an ordinary 200 success must not be mistaken for it."""
+    from fx.facade import FacadeResponse
+    from spectra.services.fx_seam import _refuses_for_no_effect
+
+    assert _refuses_for_no_effect(FacadeResponse({
+        "status": "failed",
+        "payload": {"type": "error",
+                    "reason": "Virtual holiday-strip has no active effect"}},
+        200))
+    assert not _refuses_for_no_effect(FacadeResponse({
+        "status": "failed",
+        "payload": {"type": "error", "reason": "Virtual x was not found"}},
+        200)), "a 200 refusal for a different reason is a real error"
+    assert not _refuses_for_no_effect(FacadeResponse(
+        {"status": "success", "payload": {}}, 200)), \
+        "an ordinary successful 200 must never read as this refusal"
+
+
+def test_over_http_a_200_with_a_failed_body_is_also_this_refusal(tmp_path, monkeypatch):
+    """Behavioral, on the SPOT_EFFECTS/HTTP routing branch the facade-owning
+    tests above never reach: the real external LedFX's refusal arrives as
+    HTTP 200 with a failed body (see above), not the facade's 400. Before
+    this fix neither `_refuses_for_no_effect` nor httpx's own
+    `raise_for_status()` caught it, so the write silently vanished. Stubbed
+    to the exact real-server shape, not the facade's."""
+    import httpx
+
+    from spectra import config
+    from spectra.services import fx_seam
+
+    lo.OWNERSHIP_FILE = tmp_path / "ownership.json"
+    lo._save(lo.OwnershipRecord(owner=lo.SPOT_EFFECTS))
+    monkeypatch.setattr(config, "ledfx_url", lambda: "http://ledfx.test")
+
+    calls: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path))
+        if request.method == "PUT" and \
+                request.url.path == f"/api/virtuals/{FRESH}/effects":
+            return httpx.Response(200, json={
+                "status": "failed",
+                "payload": {"type": "error",
+                            "reason": f"Virtual {FRESH} has no active effect"}})
+        return httpx.Response(200, json={"status": "success"})
+
+    real_client = httpx.AsyncClient
+
+    def factory(*a, **kw):
+        kw["transport"] = httpx.MockTransport(handler)
+        return real_client(*a, **kw)
+    monkeypatch.setattr(httpx, "AsyncClient", factory)
+
+    async def main():
+        await fx_seam.apply_writes(
+            [{"virtual_id": FRESH, "effect_type": "melt",
+              "config": {"gradient": "#0b7a2f"}},
+             {"virtual_id": "second", "effect_type": "power",
+              "config": {"gradient": "#d10f1f"}}])
+
+    _run(main())
+    assert ("POST", f"/api/virtuals/{FRESH}/effects") in calls, \
+        "the 200-with-failed-body refusal must still trigger the CREATE"
+    assert ("PUT", "/api/virtuals/second/effects") in calls, \
+        "the write queued after the refusal must still be sent over HTTP"
