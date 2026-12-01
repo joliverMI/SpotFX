@@ -1188,3 +1188,226 @@ def test_response_deferral_unaffected_by_device_while_show_plays_on_an_allowed_o
     monkeypatch.setattr(engine.bridge, "is_playing", lambda: True)
     monkeypatch.setattr(engine.bridge, "device_name", lambda: "Serenity")
     assert house.response_deferral() is None
+
+
+# ═══ 9. the colour re-roll (the Admiral, 2026-12-01) ════════════════════════
+#
+# His ask: "I have 3 colors for 'Standard' lighting in house modes. However,
+# it seems like there is nothing that will cause them to change between
+# them. I don't want it to 'drift' because I don't want them to blend. I
+# want them to discretely change (though I do want a brief fade/transition
+# of about 3 seconds) ... a separate setting for 're-roll frequency'.
+# Default 3 minutes. Also add a fade time for when it rerolls."
+
+REROLL = {"colour_change": "reroll", "reroll_every_min": 3.0, "reroll_fade_s": 3.0}
+
+
+def test_the_flow_defaults_keep_every_stored_mode_drifting():
+    """Nothing in his library changes behaviour on the day this ships —
+    scripts/enable_house_colour_reroll.py is the opt-in."""
+    from spectra.models.house_mode import HouseFlow
+    flow = HouseFlow()
+    assert flow.colour_change == "drift"
+    assert (flow.reroll_every_min, flow.reroll_fade_s) == (3.0, 3.0)
+    assert HouseFlow(**{"colour_change": "reroll"}).colour_change == "reroll"
+    with pytest.raises(ValueError):
+        HouseFlow(colour_change="wander")
+
+
+def test_reroll_holds_the_journey_while_drift_is_untouched(world):
+    """RE-ROLL hands the conductor the mode's pool at 0 deg/min — not None.
+    None would put the walk back on the GLOBAL pool at the scene's own
+    pace and let Force Colour hold it; 0 deg/min is the conductor's own
+    'the walk holds' case."""
+    _mode(world, "Standard", flow={"journey_deg_per_min": 12})
+    _run(world.house.set_mode(mode="Standard", source="spectra"))
+    assert world.house.journey_override().deg_per_min == 12
+
+    from spectra.services import house_store
+    std = house_store.find_mode("Standard")
+    house_store.put_mode(std.model_copy(update={
+        "flow": std.flow.model_copy(update={"journey_deg_per_min": 12, **REROLL})}))
+    _run(world.house.tick())
+    jo = world.house.journey_override()
+    assert jo is not None, "still the mode's own pool, so Force Colour cannot hold it"
+    assert jo.deg_per_min == 0.0
+    assert jo.set_ids == frozenset({"calm-p", "calm-g"})
+
+
+def test_a_reroll_lands_a_different_colour_on_the_interval_over_its_own_fade(world):
+    _mode(world, "Standard", flow=REROLL)
+    _run(world.house.set_mode(mode="Standard", source="spectra"))
+    assert world.applies == [], "entry landed its colour with the scene fire"
+    world.clock.now += 3 * 60 - 1
+    _run(world.house.tick())
+    assert world.applies == [], "inside the interval"
+    world.clock.now += 2
+    _run(world.house.tick())
+    assert len(world.applies) == 1
+    landed, glide_ms = world.applies[-1]
+    assert landed in {"calm-p", "calm-g"}, "a MEMBER of the mode's group, not the group"
+    assert glide_ms == 3000, "one fade of the configured length"
+    # ... and the next interval lands the OTHER one (the group's own
+    # rotation is what excludes the member showing).
+    world.clock.now += 3 * 60 + 1
+    _run(world.house.tick())
+    assert len(world.applies) == 2
+    assert world.applies[-1][0] != landed
+    kinds = [r["kind"] for r in world.house.status_dict()["recent"]]
+    assert "reroll" in kinds
+
+
+def test_a_reroll_skips_the_card_showing_when_the_pool_has_more_than_one(world):
+    _mode(world, "Standard", flow=REROLL,
+          color_sets=[ColorPick(card_id="calm-p"), ColorPick(card_id="eve")])
+    _run(world.house.set_mode(mode="Standard", source="spectra"))
+    from spectra.services import house_store
+    first = house_store.state().color_card_id
+    assert first in {"calm-p", "eve"}
+    for _ in range(4):
+        world.clock.now += 3 * 60 + 1
+        _run(world.house.tick())
+    assert len(world.applies) == 4
+    # With two cards the weighted draw's own exclude_id makes it alternate:
+    # every landed card differs from the one showing before it.
+    worn = [first] + [c for c, _g in world.applies]
+    assert all(a != b for a, b in zip(worn, worn[1:])), worn
+
+
+def test_a_one_colour_pool_has_nothing_to_reroll_to(world):
+    """No pointless 3-second fade from a colour to itself."""
+    _mode(world, "Standard", flow=REROLL, color_sets=[ColorPick(card_id="eve")])
+    _run(world.house.set_mode(mode="Standard", source="spectra"))
+    world.clock.now += 10 * 60
+    _run(world.house.tick())
+    assert world.applies == []
+
+
+def test_an_interval_of_zero_never_rerolls(world):
+    _mode(world, "Standard", flow={**REROLL, "reroll_every_min": 0.0})
+    _run(world.house.set_mode(mode="Standard", source="spectra"))
+    world.clock.now += 10 * 60
+    _run(world.house.tick())
+    assert world.applies == []
+    assert world.house.status_dict()["colour"]["next_reroll_in_s"] is None
+
+
+def test_music_pauses_the_reroll_and_the_clock_slides_rather_than_banking(world):
+    """`music: "ignore"` keeps the mode RESTING while music plays, which is
+    exactly the case the pause has to cover — and the end of the music owes
+    him a full fresh interval, never a burst."""
+    _mode(world, "Standard", flow=REROLL, music="ignore")
+    _run(world.house.set_mode(mode="Standard", source="spectra"))
+    world.state["playing"] = True
+    for _ in range(4):
+        world.clock.now += 3 * 60 + 1
+        _run(world.house.tick())
+    assert world.applies == [], "nothing re-rolled while music played"
+    assert world.house.status_dict()["colour"]["paused_because"] == "music is playing"
+    world.state["playing"] = False
+    _run(world.house.tick())
+    world.clock.now += 3 * 60 - 1
+    _run(world.house.tick())
+    assert world.applies == [], "a full fresh interval, not a backlog"
+    world.clock.now += 2
+    _run(world.house.tick())
+    assert len(world.applies) == 1
+
+
+def test_a_media_source_pauses_the_reroll(world):
+    _mode(world, "Standard", flow=REROLL, music="ignore")
+    _run(world.house.set_mode(mode="Standard", source="spectra"))
+    _run(world.house.set_media(source="roku", state="playing"))
+    world.clock.now += 10 * 60
+    _run(world.house.tick())
+    assert world.applies == []
+    assert world.house.status_dict()["colour"]["paused_because"] == "a media source is on"
+
+
+def test_force_colour_pauses_the_reroll_clock(world):
+    """A resting mode still wears its OWN card under the pin (2026-10-05) —
+    that is untouched. But the pin means "stop changing colour", so the
+    re-roll clock honours it and resumes on unpin."""
+    from spectra.services import room_controls
+    _mode(world, "Standard", flow=REROLL)
+    _run(world.house.set_mode(mode="Standard", source="spectra"))
+    st = room_controls.load_room_controls()
+    room_controls.save_room_controls(st.model_copy(update={
+        "force_color_enabled": True, "force_color_target_id": "eve"}))
+    world.clock.now += 10 * 60
+    _run(world.house.tick())
+    assert world.applies == []
+    assert world.house.status_dict()["colour"]["paused_because"] == "Force Colour is pinned"
+    room_controls.save_room_controls(st.model_copy(update={
+        "force_color_enabled": False, "force_color_target_id": None}))
+    _run(world.house.tick())
+    world.clock.now += 3 * 60 + 1
+    _run(world.house.tick())
+    assert len(world.applies) == 1
+
+
+def test_a_gradient_driving_the_colour_pauses_the_reroll(world):
+    from spectra.services import room_controls
+    _mode(world, "Standard", flow=REROLL)
+    _run(world.house.set_mode(mode="Standard", source="spectra"))
+    st = room_controls.load_room_controls()
+    room_controls.save_room_controls(st.model_copy(update={
+        "active_gradient_id": "grad-1"}))
+    world.clock.now += 10 * 60
+    _run(world.house.tick())
+    assert world.applies == []
+    assert "gradient" in world.house.status_dict()["colour"]["paused_because"]
+
+
+def test_standby_restarts_the_interval_instead_of_firing_on_the_resume(world, monkeypatch):
+    _mode(world, "Standard", flow=REROLL)
+    _run(world.house.set_mode(mode="Standard", source="spectra"))
+    monkeypatch.setattr(world.house, "gate", lambda: ("standby", "a preview is holding the room"))
+    world.clock.now += 10 * 60
+    _run(world.house.tick())
+    assert world.applies == []
+    monkeypatch.setattr(world.house, "gate", lambda: (None, None))
+    _run(world.house.tick())
+    # The resume is an _enter, which may re-land the mode's remembered card
+    # as its own glide — that is the entry's business, not the re-roll's.
+    # What matters is that the re-roll clock restarted with it.
+    resumed = len(world.applies)
+    world.clock.now += 3 * 60 - 1
+    _run(world.house.tick())
+    assert len(world.applies) == resumed, "a full fresh interval after the hold"
+    world.clock.now += 2
+    _run(world.house.tick())
+    assert len(world.applies) == resumed + 1
+
+
+def test_a_restart_waits_a_full_interval_instead_of_bursting(world):
+    """The clock is in memory and starts from the entry (like the scene flow
+    clock), so a new process waits its full interval. Simulated the way a
+    restart actually looks to this module: a fresh _Runtime over the same
+    stores."""
+    _mode(world, "Standard", flow=REROLL)
+    _run(world.house.set_mode(mode="Standard", source="spectra"))
+    world.clock.now += 3 * 60 + 1
+    _run(world.house.tick())
+    before = len(world.applies)
+    assert before == 1
+    world.house._rt = world.house._Runtime()
+    world.clock.now += 60 * 60
+    _run(world.house.tick())          # the restart's own re-entry
+    assert len(world.applies) == before, "no burst on the first tick"
+    assert world.house.status_dict()["phase"] == "resting"
+    world.clock.now += 3 * 60 + 1
+    _run(world.house.tick())
+    assert len(world.applies) == before + 1
+
+
+def test_status_names_the_colour_behaviour_and_the_next_reroll(world):
+    _mode(world, "Standard", flow=REROLL)
+    _run(world.house.set_mode(mode="Standard", source="spectra"))
+    world.clock.now += 60
+    _run(world.house.tick())
+    colour = world.house.status_dict()["colour"]
+    assert colour["change"] == "reroll"
+    assert colour["reroll_every_min"] == 3.0 and colour["reroll_fade_s"] == 3.0
+    assert colour["paused_because"] is None
+    assert colour["next_reroll_in_s"] == pytest.approx(120.0, abs=1.0)

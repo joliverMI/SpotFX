@@ -625,3 +625,43 @@ hand) and which are still in the tray — never the glow/backdrop image
 data. Hand placement itself stays a drag on the camera picture; there is
 no write op.
 
+
+## A resting mode's COLOURS: drift or re-roll (2026-12-01)
+
+The Admiral: "I have 3 colors for 'Standard' lighting in house modes.
+However, it seems like there is nothing that will cause them to change
+between them. I don't want it to 'drift' because I don't want them to
+blend. I want them to discretely change (though I do want a brief
+fade/transition of about 3 seconds). So let's add an option to 'drift' as
+we have it, but a separate setting for 're-roll frequency'. Default 3
+minutes. Also add a fade time for when it rerolls."
+
+`HouseFlow.colour_change` ("drift" | "reroll") is the per-mode choice;
+`reroll_every_min` (3.0) and `reroll_fade_s` (3.0) are the re-roll's two
+numbers, stored whichever option is selected. `.claude/skills/
+house-lighting` item 11 is the binding statement for the mechanism — read
+it before touching `house._reroll_colour`, `_reroll_pause_reason` or
+`journey_override`. The three facts worth having in this file:
+
+- **The model default is "drift", and nothing migrated automatically.**
+  Every stored mode behaves exactly as it did; `scripts/
+  enable_house_colour_reroll.py` (dry run by default, Standard alone,
+  three `flow` keys, raw-dict edit, backup, idempotent) is the opt-in, and
+  `scripts/seed_house_lighting.py` only turns it on for a Standard it
+  CREATES.
+- **A re-roll is a draw from the mode's own pool, not a new mechanism.**
+  It reuses `_eligible_cards`/`_draw` and, for a group card, that group's
+  authored rotation — so his "Calm" group's cycle/Palette Sync settings
+  are what pick the next of his three colours.
+- **Under re-roll the journey is HELD at 0 °/min, not released.**
+  `journey_override()` returning None would hand the walk back to the
+  global pool and let Force Colour hold it; 0 °/min is the conductor's own
+  "the walk holds" case over the mode's own sets.
+
+**The Mode chip's DOUBLE TAP** (same ask): two taps inside
+`modeChipHold.DOUBLE_TAP_MS` (320 ms) toggle house lighting, exactly as
+the ~1 s hold does. A single tap's navigation to `/house` is DEFERRED by
+that window so the first tap of a double tap cannot navigate and then be
+toggled on top of; a middle/modifier click stays the browser's own, and
+the keyboard path is unchanged (Enter/Space navigate on release, a held
+Enter toggles). Proof: `node scripts/check_mode_chip_hold.mjs` §5–§6.

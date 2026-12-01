@@ -30,12 +30,22 @@ data encodes. The short list of traps:
 4. **Breathing targets the `single-color-effect` VIRTUAL**, never the
    Singles category — that also holds `hues`, and the Hue bulbs are held
    over the bridge, never breathed.
+5. **STANDARD is the one mode seeded with the COLOUR RE-ROLL on** (the
+   Admiral, 2026-12-01: his three Calm colours had nothing moving between
+   them, and he wants a discrete change, not a drift). Its `flow` carries
+   `colour_change: "reroll"`, `reroll_every_min: 3.0`,
+   `reroll_fade_s: 3.0` alongside `journey_deg_per_min: 0.0`; every other
+   seeded mode stays on the model default `"drift"` at 0 °/min, i.e. still
+   (see `spectra/services/house.py`'s `_reroll_colour`). The seeder only
+   writes a mode that does not exist yet, so it never turns this on in his
+   LIVE library — `scripts/enable_house_colour_reroll.py` is that opt-in
+   (dry run by default, Standard alone, three `flow` keys, raw-dict edit).
 
 ## The modes
 
 | Mode | HA words | Scene / colours | Crystal | Strips | Singles | Hue | Music |
 |---|---|---|---|---|---|---|---|
-| Standard | Daytime, Party | House Star / Calm | 100% | 100% | 100% breathe | 3521 K full | show, Hue Hold switch |
+| Standard | Daytime, Party | House Star / Calm (re-roll 3 min / 3 s) | 100% | 100% | 100% breathe | 3521 K full | show, Hue Hold switch |
 | Evening | Evening | House Star / Calm - Evening | 100% | 100% | 100% | 2000 K / 2005 K full | show, switch |
 | Dim | Dim | House Fish / Night Light | 100% | 100% | 100% | red-orange 50% / full | show, switch |
 | Night light | Bedtime | House Fish / Night Light | 100% (fish only) | off | off | off | ignore |

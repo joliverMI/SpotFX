@@ -24,6 +24,23 @@
  * fire, so a short key press must navigate manually here (there is no
  * native click left to do it), while a completed hold must not.
  *
+ * DOUBLE TAP DOES THE SAME TOGGLE (his ask, 2026-12-01: "let's make it so
+ * double tapping the house icon toggles it from on and off, just like
+ * press and hold"). Two taps inside `DOUBLE_TAP_MS` toggle; one tap still
+ * navigates. The first tap of a double tap must not navigate and then be
+ * toggled on top of, so a single tap's navigation is DEFERRED by that same
+ * window: the `<Link>`'s own navigation is always prevented and a tap
+ * instead ARMS a timer (`navTimerRef`) that navigates when the window
+ * closes; a second tap inside it clears the timer and toggles. The cost is
+ * ~320 ms of latency on opening the House page, which is the only way to
+ * have both gestures on one element without one of them firing wrongly.
+ * A middle/modifier click (`isBrowserOwnedClick`) is left to the browser
+ * untouched, so "open House in a new tab" still works. The KEYBOARD path
+ * is deliberately unchanged — Enter/Space navigate on release and a held
+ * Enter toggles; there is no "double Enter", because the keyboard already
+ * has the hold gesture and deferring its navigation would slow the one
+ * input method that cannot double-tap.
+ *
  * `firedRef` is cleared at the START of every new gesture (pointerdown /
  * a fresh non-repeat keydown), never on a timer — a timer raced the real
  * hold duration during eye-check verification: a hold that fires at the
@@ -35,7 +52,7 @@
  * self-heals the one case a timer was guarding (a pointer dragged off the
  * chip after a hold completes, so no click ever follows) without ever
  * expiring while the current gesture is still live. */
-import { useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Icon from './Icon';
 import InfoTip from './InfoTip';
@@ -44,7 +61,8 @@ import type { LightingStatus } from '../house/types';
 import { useHoldToConfirm } from '../lib/useHoldToConfirm';
 import { useEngineStatus, useToggleHouseEnabled } from '../queries';
 import {
-  holdTooltip, resolveEnabledFromResponse, shouldNavigateOnClick, shouldNavigateOnKeyUp,
+  classifyTap, DOUBLE_TAP_MS, holdTooltip, isBrowserOwnedClick,
+  resolveEnabledFromResponse, shouldNavigateOnClick, shouldNavigateOnKeyUp,
   toggleErrorMessage, toggleResultMessage,
 } from './modeChipHold';
 import { useToast } from './Toast';
@@ -69,13 +87,36 @@ export default function ModeChip() {
   const toast = useToast();
   const toggleEnabled = useToggleHouseEnabled();
   const firedRef = useRef(false);
+  // THE DOUBLE TAP: when the last tap landed, and the deferred navigation
+  // it armed. Both are cleared the moment either gesture resolves.
+  const lastTapRef = useRef<number | null>(null);
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const doToggle = () => {
-    firedRef.current = true;
+  const clearPendingTap = useCallback(() => {
+    if (navTimerRef.current !== null) {
+      clearTimeout(navTimerRef.current);
+      navTimerRef.current = null;
+    }
+    lastTapRef.current = null;
+  }, []);
+
+  // A pending navigation must never fire after the chip is gone.
+  useEffect(() => clearPendingTap, [clearPendingTap]);
+
+  const runToggle = useCallback(() => {
     toggleEnabled.mutate(undefined, {
       onSuccess: (res) => toast(toggleResultMessage(resolveEnabledFromResponse(res)), 'success'),
       onError: (e) => toast(toggleErrorMessage((e as Error).message), 'error'),
     });
+  }, [toast, toggleEnabled]);
+
+  const doToggle = () => {
+    // The HOLD path only: `firedRef` tells the trailing click to be
+    // swallowed. The double-tap path has no trailing click to swallow —
+    // it IS the click — so it calls `runToggle` directly.
+    firedRef.current = true;
+    clearPendingTap();
+    runToggle();
   };
 
   const { progress, pressing, justReleasedEarly, bind } = useHoldToConfirm(HOLD_MS, doToggle);
@@ -86,13 +127,13 @@ export default function ModeChip() {
     <InfoTip
       className={`mode-chip mode-chip-${tone}`}
       topic="house-chip"
-      text="Lit while a house mode drives the room, with a ♪ badge while music has it, dim when house lighting is off. Tap to open House; hold ~1s to turn house lighting on/off."
+      text="Lit while a house mode drives the room, with a ♪ badge while music has it, dim when house lighting is off. Tap to open House; double tap, or hold ~1s, to turn house lighting on/off."
     >
       <Link
         to="/house"
         className="mode-chip-link"
         title={holdTooltip(title)}
-        aria-label={`House: ${text}. ${holdTooltip('Tap to open House, hold to turn house lighting on/off')}`}
+        aria-label={`House: ${text}. ${holdTooltip('Tap to open House, double tap or hold to turn house lighting on/off')}`}
         {...bind}
         onPointerDown={(e) => {
           firedRef.current = false;
@@ -104,15 +145,47 @@ export default function ModeChip() {
         }}
         onKeyUp={(e) => {
           bind.onKeyUp(e);
-          if (shouldNavigateOnKeyUp(e.key, firedRef.current)) navigate('/house');
+          // The keyboard navigates straight away (see the header comment):
+          // no deferral, no double-Enter gesture.
+          if (shouldNavigateOnKeyUp(e.key, firedRef.current)) {
+            clearPendingTap();
+            navigate('/house');
+          }
           firedRef.current = false;
         }}
         onClickCapture={(e) => {
-          if (!shouldNavigateOnClick(firedRef.current)) {
+          const holdJustFired = firedRef.current;
+          firedRef.current = false;
+          if (!shouldNavigateOnClick(holdJustFired)) {
+            // A completed hold already toggled: swallow its trailing click
+            // and let no tap stay armed from before it.
             e.preventDefault();
             e.stopPropagation();
+            clearPendingTap();
+            return;
           }
-          firedRef.current = false;
+          if (isBrowserOwnedClick(e)) {
+            // Open in a new tab/window — the browser's, not ours.
+            clearPendingTap();
+            return;
+          }
+          // Every ordinary tap is ours: the Link never navigates by itself,
+          // because the FIRST tap of a double tap must not navigate.
+          e.preventDefault();
+          e.stopPropagation();
+          const now = Date.now();
+          if (classifyTap(lastTapRef.current, now) === 'second') {
+            clearPendingTap();
+            runToggle();
+            return;
+          }
+          clearPendingTap();
+          lastTapRef.current = now;
+          navTimerRef.current = setTimeout(() => {
+            navTimerRef.current = null;
+            lastTapRef.current = null;
+            navigate('/house');
+          }, DOUBLE_TAP_MS);
         }}
       >
         <Icon name="home" size={18} />
@@ -142,7 +215,7 @@ export default function ModeChip() {
         * stays in the accessible name rather than popping a text hint
         * under the bar (the mockup has no such hint — audit B1). */}
       <span className="sr-only" role="status">
-        {pressing ? 'Keep holding to switch house lighting' : justReleasedEarly ? 'Hold to turn house lighting on/off' : ''}
+        {pressing ? 'Keep holding to switch house lighting' : justReleasedEarly ? 'Double tap or hold to turn house lighting on/off' : ''}
       </span>
     </InfoTip>
   );

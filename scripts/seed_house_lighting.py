@@ -368,16 +368,18 @@ def modes(cards: dict, scenes: dict) -> list[dict]:
     if calm is None:
         raise SeedError("the Calm group is missing")
 
-    def mode(name, aliases, scene, colour, fixtures, hue, music, music_hue, notes):
+    def mode(name, aliases, scene, colour, fixtures, hue, music, music_hue,
+             notes, flow=None):
         return {"id": _mid(name), "name": name, "ha_aliases": aliases,
                 "scenes": [{"scene_id": scene, "weight": 1.0}],
                 "color_sets": [{"card_id": colour, "weight": 1.0}],
                 # One scene per mode and a still colour journey: the motion
                 # is the effects' own (Star turning, Melt, the breathing,
                 # the fish). Turn the journey on per mode to let the
-                # colours wander too.
+                # colours wander too, or set colour_change to "reroll" for
+                # the discrete change Standard uses below.
                 "flow": {"scene_every_min": 0.0, "journey_deg_per_min": 0.0,
-                         "intensity": 0.25},
+                         "intensity": 0.25, **(flow or {})},
                 "fixtures": fixtures, "hue": hue, "music": music,
                 "music_hue": music_hue, "notes": notes}
 
@@ -389,7 +391,19 @@ def modes(cards: dict, scenes: dict) -> list[dict]:
              "Starting look (phase 4). Calm on Star; WLED brightness is Home "
              "Assistant's (rows at 100%). Hue = HA's standard_daytime, 3521 K full. "
              "Answers to Party too: there is no Party mode, and HA's own crystal "
-             "script treats Party as Daytime."),
+             "script treats Party as Daytime. The three Calm colours RE-ROLL "
+             "every 3 minutes over a 3 s fade (the Admiral, 2026-12-01) — a "
+             "discrete change, not a drift.",
+             # COLOUR RE-ROLL ON, for Standard only (the Admiral,
+             # 2026-12-01: "I have 3 colors for Standard ... there is
+             # nothing that will cause them to change between them ... I
+             # want them to discretely change"). This seeder only ever
+             # writes a mode that does not exist yet (or under
+             # --overwrite), so his live Standard is untouched by this
+             # line: scripts/enable_house_colour_reroll.py is the opt-in
+             # that turns it on there.
+             flow={"colour_change": "reroll", "reroll_every_min": 3.0,
+                   "reroll_fade_s": 3.0}),
         mode("Evening", [], star, evening,
              _resting(crystal_motion=0.0125, strip_motion=0.10, single_motion=0.6),
              [_hold(HUE_LIVING, kelvin=2000), _hold(HUE_DINING, kelvin=2005)],

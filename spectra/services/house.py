@@ -83,11 +83,33 @@ picture.
                               A scene already showing that is in the new
                               mode's pool is KEPT, so two modes sharing a
                               scene change by a pure glide.
-  * COLOURS                   the colour journey walks ONLY the mode's sets
-                              (groups expanded to members) at the mode's
-                              pace (journey_override, read by the
-                              conductor); on entry a set from the pool is
-                              landed as a GLIDE unless one already shows
+  * COLOURS                   DRIFT (flow.colour_change "drift", the
+                              default): the colour journey walks ONLY the
+                              mode's sets (groups expanded to members) at
+                              the mode's pace (journey_override, read by
+                              the conductor). RE-ROLL (the Admiral,
+                              2026-12-01 — "I don't want it to drift
+                              because I don't want them to blend. I want
+                              them to discretely change"): the journey is
+                              HELD (journey_override hands the conductor
+                              0 deg/min, which is its own "the walk holds"
+                              case) and `_reroll_colour` instead draws a
+                              different card from the mode's own pool
+                              every flow.reroll_every_min and lands it as
+                              ONE fade of flow.reroll_fade_s. Either way,
+                              on entry a set from the pool is landed as a
+                              GLIDE unless one already shows.
+
+                              A re-roll fires ONLY while the mode actually
+                              rests with nothing else holding the room
+                              (_reroll_pause_reason); while something does,
+                              the clock SLIDES rather than banking a
+                              backlog, so the room never bursts through
+                              several re-rolls when the hold ends. The
+                              clock is in-memory and restarts from the
+                              entry, exactly like the scene flow clock, so
+                              a Spectra restart waits a full interval
+                              instead of re-rolling on its first tick.
   * HUE                       hue_directive — per-area colour temperature /
                               colour / off held over the bridge by
                               ambient_music_gate, never streamed; a mode
@@ -290,6 +312,9 @@ MEDIA_LIGHTING_ENTITY = "input_boolean.media_lighting"
 #: she answers, so this is at most one small GET a minute while she is down.
 MEDIA_LIGHTING_PULL_RETRY_S = 60.0
 MAX_RECENT = 12
+#: flow.colour_change's re-roll value, spelled once (the model owns the
+#: Literal; this is just the name house.py compares against).
+REROLL = "reroll"
 
 PHASE_INACTIVE = "inactive"
 PHASE_STANDBY = "standby"
@@ -465,6 +490,12 @@ class _Runtime:
     applied_glide_s: float = 0.0
     entered_at: Optional[float] = None
     last_scene_at: Optional[float] = None
+    #: THE RE-ROLL CLOCK (flow.colour_change == "reroll"): when the colours
+    #: last changed, why a re-roll is currently held back, and the set the
+    #: last one landed — status only. In memory, like last_scene_at.
+    last_reroll_at: Optional[float] = None
+    reroll_paused: Optional[str] = None
+    last_reroll_set: Optional[str] = None
     quiet_since: Optional[float] = None
     playing: Optional[bool] = None
     hue_ramp_ms: int = 0
@@ -875,15 +906,27 @@ def _expanded_set_ids(mode: HouseMode) -> frozenset:
 
 
 def journey_override() -> Optional[JourneyOverride]:
-    """The colour journey's pool and pace while a mode rests, or None."""
+    """The colour journey's pool and pace while a mode rests, or None.
+
+    RE-ROLL (flow.colour_change == "reroll") hands the conductor the mode's
+    own pool at 0 deg/min — NOT None. The two are very different: None
+    means "no house mode is resting", which puts the walk back on the
+    global pool at the scene's own pace (and lets Force Colour hold it
+    again); an override at 0 deg/min is the conductor's own documented
+    "the walk holds" case (drift_conductor._journey_leg: `degrees_per_min
+    <= 0.0` keeps the bearing and travels nothing), so the colours sit
+    exactly where the last re-roll put them until the next one lands.
+    `_reroll_colour` is what moves them."""
     try:
         mode = _live_mode()
         if mode is None or not mode.color_sets:
             return None
         if not _resting_now(mode, deps.playing()):
             return None
+        deg = (0.0 if mode.flow.colour_change == REROLL
+               else float(mode.flow.journey_deg_per_min))
         return JourneyOverride(set_ids=_expanded_set_ids(mode),
-                               deg_per_min=float(mode.flow.journey_deg_per_min),
+                               deg_per_min=deg,
                                mode_name=mode.name)
     except Exception:                                    # noqa: BLE001
         logger.exception("house: journey_override failed — journey unchanged")
@@ -1555,6 +1598,10 @@ def _go_standby(why: str) -> None:
     if _rt.phase in (PHASE_RESTING, PHASE_STANDBY):
         _rt.phase = PHASE_STANDBY
     _rt.reason = why
+    # Standby is one of the holds the re-roll waits out; the resume's own
+    # _enter restarts the interval (see _reroll_colour).
+    _rt.last_reroll_at = None
+    _rt.reroll_paused = None
 
 
 async def _let_go(*, fade_s: float, write_motion: bool) -> None:
@@ -1571,6 +1618,11 @@ async def _let_go(*, fade_s: float, write_motion: bool) -> None:
     _rt.music_levels = {}
     _rt.music_mode_id = None
     _rt.music_mode_updated_ms = None
+    # The re-roll clock belongs to a RESTING mode: the layer is letting go,
+    # so it is owed to nobody and the next _enter starts it afresh. Left
+    # standing, `reroll_paused` would also go stale in the status.
+    _rt.last_reroll_at = None
+    _rt.reroll_paused = None
     # The way out lifts the caps at the START of the fade (the fade back is
     # the same hand-over as the way in and is owed the same full rate), and
     # anything an entry's glide still has deferred is dropped unpushed.
@@ -1688,6 +1740,14 @@ async def _enter(mode: HouseMode, glide_s: float, *, why: str,
     await _apply_motion(mode, glide_s)
     now = deps.clock()
     _rt.last_scene_at = now
+    # The re-roll clock starts from the entry, like the scene flow clock:
+    # the mode has just landed its colours (or deliberately kept the ones
+    # showing), so the first re-roll is a full interval away. This is also
+    # what makes a RESTART quiet — _rt is in memory, so the first tick of a
+    # new process enters the mode and starts the interval here instead of
+    # finding an ancient timestamp and firing a burst.
+    _rt.last_reroll_at = now
+    _rt.reroll_paused = None
     _rt.phase = PHASE_RESTING
     _rt.reason = why
     _rt.applied_mode_id = mode.id
@@ -1726,20 +1786,24 @@ def _forget_pending_caps() -> None:
 
 
 async def _maintain(mode: HouseMode, now: float) -> None:
-    """While resting: the deferred resting caps, the flow clock, and motion
-    re-applied if someone else fired a scene under the mode (a Light Show
-    step, a pin)."""
+    """While resting: the deferred resting caps, the flow clock, the colour
+    re-roll clock, and motion re-applied if someone else fired a scene
+    under the mode (a Light Show step, a pin)."""
     _settle_caps()
     every = mode.flow.scene_every_min
     if (every > 0 and _rt.last_scene_at is not None
             and now - _rt.last_scene_at >= every * 60.0):
         look = await _flow_scene(mode)
         _rt.last_scene_at = now
+        # A scene fire lands its own colours: the re-roll interval restarts
+        # from it rather than adding a second colour change seconds later.
+        _rt.last_reroll_at = now
         if look.get("scene_fired"):
             _record("flow", {"mode": mode.name, **{k: v for k, v in look.items()
                                                   if k != "problems"}})
             await _apply_motion(mode, mode.transitions.clock_glide_s)
             return
+    await _reroll_colour(mode, now)
     if _rebaseline_key() != _rt.motion_key:
         await _apply_motion(mode, MOTION_REAPPLY_GLIDE_S)
 
@@ -2095,6 +2159,133 @@ async def _flow_scene(mode: HouseMode) -> dict:
     return {"scene_fired": scene.name}
 
 
+# ── the colour re-roll ─────────────────────────────────────────────────────
+
+def _reroll_pause_reason(mode: HouseMode) -> Optional[str]:
+    """Why a re-roll must not fire this tick, or None.
+
+    A re-roll is a visible change to the room's colours, so it only ever
+    fires while the mode genuinely OWNS them. Three of the holds the ask
+    names never reach here at all and are listed for the reader rather
+    than re-checked: a preview, a camera run and a night run put the whole
+    layer on STANDBY (`gate()` answers "standby", so `_tick_locked` never
+    calls `_maintain`), house lighting switched off and a room that is not
+    SPECTRA's answer "off"/"refused" the same way, and a `music: "show"`
+    mode has already handed the room to the music show (PHASE_MUSIC)
+    before this point. What is left to check is everything that can hold
+    the room's colour while the mode is still, technically, resting:
+
+      * MUSIC playing under a "calm" or "ignore" mode — the room keeps the
+        mode's look by definition there, so the colours stay put too.
+      * A MEDIA SOURCE on. With the Media Lighting flag armed this is
+        already the TV mode's business; with it off the clock mode keeps
+        driving, and a film is not the moment to re-roll his room.
+      * FORCE COLOUR pinned. A resting mode ignores the pin when it picks
+        its OWN card (the Admiral, 2026-10-05, `_apply_scene_and_colour`'s
+        docstring) and that is untouched: the mode still wears its own
+        colours. But the pin's whole meaning is "stop changing colour", so
+        the re-roll CLOCK honours it and resumes when he unpins.
+      * An ACTIVE 2D GRADIENT. It has replaced the wheel journey as the
+        room's colour source (drift_conductor's "gradient drift"); landing
+        a set over it would fight it.
+
+    Never raises: an unreadable room-controls file pauses nothing, which
+    leaves the re-roll behaving exactly as it does with no pin at all."""
+    if _rt.playing is True:
+        return "music is playing"
+    if media_active():
+        return "a media source is on"
+    try:
+        from spectra.services import force_color
+        from spectra.services.room_controls import load_room_controls
+        controls = load_room_controls()
+        if force_color.active(controls):
+            return "Force Colour is pinned"
+        if getattr(controls, "active_gradient_id", None):
+            return "a gradient is driving the room's colour"
+    except Exception:                                    # noqa: BLE001
+        logger.exception("house: re-roll pause check failed — not pausing")
+    return None
+
+
+async def _reroll_colour(mode: HouseMode, now: float) -> None:
+    """THE RE-ROLL CLOCK (the Admiral, 2026-12-01: "a separate setting for
+    re-roll frequency. Default 3 minutes. Also add a fade time for when it
+    rerolls"). Every `flow.reroll_every_min` of resting, land a DIFFERENT
+    card from the mode's own pool over `flow.reroll_fade_s` — one discrete
+    change, never a blend; the journey itself is held still for the whole
+    time (`journey_override`).
+
+    While something else holds the room (`_reroll_pause_reason`) the clock
+    SLIDES forward instead of banking a backlog, so the end of a film or a
+    hand-out from music is followed by a full fresh interval rather than a
+    burst of re-rolls."""
+    flow = mode.flow
+    if flow.colour_change != REROLL or flow.reroll_every_min <= 0.0:
+        _rt.reroll_paused = None
+        return
+    why = _reroll_pause_reason(mode)
+    _rt.reroll_paused = why
+    if why is not None:
+        _rt.last_reroll_at = now
+        return
+    if _rt.last_reroll_at is None:
+        _rt.last_reroll_at = now
+        return
+    if now - _rt.last_reroll_at < flow.reroll_every_min * 60.0:
+        return
+    # The clock restarts whatever the draw decides — a pool with nothing
+    # else to show must not re-check every single tick.
+    _rt.last_reroll_at = now
+    out = await _draw_colour(mode, flow.reroll_fade_s)
+    if out:
+        # Recorded, never folded into _rt.last_problems: that field is the
+        # ENTRY's own report and a re-roll must not blank it.
+        _record("reroll", {"mode": mode.name, "fade_s": flow.reroll_fade_s,
+                           **{k: v for k, v in out.items() if k != "problems"},
+                           "problems": out.get("problems", [])})
+
+
+async def _draw_colour(mode: HouseMode, fade_s: float) -> dict:
+    """Draw one card from the mode's pool and land it as a single fade.
+    Returns what it did, or {} when there was nothing to change.
+
+    THE POOL'S OWN DRAW RULES DO THE EXCLUDING. With more than one card
+    the weighted draw skips the card showing (`_draw`'s own exclude_id,
+    the same call `_apply_scene_and_colour` and `_flow_scene` make). With
+    ONE card — his Standard mode's shape: a single "Calm" GROUP holding
+    the three Calm sets — the card cannot be excluded, and must not be:
+    the three colours he means live INSIDE it, and the group's authored
+    rotation (`color_set_groups._pick_member`: cycle/wrap or weighted,
+    Palette Sync, exclude_current) is exactly what picks a different one.
+    Resolving it here is what advances that rotation. A pool that resolves
+    to the set already showing (one lone colour set, or a one-member
+    group) changes nothing and is NOT faded — a 3-second fade from a
+    colour to itself is a visible nothing."""
+    from spectra.services import color_set_groups
+    cards = _eligible_cards(mode)
+    if not cards:
+        if not mode.color_sets:
+            return {}
+        return {"problems": ["none of the mode's colour sets exist or are "
+                             "enabled"]}
+    st = house_store.state()
+    card = _draw(cards, exclude_id=st.color_card_id)
+    if card is None:
+        return {}
+    try:
+        resolved = color_set_groups.resolve_ref(card.id)
+    except ValueError as exc:
+        return {"problems": [str(exc)]}
+    if resolved.id == deps.active_set_id():
+        return {}
+    await deps.apply_set(resolved, int(max(0.0, fade_s) * 1000))
+    st.color_card_id = card.id
+    house_store.save_state()
+    _rt.last_reroll_set = resolved.name
+    return {"colour_set": resolved.name, "from_card": card.name}
+
+
 # ── motion ─────────────────────────────────────────────────────────────────
 
 def _rebaseline_key():
@@ -2263,6 +2454,23 @@ def status_dict() -> dict:
             nxt = max(0.0, mode.flow.scene_every_min * 60.0
                       - (deps.clock() - _rt.last_scene_at))
         out["next_scene_in_s"] = round(nxt, 1) if nxt is not None else None
+        # THE COLOUR RE-ROLL, honest about why nothing is moving: the mode
+        # may be drifting instead, the interval may be 0, or something else
+        # may be holding the room (reroll_paused).
+        colour: dict = {"change": mode.flow.colour_change,
+                        "drift_deg_per_min": mode.flow.journey_deg_per_min,
+                        "reroll_every_min": mode.flow.reroll_every_min,
+                        "reroll_fade_s": mode.flow.reroll_fade_s,
+                        "paused_because": _rt.reroll_paused,
+                        "last_set": _rt.last_reroll_set,
+                        "next_reroll_in_s": None}
+        if (mode.flow.colour_change == REROLL and _rt.phase == PHASE_RESTING
+                and mode.flow.reroll_every_min > 0 and _rt.reroll_paused is None
+                and _rt.last_reroll_at is not None):
+            colour["next_reroll_in_s"] = round(max(
+                0.0, mode.flow.reroll_every_min * 60.0
+                - (deps.clock() - _rt.last_reroll_at)), 1)
+        out["colour"] = colour
     try:
         c = deps.conductor()
         if c.scene is not None:

@@ -47,11 +47,12 @@ console.log('§2 keyboard: Enter/Space release navigates only when the hold did 
   ok(m.shouldNavigateOnKeyUp('Tab', false) === false, 'an unrelated key never navigates');
 }
 
-console.log('§3 the tooltip carries the hold instruction alongside the existing chip title');
+console.log('§3 the tooltip carries the gesture instructions alongside the existing chip title');
 {
   const t = m.holdTooltip('Evening, set by Home Assistant. Resting.');
   ok(t.startsWith('Evening, set by Home Assistant. Resting.'), 'the base title survives verbatim');
-  ok(t.includes('hold to turn house lighting on/off'), `names the gesture: "${t}"`);
+  ok(t.includes('hold to turn house lighting on/off'), `names the hold: "${t}"`);
+  ok(t.includes('double tap'), `names the double tap too: "${t}"`);
 }
 
 console.log('§4 on/off toast wording and the PUT response reader');
@@ -65,6 +66,32 @@ console.log('§4 on/off toast wording and the PUT response reader');
     'no `lighting` key (nothing actually changed) falls back to `settings.enabled`, never a guess');
   ok(m.resolveEnabledFromResponse({ settings: { enabled: false }, lighting: null }) === false,
     'an explicit null `lighting` also falls back to `settings.enabled`');
+}
+
+console.log('§5 DOUBLE TAP toggles; the FIRST tap of one only arms the navigation');
+{
+  ok(m.DOUBLE_TAP_MS > 0 && m.DOUBLE_TAP_MS <= 500,
+    `the window is a double-tap window, not a long wait (${m.DOUBLE_TAP_MS} ms)`);
+  ok(m.classifyTap(null, 1000) === 'first', 'with no tap pending, a tap is the first one');
+  ok(m.classifyTap(1000, 1000 + 1) === 'second', 'a tap 1 ms later is the second');
+  ok(m.classifyTap(1000, 1000 + m.DOUBLE_TAP_MS) === 'second',
+    'a tap exactly on the boundary counts as the second, never a dropped tap');
+  ok(m.classifyTap(1000, 1000 + m.DOUBLE_TAP_MS + 1) === 'first',
+    'a tap just past the window starts a fresh single tap');
+  ok(m.classifyTap(1000, 5000) === 'first', 'a tap seconds later is a plain single tap');
+  ok(m.classifyTap(1000, 900) === 'first',
+    'a clock that went backwards mid-gesture reads as a fresh first tap, never a double');
+}
+
+console.log('§6 a middle/modifier click stays the browser\'s own (open in a new tab)');
+{
+  ok(m.isBrowserOwnedClick({ button: 0 }) === false, 'a plain left click is ours');
+  ok(m.isBrowserOwnedClick({}) === false, 'a click with nothing set is ours');
+  ok(m.isBrowserOwnedClick({ button: 1 }) === true, 'a middle click is the browser\'s');
+  ok(m.isBrowserOwnedClick({ button: 0, metaKey: true }) === true, 'cmd-click is the browser\'s');
+  ok(m.isBrowserOwnedClick({ button: 0, ctrlKey: true }) === true, 'ctrl-click is the browser\'s');
+  ok(m.isBrowserOwnedClick({ button: 0, shiftKey: true }) === true, 'shift-click is the browser\'s');
+  ok(m.isBrowserOwnedClick({ button: 0, altKey: true }) === true, 'alt-click is the browser\'s');
 }
 
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) FAILED.`);

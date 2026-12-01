@@ -106,6 +106,17 @@ def validate_mode(mode: HouseMode) -> tuple[list[str], list[str]]:
             warnings.append(f"fixture setting {i}: {h.target.id!r} is not in the live room")
         if (h.level is None and h.motion is None and h.fps is None and not h.off):
             warnings.append(f"fixture setting {i} sets nothing")
+    # COLOUR RE-ROLL (spectra/models/house_mode.py's HouseFlow): on with
+    # nothing to draw from, or with a zero interval, is a setting that
+    # silently does nothing - a warning, never a refusal, because he may be
+    # part-way through authoring the mode.
+    if mode.flow.colour_change == "reroll":
+        if not mode.color_sets:
+            warnings.append("colour re-roll is on but the mode has no colour "
+                            "sets to draw from")
+        if mode.flow.reroll_every_min <= 0:
+            warnings.append("colour re-roll is on with an interval of 0 "
+                            "minutes, so the colours never re-roll")
     areas = [lk.area for lk in mode.hue]
     if len(areas) != len(set(areas)):
         problems.append("a Hue area appears twice")

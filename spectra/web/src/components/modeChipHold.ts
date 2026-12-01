@@ -18,9 +18,58 @@
  * native click left to navigate it). */
 
 /** Pointer path: a click follows EVERY completed gesture (hold or not) —
- * swallow it only when the hold just fired. */
+ * swallow it only when the hold just fired.
+ *
+ * NOTE: since the DOUBLE TAP shipped (below) the component no longer lets
+ * the browser follow the `<Link>` even when this answers true — a single
+ * tap's navigation is DEFERRED by `DOUBLE_TAP_MS` so a second tap can
+ * claim the gesture instead. This function still decides whether the
+ * gesture counts as a tap at all; `classifyTap` decides what the tap
+ * then does. */
 export function shouldNavigateOnClick(holdJustFired: boolean): boolean {
   return !holdJustFired;
+}
+
+/** DOUBLE TAP = THE SAME TOGGLE AS PRESS-AND-HOLD (the Admiral,
+ * 2026-12-01: "let's make it so double tapping the house icon toggles it
+ * from on and off, just like press and hold"). The window two taps must
+ * fall inside, in ms — long enough for a deliberate double tap on a
+ * phone, short enough that a single tap's navigation does not feel
+ * delayed. */
+export const DOUBLE_TAP_MS = 320;
+
+/** What this tap is: the FIRST of a possible double tap, or the SECOND.
+ *
+ * `prevTapAt` is when the previous tap landed (ms, same clock as `now`),
+ * or null when there is no tap pending. The component uses this to keep
+ * the first tap of a double tap from ALSO navigating: a 'first' tap only
+ * ARMS the navigation (a `DOUBLE_TAP_MS` timer), and a 'second' tap
+ * cancels that timer and toggles house lighting instead. So the first tap
+ * never navigates and then gets toggled on top of — the ask's own "does
+ * not also trigger the single-tap action in a way that misbehaves".
+ *
+ * A tap exactly ON the boundary counts as the second: the window is
+ * inclusive, so a borderline double tap toggles rather than navigating
+ * and silently dropping the second tap. */
+export function classifyTap(prevTapAt: number | null, now: number): 'first' | 'second' {
+  if (prevTapAt === null) return 'first';
+  const gap = now - prevTapAt;
+  // A negative gap means the clock went backwards (a system clock change
+  // mid-gesture): treat it as a fresh first tap rather than a double.
+  return gap >= 0 && gap <= DOUBLE_TAP_MS ? 'second' : 'first';
+}
+
+/** A click the BROWSER should handle itself — a middle click, or one with
+ * a modifier held (open in a new tab/window, which is a real thing to do
+ * with a link to the House page). The double-tap/deferred-navigation
+ * machinery stays out of the way of those entirely. */
+export function isBrowserOwnedClick(
+  e: { button?: number; metaKey?: boolean; ctrlKey?: boolean;
+       shiftKey?: boolean; altKey?: boolean },
+): boolean {
+  return Boolean(e.button && e.button !== 0)
+    || Boolean(e.metaKey) || Boolean(e.ctrlKey)
+    || Boolean(e.shiftKey) || Boolean(e.altKey);
 }
 
 /** Keyboard path: only Enter/Space release the hold's key-hold gesture,
@@ -31,10 +80,10 @@ export function shouldNavigateOnKeyUp(key: string, holdJustFired: boolean): bool
 }
 
 /** The tooltip text — the base chip title (house/houseSummary.ts's own
- * `chipLine().title`) plus the hold instruction, in one place so the
+ * `chipLine().title`) plus the gesture instructions, in one place so the
  * wording can't drift between the component and this module's own tests. */
 export function holdTooltip(baseTitle: string): string {
-  return `${baseTitle} — hold to turn house lighting on/off`;
+  return `${baseTitle} — double tap or hold to turn house lighting on/off`;
 }
 
 /** The toast line for a successful toggle. */

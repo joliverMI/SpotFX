@@ -118,6 +118,26 @@ def test_apply_adds_exactly_the_content_and_nothing_else(root):
                                  before["storage/spectra/scenes.json"])
 
 
+def test_standard_is_the_one_mode_seeded_with_the_colour_reroll_on(root):
+    """The Admiral, 2026-12-01: Standard is the mode his sentence is about
+    (three Calm colours and nothing moving between them). A FRESH install
+    gets the discrete re-roll; his LIVE Standard is turned on by
+    scripts/enable_house_colour_reroll.py, never by this seeder (which
+    keeps a mode that already exists)."""
+    seed.apply(seed.plan(root), root / "b")
+    lib = json.loads((root / "storage" / "spectra" / "house_modes.json")
+                     .read_text(encoding="utf-8"))
+    flows = {m["name"]: m["flow"] for m in lib["modes"]}
+    assert flows["Standard"]["colour_change"] == "reroll"
+    assert flows["Standard"]["reroll_every_min"] == 3.0
+    assert flows["Standard"]["reroll_fade_s"] == 3.0
+    assert flows["Standard"]["journey_deg_per_min"] == 0.0, "no drift alongside it"
+    for name, flow in flows.items():
+        if name == "Standard":
+            continue
+        assert flow.get("colour_change", "drift") == "drift", name
+
+
 def test_a_second_run_changes_nothing(root):
     seed.apply(seed.plan(root), root / "b")
     assert not any(p.changed for p in seed.plan(root))
