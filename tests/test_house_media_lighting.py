@@ -39,7 +39,7 @@ The proofs, in his own order:
 from __future__ import annotations
 
 import json
-from pathlib import Path
+import socket
 
 import pytest
 
@@ -671,12 +671,53 @@ def test_the_retry_lane_never_lets_one_failure_take_spectra_down(world, monkeypa
     _run(house.run_media_lighting_pull_supervised())      # returns, does not raise
 
 
-def test_spectra_starts_the_pull_lane(world):
-    """The wiring: a named task in spectra/app.py's own lifespan."""
-    src = Path("spectra/app.py").read_text(encoding="utf-8")
-    assert "house.run_media_lighting_pull_supervised()" in src
-    assert "spectra-media-lighting-pull" in src
-    assert "media_lighting_pull_task," in src, "cancelled with the rest on the way down"
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_spectra_starts_the_pull_lane(tmp_path, monkeypatch):
+    """The real lifespan, not its text: a task named
+    spectra-media-lighting-pull actually runs the lane while SPECTRA is up,
+    and is gone — cancelled with the rest — on the way down. No ownership
+    record means spot-effects owns (the shipped default), so resume_own_room
+    no-ops; the bridge urls are still redirected off any live port before
+    engine.start() runs, same as the other real-lifespan specs."""
+    import asyncio
+
+    from fx import headless, light_ownership as lo
+    import spectra.app as spectra_app
+    from spectra.services import engine, house
+
+    monkeypatch.setattr(lo, "OWNERSHIP_FILE", tmp_path / "ownership.json")
+    headless.silence_audio()
+    config_dir = tmp_path / "fx-live"
+    headless.write_headless_config(str(config_dir))
+    dead = _free_port()
+    monkeypatch.setattr(engine.bridge, "ws_url", f"ws://127.0.0.1:{dead}/ws")
+    monkeypatch.setattr(engine.bridge, "http_url", f"http://127.0.0.1:{dead}")
+
+    calls = []
+
+    async def fake_pull(**kw):
+        calls.append(1)
+        return {"status": "unreachable"}
+
+    monkeypatch.setattr(house, "pull_media_lighting", fake_pull)
+
+    async def scenario():
+        async with spectra_app._standalone_lifespan(None):
+            await asyncio.sleep(0.05)      # let the newly scheduled task run
+            task = next((t for t in asyncio.all_tasks()
+                         if t.get_name() == "spectra-media-lighting-pull"), None)
+            assert task is not None, "no task named spectra-media-lighting-pull is running"
+            assert not task.done(), "the lane ended instead of holding its retry wait"
+            assert calls, "the lane never actually pulled while the app was up"
+        names = {t.get_name() for t in asyncio.all_tasks()}
+        assert "spectra-media-lighting-pull" not in names, "not cancelled on the way down"
+
+    asyncio.run(scenario())
 
 
 # ═══ 8. the deploy-time data half ══════════════════════════════════════════
