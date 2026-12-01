@@ -280,11 +280,18 @@ def test_the_engine_applies_the_lead_at_exactly_one_place():
     quietly disagree. Pinned by source inspection because the cost of a
     second one is silent."""
     import pathlib
+    # MATCHED ON THE APPLICATION CALL, not on the substring. A bare
+    # "show_clock_ms(" also matches every READER of
+    # `engine.current_show_clock_ms()` — which is a display copy of the one
+    # application point, not a second one — so it reported
+    # spectra/services/tv_feed.py from 2026-11-01 onward and had been
+    # failing on that ever since. The invariant is unchanged and is in fact
+    # stricter now: exactly one file may CALL av_sync_lead.show_clock_ms.
     hits = []
     for path in pathlib.Path("spectra").rglob("*.py"):
         if path.name == "av_sync_lead.py":
             continue
-        if "show_clock_ms(" in path.read_text():
+        if "av_sync_lead.show_clock_ms(" in path.read_text():
             hits.append(str(path))
     assert hits == ["spectra/services/engine.py"], (
         f"the lead must be applied in exactly one place, found: {hits}")

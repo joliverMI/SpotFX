@@ -406,6 +406,20 @@ def record(payload: Any, via: str = "") -> Reading:
     return reading
 
 
+def current_reading() -> Optional[Reading]:
+    """The reading SPECTRA is standing behind right now, or None.
+
+    A READ-ONLY accessor on the one piece of module state, added so
+    `spectra/services/speaker_clock.py` can compose River's ABSOLUTE
+    published value into the whole-chain delay without reaching into a
+    private global and without re-deriving anything this module already
+    decides. Everything about what the number means, the staleness ladder,
+    the floor and the apply gate stays here: that caller uses
+    `ladder_state()`, `effective_value_ms()` and `Reading.gate_open()`
+    rather than its own copies of them."""
+    return _reading
+
+
 def rebase_reference() -> Optional[int]:
     """Re-anchor the delta. Called when his A/V lead is applied: that
     measurement was taken with the buffer AS IT STOOD, so it already

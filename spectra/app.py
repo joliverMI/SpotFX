@@ -366,6 +366,22 @@ async def _standalone_lifespan(app):
         known_buffer.run_poll_supervised(), name="spectra-known-buffer-poll")
     known_buffer_sse_task = asyncio.create_task(
         known_buffer.run_sse_supervised(), name="spectra-known-buffer-events")
+    # THE PLAYER'S OWN CLOCK and THE SPEAKER CLOCK (the Admiral's plan,
+    # 2026-12-01 — spectra/services/{player_clock,speaker_clock}.py).
+    # The first pipes a read-only program into `docker exec` and reads the
+    # Spotify desktop client's MPRIS Position ~20x a second, so SPECTRA
+    # stops interpolating a 5 s Web API poll and sees a song boundary
+    # within one sample. The second reads the two fixed snapcast terms and
+    # composes every delay between that position and his ears. BOTH IDLE
+    # while `player_clock_enabled` is off (the shipped default), NEITHER
+    # adds a Spotify Web API request, and nothing reaches the show clock
+    # without `speaker_clock_apply` AND a stored calibration — see those
+    # docstrings' APPLY GATE.
+    from spectra.services import player_clock, speaker_clock
+    player_clock_task = asyncio.create_task(
+        player_clock.run_reader_supervised(), name="spectra-player-clock")
+    speaker_clock_task = asyncio.create_task(
+        speaker_clock.run_snapcast_supervised(), name="spectra-speaker-clock")
     # THE LIGHT SHOW's output supervisor (spectra/services/show_output.py):
     # ends timed Levels, prunes settled fixtures, suspends the per-device
     # output layer while a preview / camera run / night run has the room,
@@ -426,6 +442,7 @@ async def _standalone_lifespan(app):
                 flare_preview_sweep_task, param_watchdog_task,
                 activation_recheck_task, dark_fixture_task,
                 known_buffer_poll_task, known_buffer_sse_task,
+                player_clock_task, speaker_clock_task,
                 light_show_task, house_task, house_fixtures_task,
                 media_lighting_pull_task,
                 clock_push_task, tv_auto_open_task, lyric_reading_task)

@@ -294,6 +294,29 @@ def _isolated_known_buffer(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_player_clock(tmp_path, monkeypatch):
+    """THE PLAYER'S OWN CLOCK and THE SPEAKER CLOCK
+    (spectra/services/{player_clock,speaker_clock}.py) — the same class as
+    _isolated_known_buffer above: module globals, no DI seam for their own
+    state, and reached from a production surface (`engine.status()` calls
+    `speaker_clock.state()`, and the trigger poll calls
+    `speaker_clock.position_ms()` on every tick).
+
+    Without this, a sample ingested in one test is still "the player's
+    current position" in the next, and a calibration saved in one test
+    writes the repo's real storage/spectra/speaker_clock.json and is then
+    applied to every later test's show clock."""
+    from spectra.services import player_clock, speaker_clock
+    monkeypatch.setattr(speaker_clock, "STORE_FILE",
+                        tmp_path / "speaker_clock.json")
+    player_clock.reset_for_tests()
+    speaker_clock.reset_for_tests()
+    yield
+    player_clock.reset_for_tests()
+    speaker_clock.reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
 def _isolated_light_show(tmp_path, monkeypatch):
     """The Light Show's two stores (spectra/services/show_store.py) plus the
     process-global per-device output layer (fx/device_output.py) and the

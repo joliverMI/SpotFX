@@ -10,6 +10,7 @@ import HelpLink from '../help/HelpLink';
 import LockHistoryPanel from './LockHistoryPanel';
 import WholeSongCheckPanel from './WholeSongCheckPanel';
 import KnownBufferLine from './KnownBufferLine';
+import SpeakerClockLine from './SpeakerClockLine';
 
 interface Dump {
   uri?: string;
@@ -155,6 +156,7 @@ export default function TimingVizPage() {
           where the SONG is. Read-only, and honest that nothing of it
           reaches the show clock while the application gate is shut. */}
       <KnownBufferLine />
+      <SpeakerClockLine />
       <LockHistoryPanel activeUri={uri} onPick={(u) => setParams({ uri: u })} />
       <WholeSongCheckPanel onPick={(u) => setParams({ uri: u })} />
     </>

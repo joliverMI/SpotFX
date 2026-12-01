@@ -181,6 +181,7 @@ time-related.
 | An individual effect (Black Hole, Fish, Sauron, Pulse, Radial/STAR, Orbits, Squiggles, Eye, Fireworks, Dancer, Pacman, Melt, Power, Gradient) | the matching `.claude/skills/<effect>-effect` skill first, then `docs/agents/fx-effects.md` for anything cross-cutting |
 | SPA cache headers, SPECTRA icons, the PWA install manifest, the Release-to-HA button, `/spectra/spec`, the shared TopBar, the LedFX write-plane gate, test-harness gotchas | `docs/agents/ui-infra-and-tests.md` |
 | The root xcorr/lock engine's song identity, the whole-song check, `librosa_offset_ms`, backfilling trigger intensity from section energy | `docs/agents/audio-analysis.md` |
+| The player's own clock (MPRIS `Position` read off the Spotify container), the speaker clock's delay composition, its calibration, the Spotify Web API rate ceiling | `docs/agents/player-clock.md` |
 | Absorb Music | `docs/agents/absorb-and-jukebox.md`, `.claude/skills/absorb-music` |
 | The Jukebox (sets, credits, guests, the capture lane, the TV relay) | `docs/agents/absorb-and-jukebox.md` |
 | The music-analysis test bed (`/testbed`), lyrics, beat-snap, rhythmic edges, the scene-change planner, drop detection | `docs/agents/testbed-and-drops.md`, `.claude/skills/drop-detection`, `.claude/skills/sung-labels` |

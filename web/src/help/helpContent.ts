@@ -1177,6 +1177,17 @@ export const HELP_SECTIONS: HelpSection[] = [
       'Advanced diagnostics. Timing (nav-gated by "Show advanced") is a read-only xcorr/anchor dump; Debug shows the live sync state.',
     entries: [
       {
+        id: 'player-own-clock-spotfx',
+        title: 'The player\'s own clock (read by SPECTRA, not by this page)',
+        keywords: 'player clock mpris position speaker clock spotify desktop client web api poll 5 seconds boundary blended playlist crossfade end of song burst spectra',
+        body: [
+          'WHAT CHANGED, and why it is mentioned here even though this page does not show it: SPECTRA now reads where the song is straight off the Spotify player running on this machine, twenty times a second, instead of relying only on this process\'s 5-second Spotify poll and extrapolating in between. Spotify\'s web data — which song, which playlist, what is next — still comes from here and is still the authority for all of it. Only the POSITION has a second, better source, and only inside SPECTRA.',
+          'THIS PROCESS\'S SPOTIFY POLLING IS UNCHANGED: 5 seconds while playing, 10 paused, 30 idle, and the 500 ms burst through the last 8 seconds of a song. Nothing was made faster and no new Spotify request was added anywhere.',
+          'THE ONE THING WORTH KNOWING FOR LATER: the end-of-song burst exists to catch a song change early, and it is now redundant for that — the player\'s own song-change signal arrives 1.6 to 2.9 seconds ahead of the web data on a blended playlist (measured). Turning that burst down would mean FEWER Spotify requests, but it is a setting in this process and only takes effect when this process is restarted, so it has deliberately been left exactly as it is.',
+          'The full picture, including every delay between the player and your ears and the calibration that makes it safe to switch on, is in SPECTRA\'s own help under "The player\'s own clock".',
+        ],
+      },
+      {
         id: 'timing-lock-history',
         title: 'Lock history',
         keywords: 'last 10 songs grade time to lock offset delta search recent plays first play repeat 1st frame suspect mismatch',

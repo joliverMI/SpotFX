@@ -147,8 +147,16 @@ def test_the_state_block_is_folded_into_engine_status():
     body = _client().get("/api/engine/status").json()
     assert "known_buffer" in body
     assert body["known_buffer"]["published_ms"] == 640
-    # ONE function builds it, so the two surfaces cannot disagree.
-    assert body["known_buffer"] == _client().get("/api/timing/effects-fire-later").json()
+    # ONE function builds it, so the two surfaces cannot disagree —
+    # EXCEPT for `age_s`, which is how old the reading is RIGHT NOW and so
+    # legitimately differs between two reads taken milliseconds apart. It
+    # was a latent flake here (building a second app takes long enough to
+    # tick it over a 0.1 s boundary); excluding it is what makes the claim
+    # the test is actually making testable.
+    wire = _client().get("/api/timing/effects-fire-later").json()
+    assert {k: v for k, v in body["known_buffer"].items() if k != "age_s"} == \
+        {k: v for k, v in wire.items() if k != "age_s"}
+    assert body["known_buffer"]["age_s"] == pytest.approx(wire["age_s"], abs=2.0)
 
 
 def test_applying_an_av_sync_lead_re_bases_the_reference():
@@ -175,18 +183,52 @@ def test_an_unrelated_put_does_not_re_base_the_reference():
     assert kb.state()["compensation_ms"] == 300
 
 
+def _without_docstrings(source: str) -> str:
+    """The module's CODE, with every docstring removed. Prose that explains
+    an invariant names the thing the invariant forbids; a source count that
+    cannot tell the two apart makes the documentation break the check."""
+    import ast
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef,
+                             ast.ClassDef)) and node.body:
+            first = node.body[0]
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) \
+                    and isinstance(first.value.value, str):
+                node.body = node.body[1:] or [ast.Pass()]
+    return ast.unparse(tree)
+
+
 def test_the_show_clock_is_still_the_only_application_point():
     """The seam is RULED and wired — at exactly one place. A second
     application point could quietly disagree with this one, so the trigger
     poll must be the only caller and show_clock_ms the only formula."""
     import inspect
     from spectra.services import av_sync_lead, engine
+    # Since 2026-12-01 the two inputs are CHOSEN in `_compose_show_clock`
+    # (the player's own clock is a second possible position — see
+    # spectra/services/speaker_clock.py), and both the trigger poll and
+    # `current_show_clock_ms` read that one function. The invariant is
+    # unchanged: there is still exactly one place that applies the term.
+    chooser = inspect.getsource(engine._compose_show_clock)
+    assert "known_buffer.compensation_ms()" in chooser
     poll = inspect.getsource(engine._run_trigger_engine)
-    assert "known_buffer.compensation_ms()" in poll
-    assert poll.count("show_clock_ms") == 1
-    # and nothing else in the engine reaches for it as a clock term
-    whole = inspect.getsource(engine)
-    assert whole.count("known_buffer.compensation_ms") == 1
+    assert "_compose_show_clock()" in poll
+    assert "av_sync_lead.show_clock_ms(" not in poll, \
+        "the poll must not compose the clock itself"
+    assert "known_buffer.compensation_ms" not in poll, \
+        "the poll must not apply the buffer term itself"
+    # and nothing else in the engine reaches for it as a clock term.
+    # Counted with the DOCSTRINGS STRIPPED: the chooser's own docstring
+    # names both calls in order to say which one is deliberately not made,
+    # and prose that explains an invariant must not break it.
+    code = _without_docstrings(inspect.getsource(engine))
+    assert code.count("known_buffer.compensation_ms") == 1
+    # every av_sync_lead.show_clock_ms call in the engine is inside the
+    # chooser, so a second composition cannot creep in beside it
+    assert code.count("av_sync_lead.show_clock_ms(") == 2, \
+        "two branches, both inside _compose_show_clock, and nowhere else"
+    assert _without_docstrings(chooser).count("av_sync_lead.show_clock_ms(") == 2
     # the subtraction lives in one line, beside the lead it must never be
     # added to with the same sign
     body = inspect.getsource(av_sync_lead.show_clock_ms)
