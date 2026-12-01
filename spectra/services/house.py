@@ -110,6 +110,20 @@ picture.
                               entry, exactly like the scene flow clock, so
                               a Spectra restart waits a full interval
                               instead of re-rolling on its first tick.
+  * THE SEASON                a dated OVERLAY on everything above
+                              (spectra/services/seasons.py; the Admiral,
+                              2026-12-01). While one is on, the mode this
+                              module applies is his authored mode with the
+                              season's scene pool, colour pool, fixture
+                              hooks, Hue looks and flow numbers laid over a
+                              COPY — `current_mode()` is the one place that
+                              happens, and `house_modes.json` is never
+                              written, so turning the season off restores
+                              his look exactly. A season never changes WHICH
+                              mode is set, never touches `music`/
+                              `music_hue`/`ha_aliases`/`transitions`, and
+                              never paints a mode he made quiet (that
+                              module's "QUIET MODES" section).
   * HUE                       hue_directive — per-area colour temperature /
                               colour / off held over the bridge by
                               ambient_music_gate, never streamed; a mode
@@ -523,6 +537,11 @@ class _Runtime:
     #: phase 3: WLEDs the resting mode switches off, and when their fade to
     #: black is done (house_fixtures withholds and powers them down then)
     off_ready: dict = field(default_factory=dict)      # device -> clock
+    #: HOUSE SEASONS: the season key (spectra/services/seasons.py's stamp)
+    #: the showing mode was last entered under, and why a season flip is
+    #: currently not being painted (the sleep clause) — status only.
+    applied_season: str = ""
+    season_deferred: Optional[str] = None
 
 
 _rt = _Runtime()
@@ -547,6 +566,15 @@ def reset() -> None:
 
 
 # ── the gate ───────────────────────────────────────────────────────────────
+
+def _season_stamp(mode: Optional[HouseMode] = None) -> str:
+    """The active season's effect on `mode`, as a comparable key — what
+    `_tick_locked` compares to decide a season flip is owed. Imported late
+    for the same reason every other cross-service read here is: house.py is
+    imported by the app before the season library exists."""
+    from spectra.services import seasons
+    return seasons.stamp(mode)
+
 
 def clock_mode() -> Optional[HouseMode]:
     """The mode Home Assistant's clock (or his manual pick) set — what the
@@ -621,9 +649,28 @@ def media_mode(st=None) -> Optional[HouseMode]:
 
 def current_mode() -> Optional[HouseMode]:
     """The EFFECTIVE mode: the media centre's while a source is on (and a
-    mode answers to it), else the clock's / his manual pick."""
+    mode answers to it), else the clock's / his manual pick — WITH THE
+    ACTIVE SEASON LAID OVER IT.
+
+    THE SEASON OVERLAY IS APPLIED HERE AND NOWHERE ELSE (the Admiral,
+    2026-12-01; spectra/services/seasons.py is the binding statement). Every
+    consumer of a house mode in this module already takes a `HouseMode` and
+    already gets it from this function, so one line here makes the scene
+    pool, the colour pool, the fixture levels, the motion, the frame-rate
+    caps, the WLED power, the Hue hold, the flow clocks and the status
+    seasonal at once, and none of them need to know a season exists.
+
+    `seasons.overlay` returns a COPY and never raises: his authored mode
+    comes back unchanged when no season is on, when the season does not name
+    this mode, or when anything at all goes wrong. `house_modes.json` is
+    never written by it, which is why turning a season off restores his look
+    exactly. `clock_mode()` above stays deliberately RAW — it is the
+    "Underneath: Evening returns when the film stops" label, and that should
+    name his mode."""
     st = house_store.state()
-    return media_mode(st) or house_store.get_mode(st.mode_id)
+    mode = media_mode(st) or house_store.get_mode(st.mode_id)
+    from spectra.services import seasons
+    return seasons.overlay(mode)
 
 
 def layer_active() -> bool:
@@ -1354,6 +1401,15 @@ async def run_media_lighting_pull_supervised() -> None:
 async def tick() -> None:
     """One pass (also called right after set_mode, so a change applies
     now). Errors are logged — one bad pass never stops the layer."""
+    # THE SEASON DATE CLOCK, before the lock so this same pass already sees
+    # whichever season today falls in (spectra/services/seasons.py's tick).
+    # It writes only the house's runtime record, never a mode and never the
+    # room, and it is a no-op while the clock is switched off.
+    try:
+        from spectra.services import seasons
+        await seasons.tick()
+    except Exception:                                    # noqa: BLE001
+        logger.exception("house: season clock pass failed")
     async with _get_lock():
         try:
             await _tick_locked()
@@ -1448,7 +1504,26 @@ async def _tick_locked() -> None:
         await _enter(mode, glide, why=why, prefer_remembered=True)
     elif _rt.applied_updated_ms != mode.updated_ms:
         await _enter(mode, mode.transitions.button_glide_s, why="mode edited")
+    elif _rt.applied_season != _season_stamp(mode):
+        # A SEASON CAME ON OR WENT OFF (spectra/services/seasons.py's own
+        # "THE BOUNDARY"). The stamp is mode-aware, so this fires only when
+        # the season actually changes what THIS mode shows; a person's flip
+        # glides over the mode's button glide and the date clock's over its
+        # clock glide, because a date change is a clock change. THE SLEEP
+        # CLAUSE comes first: while the effective mode is one he made quiet
+        # (ignores music and never moves) or one that switches everything
+        # off, the flip is recorded and nothing is painted until the next
+        # ordinary mode entry.
+        from spectra.services import seasons
+        quiet = seasons.quiet_mode_reason(mode)
+        _rt.season_deferred = quiet
+        if quiet is None:
+            await _enter(mode, seasons.boundary_glide_s(mode),
+                         why=f"season {seasons.active_name() or 'off'}")
+        else:
+            await _maintain(mode, now)
     else:
+        _rt.season_deferred = None
         await _maintain(mode, now)
     await _sync_hue()
 
@@ -1753,6 +1828,8 @@ async def _enter(mode: HouseMode, glide_s: float, *, why: str,
     _rt.applied_mode_id = mode.id
     _rt.applied_updated_ms = mode.updated_ms
     _rt.applied_glide_s = glide_s
+    _rt.applied_season = _season_stamp(mode)
+    _rt.season_deferred = None
     _rt.entered_at = now
     _rt.last_problems = plan.problems + look.get("problems", [])
     _record("enter", {"mode": mode.name, "why": why, "glide_s": glide_s,
@@ -2407,6 +2484,15 @@ def status_dict() -> dict:
     # is driving" instead of silently disagreeing with what the lights
     # are actually doing (spectra/services/dark_light.py's own exception).
     out["overrides_display_mode"] = house_overrides_display()
+    # HOUSE SEASONS: which dated overlay is on, what the date clock says,
+    # and which modes it is changing (spectra/services/seasons.py's status).
+    try:
+        from spectra.services import seasons
+        out["season"] = seasons.status()
+        if _rt.season_deferred:
+            out["season"]["deferred"] = _rt.season_deferred
+    except Exception:                                    # noqa: BLE001
+        logger.exception("house: season status failed")
     try:
         from spectra.services import house_fixtures
         out["fixtures_seam"] = house_fixtures.status()

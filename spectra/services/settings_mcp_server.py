@@ -132,6 +132,7 @@ _HouseKeyEnum = Literal[tuple(sorted(house_console.MODE_SETTINGS))]
 _HouseTargetEnum = Literal[tuple(house_console.TARGET_KIND_CHOICES)]
 _HueLookEnum = Literal[tuple(house_console.HUE_LOOK_CHOICES)]
 _PoolEnum = Literal[tuple(house_console.POOL_CHOICES)]
+_PoolMixEnum = Literal[tuple(house_console.POOL_MIX_CHOICES)]
 _HouseEnergyKeyEnum = Literal[tuple(house_console.ENERGY_KEYS)]
 _VoiceStateEnum = Literal[tuple(house_console.VOICE_STATES)]
 _DropHandleEnum = Literal["lull", "charge"]
@@ -1069,6 +1070,69 @@ async def set_house_mode_pool(mode: str, pool: _PoolEnum, names: list[str],
     sets (optionally weighted)."""
     return await _call("set_house_mode_pool", mode=mode, pool=pool, names=names,
                        weights=weights)
+
+
+@mcp.tool()
+async def list_seasons() -> dict:
+    """The house seasons, the dates each resolves to, which one is on, which
+    modes it changes, and whether the season dates run themselves -- use the
+    exact names from here."""
+    return await _call("list_seasons")
+
+
+@mcp.tool()
+async def set_season(season: str) -> dict:
+    """Put the house in a season by name, or 'off' to take it out of one. A
+    season changes what the resting modes look like, never which mode is
+    set, and his authored modes are never written."""
+    return await _call("set_season", season=season)
+
+
+@mcp.tool()
+async def set_season_dates_enabled(on: bool) -> dict:
+    """Turn the season dates on or off -- whether seasons come and go by
+    their own calendar, or only when someone picks one."""
+    return await _call("set_season_dates_enabled", on=on)
+
+
+@mcp.tool()
+async def create_season(name: str, notes: str = "") -> dict:
+    """Create a new, empty season by name (an existing name is rejected)."""
+    return await _call("create_season", name=name, notes=notes)
+
+
+@mcp.tool()
+async def set_season_pool(season: str, mode: str, pool: _PoolEnum,
+                          names: list[str],
+                          weights: Optional[list[float]] = None,
+                          mix: Optional[_PoolMixEnum] = None) -> dict:
+    """Set the scene pool or colour pool a season shows on one mode. mix
+    'replace' swaps the mode's own for the length of the season, 'add'
+    appends; an empty names list hands the pool back to the mode. Omit mix
+    to leave it exactly as it already is -- it is shared with the OTHER
+    pool on this same mode, so editing scenes must not silently reset a
+    colour-pool mix (or vice versa) that was set in an earlier call."""
+    return await _call("set_season_pool", season=season, mode=mode, pool=pool,
+                       names=names, weights=weights, mix=mix)
+
+
+@mcp.tool()
+async def set_season_fixture(season: str, mode: str,
+                             target_kind: _HouseTargetEnum = "everything",
+                             target_name: Optional[str] = None,
+                             level: Optional[float] = None,
+                             motion: Optional[float] = None,
+                             fps: Optional[int] = None,
+                             off: Optional[bool] = None,
+                             music_level: Optional[float] = None,
+                             remove: bool = False) -> dict:
+    """Set a season's own per-fixture level (%), resting motion (0..1),
+    frame-rate cap, off, or music level on one mode. It wins over the mode's
+    setting for that fixture only while the season is on."""
+    return await _call("set_season_fixture", season=season, mode=mode,
+                       target_kind=target_kind, target_name=target_name,
+                       level=level, motion=motion, fps=fps, off=off,
+                       music_level=music_level, remove=remove)
 
 
 @mcp.tool()

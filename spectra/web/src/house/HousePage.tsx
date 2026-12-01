@@ -1,18 +1,25 @@
 /** HOUSE LIGHTING (/house) — the always-on resting look (spectra/services/
  * house.py is the binding statement; spectra/models/house_mode.py the shape).
  *
- * TWO SUB-TABS (his ask, 2026-10-06: "make the house tab have two sub
+ * THREE SUB-TABS (his ask, 2026-10-06: "make the house tab have two sub
  * tabs. the default tab is for editing the different scenes and the
  * second tab is the info section that currently comes above the editing
- * portion"), same `useSearchParams` tab-bar shape as DevicesPage.tsx's
- * Edit/Live split, so a link or a refresh keeps the tab. The Mode chip
- * still links to plain `/house`, which is this page's default.
+ * portion", plus SEASONS, 2026-12-01), same `useSearchParams` tab-bar shape
+ * as DevicesPage.tsx's Edit/Live split, so a link or a refresh keeps the
+ * tab. The Mode chip still links to plain `/house`, which is this page's
+ * default.
  *
  * MODES (default, no ?tab=) — the editor: left, his modes, each with a
  * "Switch to" press (a person's pick — it holds until Home Assistant's
  * lighting mode next changes); right, the chosen mode as small cards —
  * scenes, colours, per-fixture settings, the Hue Hold looks, what music
  * does, how changes glide, and the Home Assistant words it answers to.
+ *
+ * SEASONS (?tab=seasons) — the dated overlays (SeasonsTab.tsx;
+ * spectra/services/seasons.py). A season changes what the resting modes
+ * LOOK like while it is on and never writes the mode, so it gets its own
+ * tab rather than a field inside the mode editor: it is not a property of
+ * one mode, and putting it there would mean authoring it once per mode.
  *
  * INFO (?tab=info) — the Now panel: which mode, who set it, what it is
  * doing, and why it is not applied when it is not.
@@ -28,10 +35,11 @@ import PowerButton from '../components/PowerButton';
 import SonicChatPopover from '../components/SonicChatPopover';
 import { useToast } from '../components/Toast';
 import { useEngineStatus, useScenes, useSpotColorSets } from '../queries';
+import SeasonsTab from './SeasonsTab';
 import {
   blankMode, COLOUR_CHANGE_WORDS, energyLines, hueLookLine, kelvinToHex, manualLine,
   MUSIC_HUE_WORDS, MUSIC_WORDS, phaseLine,
-  seamLines,
+  seamLines, seasonLine,
   sourceWord,
 } from './houseSummary';
 import type {
@@ -52,7 +60,8 @@ function num(v: string): number | null {
 export default function HousePage() {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'info' ? 'info' : 'modes';
+  const raw = params.get('tab');
+  const tab = raw === 'info' ? 'info' : raw === 'seasons' ? 'seasons' : 'modes';
   const { data: engine, refetch } = useEngineStatus();
   const lighting = (engine as { lighting?: LightingStatus } | undefined)?.lighting;
   const [lib, setLib] = useState<HouseModesResponse | null>(null);
@@ -159,12 +168,17 @@ export default function HousePage() {
 
       <div className="tab-bar">
         <button className={tab === 'modes' ? 'active' : ''} onClick={() => setParams({})}>Modes</button>
+        <button className={tab === 'seasons' ? 'active' : ''} onClick={() => setParams({ tab: 'seasons' })}>Seasons</button>
         <button className={tab === 'info' ? 'active' : ''} onClick={() => setParams({ tab: 'info' })}>Info</button>
       </div>
 
       {tab === 'info' && (
         <NowPanel lighting={lighting} busy={busy} areas={targets?.hue_areas ?? []}
           onClear={() => void switchTo(null)} onSwitch={(on) => void switchHouse(on)} />
+      )}
+
+      {tab === 'seasons' && (
+        <SeasonsTab modes={lib?.modes ?? []} onChanged={async () => { await refetch(); }} />
       )}
 
       {tab === 'modes' && (
@@ -275,6 +289,14 @@ function NowPanel({ lighting, busy, areas, onClear, onSwitch }: {
                   : ''}
               <HelpLink topic="house-scenes-colours" />
             </li>
+          )}
+          {seasonLine(lighting) && (
+            <li className={lighting.season?.season ? '' : 'muted'}>
+              {seasonLine(lighting)} <HelpLink topic="house-seasons" />
+            </li>
+          )}
+          {lighting.season?.deferred && (
+            <li className="muted">Season waiting: {lighting.season.deferred}</li>
           )}
           {lighting.fixtures && Object.keys(lighting.fixtures.levels).length > 0 && (
             <li className="muted">Levels: {Object.entries(lighting.fixtures.levels).map(([d, v]) => `${d} ${v}%`).join(' · ')}</li>

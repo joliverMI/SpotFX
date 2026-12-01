@@ -6,8 +6,10 @@ description: >
   power — never a WLED's brightness, which is Home Assistant's),
   house_energy.py (frame-rate caps, parking,
   send-on-change, audio pause), house_voice.py (Serenity's colours), and
-  the Home Assistant seam (spectra/api/house.py). Load before touching
-  any of these modules, the House page's settings panel, or Sonic's
+  the Home Assistant seam (spectra/api/house.py), and HOUSE SEASONS
+  (seasons.py, seasons_store.py, season_clock.py, models/season.py — the
+  dated OVERLAY on a mode). Load before touching any of these modules,
+  the House page's settings panel or Seasons tab, or Sonic's
   house_console.py. For the SEEDED CONTENT (the modes/scenes/colour sets
   scripts/seed_house_lighting.py writes), load house-scenes instead —
   that skill covers the data, this one covers the engine that runs it.
@@ -16,7 +18,7 @@ description: >
 # House lighting engine
 
 `spectra/services/house.py`'s module docstring (and docs/agents/house-lighting.md's "HOUSE
-LIGHTING" sections, phases 1-4) are the binding statements. Eleven things
+LIGHTING" sections, phases 1-4) are the binding statements. Twelve things
 worth knowing cold:
 
 1. **INERT UNLESS THREE THINGS ARE ALL TRUE**: a mode is set, SPECTRA
@@ -211,6 +213,63 @@ worth knowing cold:
    alone) — never by an automatic migration. `tests/test_house_lighting.py`
    §9 and `tests/test_enable_house_colour_reroll.py` hold it.
 
+12. **A SEASON IS AN OVERLAY, APPLIED AT `current_mode()` AND NOWHERE
+    ELSE** (2026-12-01; `spectra/services/seasons.py` is the binding
+    statement). `house.current_mode()` returns
+    `seasons.overlay(mode)` — his authored mode with the active season's
+    scene pool, colour pool, fixture hooks, Hue looks and flow numbers laid
+    over a `model_copy`. Every consumer in this module already takes a
+    `HouseMode` from that one function, so all thirteen of them
+    (`_eligible_scenes`, `_eligible_cards`, `_apply_scene_and_colour`,
+    `_flow_scene`, `_reroll_colour`, `journey_override`, `build_plan`,
+    `motion_targets`, `mode_off_devices`, `hue_directive`, `music_levels`,
+    `house_fixtures`, `status_dict`) are seasonal at once and none of them
+    knows a season exists. Things that are easy to get wrong here:
+
+    * **`house_modes.json` IS NEVER WRITTEN BY IT.** Turning a season off
+      restores his look exactly because nothing ever changed it. Do not add
+      a path that "applies" a season by editing a mode — that is the pool
+      swap this design exists to replace, and it leaves no undo.
+    * **`overlay()` NEVER RAISES** and `model_copy(update=...)` does NOT
+      re-validate, so validation belongs on the season's WRITE
+      (`api/house.py::validate_season`), never at overlay time. On any
+      trouble his authored mode comes back unchanged — `media_lighting()`'s
+      own safe direction.
+    * **`music`, `music_hue`, `ha_aliases`, `id`, `name` and `transitions`
+      are structurally unreachable** (`models/season.py::FORBIDDEN_KEYS`;
+      `build_overlay` asserts they are never in the update dict). A season
+      cannot disarm the music show.
+    * **The boundary is ONE `_enter`**, compared in `_tick_locked` beside
+      the `updated_ms` check, keyed on `seasons.stamp(mode)`. The stamp is
+      MODE-AWARE, so a season that does not name the showing mode costs no
+      glide. A press takes `button_glide_s`, the date clock
+      `clock_glide_s`. A `music: "show"` mode returns earlier in
+      `_tick_locked`, so a flip mid-song lands at the hand-out for free.
+    * **THE SLEEP CLAUSE** (AGENTS.md's "no automated light action while the
+      house is asleep", and the date clock is a new automated path):
+      `seasons.quiet_mode_reason()` holds the paint back while the
+      effective mode ignores music and never moves (his Night light) or
+      switches everything off (his Away); `validate_season` REFUSES a flow
+      overlay on the first shape at authoring time. Both are mechanical —
+      no mode name is hardcoded anywhere.
+    * **The date clock** (`season_clock.py`, pure, no I/O) runs from
+      `house.tick()` before the lock. `auto_enabled` ships ON (his own
+      answer) and is inert until `scripts/seed_seasons.py` writes some
+      seasons. A person's pick is MANUAL and holds until the clock's answer
+      DIFFERS from the one recorded when the pick was made. Two seasons
+      claiming one day: the higher `priority`, then the NARROWER window —
+      which gives New Year's Eve its three days inside Christmas with
+      nothing authored. Windows wrap New Year with no December special
+      case. Winter and Hanukkah ship with NO windows, so Home Assistant and
+      a person drive them.
+    * **The deploy pair**, both dry-run by default and neither ever
+      touching a live process: `scripts/seed_seasons.py` (ten seasons,
+      colour pools only — no scene pool, no fixture hook, no flow, each
+      left to him for a stated reason) and
+      `scripts/restore_house_resting_colours.py` (his 2026-11-30 pools
+      back under them, `updated_ms` deliberately untouched so the running
+      engine spends no glide).
+
 ## Sonic reach
 
 `spectra/services/house_console.py`, domain `"house"`. Inside a mode:
@@ -218,13 +277,19 @@ worth knowing cold:
 `set_house_mode_setting` (its `MODE_SETTINGS` map gained `colour_change`,
 `reroll_every_min`, `reroll_fade_s` on 2026-12-01), `set_house_fixture`,
 `set_house_hue`,
-`set_house_mode_pool` (all pre-existing). House-wide, added 2026-10-06:
+`set_house_mode_pool` (all pre-existing). HOUSE SEASONS, added 2026-12-01:
+`list_seasons`, `set_season`, `set_season_dates_enabled`, `create_season`,
+`set_season_pool`, `set_season_fixture`. House-wide, added 2026-10-06:
 `get_house_settings` (reads everything, including the read-only fields),
 `set_house_lighting_enabled` (his ruling: BOTH directions by voice),
 `set_house_energy`, `set_house_voice_look`. Deleting a mode, and anything
 that writes Home Assistant's own facts (mains, TV Music, media, voice
 state) stay out — River's side of the seam, or an irreversible act on his
-authored library. The MEDIA LIGHTING flag (2026-11-30) is one of those
+authored library. DELETING A SEASON stays out for the same reason, and so
+do a season's DATE WINDOWS — the anchors are a small structured language
+rather than a sentence, and one got wrong by voice would move the whole
+house on the wrong day; the Seasons tab authors them. The MEDIA LIGHTING
+flag (2026-11-30) is one of those
 Home Assistant facts: it has no Sonic op, since his own control for it is
 the media dashboard's button. `house_status` reports it.
 
@@ -241,4 +306,8 @@ walking the real model.
 `tests/test_house_console.py`, `tests/test_house_seam_api.py`,
 `tests/test_house_media_lighting.py`, `tests/test_house_lighting.py`,
 `tests/test_enable_house_colour_reroll.py`,
-`scripts/check_house_summary.mjs`, `scripts/check_mode_chip_hold.mjs`.
+`tests/test_seasons_window.py`, `tests/test_seasons_overlay.py`,
+`tests/test_seasons_api.py`, `tests/test_season_console.py`,
+`tests/test_seed_seasons.py`, `tests/test_season_types_contract.py`,
+`scripts/check_house_summary.mjs`, `scripts/check_mode_chip_hold.mjs`,
+`scripts/check_season_types_contract.mjs`.

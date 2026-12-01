@@ -2901,6 +2901,43 @@ button.linklike { background: none; border: none; padding: 0 4px; color: var(--a
 .house-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--border); }
 .house-warnings { color: var(--warning); margin: 0; padding-left: 18px; }
 .house-section textarea { width: 100%; box-sizing: border-box; }
+
+/* ── HOUSE SEASONS (house/SeasonsTab.tsx) ──────────────────────────────────
+ * The dated overlays. A season changes what a mode LOOKS like and never
+ * writes the mode, so the editor's job is to keep "his own" and "the
+ * season's" visibly distinct: the pool rows are radio pairs rather than a
+ * list that could read as an empty imposition, and the promise line sits
+ * above everything. */
+.house-season-dates { display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  margin: 8px 0 0; font-size: 0.9em; color: var(--text-muted); }
+.house-season-hint { font-size: 0.85em; color: var(--text-muted); }
+.house-season-promise { margin: 0; font-size: 0.9em; color: var(--text-muted);
+  overflow-wrap: anywhere; }
+.house-season-window { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center;
+  padding: 6px 0; border-top: 1px dashed var(--border); min-width: 0; }
+.house-anchor { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  min-width: 0; }
+.house-anchor select { min-width: 0; max-width: 100%; }
+.house-anchor input[type='number'] { width: 64px; }
+.house-season-priority { display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  font-size: 0.9em; }
+.house-season-priority input[type='number'] { width: 70px; }
+.house-overlay-card { border-left: 2px solid var(--accent2); }
+.house-overlay-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  min-width: 0; }
+.house-overlay-head button { margin-left: auto; }
+.house-overlay-pool { display: flex; flex-direction: column; gap: 3px; font-size: 0.9em;
+  min-width: 0; }
+.house-overlay-pool-head { font-weight: 600; color: var(--text); }
+.house-overlay-pool ul { list-style: none; margin: 2px 0 0; padding: 0 0 0 20px;
+  display: flex; flex-direction: column; gap: 2px; }
+.house-overlay-pool li { display: flex; gap: 4px; align-items: center; min-width: 0;
+  overflow-wrap: anywhere; }
+.house-overlay-pool li button { padding: 0 6px; }
+.house-overlay-pool select { margin-left: 20px; max-width: 100%; min-width: 0; }
+.house-overlay-mix, .house-overlay-flow { display: flex; flex-wrap: wrap;
+  align-items: center; gap: 6px; font-size: 0.9em; min-width: 0; }
+.house-overlay-flow input[type='number'] { width: 80px; }
 @media (max-width: 720px) {
   .house-layout { grid-template-columns: minmax(0, 1fr); }
   .house-page { padding: 8px 12px; }

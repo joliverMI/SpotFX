@@ -65,6 +65,10 @@ HOUSE_STATE_FILE = SPECTRA_STORAGE / "house_state.json"
 #: after a restart, so the first frame is already the room's picture
 #: (spectra/services/house_restart.py)
 HOUSE_RESTART_FILE = SPECTRA_STORAGE / "house_restart.json"
+#: HOUSE SEASONS (spectra/services/seasons.py): his dated overlays on those
+#: modes. A library only; which season is ON lives in HOUSE_STATE_FILE with
+#: the rest of the house's runtime record, so there is no third file.
+SEASONS_FILE = SPECTRA_STORAGE / "seasons.json"
 SHOW_LOG_FILE = SPECTRA_STORAGE / "show_log.json"
 FEEDBACK_FILE = SPECTRA_STORAGE / "feedback.json"
 SETTINGS_LOG_FILE = SPECTRA_STORAGE / "settings_log.json"
