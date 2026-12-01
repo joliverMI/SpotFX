@@ -34,13 +34,12 @@ scripts/migrate_media_lighting_modes.py, proved in section 8.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 from pathlib import Path
 
 import pytest
 
-from spectra.models.house_mode import ColorPick, FixtureHook, HouseMode, HouseTarget, HueLook, ScenePick
+from spectra.models.house_mode import FixtureHook, HouseTarget, HueLook
 
 # The resting layer's own harness: a temp store, a fake conductor/fire/apply
 # behind house.deps, the gate held open, resolve_target mapped to three

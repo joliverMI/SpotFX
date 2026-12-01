@@ -405,7 +405,9 @@ room in Standard, Evening and Dim, is a deploy-time script rather than a
 live edit: `scripts/migrate_media_lighting_modes.py` (dry run by default,
 backs the file up, raw-dict edit of two keys, leaves `updated_ms` alone,
 idempotent). Spec: `tests/test_house_media_lighting.py`; wire shapes in
-`docs/HOUSE_HA_SEAM.md`'s R18; help topic `house-media-lighting`.
+`docs/HOUSE_HA_SEAM.md`'s R18; help topic `house-ha-seam` (folded in rather
+than given its own topic, since that one is already linked from the House
+page's Home Assistant card — the exact place the flag's own status renders).
 
 **THE MUSIC-DEVICE GATE (the Admiral, 2026-10-09): "When I'm playing
 music on devices that aren't Serenity or Serenity guest the system
