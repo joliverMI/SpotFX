@@ -18,6 +18,11 @@ class Melt(StripPhase, AudioReactiveEffect, HSVEffect):
 
     NAME = "Melt"
     CATEGORY = "Atmospheric"
+    # The `speed` the accumulated clock below is currently anchored to. See
+    # THE PHASE IS RE-ANCHORED WHEN `speed` CHANGES in render_hsv(). 0 means
+    # "not anchored yet", which skips the re-anchor on the very first frame
+    # (the clock is 0 there anyway).
+    _phase_speed = 0.0
     CONFIG_SCHEMA = vol.Schema(
         {
             vol.Optional(
@@ -76,6 +81,35 @@ class Melt(StripPhase, AudioReactiveEffect, HSVEffect):
         )
 
     def render_hsv(self):
+        # THE PHASE IS RE-ANCHORED WHEN `speed` CHANGES (the Admiral,
+        # 2026-12-01: "the melt effect speeds up wildly during these
+        # transitions... It happens when I change house modes"). The phase
+        # rendered below is `timestep * speed`, and `self.timestep` is the
+        # whole accumulated clock since on_activate, so a house mode's 5 s
+        # `speed` glide (spectra/services/house.py::_apply_motion /
+        # _restore_motion, ~150 distinct values through the tween) re-scaled
+        # every nanosecond ever accumulated: the pattern swept at
+        # `uptime * d(speed)/dt * 5 / _conversion_factor` cycles per second,
+        # which is 183x the resting rate after an hour of uptime and past the
+        # frame rate (i.e. a strobe) after eight. Rescaling the clock by the
+        # inverse ratio leaves the phase exactly where it is and changes only
+        # the rate from here on, so the phase becomes an INTEGRAL of speed
+        # instead of a product with it. The branch is skipped whenever speed
+        # is steady, so a melt whose speed never moves is byte-identical to
+        # before this fix.
+        speed = self._config["speed"]
+        prev = self._phase_speed
+        if speed != prev and speed > 0 and prev > 0:
+            # t1 (x5) and t2 (x6.5) share `speed`, so one rescale fixes both.
+            # 2 * _conversion_factor / speed is 10 of t1's periods and 13 of
+            # t2's, so wrapping there moves neither phase, and the wrap is
+            # closed under the rescale (L_prev * prev/speed == L_new), which
+            # keeps `timestep` bounded however many speed changes accumulate.
+            self.timestep = (self.timestep * prev / speed) % (
+                2.0 * self._conversion_factor / speed
+            )
+        self._phase_speed = speed
+
         self.dt = time.time_ns() - self.last_time
         step = self.dt + (
             self._lows_power
