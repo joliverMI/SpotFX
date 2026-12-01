@@ -260,3 +260,46 @@ def test_over_http_a_200_with_a_failed_body_is_also_this_refusal(tmp_path, monke
         "the 200-with-failed-body refusal must still trigger the CREATE"
     assert ("PUT", "/api/virtuals/second/effects") in calls, \
         "the write queued after the refusal must still be sent over HTTP"
+
+
+def test_over_http_a_200_with_a_failed_body_for_another_reason_still_raises(
+        tmp_path, monkeypatch):
+    """The real external LedFX defaults EVERY `invalid_request` failure's
+    `resp_code` to 200, not just the "has no active effect" refusal —
+    e.g. a write addressed to a virtual id LedFX no longer has comes back
+    "Virtual with ID X not found" at HTTP 200 too. `raise_for_status()`
+    alone is a no-op on a 200, so without `_raise_for_failed_body` this
+    would return as if the write had landed. It must raise instead, exactly
+    like the equivalent 400 from the in-process facade already does."""
+    import httpx
+
+    from spectra import config
+    from spectra.services import fx_seam
+
+    lo.OWNERSHIP_FILE = tmp_path / "ownership.json"
+    lo._save(lo.OwnershipRecord(owner=lo.SPOT_EFFECTS))
+    monkeypatch.setattr(config, "ledfx_url", lambda: "http://ledfx.test")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "status": "failed",
+            "payload": {"type": "error",
+                        "reason": f"Virtual with ID {FRESH} not found"}})
+
+    real_client = httpx.AsyncClient
+
+    def factory(*a, **kw):
+        kw["transport"] = httpx.MockTransport(handler)
+        return real_client(*a, **kw)
+    monkeypatch.setattr(httpx, "AsyncClient", factory)
+
+    async def main():
+        await fx_seam.apply_writes(
+            [{"virtual_id": FRESH, "effect_type": "melt",
+              "config": {"gradient": "#0b7a2f"}}])
+
+    with pytest.raises(Exception) as exc:
+        _run(main())
+    assert "not found" in str(exc.value).lower(), \
+        "a 200-with-failed-body refusal for any OTHER reason is a real " \
+        "error and must still raise, not vanish silently"

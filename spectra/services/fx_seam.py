@@ -101,7 +101,9 @@ _NO_EFFECT_REFUSAL = "has no active effect"
 
 def _refuses_for_no_effect(resp) -> bool:
     """True only for that one refusal. Deliberately narrow: every other
-    failure is a real error and must still raise exactly as it did before.
+    failure is a real error and must still raise exactly as it did before —
+    over HTTP that is `_raise_for_failed_body` below, not `raise_for_status`
+    alone (see its own docstring for why).
 
     The two transports carry the SAME body shape
     ({"status": "failed", "payload": {"type": "error", "reason": ...}}) at
@@ -129,6 +131,33 @@ def _refuses_for_no_effect(resp) -> bool:
     reason = ((payload.get("reason") if isinstance(payload, dict) else None)
               or body.get("reason") or "")
     return _NO_EFFECT_REFUSAL in str(reason)
+
+
+def _raise_for_failed_body(resp) -> None:
+    """`resp.raise_for_status()` alone is not enough over the HTTP
+    transport: the real external LedFX server defaults EVERY
+    `invalid_request` failure's `resp_code` to 200 "so that snackbar works"
+    (ledfx/api/__init__.py), not just the one refusal
+    `_refuses_for_no_effect` recognizes — e.g. a write addressed to a
+    virtual id LedFX no longer has comes back "Virtual with ID {id} not
+    found" at HTTP 200 too. Without this, that failure would raise_for_status
+    as a no-op and the write would silently vanish exactly like the bug this
+    module exists to end, just for a different reason. Call AFTER
+    `_refuses_for_no_effect` has already ruled out the one recognized
+    exception that calls `_seed_effect` instead of raising."""
+    resp.raise_for_status()
+    if getattr(resp, "status_code", None) != 200:
+        return
+    try:
+        body = resp.json()
+    except Exception:                                    # noqa: BLE001
+        return                                           # not JSON: nothing to check
+    if not isinstance(body, dict) or body.get("status") != "failed":
+        return
+    payload = body.get("payload")
+    reason = ((payload.get("reason") if isinstance(payload, dict) else None)
+              or body.get("reason") or "failed")
+    raise RuntimeError(f"fx seam: LedFX refused the write: {reason}")
 
 
 async def _seed_effect(w: dict) -> None:
@@ -431,7 +460,7 @@ async def _apply_via_http(writes: list[dict], transition_ms: int = 0) -> None:
             if _refuses_for_no_effect(resp):
                 await _seed_effect(w)
                 continue
-            resp.raise_for_status()
+            _raise_for_failed_body(resp)
     logger.info("fx seam: %d writes applied via %s", len(writes),
                 config.ledfx_url())
 
