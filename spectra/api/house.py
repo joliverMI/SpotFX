@@ -108,8 +108,10 @@ def validate_mode(mode: HouseMode) -> tuple[list[str], list[str]]:
             warnings.append(f"fixture setting {i} sets nothing")
     # COLOUR RE-ROLL (spectra/models/house_mode.py's HouseFlow): on with
     # nothing to draw from, or with a zero interval, is a setting that
-    # silently does nothing - a warning, never a refusal, because he may be
-    # part-way through authoring the mode.
+    # silently does nothing; a scene clock faster than the re-roll interval
+    # means a scene fire usually lands the colour instead. All three are
+    # warnings, never refusals, because he may be part-way through
+    # authoring the mode.
     if mode.flow.colour_change == "reroll":
         if not mode.color_sets:
             warnings.append("colour re-roll is on but the mode has no colour "

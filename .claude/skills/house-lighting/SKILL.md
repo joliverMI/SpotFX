@@ -171,7 +171,7 @@ worth knowing cold:
    `journey_deg_per_min`, untouched. `"reroll"` HOLDS the journey and
    `house._reroll_colour` lands a different card from the mode's own pool
    every `reroll_every_min` over ONE fade of `reroll_fade_s`.
-   Three things are easy to get wrong here:
+   Four things are easy to get wrong here:
    * **`journey_override()` returns 0 °/min under re-roll, NEVER None.**
      None means "no house mode is resting" — the walk goes back to the
      GLOBAL set pool at the scene's pace and Force Colour can hold it
@@ -192,6 +192,20 @@ worth knowing cold:
      `_enter`, so a Spectra restart or a resume waits a full interval
      instead of bursting. Status reports `colour.paused_because` /
      `next_reroll_in_s`.
+   * **The re-roll clock resets ONLY when the flow clock's scene actually
+     FIRED, never merely because the flow clock came due (fixed
+     2026-12-01).** `_flow_scene` returns `{}` without firing when the
+     pool holds nothing but the scene already showing, Force Scene is
+     pinned, or the fire is skipped; stamping `last_reroll_at` outside
+     `scene_fired` starves every re-roll interval longer than the flow
+     clock's own — his live Standard (`scene_every_min` 1.0 against
+     `reroll_every_min` 3.0) could never reach 3 minutes.
+     `tests/test_house_lighting.py::
+     test_a_flow_clock_that_fires_nothing_does_not_starve_the_reroll` holds
+     it. `spectra/api/house.py::validate_mode` also warns when
+     `0 < scene_every_min < reroll_every_min`, since even fixed, a faster
+     scene clock means a scene fire usually lands the colour instead of
+     the re-roll.
    His LIVE modes are turned on by
    `scripts/enable_house_colour_reroll.py` (dry run by default, Standard
    alone) — never by an automatic migration. `tests/test_house_lighting.py`
