@@ -167,11 +167,25 @@ with a 5 s timeout, and carries on if the call fails.
   `mode_policy`/`mode_hue`.
 - Party mode's precedence is untouched: HA stops sending media reports while
   Party is on, so the flag never meets it.
-- The one DATA change it needed — Evening's `music_hue` `hold` -> `room`, so
-  music takes the room in Standard, Evening and Dim — is
-  `scripts/migrate_media_lighting_modes.py`, run once at deploy (dry run by
-  default, backs the file up, idempotent). The code half ships without
-  touching his modes.
+- **SPECTRA PULLS THE FLAG BACK AT STARTUP** (2026-11-30, after the deploy).
+  HA POSTs it only on change and at her own start, so a report sent while
+  SPECTRA is DOWN is lost — it was, at this deploy: HA had said OFF before
+  the endpoint existed and SPECTRA came up on the default, ON.
+  `house.pull_media_lighting()` reads it back with one outbound
+  `GET {SPECTRA_HA_URL}/api/states/input_boolean.media_lighting` (the
+  `ha_client` seam, the only direction SPECTRA calls OUT) and adopts `"on"` /
+  `"off"`, persisted as a POST is with `source: "ha-pull"`. HA wins over the
+  persisted value; a later POST still wins over the pull. Unconfigured, HA
+  down, a non-2xx, the entity missing or any other `state` word leaves the
+  stored flag alone and logs once. `run_media_lighting_pull_supervised()`
+  (SPECTRA's `spectra-media-lighting-pull` task) asks again every 60 s ONLY
+  while HA was unreachable, which is the "on reconnect" behaviour.
+- The one DATA change it needed — Evening's `music_hue` `hold` -> `room` —
+  is `scripts/migrate_media_lighting_modes.py`, run once at deploy (dry run
+  by default, backs the file up, idempotent, `--modes` defaults to Evening
+  alone). It changes ONE field on ONE mode and never touches `music`:
+  Standard and Dim already let the music take the room. The code half ships
+  without touching his modes.
 
 ### Buttons (R9)
 

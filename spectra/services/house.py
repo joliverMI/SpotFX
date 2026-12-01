@@ -207,6 +207,19 @@ live at that moment. The flag never takes or releases the room and changes
 no mode's stored data — Party mode's own precedence is untouched (Home
 Assistant stops sending media reports while Party is on).
 
+AND SPECTRA PULLS IT BACK AT STARTUP (`pull_media_lighting`,
+`run_media_lighting_pull_supervised`, wired into spectra/app.py's lifespan
+as `spectra-media-lighting-pull`). Home Assistant POSTs the flag only on
+change and at her own start, so a report she sends while SPECTRA is DOWN is
+lost — which is what happened at the deploy: she had already said OFF before
+the endpoint existed and SPECTRA came up on the never-reported default, ON.
+The pull reads `input_boolean.media_lighting` back through ha_client and
+adopts it (source "ha-pull"); HA wins over the persisted value, a later POST
+wins over the pull, and every failure mode (no HA configured, HA down, a
+non-2xx, the entity missing, a state word that is neither "on" nor "off")
+keeps the stored value and logs once. Each function's own docstring is the
+binding statement.
+
 ═══ ENERGY (phase 3) ═══
 
 spectra/services/house_energy.py is the binding statement; the parts that
@@ -268,6 +281,14 @@ OFF_AFTER_FADE_S = 0.5
 #: own number, 2026-11-30 — "returns the house to the clock lighting
 #: right away, with a 5 s fade")
 MEDIA_LIGHTING_OFF_GLIDE_S = 5.0
+#: the Home Assistant entity the flag lives in, read back at startup
+#: (`pull_media_lighting`) so a report sent while SPECTRA was down is
+#: never lost.
+MEDIA_LIGHTING_ENTITY = "input_boolean.media_lighting"
+#: how often the startup pull tries again while Home Assistant is
+#: unreachable — the "on reconnect" half. It stops for good the first time
+#: she answers, so this is at most one small GET a minute while she is down.
+MEDIA_LIGHTING_PULL_RETRY_S = 60.0
 MAX_RECENT = 12
 
 PHASE_INACTIVE = "inactive"
@@ -491,6 +512,7 @@ def reset() -> None:
     _rt = _Runtime()
     _lock = None
     deps = Deps()
+    _pull_logged.clear()
 
 
 # ── the gate ───────────────────────────────────────────────────────────────
@@ -1190,6 +1212,98 @@ async def set_media_lighting(on: bool, *, source: str = "ha") -> dict:
         out["note"] = ("recorded — no media or music was driving the room, so "
                        "nothing moved")
     return out
+
+
+#: logged at most once per process per reason, so a Home Assistant that is
+#: down for an hour does not write sixty identical lines.
+_pull_logged: set = set()
+
+
+def _pull_log(key: str, message: str, *args) -> None:
+    if key in _pull_logged:
+        return
+    _pull_logged.add(key)
+    logger.warning(message, *args)
+
+
+async def pull_media_lighting(*, client: Optional[Any] = None) -> dict:
+    """READ `input_boolean.media_lighting` BACK FROM HOME ASSISTANT and adopt
+    it (the Admiral, 2026-11-30, after the deploy showed the hole): HA POSTs
+    the flag on every change and at her own start, but a report she sends
+    while SPECTRA is down is simply lost — which is exactly what happened at
+    the R18 deploy, where HA had already said OFF before the endpoint
+    existed and SPECTRA came up on the never-reported default, ON.
+
+    One `GET /api/states/input_boolean.media_lighting` through
+    `ha_client.get_state` — the same outbound client, URL and token the
+    Light Show's HA actions use. HA's answer WINS over the persisted value,
+    because she is where the button lives; it is then persisted exactly as a
+    POST would be, with `source` "ha-pull" so the House page and the record
+    say where it came from. A later POST still wins over this, as today.
+
+    NEVER RAISES, AND NEVER GUESSES. Unconfigured (no SPECTRA_HA_URL —
+    `ha_client`'s own shipped state), unreachable, a non-2xx, the entity
+    missing, or a `state` that is neither "on" nor "off" all leave the
+    persisted value (default ON) exactly as it was and log ONCE. Returns
+    {"status", "detail"}, plus {"on", "set", "media_lighting"} when a value
+    was adopted — status: adopted / unconfigured / unreachable / missing /
+    unreadable."""
+    from spectra.services import ha_client
+    res = await ha_client.get_state(MEDIA_LIGHTING_ENTITY, client=client)
+    if res.status == ha_client.STATUS_UNCONFIGURED:
+        # The shipped state on a host with no SPECTRA_HA_URL: nothing was
+        # sent, and the persisted flag stands. Not a warning.
+        logger.info("house: no Home Assistant URL is configured, so the media-"
+                    "lighting flag was not pulled — the stored flag stands "
+                    "(on=%s)", media_lighting())
+        return {"status": "unconfigured", "detail": res.detail}
+    if not res.ok:
+        missing = res.http_status in (404, 400)
+        kind = "missing" if missing else "unreachable"
+        _pull_log(kind,
+                  "house: the media-lighting flag could not be pulled from Home "
+                  "Assistant (%s) — the stored flag stands (on=%s)",
+                  kind, media_lighting())
+        return {"status": kind, "detail": res.detail}
+    word = (res.state or "").strip().lower()
+    if word not in ("on", "off"):
+        _pull_log("unreadable",
+                  "house: Home Assistant answered %r for the media-lighting "
+                  "flag, which is neither 'on' nor 'off' — the stored flag "
+                  "stands (on=%s)", word, media_lighting())
+        return {"status": "unreadable",
+                "detail": f"Home Assistant's state for {MEDIA_LIGHTING_ENTITY} "
+                          f"is {word!r}, neither 'on' nor 'off'"}
+    _pull_logged.discard("unreachable")
+    _pull_logged.discard("missing")
+    out = await set_media_lighting(word == "on", source="ha-pull")
+    logger.info("house: pulled the media-lighting flag from Home Assistant — "
+                "on=%s (%s)", word == "on", out["status"])
+    return {"status": "adopted", "on": word == "on", "set": out["status"],
+            "detail": f"Home Assistant reports {MEDIA_LIGHTING_ENTITY} {word}",
+            "media_lighting": out["media_lighting"]}
+
+
+async def run_media_lighting_pull_supervised() -> None:
+    """The startup pull, and its one retry lane. Pulls once as SPECTRA comes
+    up; if Home Assistant was UNREACHABLE it tries again every
+    MEDIA_LIGHTING_PULL_RETRY_S until she answers — that retry IS the "on
+    reconnect" behaviour, since `ha_client` holds no connection to
+    reconnect. Every other outcome (adopted, unconfigured, the entity
+    missing, an unreadable state) ends the lane: none of them gets better by
+    asking again inside one process. Cancelled with the rest of SPECTRA's
+    tasks on the way down."""
+    while True:
+        try:
+            out = await pull_media_lighting()
+        except asyncio.CancelledError:
+            raise
+        except Exception:                                # noqa: BLE001
+            logger.exception("house: pulling the media-lighting flag failed")
+            return
+        if out["status"] != "unreachable":
+            return
+        await asyncio.sleep(MEDIA_LIGHTING_PULL_RETRY_S)
 
 
 # ── the supervisor ─────────────────────────────────────────────────────────

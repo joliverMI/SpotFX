@@ -29,8 +29,12 @@ The proofs, in his own order:
   7. PARTY MODE's precedence is untouched (Home Assistant stops sending
      media reports while Party is on, so the flag never meets it).
 
-The deploy-time data half — Evening's music Hue hold -> room — is
-scripts/migrate_media_lighting_modes.py, proved in section 8.
+  8. THE DEPLOY-TIME DATA HALF — Evening's music Hue hold -> room, and
+     nothing else: scripts/migrate_media_lighting_modes.py.
+  9. PULLING THE FLAG BACK FROM HOME ASSISTANT at startup (the Admiral,
+     2026-11-30, after the deploy): a report HA sends while SPECTRA is down
+     is never lost, and HA being unreachable or the entity missing never
+     guesses — the stored flag stands.
 """
 from __future__ import annotations
 
@@ -453,14 +457,243 @@ def test_a_body_with_no_on_is_refused(client):
     assert client.post("/api/house/media-lighting", json={"source": "ha"}).status_code == 422
 
 
+# ═══ 9. pulling the flag back from Home Assistant ══════════════════════════
+#
+# The hole the R18 deploy showed (the Admiral, 2026-11-30): HA POSTs the
+# flag on every change and at her own start, so a report she sends while
+# SPECTRA is DOWN is lost. At the deploy she had already said OFF before the
+# endpoint existed, and SPECTRA came up on the never-reported default, ON.
+# `house.pull_media_lighting()` reads input_boolean.media_lighting back as
+# SPECTRA comes up. NO NETWORK HERE: httpx.MockTransport stands in for Home
+# Assistant exactly as tests/test_ha_client.py does.
+
+
+@pytest.fixture
+def ha(monkeypatch):
+    """Home Assistant configured, with no real URL anywhere near a socket."""
+    monkeypatch.setenv("SPECTRA_HA_URL", "http://ha.invalid:8123")
+    monkeypatch.setenv("SPECTRA_HA_TOKEN", "not-the-real-one")
+    yield
+
+
+def _ha_client(handler):
+    import httpx
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+def _state(value, *, code=200, seen=None):
+    """A handler answering /api/states/<entity> with HA's own shape."""
+    import httpx
+
+    def handler(request):
+        if seen is not None:
+            seen["url"] = str(request.url)
+            seen["method"] = request.method
+            seen["auth"] = request.headers.get("authorization")
+        if code != 200:
+            return httpx.Response(code, json={"message": "Entity not found."})
+        return httpx.Response(200, json={"entity_id": "input_boolean.media_lighting",
+                                         "state": value, "attributes": {}})
+    return handler
+
+
+def _pull(handler):
+    from spectra.services import house
+    return _run(house.pull_media_lighting(client=_ha_client(handler)))
+
+
+def test_the_pull_reads_the_one_entity_the_button_lives_in(world, ha):
+    seen = {}
+    out = _pull(_state("on", seen=seen))
+    assert out["status"] == "adopted"
+    assert seen["url"] == ("http://ha.invalid:8123/api/states/"
+                           "input_boolean.media_lighting")
+    assert seen["method"] == "GET", "READ ONLY — the pull never writes to HA"
+    assert seen["auth"] == "Bearer not-the-real-one", "the existing HA credentials"
+
+
+def test_the_pull_adopts_on(world, ha):
+    from spectra.services import house, house_store
+    out = _pull(_state("on"))
+    assert out == {"status": "adopted", "on": True, "set": out["set"],
+                   "detail": out["detail"], "media_lighting": out["media_lighting"]}
+    assert house.media_lighting() is True
+    st = house_store.state()
+    assert st.media_lighting is True, "persisted exactly as a POST would"
+    assert st.media_lighting_source == "ha-pull", "where it came from is recorded"
+    assert house.media_lighting_status()["reported"] is True
+
+
+def test_the_pull_adopts_off_so_a_report_sent_while_spectra_was_down_is_not_lost(world, ha):
+    """The deploy's own case: HA said OFF before the endpoint existed."""
+    from spectra.services import house, house_store
+    assert house_store.state().media_lighting is None, "nothing was ever reported"
+    assert house.media_lighting() is True, "the never-reported default"
+    out = _pull(_state("off"))
+    assert out["status"] == "adopted" and out["on"] is False
+    assert house.media_lighting() is False, "HA's answer wins over the default"
+    assert house_store.state().media_lighting_source == "ha-pull"
+
+
+def test_the_pull_overrides_a_stale_persisted_value(world, ha):
+    """HA is where the button lives, so her answer wins over what we kept."""
+    from spectra.services import house
+    _run(house.set_media_lighting(True, source="ha"))
+    assert house.media_lighting() is True
+    assert _pull(_state("off"))["on"] is False
+    assert house.media_lighting() is False
+
+
+def test_the_pull_survives_a_restart_as_a_post_does(world, ha):
+    from spectra.services import house, house_store
+    _pull(_state("off"))
+    house_store.reset_memory()           # re-read from disk, as a restart does
+    assert house.media_lighting() is False, "it is in house_state.json"
+    assert house_store.state().media_lighting_source == "ha-pull"
+
+
+def test_home_assistant_down_keeps_the_stored_value_and_never_raises(world, ha):
+    from spectra.services import house
+
+    def boom(request):
+        raise RuntimeError("no route to host")
+
+    out = _pull(boom)
+    assert out["status"] == "unreachable"
+    assert house.media_lighting() is True, "the stored flag (default ON) stands"
+    assert house.media_lighting_status()["reported"] is False, "nothing was adopted"
+
+
+def test_home_assistant_down_after_a_post_keeps_HIS_value(world, ha):
+    from spectra.services import house
+
+    def boom(request):
+        raise RuntimeError("no route to host")
+
+    _run(house.set_media_lighting(False, source="ha"))
+    assert _pull(boom)["status"] == "unreachable"
+    assert house.media_lighting() is False, "the persisted OFF is not lost"
+    assert house.media_lighting_status()["source"] == "ha"
+
+
+def test_a_missing_entity_keeps_the_stored_value(world, ha):
+    from spectra.services import house
+    out = _pull(_state(None, code=404))
+    assert out["status"] == "missing"
+    assert house.media_lighting() is True
+    assert house.media_lighting_status()["reported"] is False
+
+
+def test_an_unreadable_state_is_never_guessed_at(world, ha):
+    from spectra.services import house
+    out = _pull(_state("unavailable"))
+    assert out["status"] == "unreadable", "'unavailable' is neither on nor off"
+    assert house.media_lighting() is True
+    assert house.media_lighting_status()["reported"] is False
+
+
+def test_an_unconfigured_host_pulls_nothing_at_all(world, monkeypatch):
+    """`ha_client`'s own shipped state: no SPECTRA_HA_URL, no socket."""
+    from spectra.services import house
+    monkeypatch.delenv("SPECTRA_HA_URL", raising=False)
+    out = _run(house.pull_media_lighting())
+    assert out["status"] == "unconfigured"
+    assert house.media_lighting() is True
+    assert house.media_lighting_status()["reported"] is False
+
+
+def test_a_post_after_the_pull_still_wins(client, world, ha):
+    from spectra.services import house
+    assert _pull(_state("off"))["on"] is False
+    res = client.post("/api/house/media-lighting", json={"on": True, "source": "ha"})
+    assert res.status_code == 200
+    assert res.json()["media_lighting"]["on"] is True
+    assert res.json()["media_lighting"]["source"] == "ha"
+    assert house.media_lighting() is True
+
+
+def test_the_pull_applies_at_once_like_a_post_does(world, ha):
+    """OFF pulled at startup leaves a TV overlay the same way a POST does."""
+    from spectra.services import house
+    clock, tv, _paused = _tv_modes(world)
+    _run(house.set_mode(mode="Evening", source="ha"))
+    _run(house.set_media(source="roku", state="playing"))
+    _settle(world)
+    assert house.current_mode().name == "TV"
+    _pull(_state("off"))
+    _settle(world)
+    assert house.current_mode().name == "Evening", "back to the clock mode"
+    assert house.media_mode() is None
+
+
+def test_the_retry_lane_tries_again_only_while_home_assistant_is_unreachable(
+        world, monkeypatch):
+    """The "on reconnect" half: `ha_client` holds no connection to reconnect,
+    so the lane simply asks again until she answers, then stops."""
+    from spectra.services import house
+    monkeypatch.setattr(house, "MEDIA_LIGHTING_PULL_RETRY_S", 0.0)
+    answers = [{"status": "unreachable"}, {"status": "unreachable"},
+               {"status": "adopted", "on": False}]
+    calls = []
+
+    async def fake_pull(**kw):
+        calls.append(1)
+        return answers[len(calls) - 1]
+
+    monkeypatch.setattr(house, "pull_media_lighting", fake_pull)
+    _run(house.run_media_lighting_pull_supervised())
+    assert len(calls) == 3, "it stopped the moment she answered"
+
+
+@pytest.mark.parametrize("status", ["adopted", "unconfigured", "missing", "unreadable"])
+def test_the_retry_lane_stops_on_every_other_outcome(world, monkeypatch, status):
+    from spectra.services import house
+    monkeypatch.setattr(house, "MEDIA_LIGHTING_PULL_RETRY_S", 0.0)
+    calls = []
+
+    async def fake_pull(**kw):
+        calls.append(1)
+        return {"status": status}
+
+    monkeypatch.setattr(house, "pull_media_lighting", fake_pull)
+    _run(house.run_media_lighting_pull_supervised())
+    assert len(calls) == 1, f"{status} does not get better by asking again"
+
+
+def test_the_retry_lane_never_lets_one_failure_take_spectra_down(world, monkeypatch):
+    from spectra.services import house
+    monkeypatch.setattr(house, "MEDIA_LIGHTING_PULL_RETRY_S", 0.0)
+
+    async def boom(**kw):
+        raise RuntimeError("something else entirely")
+
+    monkeypatch.setattr(house, "pull_media_lighting", boom)
+    _run(house.run_media_lighting_pull_supervised())      # returns, does not raise
+
+
+def test_spectra_starts_the_pull_lane(world):
+    """The wiring: a named task in spectra/app.py's own lifespan."""
+    src = Path("spectra/app.py").read_text(encoding="utf-8")
+    assert "house.run_media_lighting_pull_supervised()" in src
+    assert "spectra-media-lighting-pull" in src
+    assert "media_lighting_pull_task," in src, "cancelled with the rest on the way down"
+
+
 # ═══ 8. the deploy-time data half ══════════════════════════════════════════
+#
+# ONE field, ONE mode: Evening's `music_hue` "hold" -> "room". `music` is
+# NOT this script's business — Standard, Evening and Dim already carry
+# `music: "show"`, and River's accepted design is "flag on = exactly as
+# today, except Evening's music_hue hold -> room". An earlier version that
+# also pushed every named mode's `music` to "show" was caught at the
+# 2026-11-30 deploy before it ran; section 8 now pins the narrow scope.
 
 MODES_BEFORE = {
     "modes": [
         {"id": "a", "name": "Standard", "music": "show", "music_hue": "room",
          "notes": "his own"},
         {"id": "b", "name": "Evening", "music": "show", "music_hue": "hold"},
-        {"id": "c", "name": "Dim", "music": "show", "music_hue": "hold"},
+        {"id": "c", "name": "Dim", "music": "calm", "music_hue": "room"},
         {"id": "d", "name": "Night light", "music": "ignore", "music_hue": "hold"},
         {"id": "e", "name": "Away", "music": "ignore", "music_hue": "hold"},
         {"id": "f", "name": "TV", "music": "ignore", "music_hue": "hold"},
@@ -489,20 +722,51 @@ def _modes(root: Path) -> dict:
     return {m["name"]: m for m in data["modes"]}
 
 
+def test_the_migration_defaults_to_evening_alone(modes_root):
+    import scripts.migrate_media_lighting_modes as mig
+    assert mig.DEFAULT_MODES == ("Evening",)
+    assert mig.TARGET == {"music_hue": "room"}, "`music` is not this script's business"
+
+
 def test_the_migration_is_a_dry_run_by_default(modes_root):
     assert _migrate(modes_root) == 0
     assert _modes(modes_root)["Evening"]["music_hue"] == "hold", "nothing written"
 
 
-def test_the_migration_moves_evening_to_room_and_leaves_the_rest(modes_root):
+def test_the_migration_moves_evening_hue_and_leaves_every_other_mode(modes_root):
     assert _migrate(modes_root, "--apply") == 0
     after = _modes(modes_root)
     assert after["Evening"]["music_hue"] == "room", "his one asked-for change"
-    assert after["Dim"]["music_hue"] == "room"
+    assert after["Evening"]["music"] == "show", "`music` is never written"
+    for before in MODES_BEFORE["modes"]:
+        if before["name"] == "Evening":
+            continue
+        assert after[before["name"]] == before, (
+            f"{before['name']} is not named on the command line — untouched")
+
+
+def test_the_migration_never_touches_the_music_policy(modes_root):
+    """The defect DJ caught: `music` "calm" -> "show" on a mode he tuned."""
+    assert _migrate(modes_root, "--modes", "Standard,Evening,Dim", "--apply") == 0
+    after = _modes(modes_root)
+    assert after["Dim"]["music"] == "calm", "his own policy, never rewritten"
     assert after["Standard"] == MODES_BEFORE["modes"][0], "already right, untouched"
-    for name in ("Night light", "Away", "TV"):
-        assert after[name]["music"] == "ignore" and after[name]["music_hue"] == "hold", (
-            f"{name} still ignores music — his answer, 2026-11-30")
+    assert after["Evening"]["music"] == "show"
+    assert after["Evening"]["music_hue"] == "room"
+
+
+def test_the_migration_reports_live_data_as_already_right(tmp_path):
+    """What the fixed script says against the file DJ hand-fixed at deploy."""
+    root = tmp_path / "live"
+    (root / "storage" / "spectra").mkdir(parents=True)
+    live = {"modes": [dict(m) for m in MODES_BEFORE["modes"]], "settings": {}}
+    live['modes'][1]["music_hue"] = "room"
+    (root / "storage" / "spectra" / "house_modes.json").write_text(
+        json.dumps(live, indent=2), encoding="utf-8")
+    before = (root / "storage" / "spectra" / "house_modes.json").read_text()
+    assert _migrate(root, "--apply") == 0
+    assert (root / "storage" / "spectra" / "house_modes.json").read_text() == before
+    assert not (root / "storage" / "spectra" / "backups").exists(), "nothing to back up"
 
 
 def test_the_migration_backs_the_file_up_before_it_writes(modes_root):
@@ -526,14 +790,14 @@ def test_the_migration_refuses_a_mode_it_cannot_find(modes_root):
     assert _modes(modes_root)["Evening"]["music_hue"] == "hold"
 
 
-def test_the_migration_changes_only_the_two_fields_it_owns(modes_root):
+def test_the_migration_changes_only_the_field_it_owns(modes_root):
     _migrate(modes_root, "--apply")
     after = _modes(modes_root)
     for before in MODES_BEFORE["modes"]:
         now = after[before["name"]]
         assert set(now) == set(before), f"{before['name']}: no field added or dropped"
         for key, value in before.items():
-            if key in ("music", "music_hue"):
+            if key == "music_hue" and before["name"] == "Evening":
                 continue
             assert now[key] == value, f"{before['name']}.{key} moved"
 

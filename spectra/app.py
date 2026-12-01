@@ -379,6 +379,17 @@ async def _standalone_lifespan(app):
     from spectra.services import house
     house_task = asyncio.create_task(
         house.run_supervised(), name="spectra-house-lighting")
+    # THE MEDIA-LIGHTING FLAG, PULLED BACK FROM HOME ASSISTANT (the Admiral,
+    # 2026-11-30, after the R18 deploy showed the hole): HA POSTs the flag on
+    # every change and at her own start, so a report she sends while SPECTRA
+    # is DOWN is lost — at the deploy she had already said OFF before the
+    # endpoint existed, and SPECTRA came up on the never-reported default,
+    # ON. This reads input_boolean.media_lighting once as we come up and
+    # adopts it; unconfigured / unreachable / missing leaves the stored flag
+    # alone and logs once, and a later POST from HA still wins.
+    media_lighting_pull_task = asyncio.create_task(
+        house.run_media_lighting_pull_supervised(),
+        name="spectra-media-lighting-pull")
     # Its Home Assistant seam (phase 2, spectra/services/house_fixtures.py):
     # the TV strip lent to Hyperion, fixtures switched on/off, the owned
     # WLED brightness, the voice overlay's expiry, the restart snapshot.
@@ -416,6 +427,7 @@ async def _standalone_lifespan(app):
                 activation_recheck_task, dark_fixture_task,
                 known_buffer_poll_task, known_buffer_sse_task,
                 light_show_task, house_task, house_fixtures_task,
+                media_lighting_pull_task,
                 clock_push_task, tv_auto_open_task, lyric_reading_task)
     for task in all_tasks:
         task.cancel()

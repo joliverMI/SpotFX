@@ -1,31 +1,47 @@
 #!/usr/bin/env python3
-"""Let the music take the room in Standard, Evening and Dim — the one DATA
-change the Media Lighting flag needs (the Admiral, 2026-11-30, routed
-through River).
+"""Let the music take the Hue lights in Evening — the one DATA change the
+Media Lighting flag needs (the Admiral, 2026-11-30, routed through River).
 
 His words: "When the flag is on, music takes the lights in Standard,
 Evening and Dim. Evening currently holds the house lighting during music,
 so it changes to letting the music take the room."
 
+Standard and Dim ALREADY carried `music_hue: "room"` — their Hue lights
+already followed the show while music played. Evening alone HELD them, and
+that is the one thing out of step with his sentence. So this script changes
+exactly ONE field on exactly ONE mode.
+
+`music` IS NOT THIS SCRIPT'S BUSINESS. All three of those modes carry his
+own tuned `music: "calm"` (keep the mode's scene, flares only). River's
+accepted design is "flag on = exactly as today, except Evening's music_hue
+hold -> room", so pushing `music` to `"show"` would hand the whole room's
+scene to the music in three modes he never asked to change — his own
+tuning, silently replaced (AGENTS.md: "his data is not yours to silently
+change"). An earlier version of this script did exactly that; DJ caught it
+at the 2026-11-30 deploy BEFORE it ran and applied Evening's `music_hue`
+by hand, so the live file is already right and this script reports it as
+already-right.
+
 The code half (POST /api/house/media-lighting, the flag that arms the TV
-modes and every mode's music policy) ships without touching his stored
-modes at all. This script is the other half, run ONCE at deploy:
+modes and every mode's music policy, and the startup pull that reads
+`input_boolean.media_lighting` back from Home Assistant) ships without
+touching his stored modes at all. This script is the other half:
 
   storage/spectra/house_modes.json, for the modes named by --modes
-  (default Standard, Evening, Dim):
+  (default Evening):
 
     music_hue  "hold" -> "room"   so the Hue lights follow the show
-    music      anything -> "show" so music takes the room at all
 
-NOTHING ELSE IS TOUCHED. Night light and Away keep `music: "ignore"` /
-`music_hue: "hold"` (his answer: they "still ignore music"), and so does
-every mode not named on the command line, TV and TV paused included. A mode
-already at the target value is reported as already-right and not rewritten.
+NOTHING ELSE IS TOUCHED — not `music`, not another field, not another
+mode. Night light and Away keep `music: "ignore"` / `music_hue: "hold"`
+(his answer: they "still ignore music"), and so does every mode not named
+on the command line, TV and TV paused included. A mode already at the
+target value is reported as already-right and not rewritten.
 
 RAW-DICT EDIT, never house_store.put_mode (AGENTS.md: re-serialising a
 stored model through its class can silently rewrite other fields into a
 newer canonical shape, and `updated_ms` moving would re-enter the mode on
-the next tick). Exactly two keys per named mode are replaced; the file is
+the next tick). Exactly one key per named mode is replaced; the file is
 re-read after the write and every other byte compared.
 
 IDEMPOTENT: a second run finds nothing to do and writes nothing.
@@ -51,9 +67,10 @@ from pathlib import Path
 from typing import Optional
 
 REPO = Path(__file__).resolve().parent.parent
-DEFAULT_MODES = ("Standard", "Evening", "Dim")
-#: the two fields this script owns, and the value his ask asks for
-TARGET = {"music": "show", "music_hue": "room"}
+DEFAULT_MODES = ("Evening",)
+#: the ONE field this script owns, and the value his ask asks for. `music`
+#: is deliberately absent — see the module docstring.
+TARGET = {"music_hue": "room"}
 
 
 class MigrateError(Exception):
@@ -88,8 +105,8 @@ def plan(path: Path, names: list[str]) -> tuple[str, str, list[str], list[str]]:
         seen.add(name.lower())
         moves = {k: v for k, v in TARGET.items() if mode.get(k) != v}
         if not moves:
-            already.append(f"{name}: already music={mode.get('music')!r} "
-                           f"music_hue={mode.get('music_hue')!r}")
+            already.append(f"{name}: already music_hue="
+                           f"{mode.get('music_hue')!r}")
             continue
         for key, value in moves.items():
             changed.append(f"{name}: {key} {mode.get(key)!r} -> {value!r}")
@@ -131,8 +148,8 @@ def _verify(before: str, after: str, names: list[str]) -> None:
             else:
                 mode.pop(key, None)
     if new != old:
-        raise MigrateError("the rewrite would change more than music/music_hue "
-                           "on the named modes — refusing")
+        raise MigrateError("the rewrite would change more than music_hue on "
+                           "the named modes — refusing")
 
 
 def _write_atomic(path: Path, text: str) -> None:
@@ -176,7 +193,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     for line in changed:
         print(f"change: {line}")
     if before == after:
-        print("nothing to do — every named mode already lets the music take the room")
+        print("nothing to do — every named mode already lets the music "
+              "take its Hue lights")
         return 0
     print("".join(difflib.unified_diff(
         before.splitlines(keepends=True), after.splitlines(keepends=True),
