@@ -38,6 +38,11 @@ Settings (`RoomControlState`, all shipped off or at their live address):
 `player_clock_enabled`, `player_clock_container`, `player_clock_sink`,
 `speaker_clock_apply`, `speaker_clock_snapcast_url`.
 
+Both modules' state is module-global with no DI seam, same class as
+`known_buffer`'s — `tests/conftest.py`'s autouse `_isolated_player_clock`
+fixture resets both and repoints `speaker_clock.STORE_FILE` into a temp
+path every test, the same shape as `_isolated_known_buffer`.
+
 ## How it reads the player, and why nothing is installed
 
 `docker exec -i <container> python3 -u -` with the reader piped in on

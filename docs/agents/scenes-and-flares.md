@@ -1191,6 +1191,11 @@ subscribes. Six things:
   epoch change. **KNOWN FOLLOW-UP, not done:** on a LOCKED song a drain is
   corrected only as fast as the lock's own chase (2 s × 3 confirms, max 2
   recoveries/play) — see `docs/SPECTRA_TIMING_CONVENTIONS.md`'s own note.
+  This formula is the `bridge` branch only: since 2026-12-01
+  `engine._compose_show_clock()` can instead run the show on the
+  player's own clock, which folds this term into its own path-delay
+  delta rather than passing `known_buffer.compensation()` — see
+  `docs/agents/player-clock.md`.
 
 ## ENERGY — the one number the engine acts on and every screen shows (2026-10-28)
 
