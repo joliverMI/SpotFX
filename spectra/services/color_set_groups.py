@@ -330,8 +330,8 @@ def resolve_for_fire(card: ColorSetCard) -> Optional[ColorSetCard]:
     return _resolve_set_fire(card)
 
 
-def resolve_for_fire_mode_gated(card: ColorSetCard,
-                                room_mode: str) -> Optional[ColorSetCard]:
+def resolve_for_fire_mode_gated(card: ColorSetCard, room_mode: str,
+                                *, music: bool = True) -> Optional[ColorSetCard]:
     """resolve_for_fire, plus mode-availability (owner ask 2026-08-17): the
     CARD ITSELF (set or group) is checked against room_mode BEFORE any
     group-member substitution — a group marked light/dark-only is skipped
@@ -343,7 +343,16 @@ def resolve_for_fire_mode_gated(card: ColorSetCard,
     to the room's active set; this is the same fallback, one more reason
     for it. Automatic choke points only (scene_sequencer.fire_scene_by_id,
     trigger_engine._default_select_color_set) — manual applies call
-    resolve_ref/resolve_for_fire directly and are never mode-gated."""
+    resolve_ref/resolve_for_fire directly and are never mode-gated.
+
+    `music=False` says THIS fire is not the music show: the one caller that
+    passes it is scene_sequencer.fire_scene_by_id on an origin="house"
+    fire. It turns off exactly one gate, the GROUP's "ambient only — not
+    for music" flag below (models/color_set.py's ColorSetCard.
+    scene_v2_opt_out, the Admiral's ask 2026-11-30) — `disabled` and mode
+    availability still apply, because neither has anything to do with
+    music. A house mode naming an ambient-only group is the whole point of
+    the flag, so it must not be the thing the flag blocks."""
     from spectra.services import mode_availability
     # DISABLED first, and independent of room mode (owner ask 2026-08-25 —
     # models/color_set.py's ColorSetCard.disabled): the stronger statement
@@ -351,6 +360,20 @@ def resolve_for_fire_mode_gated(card: ColorSetCard,
     # fire_scene_by_id's own disabled-before-mode_availability order.
     if getattr(card, "disabled", False):
         logger.info("colour card '%s' is disabled — not chosen", card.name)
+        return None
+    # AMBIENT ONLY — NOT FOR MUSIC (his ask 2026-11-30), a GROUP-card flag:
+    # a named reference to this group from the music show (a stored
+    # select_color_set trigger, a music/trigger-driven scene fire) is
+    # skipped and falls back exactly as an unusable group already does. A
+    # house fire (music=False) and every explicit human action (Force
+    # Colour, a manual apply, Preview — none of which come through here)
+    # are unaffected. Checked on the card itself only: the flag on a
+    # MEMBER set is the pool-level opt-out, which the pools apply
+    # themselves, and a member fired by its own id is a reference he
+    # authored to that set, not to this group.
+    if music and card.kind == "group" and getattr(card, "scene_v2_opt_out", False):
+        logger.info("colour group '%s' is ambient only (not for music) — "
+                    "not chosen by the show", card.name)
         return None
     if not mode_availability.available_in_room_mode(
             card.display_availability, room_mode):

@@ -3602,10 +3602,14 @@ class TriggerEngine:
         if card is None:
             raise ValueError(f"colour set '{set_id}' not found")
         room_mode = load_room_controls().display_mode
+        # music defaults True: a stored colour trigger firing IS the show
+        # (he authored it earlier, he is not pressing a button now), so an
+        # ambient-only GROUP is skipped here — the same reasoning that
+        # makes `disabled` gate hard on this path.
         gated = color_set_groups.resolve_for_fire_mode_gated(card, room_mode)
         if gated is None:
-            logger.info("select_color_set trigger: '%s' disabled, unusable, "
-                       "or unavailable in display_mode=%s — skipped",
+            logger.info("select_color_set trigger: '%s' disabled, ambient only, "
+                       "unusable, or unavailable in display_mode=%s — skipped",
                        card.name, room_mode)
             return
         await engine.conductor.apply_set_directly(gated)

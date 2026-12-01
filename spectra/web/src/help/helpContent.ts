@@ -938,6 +938,17 @@ export const HELP_SECTIONS: HelpSection[] = [
         ],
       },
       {
+        id: 'colorsets-group-not-for-music',
+        title: 'Ambient only (not for music) — a Group checkbox',
+        keywords: 'ambient only not for music holiday christmas group checkbox opt out music reactivity house mode trigger sung word show',
+        body: [
+          'A Group-only checkbox, beside Palette Sync. Tick it and the music show never reaches this Group: a stored "select colour set" trigger naming it is skipped, a music- or trigger-driven scene fire naming it falls back to the palette the room is already wearing, and a sung word whose match names it does not expand to its members. It is how the Holiday palettes stay out of the shows.',
+          'What still works, deliberately: a HOUSE MODE naming the Group (ambient lighting is what the checkbox exists for), Force Colour, an apply to the room, and this page\'s Preview. Those are either the ambient layer or you pressing a button in the moment — the same "explicit human action bypasses automatic gating" rule as Disable.',
+          'It is not Disable and not Mode availability. Disable stops a card being chosen anywhere, in any mode; this one only says "not during music". Both still apply on top of it: an ambient-only Group that is also disabled, or marked for the other room mode, is skipped for that reason too.',
+          'It says nothing about the MEMBERS. A member set is in the music pools unless it carries its own global opt-out (the Colour Sets tab\'s "Opt out" — see "Colour Sets tab"); the Holiday sets each carry theirs, which is what keeps the individual palettes out of the pools. And like Disable, ticking this never strips the Group\'s Overrides from a member fired by its own id, and never withdraws the Group\'s Likelihood curve from its members\' scores — both are authored layers on a member that is still eligible.',
+        ],
+      },
+      {
         id: 'colorsets-palette-sync',
         title: 'Palette Sync',
         keywords: 'anchor hue nearest current room wheel reanchor',

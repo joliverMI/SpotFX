@@ -909,6 +909,16 @@ export const HELP_SECTIONS: HelpSection[] = [
         ],
       },
       {
+        id: 'colorsets-group-not-for-music',
+        title: 'Ambient only (not for music) — a Group checkbox',
+        keywords: 'ambient only not for music holiday christmas group checkbox opt out music reactivity house mode trigger sung word show',
+        body: [
+          'A Group-only checkbox in Group Settings, beside Palette Sync. Tick it and SPECTRA\'s music show never reaches this Group: a stored "select colour set" trigger naming it is skipped, a music- or trigger-driven scene fire naming it keeps the palette the room already wears, and a sung word whose match names it does not expand to its members. It is how the Holiday palettes stay out of the shows.',
+          'Still works, deliberately: a house mode naming the Group (ambient lighting is the point of the checkbox), Force Colour, an apply to the room, and Preview — explicit actions, or the ambient layer itself.',
+          'It is not the same as a Set\'s global scene opt-out, which filters the automatic pools a SET is picked from; a Group was never in one of those pools, so on a Group the flag gates the named reference instead. It says nothing about the members: each member set needs its own opt-out to leave the pools.',
+        ],
+      },
+      {
         id: 'colorsets-palette-sync',
         title: 'Palette Sync (groups)',
         keywords: 'sync synced hue shared cursor position family disjointed devices categories together',

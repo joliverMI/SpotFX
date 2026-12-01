@@ -341,8 +341,12 @@ async def fire_scene_by_id(scene_id: str,
             # A Group reference resolves to its picked member here (§10) — a
             # missing/unusable/mode-unavailable one falls back to the room's
             # active set below, same as an unknown plain set id already did.
+            # music=False on a HOUSE fire: the group flag "ambient only —
+            # not for music" (his ask 2026-11-30) exists so a holiday/
+            # ambient group can be named by a house mode and never by the
+            # show, so it must not gate the house mode that names it.
             color_set = color_set_groups.resolve_for_fire_mode_gated(
-                color_set, controls.display_mode)
+                color_set, controls.display_mode, music=origin != "house")
     # transition_ms only when a caller asked (house lighting's glides), so
     # every existing caller — and every test double of fire_scene — keeps
     # the exact old call shape.

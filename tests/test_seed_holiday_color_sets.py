@@ -8,10 +8,14 @@ as data.
   * EVERY palette is kept out of the automatic music pools — proven through
     the real SceneV2 filter and the real colour-wheel/journey pool, not by
     reading the flag back.
-  * The group is never an automatic destination either, and carries no
-    override entries (the shared-member trap).
-  * Every gradient parses, and every entry lands on the `holiday-strip`
-    virtual by id rather than on a device category.
+  * Neither group is an automatic destination, both are marked ambient
+    only (not for music), and neither carries override entries (the
+    shared-member trap).
+  * Every gradient parses; each palette reaches the whole house (Matrix,
+    Strips, Singles, Hue) with colours derived from its own gradient, and
+    the `holiday-strip` entry comes LAST so the strip keeps exactly the
+    proposed gradient — proven through the real compiler's per-virtual
+    resolution, not by reading the entry order back.
 
 A synthetic root shaped like his storage; never his live files.
 """
@@ -67,8 +71,9 @@ def test_apply_adds_exactly_the_content_and_nothing_else(root):
     for k, v in before.items():
         assert json.dumps(after[k], indent=2) == json.dumps(v, indent=2), k
     added = {v["name"] for k, v in after.items() if k not in before}
-    assert added == {p[0] for p in seed.PALETTES} | {seed.GROUP_NAME}
-    assert len(added) == 13, "12 palettes and one group"
+    assert added == ({p[0] for p in seed.PALETTES}
+                     | {seed.GROUP_NAME, seed.CHRISTMAS_GROUP_NAME})
+    assert len(added) == 14, "12 palettes and two groups"
     assert len(backups) == 1 and backups[0].read_text(encoding="utf-8") \
         == json.dumps(before, indent=2)
 
@@ -126,30 +131,47 @@ def test_spectras_own_filter_refuses_them_too(root):
         assert not scene.accepts_color_set(card), card.name
 
 
-def test_neither_a_palette_nor_the_group_is_an_automatic_destination(root):
+def test_neither_a_palette_nor_a_group_is_an_automatic_destination(root):
     """The colour journey travels to a wheel position; an opted-out set has
     no business in that pool and a group has no position at all."""
     from spectra.services import color_wheel
     from spectra.services.color_sets import ColorSetCard as SpectraCard
     cards = [SpectraCard(**c) for c in seed.colour_cards().values()]
-    group = [c for c in cards if c.kind == "group"]
-    assert len(group) == 1
+    groups = [c for c in cards if c.kind == "group"]
+    assert len(groups) == 2
     assert color_wheel.wheel_positions(cards).keys() == {c.id for c in cards
                                                          if c.kind == "set"}, \
         "a group is never given a wheel position"
-    assert color_wheel.wheel_position(group[0]).position_deg is None
+    for group in groups:
+        assert color_wheel.wheel_position(group).position_deg is None
 
 
-def test_the_group_names_every_palette_and_overrides_nothing(root):
+def test_both_groups_name_the_right_palettes_and_override_nothing(root):
     cards = seed.colour_cards()
-    group = cards[seed._sid("color-set", seed.GROUP_NAME)]
-    assert group["kind"] == "group"
-    assert not group["entries"], \
-        "override entries would change how each palette renders when fired by its own id"
-    assert group["palette_sync"] is False
-    members = [m["color_set_id"] for m in group["members"]]
-    assert members == [seed._sid("color-set", p[0]) for p in seed.PALETTES]
+    expected = {seed.GROUP_NAME: [p[0] for p in seed.PALETTES],
+                seed.CHRISTMAS_GROUP_NAME: ["Christmas Classic", "Christmas Warm",
+                                            "Candy Cane", "Winter Frost"]}
+    for name, member_names in expected.items():
+        group = cards[seed._sid("color-set", name)]
+        assert group["kind"] == "group"
+        assert not group["entries"], \
+            f"{name}: override entries would change how each palette renders " \
+            f"when fired by its own id"
+        assert group["palette_sync"] is False
+        assert group["scene_v2_opt_out"] is True, f"{name}: ambient only"
+        members = [m["color_set_id"] for m in group["members"]]
+        assert members == [seed._sid("color-set", n) for n in member_names]
     assert seed.check_members(seed.plan(root)[0]) == []
+
+
+def test_check_members_catches_a_group_that_lost_its_not_for_music_flag(root):
+    """check_members is the installer's own gate, not decoration."""
+    plan_ = seed.plan(root)[0]
+    cards = json.loads(plan_.after)
+    cards[seed._sid("color-set", seed.CHRISTMAS_GROUP_NAME)]["scene_v2_opt_out"] = False
+    plan_.after = json.dumps(cards, indent=2)
+    problems = seed.check_members(plan_)
+    assert any("ambient only" in p and "Christmas" in p for p in problems), problems
 
 
 def test_the_group_contributes_no_overlay_to_a_member_fired_by_its_own_id(root, monkeypatch):
@@ -168,18 +190,82 @@ def test_the_group_contributes_no_overlay_to_a_member_fired_by_its_own_id(root, 
     assert _json.loads(resolved.model_dump_json()) == _json.loads(member.model_dump_json())
 
 
-def test_every_gradient_parses_and_lands_on_the_new_strip_only(root):
+def test_every_gradient_parses_and_every_palette_reaches_the_whole_house(root):
+    """His answer: "whole house". Four categories plus the strip's own
+    entry, every colour taken from the palette's own gradient."""
     from fx.color import parse_gradient
     for raw in seed.colour_cards().values():
         if raw["kind"] != "set":
             continue
-        assert len(raw["entries"]) == 1, raw["name"]
-        entry = raw["entries"][0]
-        assert entry["scope"]["virtual_ids"] == [seed.STRIP_VIRTUAL], raw["name"]
-        assert entry["scope"]["categories"] == [], \
-            f"{raw['name']}: a category scope would reach the music fixtures too"
-        assert parse_gradient(entry["color_value"]) is not None, raw["name"]
-        assert entry["bg_mode"] == "overwrite" and entry["bg_color"], raw["name"]
+        entries = raw["entries"]
+        assert len(entries) == 5, raw["name"]
+        scopes = [(tuple(e["scope"]["categories"]), tuple(e["scope"]["virtual_ids"]))
+                  for e in entries]
+        assert scopes == [(("Matrix",), ()), (("Strips",), ()),
+                          (("Singles",), ()), (("Hue",), ()),
+                          ((), (seed.STRIP_VIRTUAL,))], raw["name"]
+        stops = seed.gradient_stops(entries[0]["color_value"])
+        for multi in (entries[0], entries[1], entries[4]):
+            assert parse_gradient(multi["color_value"]) is not None, raw["name"]
+            assert multi["color_kind"] == "gradient"
+            assert multi["bg_mode"] == "overwrite" and multi["bg_color"], raw["name"]
+        for one, colour in ((entries[2], stops[0]), (entries[3], stops[-1])):
+            assert one["color_kind"] == "solid", raw["name"]
+            assert one["color_value"] == colour, raw["name"]
+            # A one-colour fixture has no background — his "Night Light"
+            # Singles entry's exact shape.
+            assert one["bg_color"] is None and one["bg_mode"] is None, raw["name"]
+            assert one["background_brightness"] is None, raw["name"]
+
+
+@pytest.fixture
+def his_categories(tmp_path, monkeypatch):
+    """His live device categories, in shape (storage/device_categories.json,
+    read 2026-11-30) — never his file. The strip IS in Strips, which is why
+    entry order matters, and Hue is a second category over the same `hues`
+    virtual the Singles category also carries."""
+    from fx import device_model
+    path = tmp_path / "device_categories.json"
+    path.write_text(json.dumps({
+        "matrix": {"id": "matrix", "name": "Matrix", "parent_id": None,
+                   "virtuals": ["crystal-mapper"], "effects": [], "role": None},
+        "strips": {"id": "strips", "name": "Strips", "parent_id": None,
+                   "virtuals": ["radial-dummy", "tv-mapper", seed.STRIP_VIRTUAL],
+                   "effects": [], "role": None},
+        "singles": {"id": "singles", "name": "Singles", "parent_id": None,
+                    "virtuals": ["single-color-effect", "hues"],
+                    "effects": [], "role": "ambient"},
+        "hue": {"id": "hue", "name": "Hue", "parent_id": None,
+                "virtuals": ["hues"], "effects": [], "role": None},
+    }), encoding="utf-8")
+    monkeypatch.setattr(device_model, "CATEGORIES_FILE", path)
+    device_model.refresh()
+    yield device_model
+    device_model.refresh()
+
+
+def test_the_strip_keeps_the_proposed_gradient_through_the_real_compiler(
+        root, his_categories):
+    """The strip is in the Strips category now, so the Strips entry covers
+    it too — entry ORDER is what keeps the strip on its own authored
+    gradient. Proven through scene_compiler's per-virtual resolution."""
+    from spectra.services import scene_compiler
+    from spectra.services.color_sets import ColorSetCard as SpectraCard
+    device_model = his_categories
+    raw = seed.colour_cards()[seed._sid("color-set", "Candy Cane")]
+    # The strip's entry is deliberately last; give the Strips entry a
+    # different colour and the strip must still wear its own.
+    tampered = json.loads(json.dumps(raw))
+    tampered["entries"][1]["color_value"] = \
+        "linear-gradient(90deg, #000000 0.00%,#000000 100.00%)"
+    card = SpectraCard(**tampered)
+    by_vid = scene_compiler._set_entry_by_virtual(card)
+    assert seed.STRIP_VIRTUAL in device_model.get_virtuals_for_category("Strips"), \
+        "the strip is in the Strips category — that is why order matters here"
+    assert by_vid[seed.STRIP_VIRTUAL].color_value == raw["entries"][4]["color_value"]
+    # ...and the Hue entry wins over Singles on the bulbs, for the same reason.
+    for vid in device_model.get_virtuals_for_category("Hue"):
+        assert by_vid[vid].color_value == raw["entries"][3]["color_value"]
 
 
 def test_nothing_outside_color_sets_json_is_planned(root):

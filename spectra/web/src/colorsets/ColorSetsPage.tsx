@@ -713,6 +713,13 @@ export default function ColorSetsPage() {
                   Palette Sync
                   <HelpLink topic="colorsets-palette-sync" />
                 </label>
+                <label style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 0, cursor: 'pointer' }}
+                  title="Ambient lighting only: the music show never reaches this group — a stored colour trigger, a music-driven scene fire and a sung word all skip it. A house mode naming it, Force Colour, an apply and Preview still work.">
+                  <input type="checkbox" checked={card.scene_v2_opt_out === true}
+                    onChange={(e) => setCard({ ...card, scene_v2_opt_out: e.target.checked })} />
+                  Ambient only (not for music)
+                  <HelpLink topic="colorsets-group-not-for-music" />
+                </label>
               </div>
             </>
           )}
