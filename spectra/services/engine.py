@@ -898,10 +898,18 @@ def show_clock_shift_ms() -> int:
     return _last_show_clock_shift_ms
 
 
-def _compose_show_clock() -> tuple[Optional[int], Optional[int], str]:
+def _compose_show_clock(record: bool = False) -> tuple[Optional[int], Optional[int], str]:
     """THE ONE COMPOSITION SITE: which position the show runs on, and which
     buffer term goes with it. Returns
     `(bridge_effective_position_ms, show_clock_ms, source)`.
+
+    `record` forwards to `speaker_clock.position_ms()`/`compose()`: the
+    xcorr lock re-bases its reference on a `record=True` call, and that
+    must happen on the SHOW's own tick and nowhere else — a status read
+    that re-based it would quietly anchor his correction on whenever
+    somebody last opened a page. Defaults to False so every caller here
+    is a pure read unless it opts in; `_run_trigger_engine` is the one
+    caller that passes `record=True`.
 
     TWO SOURCES, NEVER BOTH (the Admiral's plan, 2026-12-01 —
     spectra/services/speaker_clock.py owns the whole gate and sign law):
@@ -931,7 +939,7 @@ def _compose_show_clock() -> tuple[Optional[int], Optional[int], str]:
     would silently move every marker drawn from it."""
     effective = bridge.effective_position_ms()
     lead = av_sync_lead.current_lead_ms()
-    speaker = speaker_clock.position_ms()
+    speaker = speaker_clock.position_ms(record=record)
     if speaker is not None:
         return effective, av_sync_lead.show_clock_ms(int(round(speaker)), lead, 0), "speaker"
     if effective is None:
@@ -1024,7 +1032,9 @@ async def _run_trigger_engine() -> None:
             # reason River's compensation is not applied in the first
             # branch; it is also what `current_show_clock_ms` reads, so
             # the clock he is shown is the clock his lights use.
-            effective, show, source = _compose_show_clock()
+            # `record=True`: this tick is the SHOW's own read, the one
+            # place the xcorr lock's reference is allowed to move.
+            effective, show, source = _compose_show_clock(record=True)
             _last_show_clock_source = source
             if effective is not None and show is not None:
                 _last_show_clock_shift_ms = show - effective

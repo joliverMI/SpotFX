@@ -817,12 +817,16 @@ def compose(bridge_obj: Any = None, now: Optional[float] = None,
 
 
 def position_ms(bridge_obj: Any = None, now: Optional[float] = None,
-                st: Any = None) -> Optional[float]:
+                st: Any = None, record: bool = True) -> Optional[float]:
     """The speaker clock's position, or None to use today's line. Never
     raises: a fault in this whole feature must cost the precision, never
-    the clock."""
+    the clock.
+
+    `record` forwards to `compose()` — see its own docstring. Defaults to
+    True to match `compose()`'s own default; callers that are a pure read
+    rather than the show's own tick must pass `record=False` explicitly."""
     try:
-        return compose(bridge_obj, now, st).position_ms
+        return compose(bridge_obj, now, st, record=record).position_ms
     except Exception:
         logger.debug("speaker clock: unavailable", exc_info=True)
         return None
