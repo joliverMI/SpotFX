@@ -194,6 +194,32 @@ def test_an_empty_names_list_hands_the_pool_back_to_the_mode(console):
     assert overlay.color_sets is None
 
 
+def test_a_differently_cased_mode_key_is_updated_not_duplicated(console):
+    """A season saved directly (as Home Assistant's POST or the Seasons tab
+    could) with a mode key in a different case than the mode's own name
+    must still be the key a Sonic pool/fixture edit updates — never a
+    second, differently-cased key alongside it, which the model's own
+    `_mode_names` uniqueness check would then refuse outright."""
+    from spectra.models.season import ColorPick, ModeOverlay, Season
+    from spectra.services import seasons_store
+    seasons_store.put_season(Season(
+        name="Christmas",
+        modes={"standard": ModeOverlay(color_sets=[ColorPick(card_id="calm")])}))
+    out = _call("set_season_pool", season="Christmas", mode="Standard",
+                pool="color_sets", names=["Christmas Classic"])
+    assert out["status"] == "applied"
+    saved = seasons_store.find_season("Christmas")
+    assert list(saved.modes.keys()) == ["standard"]
+    assert [p.card_id for p in saved.overlay_for("Standard").color_sets] == ["xmas"]
+
+    out = _call("set_season_fixture", season="Christmas", mode="Standard",
+                target_kind="everything", level=55.0)
+    assert out["status"] == "applied"
+    saved = seasons_store.find_season("Christmas")
+    assert list(saved.modes.keys()) == ["standard"]
+    assert saved.overlay_for("Standard").fixtures[0].level == 55.0
+
+
 def test_add_is_recorded_as_add(console):
     from spectra.services import seasons_store
     _call("create_season", name="Christmas")

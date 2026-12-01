@@ -181,6 +181,12 @@ def pick(seasons: Iterable[Season], day: date) -> Optional[tuple[Season, tuple[d
 _next_change_memo: dict = {}
 
 
+def reset_memo() -> None:
+    """Tests: forget the memoised answer so a prior test's pool/day cannot
+    leak into the next one."""
+    _next_change_memo.clear()
+
+
 def _pool_key(pool: list[Season]) -> tuple:
     """Cheap identity of a season pool for the memo: anything that could
     change the clock's answer moves `updated_ms`, because every write goes

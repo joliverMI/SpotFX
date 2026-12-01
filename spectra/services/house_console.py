@@ -387,6 +387,20 @@ def _resolve_season(name_or_id: str):
                          known_seasons=names)
 
 
+def _season_mode_key(data: dict, mode_name: str) -> str:
+    """The existing key in a season's `modes` dict for `mode_name`, matched
+    case-insensitively the way Season.overlay_for and the model's own
+    `_mode_names` validator already do, or `mode_name` itself when the
+    season does not yet have one for it — so an edit updates the key that
+    is already there instead of adding a second, differently-cased one
+    that `_mode_names`'s uniqueness check would then refuse."""
+    low = mode_name.strip().lower()
+    for key in data.get("modes") or {}:
+        if key.strip().lower() == low:
+            return key
+    return mode_name
+
+
 def _save_season(season, data: dict):
     """One season through its own model and store — the page's own save."""
     from spectra.models.season import Season
@@ -491,12 +505,13 @@ async def _op_set_season_pool(season: str, mode: str, pool: str, names: list[str
         picks.append(ScenePick(scene_id=hit, weight=w).model_dump() if pool == "scenes"
                      else ColorPick(card_id=hit, weight=w).model_dump())
     data = target.model_dump()
-    overlay = data["modes"].get(m.name) or ModeOverlay().model_dump()
+    key = _season_mode_key(data, m.name)
+    overlay = data["modes"].get(key) or ModeOverlay().model_dump()
     # An empty list means "stop overlaying this pool", which is a different
     # thing from replacing it with nothing: None hands the pool back to him.
     overlay[pool] = picks or None
     overlay["mix"] = mix
-    data["modes"][m.name] = overlay
+    data["modes"][key] = overlay
     saved, err = _save_season(target, data)
     if err:
         return err
@@ -531,7 +546,8 @@ async def _op_set_season_fixture(season: str, mode: str,
     if err:
         return err
     data = target.model_dump()
-    overlay = data["modes"].get(m.name) or ModeOverlay().model_dump()
+    mode_key = _season_mode_key(data, m.name)
+    overlay = data["modes"].get(mode_key) or ModeOverlay().model_dump()
     hooks = list(overlay.get("fixtures") or [])
     key = hook_target.model_dump()
     idx = next((i for i, h in enumerate(hooks) if h["target"] == key), None)
@@ -561,7 +577,7 @@ async def _op_set_season_fixture(season: str, mode: str,
         summary = (f"{target.name} on {m.name}: {label} — "
                    + (", ".join(bits) or "nothing set"))
     overlay["fixtures"] = hooks
-    data["modes"][m.name] = overlay
+    data["modes"][mode_key] = overlay
     saved, err = _save_season(target, data)
     if err:
         return err

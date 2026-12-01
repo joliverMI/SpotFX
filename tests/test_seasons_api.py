@@ -163,12 +163,21 @@ def test_a_scene_or_colour_set_that_does_not_exist_refuses_the_save(client):
 
 
 def test_a_season_may_not_set_music_on_a_mode(client):
-    """The hard rule: a season must never be able to disarm the music show."""
-    r = _create(client, modes={"music": {"color_sets": [{"card_id": "xmas"}]}})
+    """The hard rule: a season must never be able to disarm the music show.
+
+    The realistic shape is a forbidden field inside a REAL mode's own
+    overlay (mode NAME "Standard") — not a mode literally named "music",
+    which Season's own `extra="ignore"` would quietly drop with no error
+    at all, never happens for a real house mode, and so is no longer what
+    this guard checks."""
+    r = _create(client, modes={"Standard": {"music": "show"}})
     assert r.status_code == 422
     assert "may not set 'music'" in r.json()["detail"]
-    r = _create(client, modes={"ha_aliases": {}})
+    r = _create(client, modes={"Standard": {"ha_aliases": ["Evening"]}})
     assert r.status_code == 422 and "ha_aliases" in r.json()["detail"]
+    r = _create(client, modes={"Standard": {"transitions": {"button_glide_s": 1}}})
+    assert r.status_code == 422
+    assert "may not set 'transitions'" in r.json()["detail"]
 
 
 def test_a_season_may_not_set_a_quiet_mode_moving(client):

@@ -398,8 +398,13 @@ def _isolated_house(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(scfg, "HOUSE_MODES_FILE", house_dir / "house_modes.json")
     monkeypatch.setattr(scfg, "HOUSE_STATE_FILE", house_dir / "house_state.json")
     monkeypatch.setattr(scfg, "HOUSE_RESTART_FILE", house_dir / "house_restart.json")
+    # house.tick() unconditionally calls seasons.tick(), which reads
+    # SEASONS_FILE — without this a test would read his real, live
+    # storage/spectra/seasons.json (AGENTS.md: "No live access from tests,
+    # ever").
+    monkeypatch.setattr(scfg, "SEASONS_FILE", house_dir / "seasons.json")
     from spectra.services import (house_energy, house_fixtures, house_restart,
-                                  house_voice)
+                                  house_voice, season_clock)
     from fx import device_output
     from fx import hue_freeze
     house_store.reset_memory()
@@ -408,6 +413,7 @@ def _isolated_house(tmp_path_factory, monkeypatch):
     house_voice.reset()
     house_restart.reset()
     house_energy.reset()
+    season_clock.reset_memo()
     device_rate.clear()             # caps AND parking (phase 3)
     device_output.clear_withheld()
     device_output.set_send_on_change(None)
@@ -425,6 +431,7 @@ def _isolated_house(tmp_path_factory, monkeypatch):
     house_voice.reset()
     house_restart.reset()
     house_energy.reset()
+    season_clock.reset_memo()
     device_rate.clear()
     device_output.clear_withheld()
     device_output.set_send_on_change(None)
