@@ -147,7 +147,8 @@ uptime, so it will not show on a fresh instance. The reactivity term's
 `/ speed` is self-cancelling against the `* speed` in the phase (a bass
 hit's contribution is `lows * reactivity` at any speed) and is not part of
 this. Diagnosis, closed form, evidence images:
-`data/melt-transition-speedup/report.md` (the fleet scout report).
+`/home/javi/fleet-spotfx/data/melt-transition-speedup/report.md` (the
+fleet scout report).
 
 Still open (that report's §3, deliberately NOT fixed with the phase): every
 tween frame runs the full `config_updated` chain, which nulls
