@@ -71,12 +71,64 @@ _type_switches_landed = 0
 _last_type_switch: dict | None = None
 #: Scene writes skipped because their virtual lies outside a scoped take.
 _out_of_scope_skipped = 0
+#: First effects set by `_seed_effect` below — a virtual that had none.
+_first_effects_set = 0
 
 
 def stats() -> dict:
     return {"type_switches_landed": _type_switches_landed,
             "last_type_switch": _last_type_switch,
-            "out_of_scope_skipped": _out_of_scope_skipped}
+            "out_of_scope_skipped": _out_of_scope_skipped,
+            "first_effects_set": _first_effects_set}
+
+
+#: The refusal an effect UPDATE gets when it is addressed to a virtual that
+#: has never had an effect — fx/facade.py::_effects_put's first guard, which
+#: the fork's own PUT shares. A NEWLY REGISTERED device is born in exactly
+#: that state: device_console.create_device makes the device and the virtual
+#: that renders onto it, and nothing gives that virtual an effect.
+#:
+#: Found live, 2026-11-30. A new 100-LED WLED was registered and then added
+#: to the Strips category; every scene with a Strips entry resolves that
+#: category afresh, so the next fire addressed the new strip — and came back
+#: "Virtual holiday-strip has no active effect". Because the write loop
+#: raise_for_status()es each write in turn, that refusal also took down the
+#: writes QUEUED AFTER it: the strips lit, and the single-colour write that
+#: follows them (his porch rail and dining table) was never sent. A fixture
+#: that has never been painted must not be able to fail a whole scene fire.
+_NO_EFFECT_REFUSAL = "has no active effect"
+
+
+def _refuses_for_no_effect(resp) -> bool:
+    """True only for that one refusal. Deliberately narrow: every other 400
+    is a real error and must still raise exactly as it did before."""
+    if getattr(resp, "status_code", None) != 400:
+        return False
+    try:
+        body = resp.json()
+    except Exception:                                    # noqa: BLE001
+        return False                                     # not JSON: not this
+    if not isinstance(body, dict):
+        return False
+    payload = body.get("payload")
+    reason = ((payload.get("reason") if isinstance(payload, dict) else None)
+              or body.get("reason") or "")
+    return _NO_EFFECT_REFUSAL in str(reason)
+
+
+async def _seed_effect(w: dict) -> None:
+    """Give a virtual with no effect its first one, so the write that was
+    refused actually lands. The CREATE (`set_virtual_effect`, a POST) is the
+    only call that can — an UPDATE has nothing to update. No transition is
+    passed: a first write has no previous state to blend from, so it is an
+    instant set, the same thing a 0 ms entry ramp already does. Raises on
+    failure, like every other write here."""
+    global _first_effects_set
+    body = _body(w, 0)
+    await set_virtual_effect(w["virtual_id"], body["type"], body["config"])
+    _first_effects_set += 1
+    logger.info("fx seam: %s had no effect yet — set %s on it rather than "
+                "failing the fire", w["virtual_id"], body["type"])
 
 
 class HandoverInProgress(RuntimeError):
@@ -361,6 +413,9 @@ async def _apply_via_http(writes: list[dict], transition_ms: int = 0) -> None:
                 resp = await client.put(
                     f"/api/virtuals/{w['virtual_id']}/effects",
                     json=_body(w, transition_ms))
+            if _refuses_for_no_effect(resp):
+                await _seed_effect(w)
+                continue
             resp.raise_for_status()
     logger.info("fx seam: %d writes applied via %s", len(writes),
                 config.ledfx_url())
@@ -452,6 +507,9 @@ async def _apply_via_facade(writes: list[dict], transition_ms: int = 0,
             resp = await facade.handle(
                 "PUT", f"/api/virtuals/{vid}/effects",
                 json=_body(w, transition_ms, cut))
+        if _refuses_for_no_effect(resp):
+            await _seed_effect(w)
+            continue
         resp.raise_for_status()
     logger.info("fx seam: %d writes applied in-process (spectra owns)",
                 len(writes))
