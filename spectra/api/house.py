@@ -524,8 +524,10 @@ async def get_seasons() -> dict:
 @router.post("/seasons")
 async def post_season(body: dict):
     raw = dict(body or {})
-    named = sorted({k for ov in (raw.get("modes") or {}).values()
-                    if isinstance(ov, dict) for k in ov} & set(FORBIDDEN_KEYS))
+    modes_raw = raw.get("modes")
+    named = sorted(
+        {k for ov in modes_raw.values() if isinstance(ov, dict) for k in ov}
+        & set(FORBIDDEN_KEYS)) if isinstance(modes_raw, dict) else []
     if named:
         return JSONResponse(status_code=422, content={
             "detail": "; ".join(f"a season may not set {k!r}: {FORBIDDEN_KEYS[k]}"

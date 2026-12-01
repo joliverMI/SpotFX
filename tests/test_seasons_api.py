@@ -180,6 +180,16 @@ def test_a_season_may_not_set_music_on_a_mode(client):
     assert "may not set 'transitions'" in r.json()["detail"]
 
 
+def test_a_non_dict_modes_field_is_refused_422_never_500(client):
+    """The forbidden-key guard runs on the raw body before Season(**raw)
+    validates it, so a client sending a truthy non-dict `modes` must still
+    land on pydantic's own clean 422 rather than crash the guard itself."""
+    for bad in (["not", "a", "dict"], "a string", True):
+        r = _create(client, modes=bad)
+        assert r.status_code == 422, (bad, r.status_code, r.text)
+        assert "modes" in r.json()["detail"]
+
+
 def test_a_season_may_not_set_a_quiet_mode_moving(client):
     """THE SLEEP CLAUSE at authoring time: Night light ignores music and
     never changes on its own, so a season may change how it LOOKS but may
