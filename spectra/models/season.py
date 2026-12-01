@@ -210,9 +210,16 @@ class ModeOverlay(BaseModel):
     @property
     def is_empty(self) -> bool:
         """An overlay that would change nothing at all. `stamp()` treats a
-        mode carrying one as untouched, so no glide is spent on it."""
-        return not (self.scenes or self.color_sets or self.fixtures
-                    or self.hue or (self.flow and self.flow.patch()))
+        mode carrying one as untouched, so no glide is spent on it.
+
+        `scenes`/`color_sets` are three-state (None = his pool stands, []
+        = the season shows nothing here, a list = replace/add), so an
+        explicitly emptied pool is set even though it is falsy; `fixtures`/
+        `hue` have no None state, so an empty list there genuinely is
+        unset."""
+        return not (self.scenes is not None or self.color_sets is not None
+                    or self.fixtures or self.hue
+                    or (self.flow and self.flow.patch()))
 
     @model_validator(mode="after")
     def _one_area_once(self):

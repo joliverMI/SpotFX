@@ -290,6 +290,52 @@ def test_an_empty_overlay_is_not_a_flip(seasons_world):
     assert len(world.fires) == before
 
 
+def test_an_explicitly_emptied_scene_pool_is_not_empty_and_fires_nothing(
+        seasons_world):
+    """`scenes=[]` alone means the season shows nothing here — distinct
+    from an overlay that never touches `scenes` at all
+    (ModeOverlay.is_empty): it still owes its one re-enter, and the
+    showing scene is kept rather than replaced."""
+    world = seasons_world
+    from spectra.services import house, seasons
+    mode = _standard(world)
+    _run(house.set_mode(mode=mode.id, source="spectra"))
+    _settle(world)
+    fires_before = len(world.fires)
+    _put(name="Christmas", modes={"Standard": ModeOverlay(scenes=[])})
+    _run(seasons.set_season(season="Christmas", source="spectra"))
+    _settle(world)
+    assert house._rt.reason == "season Christmas", "the flip still re-entered"
+    assert len(world.fires) == fires_before, "an emptied pool fires no scene"
+    assert house.current_mode().scenes == [], "the overlay's empty pool landed"
+    assert seasons.stamp(house.current_mode()) != "", "it costs its one glide"
+    assert seasons.overlaid_mode_names() == ["Standard"]
+
+
+def test_an_explicitly_emptied_colour_pool_is_not_empty_and_lands_no_colour(
+        seasons_world):
+    """The same promise for `color_sets=[]` alone: the colour pool is
+    suppressed, not merely left untouched, and the mode's own scene
+    (unnamed by this overlay) keeps playing with no new fire."""
+    world = seasons_world
+    from spectra.services import house, seasons
+    mode = _standard(world)
+    _run(house.set_mode(mode=mode.id, source="spectra"))
+    _settle(world)
+    fires_before, applies_before = len(world.fires), len(world.applies)
+    showing_card = world.state["active_set"]
+    _put(name="Christmas", modes={"Standard": ModeOverlay(color_sets=[])})
+    _run(seasons.set_season(season="Christmas", source="spectra"))
+    _settle(world)
+    assert house._rt.reason == "season Christmas", "the flip still re-entered"
+    assert len(world.applies) == applies_before, "an emptied pool lands no colour"
+    assert world.state["active_set"] == showing_card, "the showing colour is kept"
+    assert len(world.fires) == fires_before, "the already-showing scene is kept"
+    assert house.current_mode().color_sets == [], "the overlay's empty pool landed"
+    assert seasons.stamp(house.current_mode()) != "", "it costs its one glide"
+    assert seasons.overlaid_mode_names() == ["Standard"]
+
+
 def test_editing_the_season_that_is_on_re_enters_once(seasons_world):
     world = seasons_world
     from spectra.services import house, seasons, seasons_store
