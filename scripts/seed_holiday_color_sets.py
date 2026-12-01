@@ -102,8 +102,7 @@ own live data (storage/color_sets.json, read 2026-11-30: 54 sets, 8 groups):
      palette reads as its own pair across the room (Christmas Classic:
      green rail, red bulbs). The Singles/Hue entries carry no background
      (a one-colour fixture has none), matching his "Night Light" set's
-     Singles entry exactly. data/holiday-palettes/house-colours.md tabulates
-     the result.
+     Singles entry exactly.
 
 WHAT THIS DOES NOT DO: a colour set only recolours a virtual that is
 ALREADY rendering an effect, and it is only applied when something names
