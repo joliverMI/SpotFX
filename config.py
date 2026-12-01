@@ -441,6 +441,17 @@ class Settings(BaseSettings):
     xcorr_whole_song_min_r_margin: float = 0.15
     xcorr_whole_song_min_move_ms: int = 750
     xcorr_whole_song_locked_every: int = 4
+    # The three PROVENANCE gates (Dopamine, 2026-12-01 — the whole-song check
+    # wrote a 5.85 s Spotify start-stall into his store as an offset). They
+    # ask whether the PLAY could testify at all, not how strong its vote was;
+    # services/whole_song_check.py's "THE PROVENANCE GATES" is the binding
+    # statement. max_clock_skew_ms is deliberately min_move_ms: a capture-clock
+    # skew smaller than the smallest correction this check makes cannot
+    # explain one. It needs SPECTRA's player clock (services/
+    # player_boundary.py reads it best-effort; no reading = no gate).
+    xcorr_whole_song_max_clock_skew_ms: int = 750
+    xcorr_whole_song_min_play_fraction: float = 0.75
+    xcorr_whole_song_blend_requires_lock: bool = True
     # Never re-save a capped value over a stronger repeated measurement
     # (report rec. 4, the Ponle Dembow path): when this many windows of the
     # play found ONE other offset scoring higher r than the value about to be

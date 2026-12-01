@@ -31,6 +31,15 @@ export interface WholeSongEntry {
   median_r?: number | null;
   median_r_saved?: number | null;
   saved?: boolean | null;
+  /** The PLAY the vote was taken on (null on entries written before the
+   * provenance gates — services/whole_song_check.py's PlayEvidence). */
+  setlist_id?: string | null;
+  play_type?: string | null;
+  play_grade?: string | null;
+  play_span_ms?: number | null;
+  song_duration_ms?: number | null;
+  clock_skew_ms?: number | null;
+  clock_source?: string | null;
 }
 
 interface SettingSpec { kind: 'bool' | 'int' | 'float'; min?: number; max?: number; label: string; help: string }
@@ -47,6 +56,21 @@ const ACTION_LABEL: Record<string, string> = {
   weak: 'too weak',
   not_ahead: 'not clearly better',
   user_verified: 'user-verified',
+  // The provenance gates: the vote was strong, the play could not testify.
+  clock_untrusted: 'clock was off',
+  short_play: 'play too short',
+  blend_unverified: 'blend, never locked',
+};
+
+/** The reason, plus what kind of play it was taken on when that is on
+ * record — a refused correction is about the play, so the tooltip says so. */
+const rowTitle = (e: WholeSongEntry): string => {
+  const play: string[] = [];
+  if (e.play_type) play.push(e.play_type);
+  if (e.play_grade) play.push(`grade ${e.play_grade}`);
+  if (e.setlist_id) play.push('mix Set List');
+  if (e.clock_skew_ms != null) play.push(`capture clock ${e.clock_skew_ms >= 0 ? '+' : ''}${e.clock_skew_ms}ms off the song`);
+  return play.length ? `${e.reason}\n\nThe play: ${play.join(', ')}` : e.reason;
 };
 
 const fmtMs = (ms?: number | null): string =>
@@ -128,7 +152,7 @@ export default function WholeSongCheckPanel({ onPick }: { onPick?: (uri: string)
             </thead>
             <tbody>
               {data.entries.map((e) => (
-                <tr key={`${e.at}-${e.uri}`} title={e.reason}
+                <tr key={`${e.at}-${e.uri}`} title={rowTitle(e)}
                     style={{ cursor: onPick ? 'pointer' : undefined, borderTop: '1px solid var(--border, #333)' }}
                     onClick={() => onPick?.(e.uri)}>
                   <td style={{ whiteSpace: 'nowrap' }}>{fmtAgo(e.at)}</td>

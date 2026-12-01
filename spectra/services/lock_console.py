@@ -35,6 +35,11 @@ KEYS: tuple[str, ...] = (
     "xcorr_whole_song_min_r_margin",
     "xcorr_whole_song_min_move_ms",
     "xcorr_whole_song_locked_every",
+    # The three PROVENANCE gates (Dopamine, 2026-12-01 — the whole-song check
+    # saved a 5.85 s player start-stall as an offset).
+    "xcorr_whole_song_max_clock_skew_ms",
+    "xcorr_whole_song_min_play_fraction",
+    "xcorr_whole_song_blend_requires_lock",
     "xcorr_withhold_resave_min_repeats",
 )
 
@@ -150,7 +155,16 @@ OPERATIONS: dict[str, SonicOperation] = {
             "min_r_margin are correlation r 0-1; min_move_ms is milliseconds; "
             "locked_every N checks every Nth locked play (0 = never after a lock); "
             "xcorr_withhold_resave_min_repeats stops a play re-saving its offset "
-            "after N stronger finds it could not move to (0 = off). An out-of-range "
+            "after N stronger finds it could not move to (0 = off). Three more ask "
+            "whether the PLAY could testify at all, which is what went wrong on "
+            "Dopamine (1 Dec 2026): max_clock_skew_ms is how far the play's own "
+            "recording may sit from where the player says the song's audio began "
+            "before a correction from it is refused, min_play_fraction is the least "
+            "of the song the play must have covered (0.75 = three quarters; 0 = off), "
+            "and blend_requires_lock, when on, only lets a tracked mix Set List be "
+            "corrected from a play that locked or whose start the player's own clock "
+            "vouched for. Loosening any of those three makes a repeat of the Dopamine "
+            "correction possible again — say so before you change one. An out-of-range "
             "value is refused with the reason — tell him the reason. Changes apply "
             "from the next song that finishes; nothing already saved is undone."),
         input_schema={

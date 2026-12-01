@@ -40,7 +40,66 @@ holds — each named so a refusal says which one failed:
   * the winner is at least `min_move_ms` from the saved offset (smaller
     differences are the per-play sweep's job — it searches ±2.5 s and
     resolves to 25 ms; this check is for what that search cannot see);
+  * the PLAY ITSELF can testify (`PlayEvidence`, the three provenance gates
+    below — Dopamine, 2026-12-01);
   * the stored offset is not user_verified (then it reports, never saves).
+
+THE PROVENANCE GATES (`PlayEvidence`) — why a strong vote can still be wrong
+---------------------------------------------------------------------------
+The vote measures ONE quantity: how far the play's CAPTURE CLOCK sits from
+the stored shape. That is the song's offset only when the capture clock's
+zero really is where the song's audio began, reproducibly. On
+2026-12-01T18:32:59Z it was not, and the check wrote the difference into his
+store as an offset:
+
+  Dopamine (spotify:track:7vFKcXQ39f74XNrZmXADIT), played in his blend Set
+  List and skipped mid-blend, never locked (grade F, best Q 0.326). The
+  whole song voted -5850 ms over 18 of 19 windows at median r 0.96 against
+  r 0.004 at the saved -71, and the check saved it with `replace_history`.
+  The next play started ~5.8 s out until a sweep re-locked it.
+
+  -5850 ms was a TRUE measurement of that play and a FALSE offset for the
+  song. The sweep's capture clock is `song_start = fetched_at −
+  progress_ms/1000` off a 5 s Web API poll (`_detect_loop_xcorr`), and his
+  player, on a blended playlist, flips `mpris:trackid` and then holds
+  `Position = 0` with `PlaybackStatus = Playing` for up to 6.9 s while the
+  PREVIOUS song's tail is still rendering (measured, 2026-12-01 —
+  `spectra/services/player_clock.py`'s `Boundary` docstring). Through an
+  interpolated 5 s poll that stall is invisible: `TimelineWatch` sees no
+  break, every frame timestamp is one stall too large, and the whole song
+  agrees at −(the stall). −5850 ms is a 5.85 s start stall, and the
+  pre-existing −71 ms was right all along.
+
+So three gates ask whether the PLAY can testify, each named in its refusal:
+
+  * `clock_untrusted` — the player's own clock says the song's audio did not
+    begin where the capture clock's zero says it did, by at least
+    `max_clock_skew_ms`. The threshold is tied to `min_move_ms`: a skew
+    smaller than the smallest correction this check will make cannot explain
+    any correction it makes. This is the gate that catches Dopamine, and the
+    only one that can tell a wrong stored offset from a wrong capture clock —
+    it needs `spectra/services/player_clock.py`'s boundary, read
+    best-effort across the process split by `services/player_boundary.py`.
+  * `short_play` — the capture spans less than `min_play_fraction` of the
+    song. A play that was skipped never heard the whole song, whatever its
+    window count says (`min_windows` is absolute, so 15 windows is 95% of a
+    short song and 60% of a long one).
+  * `blend_unverified` — in a tracked (mix) Set List the song's audio starts
+    at a cut-in point THAT PLAY chose, so a whole-song vote there is only
+    durable when the play's own start was corroborated: either the play
+    hard-locked in-play, or the player clock vouched for its start. Without
+    either, the slot is left to the per-play sweep and its
+    `observed_cut_in_ms`, which is what re-locked Dopamine the next play.
+
+A play whose provenance is simply UNKNOWN (no `PlayEvidence`, or a player
+clock that was down) is judged exactly as before outside a Set List: every
+correction in the shipped log came from an ordinary, un-skipped, non-Set-List
+play, and refusing those would turn the feature off rather than fix it.
+
+The gates NARROW the vote before they refuse it where that is possible (the
+Admiral's ask, 2026-12-01): `live_lo_ms`/`live_hi_ms` drop only the seconds
+of capture that two songs overlap — a known late start, and both ends of a
+blended play — instead of discarding the play.
 
 The thresholds are the report's offline run on his live audio: El Efecto
 27/29 windows at r 0.95 vs 0.56 at the saved offset; Ponle Dembow 26/32 at
@@ -103,6 +162,17 @@ WEAK = "weak"
 NOT_AHEAD = "not_ahead"
 SMALL_MOVE = "small_move"
 USER_VERIFIED = "user_verified"
+# The provenance refusals (the module docstring's "THE PROVENANCE GATES").
+CLOCK_UNTRUSTED = "clock_untrusted"
+SHORT_PLAY = "short_play"
+BLEND_UNVERIFIED = "blend_unverified"
+
+#: The unit a song-change overlap is reckoned in when the vote is narrowed
+#: instead of refused. Geometry, not a knob: it is one WINDOW_MS, the smallest
+#: stretch the vote can score — so an overlap smaller than this is not worth
+#: cutting, and an unmeasured one (a crossfade's length) is cut by exactly
+#: this much and no more.
+OVERLAP_GUARD_MS = WINDOW_MS
 
 
 @dataclass(frozen=True)
@@ -114,6 +184,12 @@ class WholeSongConfig:
     min_r_margin: float = 0.15
     min_move_ms: int = 750
     locked_every: int = 4
+    #: The three provenance gates (module docstring). `max_clock_skew_ms`
+    #: defaults to `min_move_ms`: a capture-clock skew smaller than the
+    #: smallest correction this check will make cannot explain one.
+    max_clock_skew_ms: int = 750
+    min_play_fraction: float = 0.75
+    blend_requires_lock: bool = True
 
     @classmethod
     def from_settings(cls, settings) -> "WholeSongConfig":
@@ -127,6 +203,12 @@ class WholeSongConfig:
             min_r_margin=float(getattr(settings, "xcorr_whole_song_min_r_margin", d.min_r_margin)),
             min_move_ms=int(getattr(settings, "xcorr_whole_song_min_move_ms", d.min_move_ms)),
             locked_every=int(getattr(settings, "xcorr_whole_song_locked_every", d.locked_every)),
+            max_clock_skew_ms=int(getattr(settings, "xcorr_whole_song_max_clock_skew_ms",
+                                          d.max_clock_skew_ms)),
+            min_play_fraction=float(getattr(settings, "xcorr_whole_song_min_play_fraction",
+                                            d.min_play_fraction)),
+            blend_requires_lock=bool(getattr(settings, "xcorr_whole_song_blend_requires_lock",
+                                             d.blend_requires_lock)),
         )
 
 
@@ -154,6 +236,81 @@ class Decision:
     reason: str                     # one plain sentence
 
 
+@dataclass(frozen=True)
+class PlayEvidence:
+    """WHAT KIND OF PLAY the vote was taken on — the module docstring's
+    provenance gates read only this. Pure data, assembled by the sweep
+    (`AutoOffsetService._schedule_whole_song_check`); every field has a
+    default that means "not known", so a caller that cannot say is judged as
+    it was before these gates existed.
+
+    `clock_skew_ms` is the one measurement that can tell a wrong stored
+    offset from a wrong capture clock: the capture clock's zero MINUS the
+    instant the player's own clock says this song's audio began, in ms.
+    Negative means the capture started BEFORE the song did (a start stall —
+    the previous song's tail was still rendering), which is Dopamine's
+    −5850 ms. None means nothing vouched for the clock."""
+    locked: bool = False
+    grade: str = ""
+    play_type: str = ""
+    play_span_ms: int = 0
+    duration_ms: int = 0
+    setlist_id: Optional[str] = None
+    clock_skew_ms: Optional[int] = None
+    clock_source: str = ""              # "" = unknown, else who measured it
+
+    def clock_vouched(self, cfg: "WholeSongConfig") -> bool:
+        """True only when something actually measured the capture clock AND
+        it agreed with the song's own start. Unknown is never vouched."""
+        return (self.clock_skew_ms is not None
+                and abs(int(self.clock_skew_ms)) < int(cfg.max_clock_skew_ms))
+
+    def song_fraction(self) -> Optional[float]:
+        if int(self.duration_ms) <= 0 or int(self.play_span_ms) <= 0:
+            return None
+        return float(self.play_span_ms) / float(self.duration_ms)
+
+
+def _provenance_refusal(ev: Optional[PlayEvidence], cfg: WholeSongConfig,
+                        saved: int, winner: int) -> Optional[Decision]:
+    """The three gates, in the order a reader should hear them: was the clock
+    the song's clock, did the play hear the song, and can a blended play's
+    cut-in be durable. Returns None when the play may testify.
+
+    Pure, and deliberately silent on an evidence-free call: see the module
+    docstring's last paragraph on why unknown provenance is not a refusal."""
+    if ev is None:
+        return None
+    skew = ev.clock_skew_ms
+    if skew is not None and abs(int(skew)) >= int(cfg.max_clock_skew_ms):
+        explained = abs(int(winner) - int(saved) - int(skew)) <= CLUSTER_TOL_MS
+        return Decision(
+            CLOCK_UNTRUSTED, None,
+            f"the play's capture clock sits {int(skew):+d} ms from where "
+            f"{ev.clock_source or 'the player'} says this song's audio began "
+            f"(limit {cfg.max_clock_skew_ms} ms), so {winner:+d} ms measures that "
+            f"clock, not the song" + (f" — {saved:+d} ms plus the skew IS the vote"
+                                      if explained else ""))
+    frac = ev.song_fraction()
+    if frac is not None and frac < float(cfg.min_play_fraction):
+        return Decision(
+            SHORT_PLAY, None,
+            f"the play covered {frac:.0%} of the song "
+            f"({ev.play_span_ms / 1000.0:.0f}s of {ev.duration_ms / 1000.0:.0f}s, "
+            f"need {cfg.min_play_fraction:.0%}) — it never heard the whole song"
+            + (f" ({ev.play_type})" if ev.play_type else ""))
+    if (ev.setlist_id and cfg.blend_requires_lock
+            and not ev.locked and not ev.clock_vouched(cfg)):
+        return Decision(
+            BLEND_UNVERIFIED, None,
+            f"this play of a mix Set List never locked in-play"
+            + (f" (grade {ev.grade})" if ev.grade else "")
+            + " and nothing vouched for where its audio started, so "
+            f"{winner:+d} ms could be this play's own cut-in — left to the "
+            "per-play sweep")
+    return None
+
+
 def _counter_bin(offset_ms: int) -> int:
     return int(round(offset_ms / float(VOTE_BIN_MS))) * VOTE_BIN_MS
 
@@ -164,10 +321,24 @@ def whole_song_vote(
     frames: list[tuple[int, float, float, float, float]],
     *,
     saved_offset_ms: int,
+    live_lo_ms: Optional[int] = None,
+    live_hi_ms: Optional[int] = None,
 ) -> Optional[VoteResult]:
     """Run the vote. `stored_bands` are the four SQUARED bands
     ([total, low, mid, high]) the sweep already loaded; `frames` the play's
     live capture. Returns None when there are no frames at all.
+
+    `live_lo_ms`/`live_hi_ms` narrow which stretch of the CAPTURE may be
+    compared against (capture-clock ms, clamped into the frames' own span).
+    This is how the overlap seconds of a blend are dropped without
+    discarding the play: audio that belongs to two songs at once is simply
+    outside the usable span, so no window can score against it. It costs the
+    windows at that end their reach — exactly as a shorter capture already
+    does, through the same `s_lo`/`s_hi` clamp — so a narrowing can remove
+    evidence and never invent it; `auto_offset_service._whole_song_live_span`
+    is the one caller and keeps it to two measured overlaps. Defaults are the
+    whole capture, which is what every caller did before blends had a
+    measured boundary.
 
     Pure: no I/O, no settings, no logging of decisions."""
     if not frames or len(frames) < 2 or len(stored_ts) < 2:
@@ -176,6 +347,10 @@ def whole_song_vote(
     low_sq = np.asarray(stored_bands[1], dtype=float)
     lo = float(frames[0][0])
     hi = float(frames[-1][0])
+    if live_lo_ms is not None:
+        lo = max(lo, float(live_lo_ms))
+    if live_hi_ms is not None:
+        hi = min(hi, float(live_hi_ms))
 
     peaks: list[tuple[float, int]] = []          # (r, offset_ms)
     saved_rs: list[float] = []
@@ -185,7 +360,11 @@ def whole_song_vote(
         bins = np.arange(s, e, XCORR_BIN_MS, dtype=float)
         if difficulty_score(np.interp(bins, stored_ts, low_sq), low_sq) < MIN_DIFFICULTY:
             continue
-        # Only shifts whose live counterpart the play's frames actually cover.
+        # Only shifts whose live counterpart the play's usable capture covers
+        # (`lo`/`hi` — the frames' own span, narrowed past any overlap
+        # seconds the caller named). A window with no reachable shift left is
+        # simply not scored, which is how an overlap is dropped without
+        # discarding the play.
         s_lo = max(-SEARCH_MS, int(lo - s))
         s_hi = min(SEARCH_MS, int(hi - e))
         if s_hi <= s_lo:
@@ -239,8 +418,13 @@ def whole_song_vote(
 
 
 def decide(vote: VoteResult, cfg: WholeSongConfig, *,
-           verification: str = "auto_verified") -> Decision:
-    """Whether this play's vote corrects the stored offset. Pure."""
+           verification: str = "auto_verified",
+           evidence: Optional[PlayEvidence] = None) -> Decision:
+    """Whether this play's vote corrects the stored offset. Pure.
+
+    `evidence` is what kind of play the vote was taken on (`PlayEvidence`);
+    omitting it judges the vote on its statistics alone, as this function did
+    before the provenance gates existed."""
     saved = int(vote.saved_offset_ms)
     if vote.n_windows < cfg.min_windows or vote.winner_offset_ms is None:
         return Decision(TOO_FEW_WINDOWS, None,
@@ -270,6 +454,9 @@ def decide(vote: VoteResult, cfg: WholeSongConfig, *,
         return Decision(NOT_AHEAD, None,
                         f"{winner:+d} ms (r {r_win:.2f}) is not clearly ahead of the saved "
                         f"{saved:+d} ms (r {r_saved:.2f}; need +{cfg.min_r_margin:.2f})")
+    refusal = _provenance_refusal(evidence, cfg, saved, winner)
+    if refusal is not None:
+        return refusal
     summary = (f"{saved:+d} → {winner:+d} ms: {vote.wins}/{vote.n_windows} windows at median "
                f"r {r_win:.2f}" + (f" vs {r_saved:.2f} at the saved offset"
                                     if r_saved is not None else ""))
@@ -377,6 +564,24 @@ SETTINGS: dict[str, dict] = {
         "label": "Also check every Nth locked play",
         "help": "Plays that did not lock are always checked; this also checks "
                 "every Nth play that did (0 = never after a lock)."},
+    "xcorr_whole_song_max_clock_skew_ms": {
+        "kind": "int", "min": 100, "max": 10000,
+        "label": "Capture-clock skew allowed (ms)",
+        "help": "How far the play's own recording may sit from where the "
+                "player says the song's audio began before a correction from "
+                "that play is refused (it would be measuring the clock, not "
+                "the song). Needs the player's own clock to be on."},
+    "xcorr_whole_song_min_play_fraction": {
+        "kind": "float", "min": 0.0, "max": 1.0,
+        "label": "Least of the song the play must cover",
+        "help": "A play shorter than this share of the song was skipped and "
+                "cannot correct it (0.75 = three quarters; 0 = off)."},
+    "xcorr_whole_song_blend_requires_lock": {
+        "kind": "bool",
+        "label": "A mix Set List needs a lock first",
+        "help": "In a tracked (mix) Set List, only correct from a play that "
+                "locked in-play, or whose start the player's own clock "
+                "vouched for — a blended song starts where that play cut in."},
     "xcorr_withhold_resave_min_repeats": {
         "kind": "int", "min": 0, "max": 20,
         "label": "Withhold a re-save after N stronger finds",
@@ -441,9 +646,16 @@ def _read() -> list[dict]:
 
 def record(*, uri: str, title: str, artist: str, locked: bool,
            vote: Optional[VoteResult], decision: Decision,
-           saved: Optional[bool] = None) -> dict:
+           saved: Optional[bool] = None,
+           evidence: Optional[PlayEvidence] = None) -> dict:
     """Append one check to the bounded log (most recent first). `saved` is
-    whether a correction was actually written (None when nothing was asked)."""
+    whether a correction was actually written (None when nothing was asked).
+
+    `evidence` is the play the vote was taken on. It is recorded because the
+    Dopamine correction could not be explained — or found again afterwards —
+    from the vote alone: `setlist_id` in particular names WHICH slot a
+    correction wrote, which is what `scripts/repair_whole_song_corrections.py`
+    needs to undo one."""
     entry = {
         "at": datetime.now(timezone.utc).isoformat(),
         "uri": uri,
@@ -464,6 +676,14 @@ def record(*, uri: str, title: str, artist: str, locked: bool,
         "runner_up_offset_ms": vote.runner_up_bin_ms if vote else None,
         "runner_up_wins": vote.runner_up_wins if vote else 0,
         "saved": saved,
+        # The play, not the vote (additive — None on every earlier entry).
+        "setlist_id": (evidence.setlist_id if evidence else None),
+        "play_type": (evidence.play_type if evidence else None),
+        "play_grade": (evidence.grade if evidence else None),
+        "play_span_ms": (evidence.play_span_ms if evidence else None),
+        "song_duration_ms": (evidence.duration_ms if evidence else None),
+        "clock_skew_ms": (evidence.clock_skew_ms if evidence else None),
+        "clock_source": (evidence.clock_source if evidence else None),
     }
     with _lock:
         log = _read()

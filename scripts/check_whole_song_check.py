@@ -22,6 +22,17 @@ Run:  .venv/bin/python scripts/check_whole_song_check.py [--live-shapes DIR]
   §6  (--live-shapes DIR, read-only) the report's 20 songs that locked on
       2026-10-12, at their locked offsets, from the live shape library: the
       vote agrees with every one of them and corrects none.
+  §7  THE PROVENANCE GATES (Dopamine, 2026-12-01). The same vote the check
+      saved as an offset — 18 of 19 windows at r 0.96 for -5850 ms against
+      r 0.004 at the saved -71 — is refused once the PLAY is described: a
+      capture clock the player's own clock puts 5.85 s off the song, a play
+      skipped before three quarters of the song, or a mix Set List slot no
+      lock ever confirmed. RED CONTROL: the same vote with no evidence (and
+      with the gates loosened) still corrects, and an ordinary unlocked
+      non-Set-List play — the shape of every correction in the shipped log —
+      still corrects too, so the gates narrow the feature instead of
+      switching it off. Also: narrowing the usable capture to the seconds
+      that hold one song drops windows without changing the answer.
 
 Exits non-zero on the first failed assertion. Writes nothing anywhere.
 """
@@ -162,6 +173,88 @@ def section6(shapes_dir: Path) -> None:
     check(found >= 18, f"{found} of {len(W.REPORT_LOCKS)} shapes found")
 
 
+# §7 — the provenance gates. The numbers are that play's, from
+# storage/whole_song_checks.json and storage/lock_history.json.
+DOPAMINE_SAVED = -71
+DOPAMINE_VOTE = -5850
+DOPAMINE_SETLIST = "b203c291-ae6f-47ea-a9ab-f8f91a229272"
+PLAYER = "the player's own clock"
+
+
+def _dopamine(**live_kw):
+    ts, sq, raw = W.load_fixture("el_efecto")
+    frames = W.live_frames(ts, raw, DOPAMINE_VOTE, **live_kw)
+    return frames, wsc.whole_song_vote(ts, sq, frames, saved_offset_ms=DOPAMINE_SAVED)
+
+
+def _evidence(frames, **over):
+    kw = dict(locked=False, grade="F", play_type="skip",
+              play_span_ms=int(frames[-1][0] - frames[0][0]), duration_ms=217142,
+              setlist_id=DOPAMINE_SETLIST, clock_skew_ms=DOPAMINE_VOTE,
+              clock_source=PLAYER)
+    kw.update(over)
+    return wsc.PlayEvidence(**kw)
+
+
+def section7() -> None:
+    print("§7 the provenance gates: Dopamine, 2026-12-01T18:32:59Z")
+    frames, v = _dopamine()
+    red = wsc.decide(v, CFG)
+    print(f"     that play's vote: {v.winner_offset_ms:+d} ms, {v.wins}/{v.n_windows} "
+          f"windows, median r {v.median_r_winner:.2f} vs {v.median_r_saved:.2f} at the "
+          f"saved {DOPAMINE_SAVED:+d} -> {red.action} with no evidence")
+    check(red.action == wsc.CORRECTED and red.offset_ms == DOPAMINE_VOTE,
+          "RED CONTROL: on its statistics alone that play still corrects")
+
+    d = wsc.decide(v, CFG, evidence=_evidence(frames))
+    print(f"     with the player clock: {d.action} — {d.reason}")
+    check(d.action == wsc.CLOCK_UNTRUSTED and d.offset_ms is None,
+          "a capture clock 5.85 s off the song never saves")
+    check("plus the skew IS the vote" in d.reason,
+          "…and the refusal names the saved offset + skew identity")
+
+    short_frames, short_vote = _dopamine(until_ms=105_000)
+    d = wsc.decide(short_vote, CFG, evidence=_evidence(
+        short_frames, duration_ms=158_896, clock_skew_ms=None, clock_source=""))
+    print(f"     player clock unavailable, play skipped early: {d.action} — {d.reason}")
+    check(d.action == wsc.SHORT_PLAY, "a play skipped mid-song cannot correct it")
+
+    d = wsc.decide(v, CFG, evidence=_evidence(
+        frames, clock_skew_ms=None, clock_source=""))
+    print(f"     full-length blended play, nothing vouched: {d.action}")
+    check(d.action == wsc.BLEND_UNVERIFIED,
+          "a mix Set List slot no lock confirmed is left to the per-play sweep")
+    for over in ({"locked": True}, {"clock_skew_ms": 120, "clock_source": PLAYER}):
+        d = wsc.decide(v, CFG, evidence=_evidence(
+            frames, **{"clock_skew_ms": None, "clock_source": "", **over}))
+        check(d.action == wsc.CORRECTED,
+              f"…but corrects once its start is corroborated ({list(over)[0]})")
+
+    loose = wsc.WholeSongConfig(max_clock_skew_ms=10_000, min_play_fraction=0.0,
+                                blend_requires_lock=False)
+    check(wsc.decide(v, loose, evidence=_evidence(frames)).action == wsc.CORRECTED,
+          "RED CONTROL: with the three gates off the same play corrects again")
+
+    # The shape of every correction in the shipped log: an ordinary, un-skipped,
+    # non-Set-List play that did NOT lock.
+    ts, sq, raw = W.load_fixture("el_efecto")
+    ok_frames = W.live_frames(ts, raw, 11750)
+    ok_vote = wsc.whole_song_vote(ts, sq, ok_frames, saved_offset_ms=325)
+    d = wsc.decide(ok_vote, CFG, evidence=wsc.PlayEvidence(
+        locked=False, grade="F", play_type="first",
+        play_span_ms=int(ok_frames[-1][0] - ok_frames[0][0]), duration_ms=217142))
+    check(d.action == wsc.CORRECTED and d.offset_ms == 11750,
+          "an ordinary unlocked play outside a Set List still corrects")
+
+    narrowed = wsc.whole_song_vote(ts, sq, ok_frames, saved_offset_ms=325,
+                                   live_lo_ms=30_000, live_hi_ms=150_000)
+    print(f"     narrowed to one song's seconds: {narrowed.n_windows} windows "
+          f"(of {ok_vote.n_windows}) -> {narrowed.winner_offset_ms:+d} ms")
+    check(narrowed.winner_offset_ms == ok_vote.winner_offset_ms
+          and 0 < narrowed.n_windows < ok_vote.n_windows,
+          "dropping the overlap seconds costs windows, not the answer")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--live-shapes", type=Path, default=None,
@@ -176,6 +269,7 @@ def main() -> int:
         section6(args.live_shapes)
     else:
         print("§6 skipped (pass --live-shapes DIR to run the report's 20 locks)")
+    section7()
     print("\n" + ("ALL CHECKS PASSED" if not FAILS else f"{len(FAILS)} CHECK(S) FAILED"))
     return 1 if FAILS else 0
 

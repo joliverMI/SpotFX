@@ -100,6 +100,23 @@ later. `Boundary.advanced_at` is the instant the song actually began, known
 to within one 50 ms sample — a better song-start signal than either the
 trackid flip or the Web API, and the one a capture lane would want.
 
+**And the one the capture lane now takes.** `Boundary.song_start()`
+(`advanced_at` wound back by `advanced_from_ms`) is the honest instant this
+song's audio began, as a raw host-wide `CLOCK_MONOTONIC` value;
+`player_clock.state()` publishes every kept boundary with it under
+`boundaries`, newest first, so another process on this box subtracts its own
+`time.monotonic()` from it directly. SpotFX's root sweep reads exactly that,
+once per finished play, through `services/player_boundary.py` — one
+best-effort GET of `/spectra/api/timing/speaker-clock`, no Web API request,
+no write, and None (not a guess) whenever the clock is off, SPECTRA is
+unreachable or no boundary into that song was heard. It is the only
+instrument that can tell a wrong SAVED OFFSET from a wrong CAPTURE CLOCK,
+which is what the whole-song check mistook on Dopamine, 2026-12-01: pin 1
+above, 5.85 s of it, saved as an offset. See
+`docs/agents/audio-analysis.md`'s "A STRONG VOTE IS NOT ENOUGH". Still
+nothing in SPECTRA's own show gates on a boundary — this is a read by the
+other process, not a new gate here.
+
 ## The transport: Pause rewinds, Play does not jump
 
 Measured the same day, three pauses and two resumes on his own player:
