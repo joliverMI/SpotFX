@@ -149,9 +149,20 @@ worth knowing cold:
    (`house_fixtures.lend_reasons` reads `media_active()`/`tv_music`
    itself). A flip applies at once, OFF over
    `MEDIA_LIGHTING_OFF_GLIDE_S` (5 s). No stored mode is written: the one
-   data change (Evening's `music_hue` `hold` -> `room`) is
-   `scripts/migrate_media_lighting_modes.py`, run at deploy.
-   `tests/test_house_media_lighting.py` holds all of it.
+   data change (Evening's `music_hue` `hold` -> `room`, and NOTHING else —
+   **never `music`**, which carries his own tuned `"calm"` on Standard,
+   Evening and Dim) is `scripts/migrate_media_lighting_modes.py`, run at
+   deploy, `--modes` defaulting to Evening alone.
+   **SPECTRA ALSO PULLS THE FLAG BACK AT STARTUP** — HA POSTs it only on
+   change, so a report sent while SPECTRA is down was lost (it was, at the
+   deploy). `house.pull_media_lighting()` reads
+   `input_boolean.media_lighting` through `ha_client.get_state` and adopts
+   it (`source` `"ha-pull"`); HA wins over the persisted value, a later
+   POST wins over the pull, and unconfigured/unreachable/missing/
+   unreadable keep the stored value and log once.
+   `house.run_media_lighting_pull_supervised()` retries every 60 s ONLY
+   while HA was unreachable. `tests/test_house_media_lighting.py` holds
+   all of it.
 
 ## Sonic reach
 

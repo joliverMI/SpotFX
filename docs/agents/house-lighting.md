@@ -399,12 +399,42 @@ Surfaced in `/house/media-lighting`, `status_dict()`'s `media_lighting` and
 `music.policy`/`music.hue` (with the authored `mode_policy`/`mode_hue`
 beside them), the heartbeat's `media_lighting` boolean, and the House page's
 Home Assistant card (`houseSummary.seamLines`). Party's precedence is
-untouched — HA stops sending media reports while Party is on. The ONE data
-change it needed, Evening's `music_hue` `hold` -> `room` so music takes the
-room in Standard, Evening and Dim, is a deploy-time script rather than a
-live edit: `scripts/migrate_media_lighting_modes.py` (dry run by default,
-backs the file up, raw-dict edit of two keys, leaves `updated_ms` alone,
-idempotent). Spec: `tests/test_house_media_lighting.py`; wire shapes in
+untouched — HA stops sending media reports while Party is on.
+
+**AND SPECTRA PULLS IT BACK AT STARTUP (2026-11-30, after the deploy showed
+the hole).** HA POSTs the flag on every change and at her own start, so a
+report she sends while SPECTRA is DOWN is simply lost — which is exactly
+what happened at the R18 deploy: HA had already said OFF before the endpoint
+existed, and SPECTRA came up on the never-reported default, ON.
+`house.pull_media_lighting()` reads `input_boolean.media_lighting` back with
+ONE `GET /api/states/...` through `ha_client.get_state` (the same outbound
+URL/token the Light Show's HA actions use) and adopts it, persisted exactly
+as a POST is, with `source` `"ha-pull"`. **HA's answer wins over the
+persisted value** — she is where the button lives — and a later POST still
+wins over the pull, as before. Unconfigured (no `SPECTRA_HA_URL`, which is
+`ha_client`'s own shipped state), unreachable, a non-2xx, the entity missing
+or a `state` that is neither `"on"` nor `"off"` all leave the stored value
+(default ON) exactly as it was and log ONCE — nothing is ever guessed.
+`house.run_media_lighting_pull_supervised()` (a named task in
+`spectra/app.py`'s lifespan, `spectra-media-lighting-pull`) runs that pull
+once as SPECTRA comes up and, ONLY while HA was unreachable, asks again
+every `MEDIA_LIGHTING_PULL_RETRY_S` (60 s) until she answers — that retry IS
+the "on reconnect" behaviour, since `ha_client` holds no connection to
+reconnect. Every other outcome ends the lane.
+
+The ONE data change the flag needed, Evening's `music_hue` `hold` -> `room`,
+is a deploy-time script rather than a live edit:
+`scripts/migrate_media_lighting_modes.py` (dry run by default, backs the
+file up, raw-dict edit of ONE key on ONE mode — `--modes` defaults to
+Evening alone — leaves `updated_ms` alone, idempotent). **It never touches
+`music`.** An earlier version also pushed every named mode's `music` to
+`"show"`, which River's accepted design ("flag on = exactly as today, except
+Evening's `music_hue` hold -> room") never asked for — his live Standard,
+Evening and Dim all carry his own tuned `music: "calm"`, and `"show"` would
+have handed the whole room's scene to the music in three modes. DJ caught it
+at the 2026-11-30 deploy before it ran and applied Evening's `music_hue` by
+hand, so the live file is already right and the fixed script reports it as
+already-right. Spec: `tests/test_house_media_lighting.py`; wire shapes in
 `docs/HOUSE_HA_SEAM.md`'s R18; help topic `house-ha-seam` (folded in rather
 than given its own topic, since that one is already linked from the House
 page's Home Assistant card — the exact place the flag's own status renders).
