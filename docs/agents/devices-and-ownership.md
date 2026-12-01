@@ -80,6 +80,37 @@ Groupings are the shared category registry, which maps a CATEGORY to
 VIRTUAL ids, so a device's grouping is its virtuals' membership; a category
 is never invented from a typed name.
 
+**A NEWLY CREATED DEVICE'S VIRTUAL HAS NO EFFECT, and that used to be able
+to fail a whole scene fire** (found live 2026-11-30, his new 100-LED WLED).
+`create_device` makes the device and the virtual that renders onto it and
+stops there — deliberately: seeding an effect would LIGHT a fixture the
+moment it is registered. Add that virtual to a category and the next fire
+of any scene with that category's entry addresses it, because
+`scene_compiler.compile_scene` resolves a category target through
+`device_model.get_virtuals_for_category` afresh (mtime-cached, so a
+grouping edit lands with no restart). The write is an effects **PUT**,
+which `fx/facade.py::_effects_put` refuses on a virtual with nothing to
+update — and `fx_seam`'s loop `raise_for_status()`es each write in turn, so
+that refusal also dropped every write QUEUED AFTER it (his porch rail and
+dining table, which follow the strips). `fx_seam._refuses_for_no_effect` /
+`_seed_effect` now turn exactly that one refusal into the CREATE
+(`set_virtual_effect`, the POST) and carry on; every other failure still
+raises. Counted as `first_effects_set` on the seam's `stats()`.
+**Over HTTP (spot-effects owning, the real external LedFX) this refusal —
+and every other `invalid_request` failure — arrives as an ordinary HTTP 200
+with a failed body**, not a 400: LedFX's own `invalid_request` defaults its
+`resp_code` to 200 "so that snackbar works", so `raise_for_status()` alone
+never catches it there and a failed write would otherwise vanish silently.
+`fx_seam._raise_for_failed_body` now raises on any such 200-disguised
+failure once `_refuses_for_no_effect` has ruled out the one recognized
+exception. `tests/test_fx_seam_first_effect.py` is the regression, covering
+both transports and the negative control on each. **Registering a WLED
+while house lighting is on also powers it ON within about a second** —
+`house_fixtures`' default target for
+any controllable WLED with no mode row is `TARGET_ON` ("streamed — its
+power follows the house mode"). Check the fixture's power before adding one
+at night.
+
 **Measuring it: `/avsync`'s PER-DEVICE mode** (`av_sync_pattern.
 PatternDriver.start(device_id=...)` narrows the flash to the virtuals ONE
 device backs and leaves every other virtual playing the show — the
