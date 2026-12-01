@@ -275,19 +275,57 @@ def test_a_missing_position_is_never_invented_from_a_lead():
     assert av_sync_lead.show_clock_ms(None, 500) is None
 
 
-def test_the_engine_applies_the_lead_at_exactly_one_place():
+def test_the_engine_applies_the_lead_at_exactly_one_place(monkeypatch):
     """Hold 3 of the decision: one application point, so no second path can
-    quietly disagree. Pinned by source inspection because the cost of a
-    second one is silent."""
-    import pathlib
-    hits = []
-    for path in pathlib.Path("spectra").rglob("*.py"):
-        if path.name == "av_sync_lead.py":
-            continue
-        if "show_clock_ms(" in path.read_text():
-            hits.append(str(path))
-    assert hits == ["spectra/services/engine.py"], (
-        f"the lead must be applied in exactly one place, found: {hits}")
+    quietly disagree. Pinned behaviourally now: a spy on `av_sync_lead.
+    show_clock_ms`, patched at its DEFINITION SITE so it sees every caller
+    system-wide, counts exactly one call across one tick of the trigger
+    engine. A bare source match on "show_clock_ms(" used to stand in for
+    this and reported spectra/services/tv_feed.py from 2026-11-01 onward —
+    a READER of `engine.current_show_clock_ms()` (a display copy of the
+    one application point, not a second one), not a second caller of this
+    function — which is exactly the false positive a behavioural call
+    count does not have."""
+    import asyncio
+
+    from spectra.services import av_sync_lead, engine, trigger_engine
+    from spectra.services.bridge import SpotEffectsBridge
+
+    calls: list = []
+    original = av_sync_lead.show_clock_ms
+
+    def spy(position, lead, known_buffer_ms=0):
+        calls.append((position, lead, known_buffer_ms))
+        return original(position, lead, known_buffer_ms)
+
+    monkeypatch.setattr(av_sync_lead, "show_clock_ms", spy)
+
+    fake_bridge = SpotEffectsBridge()
+    asyncio.run(fake_bridge.handle_message({
+        "type": "state", "paused": False,
+        "track": {"spotify_uri": "spotify:track:x", "is_playing": True,
+                 "progress_ms": 10_000},
+    }))
+    monkeypatch.setattr(engine, "bridge", fake_bridge)
+
+    async def noop(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(trigger_engine.trigger_engine, "tick", noop)
+
+    async def one_tick():
+        task = asyncio.ensure_future(engine._run_trigger_engine())
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(one_tick())
+    assert len(calls) == 1, (
+        f"the lead must be applied in exactly one place per tick, got {len(calls)} calls")
 
 
 # ── hold 4: apply is his press, through the established save path ─────────

@@ -1046,6 +1046,58 @@ class RoomControlState(BaseModel):
     # is held AND its age surfaced). Past that it becomes MISSING and the
     # floor applies.
     known_buffer_stale_periods: float = Field(default=4.0, ge=1.0, le=100.0)
+
+    # THE PLAYER'S OWN CLOCK and THE SPEAKER CLOCK (the Admiral's plan,
+    # 2026-12-01; study data/spotify-visual-timing/report.md). SPECTRA
+    # reads the Spotify desktop client's MPRIS Position ~20x a second
+    # instead of interpolating a 5 s Web API poll, and composes every delay
+    # between that position and his ears. The mechanism, the apply gate,
+    # the sign law and the measurement that decided NOT to apply the
+    # player's sink latency all live in
+    # spectra/services/{player_clock,speaker_clock}.py's module
+    # docstrings — read those before touching any of these.
+    #
+    # Excluded from the settings-console registry on av_sync_lead_ms's own
+    # precedent: a timing calibration belongs to the instrument that
+    # measures it, and the container/sink/URL are opaque addresses.
+    #
+    # NEITHER OF THESE ADDS A SPOTIFY WEB API REQUEST, and nothing here
+    # changes SpotFX's polling cadence (a root config.py value owned by the
+    # other process; tests/test_spotify_poll_rate_unchanged.py pins it).
+
+    # The reader lane: off by default, so this feature's arrival changes
+    # nothing. On, SPECTRA pipes a read-only program into
+    # `docker exec -i <container> python3 -u -` and reads Position,
+    # PlaybackStatus and mpris:trackid from it. NO REBUILD OR RESTART of
+    # his live player is involved, and nothing in that program can play,
+    # pause, seek or skip.
+    player_clock_enabled: bool = False
+
+    # The Docker container his player runs in ("spotify" on this host —
+    # DEVICE_NAME=Serenity, the real desktop client, not librespot).
+    player_clock_container: str = "spotify"
+
+    # The player's own PulseAudio output sink, whose latency is READ and
+    # REPORTED but deliberately NOT applied: measured on his live box it is
+    # a ~200 ms sawtooth that his player's Position already accounts for
+    # (correlation -0.021), so adding it would inject that sawtooth into
+    # the show clock as pure error. See speaker_clock.py's SINK section.
+    player_clock_sink: str = "spotify-out"
+
+    # Whether the composed speaker clock reaches the SHOW. Separate from
+    # the reader above on known_buffer's precedent: ingestion and
+    # diagnostics run first and build the picture, and nothing touches his
+    # lights until he says so. Inert without a stored calibration in any
+    # case — there is no default source bias and a guessed one would move
+    # his room by an unmeasured amount.
+    speaker_clock_apply: bool = False
+
+    # snapserver's control surface, loopback only, read for the two fixed
+    # terms (the Spotify stream's 1000 ms buffer and the "Effects Host"
+    # client's 150 ms latency). READ rather than hardcoded: they are
+    # constants only until he changes one, and a constant that silently
+    # disagrees with the room is worse than one that is read.
+    speaker_clock_snapcast_url: str = "http://127.0.0.1:1780/jsonrpc"
     force_scene_enabled: bool = False
     force_scene_scene_id: Optional[str] = None   # id of the scene held while enabled
 

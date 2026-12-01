@@ -120,10 +120,12 @@ menu, the one consolidated bar, Settings cards) built in the parallel
 
 - **ONE SHOW CLOCK**: `spectra/services/engine.py::current_show_clock_ms()`
   is a second READER of the exact application point
-  `_run_trigger_engine` already feeds `tick()` with
-  (`av_sync_lead.show_clock_ms(bridge.effective_position_ms(),
-  av_sync_lead.current_lead_ms(), known_buffer.compensation_ms())`) —
-  never a second computation of it. Served on `GET /api/engine/status`'s
+  `_run_trigger_engine` already feeds `tick()` with —
+  `engine._compose_show_clock()`, which since 2026-12-01 chooses between
+  `bridge.effective_position_ms()` (today's line) and the player's own
+  clock before the single `av_sync_lead.show_clock_ms` call
+  (`docs/agents/player-clock.md` owns that choice) — never a second
+  computation of it. Served on `GET /api/engine/status`'s
   `bridge.track.show_clock_ms` (alongside new `artist`/`duration_ms`,
   which were already on SpotFX's own broadcast and simply never parsed
   by `bridge.py` before) and pushed once a second on the SPECTRA

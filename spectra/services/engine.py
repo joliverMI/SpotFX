@@ -72,6 +72,10 @@ from spectra.services import av_sync_lead
 # interpreter, which is the only check that can speak to this.
 from spectra.services import known_buffer
 from spectra.services import pulse_feed
+# Same cold-start reasoning as known_buffer above: speaker_clock builds
+# nothing at import time and reaches room_controls / the bridge only
+# lazily, inside functions.
+from spectra.services import speaker_clock
 from spectra.services.bridge import SpotEffectsBridge
 from spectra.services.drift_conductor import DriftConductor
 from spectra.services.fx_executor import RecordingExecutor
@@ -873,33 +877,92 @@ async def _run_pulse_feed() -> None:
 
 
 _last_show_clock_shift_ms = 0
+_last_show_clock_source = "none"
 
 
 def show_clock_shift_ms() -> int:
     """How far the trigger clock read AHEAD of bridge.effective_position_ms()
-    on the last tick (the A/V lead minus River's buffer compensation, as
-    _run_trigger_engine actually applied them — recorded there, never
-    recomputed, so the one application point stays the only one). DISPLAY
-    ONLY — GET /api/analysed-plan hands it to the debug page so a planned-
-    event marker lands where the event will fire. 0 before the first tick."""
+    on the last tick — recorded there, never recomputed, so the one
+    application point stays the only one.
+
+    WHAT IT CONTAINS depends on which source that tick used
+    (`show_clock_source()`): on "bridge" it is the A/V lead minus River's
+    buffer compensation; on "speaker" it is the whole difference between
+    the player's own corrected clock and the bridge's, which also folds in
+    the calibrated source bias and the measured path-delay delta. Either
+    way it is exactly `show - effective`, which is what a marker needs.
+
+    DISPLAY ONLY — GET /api/analysed-plan hands it to the debug page so a
+    planned-event marker lands where the event will fire. 0 before the
+    first tick."""
     return _last_show_clock_shift_ms
+
+
+def _compose_show_clock(record: bool = False) -> tuple[Optional[int], Optional[int], str]:
+    """THE ONE COMPOSITION SITE: which position the show runs on, and which
+    buffer term goes with it. Returns
+    `(bridge_effective_position_ms, show_clock_ms, source)`.
+
+    `record` forwards to `speaker_clock.position_ms()`/`compose()`: the
+    xcorr lock re-bases its reference on a `record=True` call, and that
+    must happen on the SHOW's own tick and nowhere else — a status read
+    that re-based it would quietly anchor his correction on whenever
+    somebody last opened a page. Defaults to False so every caller here
+    is a pure read unless it opts in; `_run_trigger_engine` is the one
+    caller that passes `record=True`.
+
+    TWO SOURCES, NEVER BOTH (the Admiral's plan, 2026-12-01 —
+    spectra/services/speaker_clock.py owns the whole gate and sign law):
+
+      "speaker"  the player's own MPRIS position, with the calibrated
+                 source bias removed, the xcorr lock applied and the
+                 measured path-delay DELTA subtracted. River's published
+                 buffer is ALREADY INSIDE that delta, so
+                 `known_buffer.compensation_ms()` is deliberately NOT
+                 passed as well — doing both would subtract the same drift
+                 twice.
+      "bridge"   today's exact line, byte-identical to before this feature
+                 existed: `bridge.effective_position_ms()` with the lead
+                 and River's own reference-based compensation. This is what
+                 every refusal in `speaker_clock.compose()` falls back to,
+                 so losing the speaker clock costs the precision and
+                 nothing else.
+
+    `av_sync_lead.show_clock_ms` remains the single point where the lead
+    reaches the show in both branches — this function chooses its inputs,
+    it does not apply anything itself. Do NOT add a second chooser:
+    `current_show_clock_ms` and `_run_trigger_engine` both read THIS one.
+
+    The first element stays `bridge.effective_position_ms()` in both
+    branches on purpose: `show_clock_shift_ms()` and the WS clock push
+    describe the shift against that number, and changing what it means
+    would silently move every marker drawn from it."""
+    effective = bridge.effective_position_ms()
+    lead = av_sync_lead.current_lead_ms()
+    speaker = speaker_clock.position_ms(record=record)
+    if speaker is not None:
+        return effective, av_sync_lead.show_clock_ms(int(round(speaker)), lead, 0), "speaker"
+    if effective is None:
+        return None, None, "none"
+    return effective, av_sync_lead.show_clock_ms(
+        effective, lead, known_buffer.compensation_ms()), "bridge"
+
+
+def show_clock_source() -> str:
+    """Which of `_compose_show_clock`'s two sources the last tick used
+    ("speaker" / "bridge" / "none"). DISPLAY ONLY."""
+    return _last_show_clock_source
 
 
 def current_show_clock_ms() -> Optional[int]:
     """THE ONE SHOW CLOCK, read fresh (never cached) for a status surface or
     a WS push — the exact number the trigger poll fires against right now
-    (song-layout-plan, data/ui-layout-plan/report.md §4.1/§7). Calls the
-    SAME two functions `_run_trigger_engine` ticks with
-    (`av_sync_lead.show_clock_ms`, `known_buffer.compensation_ms`), so this
-    is a second READER of the one application point, never a second
-    computation of it — `_run_trigger_engine` still owns the only call that
-    feeds `trigger_engine.tick()`. None with no track / bridge down, exactly
+    (song-layout-plan, data/ui-layout-plan/report.md §4.1/§7). A second
+    READER of `_compose_show_clock`, never a second computation of it —
+    `_run_trigger_engine` still owns the only call that feeds
+    `trigger_engine.tick()`. None with no track / bridge down, exactly
     like `bridge.effective_position_ms()`; never invented from a lead."""
-    effective = bridge.effective_position_ms()
-    if effective is None:
-        return None
-    return av_sync_lead.show_clock_ms(
-        effective, av_sync_lead.current_lead_ms(), known_buffer.compensation_ms())
+    return _compose_show_clock()[1]
 
 
 def current_energy(look_ahead: bool = False) -> Optional[float]:
@@ -943,7 +1006,7 @@ async def _run_trigger_engine() -> None:
     is layered on top of that here — this is its single application point.
     Errors are logged and swallowed per tick — one bad trigger must never
     stop the clock."""
-    global _last_show_clock_shift_ms
+    global _last_show_clock_shift_ms, _last_show_clock_source
     from spectra.services.trigger_engine import TICK_S
     while True:
         try:
@@ -962,10 +1025,17 @@ async def _run_trigger_engine() -> None:
             # speaker time and already tracks the buffer, so a delta on
             # top of it would correct the same milliseconds twice. Read
             # fresh every tick, same as the lead; never raises.
-            effective = bridge.effective_position_ms()
-            show = av_sync_lead.show_clock_ms(
-                effective, av_sync_lead.current_lead_ms(),
-                known_buffer.compensation_ms())
+            # THE FOURTH TERM, 2026-12-01: the player's own clock plus
+            # the measured path-delay delta, when `speaker_clock` can
+            # stand behind it — and TODAY'S EXACT LINE whenever it
+            # cannot. `_compose_show_clock` owns that choice and the
+            # reason River's compensation is not applied in the first
+            # branch; it is also what `current_show_clock_ms` reads, so
+            # the clock he is shown is the clock his lights use.
+            # `record=True`: this tick is the SHOW's own read, the one
+            # place the xcorr lock's reference is allowed to move.
+            effective, show, source = _compose_show_clock(record=True)
+            _last_show_clock_source = source
             if effective is not None and show is not None:
                 _last_show_clock_shift_ms = show - effective
             await trigger_engine.tick(show)
@@ -1132,6 +1202,11 @@ def status() -> dict:
         # clock, and while the application gate is shut nothing does at
         # all.
         "known_buffer": known_buffer.state(),
+        # THE PLAYER'S OWN CLOCK (the Admiral's plan, 2026-12-01), beside
+        # the known buffer it widens: every delay term live, the apply
+        # gate, and which of the two clocks the last tick actually ran on.
+        "speaker_clock": speaker_clock.state(),
+        "show_clock_source": _last_show_clock_source,
         "triggers": trigger_engine.status(),
         # THE PULSE FEED (spectra/services/pulse_feed.py): the section
         # intensity and tempo the Singles' Pulse effect is being fed, and

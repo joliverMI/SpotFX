@@ -352,7 +352,10 @@ different jobs). The short list:
 - **LEAD family, positive = fire EARLIER**, applied as a clock shift at
   **exactly one place**, `spectra/services/engine.py`'s trigger poll, via
   `av_sync_lead.show_clock_ms(...)`. A second application point is the
-  thing to never add; `tests/test_av_sync_apply.py` greps for one.
+  thing to never add; `tests/test_av_sync_apply.py` pins it with a
+  behavioural spy on `av_sync_lead.show_clock_ms` counting calls per
+  tick, not a source grep (a grep false-positived on a display-copy
+  reader, `spectra/services/tv_feed.py`, from 2026-11-01 onward).
 - **`None` (default) means NEVER CALIBRATED, deliberately not `0`** —
   identical at the light, different in the dialogue ("none yet" vs
   "0 ms"), so nothing about his show changed on deploy and no borrowed
