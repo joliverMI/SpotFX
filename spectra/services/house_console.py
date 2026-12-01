@@ -57,6 +57,9 @@ POOL_CHOICES = ("scenes", "color_sets")
 #: are plain HouseEnergy scalars.
 ENERGY_KEYS = ("resting_fps", "park_idle", "send_on_change", "keepalive_s",
               "audio_pause_after_s")
+#: flow.colour_change's two values (spectra/models/house_mode.py's
+#: ColourChange) - the model refuses anything else.
+COLOUR_CHANGE_CHOICES = ("drift", "reroll")
 
 #: key -> (dotted path in HouseMode, kind). Bounds come from the model.
 MODE_SETTINGS: dict[str, tuple[str, str]] = {
@@ -67,6 +70,9 @@ MODE_SETTINGS: dict[str, tuple[str, str]] = {
     "music_hue": ("music_hue", "enum"),
     "scene_every_min": ("flow.scene_every_min", "number"),
     "journey_deg_per_min": ("flow.journey_deg_per_min", "number"),
+    "colour_change": ("flow.colour_change", "enum"),
+    "reroll_every_min": ("flow.reroll_every_min", "number"),
+    "reroll_fade_s": ("flow.reroll_fade_s", "number"),
     "intensity": ("flow.intensity", "number"),
     "clock_glide_s": ("transitions.clock_glide_s", "number"),
     "button_glide_s": ("transitions.button_glide_s", "number"),
@@ -481,12 +487,19 @@ OPERATIONS: dict[str, SonicOperation] = {
         name="set_house_mode_setting", domain="house", kind="write",
         summary="Change one setting of a house mode: name, notes, ha_aliases, "
                 "music, music_hue, scene_every_min, journey_deg_per_min, "
+                "colour_change, reroll_every_min, reroll_fade_s, "
                 "intensity, clock_glide_s, button_glide_s, music_debounce_s, "
                 "music_return_glide_s.",
         instructions="music: show | calm | ignore. music_hue: hold | join | "
                     "room. Glides and the debounce are seconds; "
                     "journey_deg_per_min is the colour drift pace; intensity "
-                    "is 0..1. Out-of-range values are rejected by the model.",
+                    "is 0..1. colour_change: drift (the colours blend "
+                    "continuously at journey_deg_per_min, the default) | "
+                    "reroll (they hold still and a different card from the "
+                    "mode's pool is landed every reroll_every_min minutes "
+                    "over a single reroll_fade_s fade - one discrete change, "
+                    "no blending). Out-of-range values are rejected by the "
+                    "model.",
         input_schema={"type": "object",
                       "properties": {"mode": {"type": "string"},
                                      "key": {"type": "string", "enum": sorted(MODE_SETTINGS)},

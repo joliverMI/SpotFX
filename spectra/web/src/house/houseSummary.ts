@@ -72,7 +72,8 @@ export function manualLine(l: LightingStatus | undefined): string | null {
 export function blankMode(name: string): HouseMode {
   return {
     name, ha_aliases: [], scenes: [], color_sets: [],
-    flow: { scene_every_min: 45, journey_deg_per_min: 15, intensity: 0.25 },
+    flow: { scene_every_min: 45, journey_deg_per_min: 15, intensity: 0.25,
+      colour_change: 'drift', reroll_every_min: 3, reroll_fade_s: 3 },
     fixtures: [], hue: [], music: 'show', music_hue: 'hold',
     transitions: { clock_glide_s: 90, button_glide_s: 5, music_debounce_s: 60, music_return_glide_s: 20 },
     notes: '',
@@ -110,6 +111,14 @@ export const MUSIC_WORDS: Record<string, string> = {
   show: 'the full show',
   calm: 'keep this look (flares only)',
   ignore: 'no show at all',
+};
+
+/** `flow.colour_change` in his words (the Admiral, 2026-12-01: "I don't
+ * want it to 'drift' because I don't want them to blend. I want them to
+ * discretely change"). */
+export const COLOUR_CHANGE_WORDS: Record<string, string> = {
+  drift: 'drift — blend continuously',
+  reroll: 're-roll — change to a different one',
 };
 
 export const MUSIC_HUE_WORDS: Record<string, string> = {

@@ -163,12 +163,47 @@ worth knowing cold:
    `house.run_media_lighting_pull_supervised()` retries every 60 s ONLY
    while HA was unreachable. `tests/test_house_media_lighting.py` holds
    all of it.
+11. **A RESTING MODE'S COLOURS EITHER DRIFT OR RE-ROLL — NEVER BOTH (the
+   Admiral, 2026-12-01: "I don't want it to 'drift' because I don't want
+   them to blend. I want them to discretely change")** —
+   `HouseFlow.colour_change` picks which. `"drift"` (the model default, so
+   every stored mode keeps today's behaviour) is the colour journey at
+   `journey_deg_per_min`, untouched. `"reroll"` HOLDS the journey and
+   `house._reroll_colour` lands a different card from the mode's own pool
+   every `reroll_every_min` over ONE fade of `reroll_fade_s`.
+   Three things are easy to get wrong here:
+   * **`journey_override()` returns 0 °/min under re-roll, NEVER None.**
+     None means "no house mode is resting" — the walk goes back to the
+     GLOBAL set pool at the scene's pace and Force Colour can hold it
+     again. 0 °/min is `drift_conductor._journey_leg`'s own documented
+     "the walk holds" case over the mode's own pool.
+   * **The POOL'S own draw rules do the excluding.** With >1 card,
+     `_draw(exclude_id=...)` skips the card showing; with ONE card — his
+     Standard's shape, a single `"Calm"` GROUP over three sets — the
+     group's authored rotation (`color_set_groups._pick_member`:
+     cycle/wrap or weighted, Palette Sync, exclude_current) is what picks
+     the next member, and resolving it is what advances that rotation.
+     Don't add a second exclusion layer. A pool that resolves to the set
+     already showing is left alone (no fade from a colour to itself).
+   * **The clock SLIDES while anything holds the room**
+     (`_reroll_pause_reason`: music playing, a media source on, Force
+     Colour pinned, an active gradient; standby/off/refused never reach
+     `_maintain` at all). It is in-memory and restarts from every
+     `_enter`, so a Spectra restart or a resume waits a full interval
+     instead of bursting. Status reports `colour.paused_because` /
+     `next_reroll_in_s`.
+   His LIVE modes are turned on by
+   `scripts/enable_house_colour_reroll.py` (dry run by default, Standard
+   alone) — never by an automatic migration. `tests/test_house_lighting.py`
+   §9 and `tests/test_enable_house_colour_reroll.py` hold it.
 
 ## Sonic reach
 
 `spectra/services/house_console.py`, domain `"house"`. Inside a mode:
 `house_status`, `list_house_modes`, `set_house_mode`, `create_house_mode`,
-`set_house_mode_setting`, `set_house_fixture`, `set_house_hue`,
+`set_house_mode_setting` (its `MODE_SETTINGS` map gained `colour_change`,
+`reroll_every_min`, `reroll_fade_s` on 2026-12-01), `set_house_fixture`,
+`set_house_hue`,
 `set_house_mode_pool` (all pre-existing). House-wide, added 2026-10-06:
 `get_house_settings` (reads everything, including the read-only fields),
 `set_house_lighting_enabled` (his ruling: BOTH directions by voice),
@@ -190,4 +225,6 @@ walking the real model.
 `tests/test_house_engine_hooks.py`, `tests/test_house_fixtures.py`,
 `tests/test_house_energy.py`, `tests/test_house_voice.py`,
 `tests/test_house_console.py`, `tests/test_house_seam_api.py`,
-`tests/test_house_media_lighting.py`, `scripts/check_house_summary.mjs`.
+`tests/test_house_media_lighting.py`, `tests/test_house_lighting.py`,
+`tests/test_enable_house_colour_reroll.py`,
+`scripts/check_house_summary.mjs`, `scripts/check_mode_chip_hold.mjs`.

@@ -29,13 +29,14 @@ import SonicChatPopover from '../components/SonicChatPopover';
 import { useToast } from '../components/Toast';
 import { useEngineStatus, useScenes, useSpotColorSets } from '../queries';
 import {
-  blankMode, energyLines, hueLookLine, kelvinToHex, manualLine, MUSIC_HUE_WORDS, MUSIC_WORDS, phaseLine,
+  blankMode, COLOUR_CHANGE_WORDS, energyLines, hueLookLine, kelvinToHex, manualLine,
+  MUSIC_HUE_WORDS, MUSIC_WORDS, phaseLine,
   seamLines,
   sourceWord,
 } from './houseSummary';
 import type {
-  FixtureHook, HouseMode, HouseModesResponse, HouseTargets, HueLook, LightingStatus,
-  SetModeResponse,
+  ColourChange, FixtureHook, HouseMode, HouseModesResponse, HouseTargets, HueLook,
+  LightingStatus, SetModeResponse,
 } from './types';
 
 const NEW_ID = '__new__';
@@ -262,6 +263,19 @@ function NowPanel({ lighting, busy, areas, onClear, onSwitch }: {
           {lighting.scene && lighting.active && <li>Scene: {lighting.scene.name}
             {lighting.next_scene_in_s != null && <span className="muted"> · next in {Math.ceil(lighting.next_scene_in_s / 60)} min</span>}
           </li>}
+          {lighting.colour && lighting.active && lighting.colour.change === 'reroll' && (
+            <li className="muted">
+              Colours re-roll every {lighting.colour.reroll_every_min} min
+              {' '}over {lighting.colour.reroll_fade_s} s
+              {lighting.colour.last_set ? ` · now ${lighting.colour.last_set}` : ''}
+              {lighting.colour.paused_because
+                ? ` · waiting: ${lighting.colour.paused_because}`
+                : lighting.colour.next_reroll_in_s != null
+                  ? ` · next in ${Math.ceil(lighting.colour.next_reroll_in_s)} s`
+                  : ''}
+              <HelpLink topic="house-scenes-colours" />
+            </li>
+          )}
           {lighting.fixtures && Object.keys(lighting.fixtures.levels).length > 0 && (
             <li className="muted">Levels: {Object.entries(lighting.fixtures.levels).map(([d, v]) => `${d} ${v}%`).join(' · ')}</li>
           )}
@@ -401,11 +415,43 @@ function ModeEditor({ draft, edit, targets, dirty, busy, warnings, onSave, onDel
             <option value="">+ Add a colour set or group…</option>
             {colorSets.map((c) => <option key={c.id} value={c.id}>{c.kind === 'group' ? '▣ ' : ''}{c.name}</option>)}
           </select>
-          <label className="house-inline">drift
-            <input type="number" min={0} max={360} value={draft.flow.journey_deg_per_min}
-              onChange={(e) => edit((d) => { d.flow.journey_deg_per_min = Number(e.target.value); })} /> °/min
+          <label className="house-inline">how they change
+            <select aria-label="How the colours change" value={draft.flow.colour_change}
+              onChange={(e) => edit((d) => { d.flow.colour_change = e.target.value as ColourChange; })}>
+              {Object.entries(COLOUR_CHANGE_WORDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
           </label>
         </div>
+        {/* DRIFT OR RE-ROLL, never both: the numbers that do nothing under
+          * the other choice are hidden rather than shown doing nothing.
+          * Both are still STORED (spectra/models/house_mode.py's
+          * HouseFlow), so switching back restores what he tuned. */}
+        <div className="house-row">
+          {draft.flow.colour_change === 'drift' ? (
+            <label className="house-inline">drift
+              <input type="number" min={0} max={360} value={draft.flow.journey_deg_per_min}
+                onChange={(e) => edit((d) => { d.flow.journey_deg_per_min = Number(e.target.value); })} /> °/min
+            </label>
+          ) : (
+            <>
+              <label className="house-inline">re-roll every
+                <input type="number" min={0} max={1440} step={0.5} value={draft.flow.reroll_every_min}
+                  onChange={(e) => edit((d) => { d.flow.reroll_every_min = Number(e.target.value); })} /> min
+              </label>
+              <label className="house-inline">fade
+                <input type="number" min={0} max={600} step={0.5} value={draft.flow.reroll_fade_s}
+                  onChange={(e) => edit((d) => { d.flow.reroll_fade_s = Number(e.target.value); })} /> s
+              </label>
+            </>
+          )}
+        </div>
+        <p className="muted">
+          {draft.flow.colour_change === 'drift'
+            ? 'Drift: the colours blend continuously through this mode\u2019s sets.'
+            : 'Re-roll: the colours hold still, then change to a different one of this mode\u2019s'
+              + ' colours in one fade \u2014 no blending. A re-roll waits while music, a media source,'
+              + ' a pinned Force Colour or a preview has the room.'}
+        </p>
       </section>
 
       <section className="house-section">

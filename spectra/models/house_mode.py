@@ -36,6 +36,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 SCHEMA_VERSION = 1
 
 MusicPolicy = Literal["show", "calm", "ignore"]
+#: How a resting mode's colours MOVE (the Admiral, 2026-12-01: "I don't
+#: want it to drift because I don't want them to blend. I want them to
+#: discretely change"). "drift" is the colour journey exactly as it has
+#: always been (a continuous blend through the mode's sets at
+#: journey_deg_per_min); "reroll" holds the journey still and instead draws
+#: a different card from the mode's own pool every reroll_every_min,
+#: landing it as ONE fade of reroll_fade_s.
+ColourChange = Literal["drift", "reroll"]
 MusicHue = Literal["hold", "join", "room"]
 HueLookKind = Literal["hold", "off", "show"]
 TargetKind = Literal["fixture", "category", "everything"]
@@ -159,11 +167,35 @@ class HouseFlow(BaseModel):
                        the first one for as long as the mode lasts)
     journey_deg_per_min  the colour journey's pace through the mode's sets
     intensity          what the mode's scenes are resolved at (their own
-                       intensity bindings), music or not"""
+                       intensity bindings), music or not
+
+    COLOUR CHANGE — DRIFT OR RE-ROLL (the Admiral, 2026-12-01: "I have 3
+    colors for Standard ... there is nothing that will cause them to change
+    between them. I don't want it to drift because I don't want them to
+    blend. I want them to discretely change (though I do want a brief
+    fade/transition of about 3 seconds) ... a separate setting for re-roll
+    frequency. Default 3 minutes. Also add a fade time for when it
+    rerolls."):
+
+    colour_change      "drift" (the default - today's continuous colour
+                       journey through the mode's sets, untouched) or
+                       "reroll" (the journey HOLDS; a different card is
+                       drawn from the mode's own pool on a clock)
+    reroll_every_min   how often a resting mode re-rolls its colours
+                       (0 = never; only read while colour_change ==
+                       "reroll")
+    reroll_fade_s      the single fade that one re-roll lands over - the
+                       whole visible change, never a blend
+
+    The two re-roll numbers are stored whatever `colour_change` says, so
+    turning re-roll off and on again does not lose what he tuned."""
     model_config = ConfigDict(extra="ignore")
     scene_every_min: float = Field(default=45.0, ge=0.0, le=1440.0)
     journey_deg_per_min: float = Field(default=15.0, ge=0.0, le=360.0)
     intensity: float = Field(default=0.25, ge=0.0, le=1.0)
+    colour_change: ColourChange = "drift"
+    reroll_every_min: float = Field(default=3.0, ge=0.0, le=1440.0)
+    reroll_fade_s: float = Field(default=3.0, ge=0.0, le=600.0)
 
 
 class HouseTransitions(BaseModel):

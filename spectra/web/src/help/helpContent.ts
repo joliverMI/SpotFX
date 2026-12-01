@@ -3515,10 +3515,13 @@ export const HELP_SECTIONS: HelpSection[] = [
       {
         id: 'house-scenes-colours',
         title: 'Scenes and colours inside a mode',
-        keywords: 'scene pool weight change every minutes colour pool group drift pace journey',
+        keywords: 'scene pool weight change every minutes colour pool group drift pace journey how they change re-roll reroll frequency every fade seconds discrete blend hold waiting paused',
         body: [
           'Scenes: the mode draws one by weight when it starts and then every "change every" minutes (0 = keep the first). A scene that is already showing and is also in the new mode\'s pool is KEPT, so two modes sharing a scene change by a pure glide. Disabled scenes and ones not available in the current display mode are skipped.',
-          'Colours: the colour journey walks only the mode\'s colour sets (a group\'s members join, with its own rotation and overrides) at the mode\'s drift pace. Entering the mode glides to one of its sets unless the room already wears one.',
+          'Colours: entering the mode glides to one of its sets unless the room already wears one. "How they change" then picks between the two ways they move afterwards.',
+          'DRIFT (the default, how every mode behaved before): the colour journey walks only the mode\'s colour sets (a group\'s members join, with its own rotation and overrides) at the drift pace in degrees a minute. The colours blend continuously; 0 °/min holds them still for as long as the mode lasts.',
+          'RE-ROLL: the journey holds still, and every "re-roll every" minutes the mode lands a DIFFERENT one of its colours in a single fade of "fade" seconds — one discrete change, no blending. With more than one card in the pool the draw skips the one showing; with one GROUP in the pool (the usual shape — "Calm" holding three colours) the group\'s own rotation picks the next member, so its cycle, Palette Sync and exclude-current settings are what decide. A pool with only one colour in it has nothing to change to and is left alone.',
+          'A re-roll WAITS while anything else has the room — music playing, a media source on, Force Colour pinned, a gradient driving the colour, or a preview / camera run / night run — and the clock then slides rather than banking up, so the end of a film is followed by a full fresh interval instead of a burst of changes. The Now panel says which of those it is waiting on, and how long until the next one. The clock also restarts whenever the mode is (re-)entered, so a Spectra restart waits a full interval.',
         ],
       },
       {
@@ -3566,10 +3569,11 @@ export const HELP_SECTIONS: HelpSection[] = [
       {
         id: 'house-chip',
         title: 'The Mode chip in the top bar',
-        keywords: 'mode chip top bar house icon green purple amber not applied paused music hold press toggle on off enabled cutover switch tooltip hover',
+        keywords: 'mode chip top bar house icon green purple amber not applied paused music hold press toggle on off enabled cutover switch tooltip hover double tap double-tap two taps twice',
         body: [
           'A house icon at the start of the top bar (2026-10-14: icon-only now, no name shown on the bar itself — hover it, or tap-and-hold on a phone, to see the mode name as a tooltip, e.g. "Evening, set by Home Assistant"): green while the mode is on the room, purple (♪) while music has it, amber when it is paused or not applied, grey when house lighting itself is switched off. Tap it to open the House page.',
           'Press and hold it (~1 s, a filling ring shows progress) to turn house lighting on or off — the same switch the House page\'s own toggle writes. A short tap still opens the page; only a completed hold flips the switch.',
+          'DOUBLE TAP does the same toggle as the hold. Because the first tap of a double tap must not open the page and then be toggled on top of, a single tap\'s navigation waits about a third of a second for a possible second tap — so opening House feels a hair slower than it did, and that pause is the whole mechanism. A middle click or cmd/ctrl-click still opens House in a new tab untouched. On a keyboard nothing changed: Enter or Space opens the page, holding Enter toggles; there is no double-Enter gesture.',
         ],
       },
       {

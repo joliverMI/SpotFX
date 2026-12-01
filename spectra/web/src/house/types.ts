@@ -27,7 +27,21 @@ export interface HueLook {
   brightness: number;        // 1..100
 }
 
-export interface HouseFlow { scene_every_min: number; journey_deg_per_min: number; intensity: number }
+/** `colour_change` picks WHICH of the two colour behaviours a resting
+ * mode uses (spectra/models/house_mode.py's ColourChange): 'drift' is the
+ * continuous colour journey at `journey_deg_per_min`; 'reroll' holds the
+ * journey still and lands a different card from the mode's pool every
+ * `reroll_every_min` over one `reroll_fade_s` fade. Both sets of numbers
+ * are always stored, so switching back and forth loses no tuning. */
+export type ColourChange = 'drift' | 'reroll';
+export interface HouseFlow {
+  scene_every_min: number;
+  journey_deg_per_min: number;
+  intensity: number;
+  colour_change: ColourChange;
+  reroll_every_min: number;
+  reroll_fade_s: number;
+}
 export interface HouseTransitions {
   clock_glide_s: number; button_glide_s: number;
   music_debounce_s: number; music_return_glide_s: number;
@@ -86,6 +100,19 @@ export interface LightingStatus {
   recent: { at_ms: number; kind: string; [k: string]: unknown }[];
   music?: { playing: boolean | null; policy: MusicPolicy; hue: MusicHue; returns_in_s: number | null };
   next_scene_in_s?: number | null;
+  /** How this mode's colours move, and the re-roll clock
+   * (spectra/services/house.py's status_dict). `paused_because` is why a
+   * re-roll is being held back right now (music, a media source, a pinned
+   * Force Colour, a gradient) — null when nothing is holding it. */
+  colour?: {
+    change: ColourChange;
+    drift_deg_per_min: number;
+    reroll_every_min: number;
+    reroll_fade_s: number;
+    paused_because: string | null;
+    last_set: string | null;
+    next_reroll_in_s: number | null;
+  } | null;
   scene?: { id: string; name: string };
   fixtures?: { levels: Record<string, number>; off: string[]; caps: Record<string, number>;
     /** phase 3: WLEDs the mode switches off -> seconds until the switch-off */
