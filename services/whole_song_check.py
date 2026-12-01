@@ -303,7 +303,7 @@ def _provenance_refusal(ev: Optional[PlayEvidence], cfg: WholeSongConfig,
             and not ev.locked and not ev.clock_vouched(cfg)):
         return Decision(
             BLEND_UNVERIFIED, None,
-            f"this play of a mix Set List never locked in-play"
+            "this play of a mix Set List never locked in-play"
             + (f" (grade {ev.grade})" if ev.grade else "")
             + " and nothing vouched for where its audio started, so "
             f"{winner:+d} ms could be this play's own cut-in — left to the "
