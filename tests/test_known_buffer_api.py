@@ -133,12 +133,17 @@ def test_the_raw_series_is_readable():
 
 
 def test_there_is_no_inbound_push_route():
-    """River pushes nothing into SPECTRA. A POST here must not exist — and
-    if one is ever added, this test is the conversation about why."""
+    """River pushes nothing into SPECTRA. A POST on the known-buffer's own
+    routes must not exist — and if one is ever added, this test is the
+    conversation about why. This deliberately does NOT cover every route
+    under `/api/timing`: `POST /api/timing/speaker-clock/calibrate` is a
+    different feature's one intentional write (it starts a measurement and
+    stores its own file — see `spectra/api/timing.py`), not a second way
+    for River to push its number in."""
     app = _client().app
     for route in app.routes:
         path = getattr(route, "path", "")
-        if path.startswith("/api/timing"):
+        if path.startswith("/api/timing/effects-fire-later"):
             assert set(getattr(route, "methods", set())) <= {"GET", "HEAD"}, path
 
 
