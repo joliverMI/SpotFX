@@ -146,6 +146,64 @@ def test_the_date_clock_ships_on_and_can_be_seeded_off(root):
     assert json.loads(_seasons(root).read_text())["auto_enabled"] is False
 
 
+def _backup_count(root):
+    backups = root / "storage" / "spectra" / "backups"
+    return len(list(backups.glob("seasons-pre-seed-*"))) if backups.exists() else 0
+
+
+def test_a_bare_rerun_never_undoes_his_own_auto_enabled_toggle(root, capsys):
+    """His UI/Sonic edit to `auto_enabled` is not the seed's to decide —
+    a no-flag re-run must leave it exactly as it is, in EITHER direction,
+    and write nothing at all when that is the only thing that would have
+    differed."""
+    seed = _load(SEED)
+    seed.main(["--root", str(root), "--apply"])
+    assert json.loads(_seasons(root).read_text())["auto_enabled"] is True
+
+    lib = json.loads(_seasons(root).read_text())
+    lib["auto_enabled"] = False
+    _seasons(root).write_text(json.dumps(lib, indent=2))
+    before = _seasons(root).read_text()
+    backups_before = _backup_count(root)
+
+    assert seed.main(["--root", str(root), "--apply"]) == 0
+    out = capsys.readouterr().out
+    assert "nothing to do" in out
+    assert "the date clock is left as it is (OFF)" in out
+    assert json.loads(_seasons(root).read_text())["auto_enabled"] is False
+    assert _seasons(root).read_text() == before, "no write at all"
+    assert _backup_count(root) == backups_before, "no backup for a no-op"
+
+    # the mirror: an existing True survives a bare re-run too.
+    lib = json.loads(_seasons(root).read_text())
+    lib["auto_enabled"] = True
+    _seasons(root).write_text(json.dumps(lib, indent=2))
+    before = _seasons(root).read_text()
+    backups_before = _backup_count(root)
+
+    assert seed.main(["--root", str(root), "--apply"]) == 0
+    out = capsys.readouterr().out
+    assert "nothing to do" in out
+    assert "the date clock is left as it is (ON)" in out
+    assert json.loads(_seasons(root).read_text())["auto_enabled"] is True
+    assert _seasons(root).read_text() == before
+    assert _backup_count(root) == backups_before
+
+
+def test_an_explicit_flag_still_forces_auto_enabled_over_an_existing_file(root):
+    """Unlike a bare re-run, a flag typed at deploy IS him toggling it, so
+    it must still take effect over an existing library, in both directions."""
+    seed = _load(SEED)
+    seed.main(["--root", str(root), "--apply"])
+    assert json.loads(_seasons(root).read_text())["auto_enabled"] is True
+
+    seed.main(["--root", str(root), "--apply", "--dates-off"])
+    assert json.loads(_seasons(root).read_text())["auto_enabled"] is False
+
+    seed.main(["--root", str(root), "--apply", "--dates-on"])
+    assert json.loads(_seasons(root).read_text())["auto_enabled"] is True
+
+
 def test_winter_and_hanukkah_carry_no_dates(root):
     """Hanukkah is lunisolar; Winter is Home Assistant's (the Admiral,
     2026-12-01: "use home assistant")."""

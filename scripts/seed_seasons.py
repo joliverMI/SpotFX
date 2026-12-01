@@ -65,13 +65,19 @@ where the narrower window wins and New Year's Eve has those three days.
 Both are the date clock's own business (spectra/services/season_clock.py);
 nothing here encodes either.
 
-THE DATE CLOCK SHIPS ON (`auto_enabled`, his "On by default"), so on the
-first tick after this file exists the house enters whichever season today
-falls in. Pass --dates-off to seed it off instead.
+THE DATE CLOCK SHIPS ON (`auto_enabled`, his "On by default") on a FRESH
+seed — no existing seasons.json — so on the first tick after this file
+exists the house enters whichever season today falls in. Once the file
+exists, `auto_enabled` IS HIS: a bare re-run (no flag) never touches it,
+whatever he has since set it to through the Seasons tab, Sonic, or Home
+Assistant. Pass --dates-off or --dates-on to set it explicitly either way
+— on a fresh seed or over an existing one, that flag IS him toggling it,
+not the seed guessing.
 
 IDEMPOTENT by name: a season this file already holds is left exactly as it
-is unless --overwrite is given, so re-running never undoes an edit he made
-on the Seasons tab.
+is unless --overwrite is given, and `auto_enabled` is left exactly as it is
+unless --dates-off/--dates-on is given, so re-running never undoes an edit
+he made on the Seasons tab.
 
 BACKUP FIRST, when there is anything to back up:
 storage/spectra/backups/seasons-pre-seed-<stamp>.json.
@@ -219,15 +225,23 @@ def build(ids: dict[str, str], *, dates_on: bool) -> dict:
     return SeasonLibrary(seasons=seasons, auto_enabled=dates_on).model_dump()
 
 
-def plan(seasons_path: Path, colour_path: Path, *, dates_on: bool,
-         overwrite: bool) -> tuple[Optional[dict], list[str], list[str]]:
-    """(the library to write or None, added, kept) — merged by NAME onto
-    whatever is already there, so re-running never undoes his own edit."""
+def plan(seasons_path: Path, colour_path: Path, *, dates_on: Optional[bool],
+         overwrite: bool) -> tuple[Optional[dict], list[str], list[str], bool]:
+    """(the library to write or None, added, kept, what `auto_enabled` is or
+    will be) — merged by NAME onto whatever is already there, so re-running
+    never undoes his own edit.
+
+    `dates_on` is tri-state: True/False is an explicit --dates-on/--dates-off
+    (his own toggle, typed at deploy, which always wins); None is "no
+    opinion" — a fresh seed still ships ON (his default), but a re-run over
+    an EXISTING file leaves `auto_enabled` exactly as it already is, rather
+    than the seed deciding it."""
     from spectra.models.season import Season, SeasonLibrary
     ids = card_ids(colour_path, sorted({card for _n, card, _w, _o in SEASONS}))
-    fresh = build(ids, dates_on=dates_on)
+    fresh_dates_on = True if dates_on is None else dates_on
+    fresh = build(ids, dates_on=fresh_dates_on)
     if not seasons_path.exists():
-        return fresh, [s["name"] for s in fresh["seasons"]], []
+        return fresh, [s["name"] for s in fresh["seasons"]], [], fresh_dates_on
     try:
         existing = SeasonLibrary(**_load_json(seasons_path, "a season library"))
     except SeedError:
@@ -255,11 +269,12 @@ def plan(seasons_path: Path, colour_path: Path, *, dates_on: bool,
             added.append(f"{raw['name']} (overwritten)")
         else:
             kept.append(raw["name"])
+    resolved_dates_on = existing.auto_enabled if dates_on is None else dates_on
     lib = SeasonLibrary(schema_version=existing.schema_version, seasons=out,
-                        auto_enabled=dates_on)
+                        auto_enabled=resolved_dates_on)
     if not added and lib.auto_enabled == existing.auto_enabled:
-        return None, added, kept
-    return lib.model_dump(), added, kept
+        return None, added, kept, lib.auto_enabled
+    return lib.model_dump(), added, kept, lib.auto_enabled
 
 
 def _write_atomic(path: Path, text: str) -> None:
@@ -286,18 +301,30 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--apply", action="store_true", help="write (default: dry run)")
     ap.add_argument("--root", type=Path, default=REPO,
                     help="the checkout whose storage/ is seeded (default: this one)")
-    ap.add_argument("--dates-off", action="store_true",
-                    help="seed the date clock OFF (default: on, his own answer)")
+    dates_group = ap.add_mutually_exclusive_group()
+    dates_group.add_argument(
+        "--dates-off", action="store_true",
+        help="turn the date clock OFF — on a fresh seed, instead of his "
+             "default ON; over an existing file, force it off (default: "
+             "no opinion — an existing file's value is left exactly as it "
+             "is)")
+    dates_group.add_argument(
+        "--dates-on", action="store_true",
+        help="turn the date clock ON explicitly — a fresh seed already "
+             "defaults to this; over an existing file, force it back on")
     ap.add_argument("--overwrite", action="store_true",
                     help="replace a season of the same name (default: keep his)")
     args = ap.parse_args(argv)
+    dates_on: Optional[bool] = (False if args.dates_off
+                               else True if args.dates_on else None)
     seasons_path = args.root / "storage" / "spectra" / "seasons.json"
     colour_path = args.root / "storage" / "color_sets.json"
     modes_path = args.root / "storage" / "spectra" / "house_modes.json"
+    fresh_seed = not seasons_path.exists()
     try:
-        lib, added, kept = plan(seasons_path, colour_path,
-                                dates_on=not args.dates_off,
-                                overwrite=args.overwrite)
+        lib, added, kept, dates_on_result = plan(
+            seasons_path, colour_path, dates_on=dates_on,
+            overwrite=args.overwrite)
         missing_modes = check_modes(modes_path) if modes_path.exists() else []
     except SeedError as exc:
         print(f"REFUSED: {exc}")
@@ -309,7 +336,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     for name in missing_modes:
         print(f"warning: no house mode is named {name!r}, so every season's "
               f"overlay on it does nothing")
-    print(f"the date clock will be {'OFF' if args.dates_off else 'ON'}")
+    if dates_on is None and not fresh_seed:
+        print(f"the date clock is left as it is "
+              f"({'ON' if dates_on_result else 'OFF'})")
+    else:
+        print(f"the date clock will be {'ON' if dates_on_result else 'OFF'}")
     if lib is None:
         print("nothing to do — every season is already seeded")
         return 0
@@ -333,7 +364,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     print(f"written: {seasons_path}")
     print("His own modes were NOT touched: a season overlays a copy, so "
           "taking one off restores his look exactly.")
-    if not args.dates_off:
+    if dates_on_result:
         print("The date clock is on, so the house enters whichever season "
               "today falls in on the next tick.")
     print("NEXT: scripts/restore_house_resting_colours.py puts his own "
