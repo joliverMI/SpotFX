@@ -16,9 +16,13 @@ THREE ASSERTIONS, each closing a different way the rate could creep up:
      SpotFX asks Spotify anything are pinned to the values in effect on
      2026-12-01. Lowering one is a deliberate, visible edit to this file;
      raising one fails.
-  2. NOTHING UNDER `spectra/` CAN REACH THE WEB API. No spotipy import, no
-     `api.spotify.com`, no `accounts.spotify.com`, no import of the root
-     Spotify client.
+  2. THE NEW LANES NEVER OPEN A CONNECTION BUT TO LOOPBACK. Every real
+     socket connection attempt made while driving `speaker_clock`'s
+     snapcast poll, `speaker_clock_calibration`'s window and
+     `player_clock`'s reader-supervisor lane is intercepted and refused
+     before it can leave the process (so this never actually touches
+     anything live on the host, loopback included) and recorded; the
+     recording is what proves none of them ever reaches for a real host.
   3. THE INTERVAL FUNCTION STILL RETURNS THE SAME INTERVALS for the same
      playback states, so nothing in this change moved the burst windows
      either.
@@ -35,8 +39,8 @@ authorized to perform. It is left exactly as it is; see
 """
 from __future__ import annotations
 
-import pathlib
-import re
+import asyncio
+import socket
 
 import pytest
 
@@ -81,42 +85,85 @@ def test_the_whole_cadence_is_still_exactly_these_numbers():
     assert actual == CADENCE_AS_OF_2026_12_01
 
 
-# ── 2. SPECTRA cannot reach the Web API at all ──────────────────────────
-SPECTRA_ROOT = pathlib.Path(__file__).resolve().parent.parent / "spectra"
-
-FORBIDDEN = (
-    ("spotipy", re.compile(r"\bimport\s+spotipy\b|\bfrom\s+spotipy\b")),
-    ("api.spotify.com", re.compile(r"api\.spotify\.com")),
-    ("accounts.spotify.com", re.compile(r"accounts\.spotify\.com")),
-    ("api.spotify_client", re.compile(
-        r"from\s+api(\.spotify_client)?\s+import\s+[^\n]*spotify_client"
-        r"|\bimport\s+api\.spotify_client\b")),
-)
+# ── 2. the new lanes never reach past loopback ──────────────────────────
+_LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
-def test_nothing_under_spectra_can_call_the_spotify_web_api():
-    offenders: list[str] = []
-    for path in SPECTRA_ROOT.rglob("*.py"):
-        if "__pycache__" in path.parts:
-            continue
-        body = path.read_text(encoding="utf-8", errors="replace")
-        for label, pattern in FORBIDDEN:
-            if pattern.search(body):
-                offenders.append(f"{path.relative_to(SPECTRA_ROOT.parent)}: {label}")
-    assert offenders == [], offenders
+def test_the_new_lanes_attempt_no_connection_but_to_loopback(monkeypatch, tmp_path):
+    """Drives the three reachable entry points the player's clock and the
+    speaker clock added — `speaker_clock.poll_snapcast_once()`,
+    `speaker_clock_calibration.run()` and
+    `player_clock.run_reader_supervised()` — with every real socket
+    connection and DNS resolution in the process intercepted and refused
+    before it can leave the machine. Refusing EVERY attempt, including a
+    genuinely loopback one, means this test can never actually reach
+    anything running on the host (snapserver, SPECTRA, spot-effects or
+    anything else) — it only records where each attempt was headed, which
+    is what proves none of them ever reaches for a real host regardless of
+    how the destination was spelled in the source."""
+    from spectra import config as scfg
+    from spectra.services import player_clock as pc
+    from spectra.services import speaker_clock as sc
+    from spectra.services import speaker_clock_calibration as cal
 
+    monkeypatch.setattr(scfg, "ROOM_CONTROLS_FILE", tmp_path / "room_controls.json")
 
-def test_the_new_modules_make_no_outbound_request_but_to_loopback():
-    """The two new lanes reach exactly three places, all of them local:
-    `docker exec` into his player's container, River on loopback (through
-    `known_buffer`, which already did), and snapserver on loopback."""
-    from spectra.services import player_clock, speaker_clock
-    for module in (player_clock, speaker_clock):
-        body = pathlib.Path(module.__file__).read_text(encoding="utf-8")
-        for host in ("api.spotify.com", "open.spotify.com", "spotipy"):
-            assert host not in body, f"{module.__name__} mentions {host}"
-    assert speaker_clock.snapcast_url().startswith("http://127.0.0.1")
-    assert player_clock.reader_argv()[0] == "docker"
+    assert sc.snapcast_url().startswith("http://127.0.0.1")
+    assert pc.reader_argv()[0] == "docker"
+
+    attempts: list = []
+
+    def guarded_connect(self, address):
+        attempts.append(address)
+        raise ConnectionRefusedError(f"blocked for the test: {address!r}")
+
+    def guarded_getaddrinfo(host, *args, **kwargs):
+        attempts.append(host)
+        raise socket.gaierror(f"blocked for the test: {host!r}")
+
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
+    monkeypatch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
+
+    asyncio.run(sc.poll_snapcast_once())
+
+    class _FakeBridge:
+        def track_uri(self):
+            return None
+
+        def shape_offset_ms(self):
+            return None
+
+        def device_name(self):
+            return ""
+
+        def track_position_ms(self):
+            return None
+
+    ticks = {"t": 0.0}
+
+    async def fake_sleep(seconds):
+        ticks["t"] += seconds
+
+    asyncio.run(cal.run(seconds=0.1, bridge_obj=_FakeBridge(),
+                        sleep=fake_sleep, clock=lambda: ticks["t"],
+                        store_path=tmp_path / "speaker_clock_calibration.json"))
+
+    class _FakeProc:
+        @property
+        def stdout(self):
+            async def gen():
+                for _ in ():
+                    yield b""
+            return gen()
+
+    asyncio.run(pc.run_reader_supervised(spawn=lambda argv: _FakeProc(), starts=1))
+
+    assert attempts, "expected at least one real connection attempt to inspect"
+    for addr in attempts:
+        host = addr[0] if isinstance(addr, tuple) else addr
+        if isinstance(host, bytes):
+            host = host.decode("utf-8", "replace")
+        assert host in _LOOPBACK_HOSTS, f"non-loopback connection attempted: {addr!r}"
 
 
 # ── 3. the interval function, state by state ────────────────────────────

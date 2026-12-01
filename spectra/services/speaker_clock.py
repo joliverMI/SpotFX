@@ -764,11 +764,11 @@ def compose(bridge_obj: Any = None, now: Optional[float] = None,
     if state_ is None or not apply_enabled(state_):
         out.reason = REASON_OFF
         return out
-    record = load_calibration()
-    if record is None or record.source_bias_ms is None:
+    calibration = load_calibration()
+    if calibration is None or calibration.source_bias_ms is None:
         out.reason = REASON_UNCALIBRATED
         return out
-    out.source_bias_ms = record.source_bias_ms
+    out.source_bias_ms = calibration.source_bias_ms
 
     out.player_position_ms = player_clock.position_ms(now, state_)
     if out.player_position_ms is None:

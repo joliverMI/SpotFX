@@ -20,6 +20,8 @@ from __future__ import annotations
 import asyncio
 import json
 import pathlib
+import subprocess
+import sys
 import time
 
 import pytest
@@ -28,6 +30,29 @@ from spectra import config as scfg
 from spectra.services import player_clock as pc
 from spectra.services import player_clock_reader as reader
 from spectra.services import room_controls as rc
+
+#: No MPRIS Player METHOD may ever be reachable through either module's own
+#: objects. The property interface (`GetAll`) is a read; these are not.
+_FORBIDDEN_PLAYER_METHODS = {
+    "Play", "Pause", "PlayPause", "Next", "Previous", "Seek",
+    "SetPosition", "Stop", "OpenUri",
+}
+
+
+class _AttrSpy:
+    """Wraps `target`, recording the name of every attribute accessed on it
+    — including one backed by a property — and forwarding to the real
+    value. A behavioural stand-in for "what did the code under test touch",
+    immune to how the implementation spells an access (unlike a source
+    grep, which an alias or a rename can slip past)."""
+
+    def __init__(self, target, calls):
+        self._target = target
+        self._calls = calls
+
+    def __getattr__(self, name):
+        self._calls.append(name)
+        return getattr(self._target, name)
 
 
 @pytest.fixture(autouse=True)
@@ -46,51 +71,76 @@ def _pos(pos_ms, *, mono, status="Playing", trackid="/com/spotify/track/AAA",
 
 
 # ── the two safety assertions ───────────────────────────────────────────
-def test_reader_imports_nothing_from_this_repo():
-    """It runs in the player's container. An import of `spectra`, `fx` or a
-    root module would work on this box and fail there — silently, as a
-    reader that never starts."""
-    source = pathlib.Path(reader.__file__).read_text(encoding="utf-8")
-    import ast
-    tree = ast.parse(source)
-    names: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names += [a.name.split(".")[0] for a in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names.append(node.module.split(".")[0])
-    allowed = {"json", "os", "subprocess", "sys", "threading", "time",
-               "dbus", "__future__"}
-    assert set(names) <= allowed, sorted(set(names) - allowed)
+def test_reader_imports_standalone_outside_this_repo(tmp_path):
+    """It runs in the player's container, where `spectra/`, `fx/` and this
+    repo's root do not exist. Importing it as a standalone module from an
+    empty directory, in isolated mode (`-I`: no PYTHONPATH, no user site,
+    no cwd on `sys.path`), is the executable form of that guarantee — a
+    real `import spectra` or `import fx` here raises `ModuleNotFoundError`
+    exactly as it would in the container, regardless of any alias the
+    import used."""
+    script = pathlib.Path(reader.__file__)
+    code = (
+        "import importlib.util\n"
+        f"spec = importlib.util.spec_from_file_location("
+        f"'player_clock_reader', {str(script)!r})\n"
+        "module = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(module)\n"
+        "print('OK')\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", code],
+        cwd=str(tmp_path), capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "OK"
 
 
-def test_nothing_here_can_drive_his_player():
-    """No MPRIS Player METHOD may be reachable from either file. The
-    property interface (`GetAll`) is a read; `Play`/`Pause`/`Next`/
-    `Previous`/`Seek`/`SetPosition`/`OpenUri`/`Stop` are not."""
-    forbidden = ("OpenUri", "SetPosition", ".Play(", ".Pause(", ".Next(",
-                 ".Previous(", ".Seek(", ".Stop(", "PlayPause")
-    for module in (reader, pc):
-        source = pathlib.Path(module.__file__).read_text(encoding="utf-8")
-        # Strip the docstrings: they NAME the forbidden calls in order to
-        # say they are forbidden, which is the point of writing them down.
-        import ast
-        tree = ast.parse(source)
-        stripped = ast.unparse(_without_docstrings(tree))
-        for token in forbidden:
-            assert token not in stripped, f"{module.__name__} contains {token}"
+def test_position_loop_only_ever_calls_getall():
+    """The one dbus call this reader may make is a read. A spy standing in
+    for the Properties proxy records every attribute `position_loop`
+    touches on it, so a mutating call reached through any alias or any
+    future refactor would show up here — not just one spelled exactly as a
+    source scan expects."""
+    calls: list[str] = []
+
+    class _RealProps:
+        def __init__(self):
+            self.n = 0
+
+        def GetAll(self, iface):
+            self.n += 1
+            track = "/com/spotify/track/A" if self.n < 3 else "/com/spotify/track/B"
+            return {"Position": 1000 * self.n, "PlaybackStatus": "Playing",
+                    "Metadata": {"mpris:trackid": track, "mpris:length": 9000}}
+
+    import threading
+    spy = _AttrSpy(_RealProps(), calls)
+    reader.position_loop(spy, 1000.0, threading.Event(), iterations=4)
+    assert calls == ["GetAll"] * 4
+    assert not _FORBIDDEN_PLAYER_METHODS & set(calls)
 
 
-def _without_docstrings(tree):
-    import ast
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef,
-                             ast.ClassDef)) and node.body:
-            first = node.body[0]
-            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) \
-                    and isinstance(first.value.value, str):
-                node.body = node.body[1:] or [ast.Pass()]
-    return tree
+def test_lane_spawn_seam_never_touches_a_player_method():
+    """`player_clock.py` never holds a dbus object at all: it spawns a
+    process (through the injectable `spawn` seam) and parses JSON off its
+    stdout. A spy standing in for that process records every attribute the
+    lane touches on it, proving the claim rather than assuming it from the
+    absence of a `dbus` import."""
+    now = time.monotonic()
+    lines = [{"k": "hello", "bus": "unix:path=/tmp/dbus-X", "pid": 47,
+              "device_name": "Serenity"}, _pos(5_000.0, mono=now)]
+    calls: list[str] = []
+
+    def spawn(argv):
+        return _AttrSpy(_FakeProc(lines), calls)
+
+    async def drive():
+        await pc.run_reader_supervised(spawn=spawn, starts=1)
+
+    asyncio.run(drive())
+    assert not _FORBIDDEN_PLAYER_METHODS & set(calls)
+    assert pc.state()["reader_starts"] == 1
 
 
 # ── the reader, in isolation ────────────────────────────────────────────
