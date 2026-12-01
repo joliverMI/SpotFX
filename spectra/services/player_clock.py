@@ -216,6 +216,22 @@ class Boundary:
             return None
         return max(0.0, (self.advanced_at - self.stamp) * 1000.0)
 
+    def song_start(self) -> Optional[float]:
+        """THE INSTANT THIS SONG'S AUDIO BEGAN, on this host's
+        CLOCK_MONOTONIC: the sample where the position first moved, wound
+        back by the position it moved from. None until the song actually
+        started (see the class docstring — during a pin there is no honest
+        answer and a guessed one would be the worse one).
+
+        Monotonic is host-wide, not per-process, so this number is directly
+        comparable with another process's own `time.monotonic()` on this box.
+        That is what makes it usable by the root sweep's whole-song check
+        across the process split (`services/player_boundary.py`), and it is
+        the reason `state()` publishes the absolute stamps beside the ages."""
+        if self.advanced_at is None:
+            return None
+        return float(self.advanced_at) - float(self.advanced_from_ms or 0.0) / 1000.0
+
 
 # ── module state ────────────────────────────────────────────────────────
 # In-memory only, like known_buffer's: a restart has heard nothing from the
@@ -732,4 +748,23 @@ def state(now: Optional[float] = None, st: Any = None) -> dict:
             "advanced_from_ms": boundary.advanced_from_ms,
         } if boundary else None),
         "boundaries_seen": len(_boundaries),
+        # EVERY boundary still kept, newest first. The last one alone cannot
+        # answer "where did the song that just ENDED start", which is exactly
+        # what the root sweep's whole-song check asks after a play (a
+        # correction taken on a stalled start is the Dopamine defect,
+        # 2026-12-01 — services/whole_song_check.py). `stamp_mono` and
+        # `song_start_mono` are raw CLOCK_MONOTONIC values: host-wide, so
+        # another process on this box can subtract its own clock from them.
+        "boundaries": [{
+            "stamp_mono": round(b.stamp, 6),
+            "age_ms": round((((time.monotonic() if now is None else now)
+                              - b.stamp) * 1000.0), 1),
+            "from_track_id": track_id_from(b.previous),
+            "to_track_id": track_id_from(b.current),
+            "position_ms": b.position_ms,
+            "stall_ms": (round(b.stall_ms(), 1) if b.stall_ms() is not None else None),
+            "advanced_from_ms": b.advanced_from_ms,
+            "song_start_mono": (round(b.song_start(), 6)
+                                if b.song_start() is not None else None),
+        } for b in reversed(_boundaries)],
     }

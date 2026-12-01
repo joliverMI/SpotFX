@@ -68,7 +68,7 @@ _schedule_whole_song_check` — called AFTER the play's final save, on its own
 task, the vote on a worker thread — votes the play's own frames over ±15 s
 of the whole song and REPLACES the stored offset (a Set List slot's history
 becomes just that entry, or its median never moves) only on a clear, strong,
-better, far-enough majority. Four things:
+better, far-enough majority — and only from a play that could testify:
 
 - **Every outcome is recorded**: `storage/whole_song_checks.json` (bounded),
   `GET /api/lock-history/whole-song`, the Timing page's card (both apps,
@@ -82,6 +82,53 @@ better, far-enough majority. Four things:
   and could win the vote by a landslide. `whole_song_check.TimelineWatch`
   (fed Spotify's progress once a second in the frame loop) cuts the frames at
   the first seek, pause or song change; a play cut short is too short to judge.
+- **A STRONG VOTE IS NOT ENOUGH — the three PROVENANCE gates (Dopamine,
+  2026-12-01)**: the vote measures how far the play's CAPTURE CLOCK sat from
+  the stored shape, which is the song's offset only when that clock's zero is
+  where the song's audio began, reproducibly. Dopamine, skipped mid-blend in
+  his mix Set List and never locked (grade F, Q 0.326), voted -5850 ms over
+  18/19 windows at r 0.96 against 0.004 at the saved -71 and was SAVED with
+  `replace_history`; -5850 was a 5.85 s start stall (his player holds
+  `Position = 0` for up to 6.9 s after flipping `mpris:trackid` on a blended
+  playlist while the previous song's tail renders — `spectra/services/
+  player_clock.py`'s `Boundary`), invisible through an interpolated 5 s Web
+  API poll, so `TimelineWatch` saw no break and -71 had been right. `decide()`
+  now also takes a `PlayEvidence` and refuses as `clock_untrusted` (the
+  player's own clock puts the song's start ≥ `xcorr_whole_song_max_clock_skew_ms`
+  — defaulted to `min_move_ms`, since a skew smaller than the smallest
+  correction cannot explain one — from the capture clock's zero),
+  `short_play` (under `xcorr_whole_song_min_play_fraction` of the song) or
+  `blend_unverified` (a tracked mix Set List slot, no in-play lock and no
+  vouched start — that slot's cut-in is per-play, and the sweep's own
+  `observed_cut_in_ms` owns it). UNKNOWN provenance outside a Set List is NOT
+  a refusal: every correction in the shipped log came from an ordinary,
+  un-skipped, non-Set-List play that did not lock, and refusing those would
+  switch the feature off instead of fixing it. The clock gate needs SPECTRA's
+  player clock across the process split — `services/player_boundary.py`, ONE
+  best-effort GET of `/spectra/api/timing/speaker-clock` per finished play
+  (never the Web API, never through `spectra_proxy`), matched to this song by
+  `Boundary.song_start()`, which is a raw host-wide CLOCK_MONOTONIC instant so
+  the two processes' clocks subtract directly. Unreachable = no gate. DEPLOY
+  ORDER: the clock gate needs SPECTRA restarted too (the boundary LIST is new
+  in `player_clock.state()`; before that only `last_boundary` is published and
+  it answers only sometimes) — the other two gates need only `spotfx`, and
+  they are what refuse the Dopamine play. Measured live 2026-12-01 after the
+  change: reader up, 19 boundaries seen, the current song's start stall
+  108 ms — well inside the 750 ms limit, so the gate does not blanket-block
+  his blend, it blocks the stalled plays.
+  `whole_song_vote(live_lo_ms=, live_hi_ms=)` drops the OVERLAP SECONDS of a
+  blend (a measured late start at the head, one window at a blended play's
+  tail — `auto_offset_service._whole_song_live_span`) instead of the play.
+  The visible log records the play beside the vote (`setlist_id`,
+  `play_type`, `play_grade`, `play_span_ms`, `clock_skew_ms`), which is what
+  `scripts/repair_whole_song_corrections.py` (dry by default, backs up,
+  raw-dict edit, idempotent) reads to undo one: it drops the poisoned history
+  entry — the next play loads the MEDIAN of that history — and restores the
+  pre-correction value only when nothing healthier has landed since. It
+  re-decides only `blend_unverified` from the old record; the window count is
+  a LOWER bound on a play's span (flat windows are skipped), so judging
+  `short_play` from it would have undone Young Turks' likely-good correction,
+  and it is printed as a note instead.
 - **Rec. 4 rides with it**: `SweepEvaluator.stronger_elsewhere` withholds a
   save (per-window and final) when `xcorr_withhold_resave_min_repeats` windows
   whose OLD test point WAS the value about to be saved found one other offset
@@ -90,7 +137,10 @@ better, far-enough majority. Four things:
   `SETTINGS`), because every pinned-baseline trace comparison predates them;
   a world testing them turns them on with `settings_over`.
 - **Proof**: `scripts/check_whole_song_check.py` (`--live-shapes DIR` adds the
-  report's 20 locked songs, read-only) + `tests/test_whole_song_check.py`, on
+  report's 20 locked songs, read-only; §7 is the Dopamine play and the gates,
+  with RED CONTROLS both ways) + `tests/test_whole_song_check.py`,
+  `tests/test_player_boundary.py`,
+  `tests/test_repair_whole_song_corrections.py`, on
   his two failing songs' REAL stored shapes (`tests/fixtures/whole_song/`)
   with a live capture synthesised the way §5.4 measured — the twin he was
   stuck on scores r ≈ 0.55 against ≈ 0.93 at the truth, as measured live.

@@ -225,14 +225,14 @@ def _service_world(tmp_path, monkeypatch, *, verification="auto_verified",
     return aos, side, applied
 
 
-def _run(aos, *, frames, setlist_id=None, locked=False):
+def _run(aos, *, frames, setlist_id=None, locked=False, **kw):
     ts, sq, _raw = W.load_fixture("el_efecto")
     svc = aos.AutoOffsetService()
     ctx = aos.PlayContext(setlist_id=setlist_id, polled_duration_ms=217142, track=None)
     return asyncio.run(svc._run_whole_song_check(
         uri="spotify:track:elefecto", title="El Efecto", artist="Rauw Alejandro",
         locked=locked, frames=frames, stored_ts=ts, stored_bands=sq,
-        play_context=ctx, cfg=wsc.WholeSongConfig()))
+        play_context=ctx, cfg=wsc.WholeSongConfig(), **kw))
 
 
 def _frames(truth=11750, seed=0):
@@ -259,7 +259,9 @@ def test_the_service_saves_the_correction_the_next_play_loads(tmp_path, monkeypa
 def test_a_set_list_slot_history_is_replaced_so_the_median_moves(tmp_path, monkeypatch):
     aos, side, _ = _service_world(tmp_path, monkeypatch,
                                   setlist_history=[325, 300, 350, 325, 550])
-    d = _run(aos, frames=_frames(), setlist_id="sl1")
+    # A mix Set List correction needs the play's own start corroborated —
+    # here, an in-play hard lock (wsc.BLEND_UNVERIFIED otherwise; §12).
+    d = _run(aos, frames=_frames(), setlist_id="sl1", locked=True)
     assert d.action == wsc.CORRECTED
     slot = json.loads(side.read_text())["setlist_offsets"]["sl1"]
     assert [h["offset_ms"] for h in slot["history"]] == [11750]
@@ -383,6 +385,11 @@ def test_the_real_sweep_schedules_the_check_after_its_final_save(monkeypatch, tm
     assert call["saves_before"] == len(trace.saves)       # after the final save
     assert call["frames"] and call["frames"][-1][0] > 200_000   # the whole play
     assert call["play_context"].setlist_id is None
+    # The provenance the gates need comes from the real sweep, not from a
+    # test fixture: the capture clock's own zero and how the play graded.
+    assert isinstance(call["song_start_mono"], float)
+    assert call["play_type"] == "first"
+    assert call["best_quality"] > 0.0
 
 
 # ── 9. Rec. 4: never re-save a capped value over a stronger repeated find ────
@@ -506,3 +513,280 @@ def test_a_scrubbed_play_would_vote_for_the_scrub_without_the_watch():
     assert kept[-1][0] < 30_000
     assert wsc.decide(wsc.whole_song_vote(ts, sq, kept, saved_offset_ms=11750),
                       CFG).action == wsc.TOO_FEW_WINDOWS
+
+
+# ── 12. The provenance gates: a strong vote on a play that cannot testify ────
+# Dopamine, 2026-12-01T18:32:59Z. The play was in his blend (mix) Set List,
+# was skipped mid-blend, never locked (grade F, best Q 0.326) — and the whole
+# song still voted -5850 ms over 18 of 19 windows at median r 0.96 against
+# r 0.004 at the saved -71 ms, so every statistical gate passed and the check
+# saved it with replace_history. -5850 ms was a 5.85 s Spotify start stall
+# (the player pinned at Position = 0 while the previous song's tail played),
+# and -71 ms was right all along.
+
+DOPAMINE_URI = "spotify:track:7vFKcXQ39f74XNrZmXADIT"
+DOPAMINE_SETLIST = "b203c291-ae6f-47ea-a9ab-f8f91a229272"
+DOPAMINE_SAVED_MS = -71
+DOPAMINE_VOTE_MS = -5850          # the stall, measured as if it were an offset
+PLAYER = "the player's own clock"
+
+
+def _dopamine_vote(saved=DOPAMINE_SAVED_MS, **live_kw):
+    """That play's vote: a capture clock sitting 5.85 s before the song."""
+    ts, sq, raw = W.load_fixture("el_efecto")
+    frames = W.live_frames(ts, raw, DOPAMINE_VOTE_MS, **live_kw)
+    return frames, wsc.whole_song_vote(ts, sq, frames, saved_offset_ms=saved)
+
+
+def _dopamine_evidence(frames, **over):
+    ev = dict(locked=False, grade="F", play_type="skip",
+              play_span_ms=int(frames[-1][0] - frames[0][0]),
+              duration_ms=217142, setlist_id=DOPAMINE_SETLIST,
+              clock_skew_ms=DOPAMINE_VOTE_MS, clock_source=PLAYER)
+    ev.update(over)
+    return wsc.PlayEvidence(**ev)
+
+
+def test_red_control_without_the_gates_dopamines_play_corrects_again():
+    """RED CONTROL: the statistics alone still say "correct it" — which is
+    why the gates are about the PLAY and not about the vote."""
+    _frames_, vote = _dopamine_vote()
+    d = wsc.decide(vote, CFG)
+    assert d.action == wsc.CORRECTED and d.offset_ms == DOPAMINE_VOTE_MS
+
+
+def test_a_start_stall_the_player_clock_measured_is_never_saved():
+    frames, vote = _dopamine_vote()
+    d = wsc.decide(vote, CFG, evidence=_dopamine_evidence(frames))
+    assert d.action == wsc.CLOCK_UNTRUSTED and d.offset_ms is None
+    # The refusal names the measured skew, who measured it, and that the
+    # saved offset plus the skew IS the vote — the whole diagnosis in a line.
+    assert "-5850 ms" in d.reason and PLAYER in d.reason
+    assert "plus the skew IS the vote" in d.reason
+
+
+def test_the_gate_holds_with_no_player_clock_at_all_because_the_play_was_short():
+    """SPECTRA down, or the player clock off: nothing vouches for the clock,
+    and the play that was skipped mid-blend is still refused — Dopamine
+    covered ~105 s of a 159 s song."""
+    frames, vote = _dopamine_vote(until_ms=105_000)
+    ev = _dopamine_evidence(frames, duration_ms=158_896,
+                            clock_skew_ms=None, clock_source="")
+    d = wsc.decide(vote, CFG, evidence=ev)
+    assert d.action == wsc.SHORT_PLAY and d.offset_ms is None
+    assert "62% of the song" in d.reason and "(skip)" in d.reason
+
+
+def test_a_blended_play_that_never_locked_is_left_to_the_per_play_sweep():
+    """The third gate on its own: a full-length play, nothing wrong with the
+    clock reading because there is none, but it is a mix Set List slot and
+    this play never locked."""
+    frames, vote = _dopamine_vote()
+    ev = _dopamine_evidence(frames, clock_skew_ms=None, clock_source="")
+    d = wsc.decide(vote, CFG, evidence=ev)
+    assert d.action == wsc.BLEND_UNVERIFIED and d.offset_ms is None
+    assert "grade F" in d.reason
+
+
+@pytest.mark.parametrize("over", [
+    {"locked": True},                                  # the play locked in-play
+    {"clock_skew_ms": 120, "clock_source": PLAYER},    # the clock was vouched for
+])
+def test_a_blended_play_may_correct_once_its_start_is_corroborated(over):
+    frames, vote = _dopamine_vote()
+    ev = _dopamine_evidence(frames, **{"clock_skew_ms": None, "clock_source": "", **over})
+    assert wsc.decide(vote, CFG, evidence=ev).action == wsc.CORRECTED
+
+
+def test_an_ordinary_unlocked_play_outside_a_set_list_still_corrects():
+    """Every correction in the shipped log came from an un-skipped, non-Set-
+    List play that did NOT lock (DISPO, Moscow Mule, Young Turks, El Efecto).
+    The gates must not turn the feature off."""
+    frames = _frames()
+    ts, sq, _raw = W.load_fixture("el_efecto")
+    vote = wsc.whole_song_vote(ts, sq, frames, saved_offset_ms=325)
+    ev = wsc.PlayEvidence(locked=False, grade="F", play_type="first",
+                          play_span_ms=int(frames[-1][0] - frames[0][0]),
+                          duration_ms=217142, setlist_id=None)
+    d = wsc.decide(vote, CFG, evidence=ev)
+    assert d.action == wsc.CORRECTED and d.offset_ms == 11750
+
+
+def test_a_skew_under_the_smallest_correction_is_not_a_refusal():
+    """max_clock_skew_ms is min_move_ms on purpose: a skew that cannot
+    explain any correction this check makes is not a reason to refuse one."""
+    ts, sq, raw = W.load_fixture("el_efecto")
+    fr = W.live_frames(ts, raw, 11750)
+    ok = wsc.whole_song_vote(ts, sq, fr, saved_offset_ms=325)
+    assert CFG.max_clock_skew_ms == CFG.min_move_ms
+    for skew in (0, 400, -749):
+        ev = wsc.PlayEvidence(locked=False, play_span_ms=int(fr[-1][0] - fr[0][0]),
+                              duration_ms=217142, clock_skew_ms=skew,
+                              clock_source=PLAYER)
+        assert wsc.decide(ok, CFG, evidence=ev).action == wsc.CORRECTED, skew
+    ev = wsc.PlayEvidence(locked=False, play_span_ms=int(fr[-1][0] - fr[0][0]),
+                          duration_ms=217142, clock_skew_ms=-750,
+                          clock_source=PLAYER)
+    assert wsc.decide(ok, CFG, evidence=ev).action == wsc.CLOCK_UNTRUSTED
+
+
+def test_an_evidence_free_call_is_judged_exactly_as_before():
+    """The pure default: `decide()` without evidence is the function the
+    executable spec and the vote's own tests call."""
+    _fr, vote = _dopamine_vote()
+    assert wsc.decide(vote, CFG, evidence=None).action == wsc.CORRECTED
+
+
+def test_the_gates_can_be_turned_off_one_at_a_time():
+    frames, vote = _dopamine_vote()
+    ev = _dopamine_evidence(frames)
+    loose = wsc.WholeSongConfig(max_clock_skew_ms=10_000, min_play_fraction=0.0,
+                                blend_requires_lock=False)
+    assert wsc.decide(vote, loose, evidence=ev).action == wsc.CORRECTED
+
+
+# ── 13. Dropping the overlap seconds instead of the whole play ───────────────
+
+def test_the_vote_can_be_narrowed_to_the_capture_that_holds_one_song():
+    """The two songs of a blend overlap in the capture; narrowing the usable
+    span drops those seconds, and the rest of the play still votes."""
+    ts, sq, raw = W.load_fixture("el_efecto")
+    frames = W.live_frames(ts, raw, 11750)
+    whole = wsc.whole_song_vote(ts, sq, frames, saved_offset_ms=325)
+    narrowed = wsc.whole_song_vote(ts, sq, frames, saved_offset_ms=325,
+                                   live_lo_ms=30_000, live_hi_ms=150_000)
+    assert narrowed is not None
+    assert narrowed.winner_offset_ms == whole.winner_offset_ms == 11750
+    assert 0 < narrowed.n_windows < whole.n_windows
+
+
+def test_narrowing_past_every_window_is_no_vote_not_a_wrong_one():
+    ts, sq, raw = W.load_fixture("el_efecto")
+    frames = W.live_frames(ts, raw, 11750)
+    v = wsc.whole_song_vote(ts, sq, frames, saved_offset_ms=325,
+                            live_lo_ms=100_000, live_hi_ms=101_000)
+    assert v is not None and v.n_windows == 0 and v.winner_offset_ms is None
+    assert wsc.decide(v, CFG).action == wsc.TOO_FEW_WINDOWS
+
+
+def test_the_live_span_drops_a_late_start_and_a_blends_tail():
+    import services.auto_offset_service as aos
+    from services.player_boundary import CaptureClockCheck
+    frames = [(0, 0.0, 0.0, 0.0, 0.0), (200_000, 0.0, 0.0, 0.0, 0.0)]
+    stall = CaptureClockCheck(skew_ms=-5850, stall_ms=5850)
+    ev = wsc.PlayEvidence(setlist_id=DOPAMINE_SETLIST)
+    lo, hi = aos._whole_song_live_span(frames, ev, stall)
+    # Exactly the measured overlap at the head — the player clock is good to
+    # one 50 ms sample, so no guard is added to it.
+    assert lo == 5850
+    assert hi == 200_000 - wsc.OVERLAP_GUARD_MS
+    # No Set List and no measured late start: the whole capture is usable.
+    assert aos._whole_song_live_span(frames, wsc.PlayEvidence(), None) == (None, None)
+    # A capture that started AFTER the song (a positive skew) has no
+    # previous-song head to drop.
+    assert aos._whole_song_live_span(
+        frames, wsc.PlayEvidence(),
+        CaptureClockCheck(skew_ms=2000, stall_ms=None))[0] is None
+    # An overlap under one window is less than the vote can score: cutting it
+    # would cost the early windows their reach for nothing.
+    assert aos._whole_song_live_span(
+        frames, wsc.PlayEvidence(),
+        CaptureClockCheck(skew_ms=-120, stall_ms=120))[0] is None
+    assert aos._whole_song_live_span(
+        frames, wsc.PlayEvidence(),
+        CaptureClockCheck(skew_ms=-wsc.OVERLAP_GUARD_MS, stall_ms=None))[0] == \
+        wsc.OVERLAP_GUARD_MS
+    assert aos._whole_song_live_span([], ev, stall) == (None, None)
+
+
+# ── 14. The service: Dopamine's play writes nothing, and says why ────────────
+
+def test_the_service_refuses_dopamines_play_and_changes_nothing(tmp_path, monkeypatch):
+    """END-TO-END REGRESSION for 2026-12-01T18:32:59Z. The same play, through
+    the same method that saved -5850 ms into his store: the sidecar is
+    untouched, the slot history keeps what it had, and the visible log records
+    the refusal with the measured skew."""
+    import services.player_boundary as pb
+    aos, side, applied = _service_world(tmp_path, monkeypatch,
+                                        setlist_history=[DOPAMINE_SAVED_MS])
+    before = side.read_text()
+
+    async def stalled(uri, song_start_mono):
+        assert song_start_mono == 1234.5
+        return pb.CaptureClockCheck(skew_ms=DOPAMINE_VOTE_MS, stall_ms=5850)
+
+    monkeypatch.setattr(pb, "capture_clock_check", stalled)
+    frames, _vote = _dopamine_vote(saved=DOPAMINE_SAVED_MS)
+    d = _run(aos, frames=frames, setlist_id="sl1", locked=False,
+             song_start_mono=1234.5)
+    assert d.action == wsc.CLOCK_UNTRUSTED and d.offset_ms is None
+    assert side.read_text() == before, "the store must not be touched"
+    assert applied == [], "nothing may reach the live engine either"
+    entry = wsc.recent()[0]
+    assert entry["action"] == wsc.CLOCK_UNTRUSTED and entry["saved"] is None
+    assert entry["new_offset_ms"] is None
+    # The log now names the play, not just the vote — this is what
+    # scripts/repair_whole_song_corrections.py reads to find a damaged slot.
+    assert entry["setlist_id"] == "sl1"
+    assert entry["clock_skew_ms"] == DOPAMINE_VOTE_MS
+    assert entry["clock_source"] == PLAYER
+    assert entry["play_span_ms"] > 0 and entry["song_duration_ms"] == 217142
+
+
+def test_the_service_gates_a_blended_play_even_without_the_player_clock(tmp_path,
+                                                                       monkeypatch):
+    """No song_start_mono at all (an older sweep path, or SPECTRA down): the
+    inner method still builds its own evidence, so the blend gate holds."""
+    aos, side, _ = _service_world(tmp_path, monkeypatch,
+                                  setlist_history=[DOPAMINE_SAVED_MS])
+    before = side.read_text()
+    frames, _vote = _dopamine_vote(saved=DOPAMINE_SAVED_MS)
+    d = _run(aos, frames=frames, setlist_id="sl1", locked=False)
+    assert d.action == wsc.BLEND_UNVERIFIED
+    assert side.read_text() == before
+
+
+def test_a_player_clock_that_cannot_answer_never_breaks_the_check(tmp_path,
+                                                                  monkeypatch):
+    import services.player_boundary as pb
+    aos, side, _ = _service_world(tmp_path, monkeypatch)
+
+    async def down():
+        raise RuntimeError("SPECTRA is down")
+
+    monkeypatch.setattr(pb, "_player_block", down)
+    d = _run(aos, frames=_frames(), song_start_mono=99.0)
+    assert d.action == wsc.CORRECTED, "an unreachable player clock is not a gate"
+    assert json.loads(side.read_text())["timestamp_offset_ms"] == 11750
+
+
+def test_the_three_new_settings_round_trip_through_the_route_and_sonic(tmp_path,
+                                                                      monkeypatch):
+    """They are real settings, so they are editable where the others are —
+    the Timing page's own route and Sonic's `lock` domain — and loosening one
+    is what re-enables the Dopamine correction, so the ranges are checked."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from config import settings
+    from routers import lock_history_router, settings_router
+    from spectra.services.lock_console import KEYS
+
+    for k in ("xcorr_whole_song_max_clock_skew_ms",
+              "xcorr_whole_song_min_play_fraction",
+              "xcorr_whole_song_blend_requires_lock"):
+        assert hasattr(settings, k) and k in wsc.SETTINGS and k in KEYS, k
+        monkeypatch.setattr(settings, k, getattr(settings, k))
+    monkeypatch.setattr(settings_router, "SETTINGS_FILE", tmp_path / "settings.json")
+    app = FastAPI()
+    app.include_router(lock_history_router.router)
+    c = TestClient(app)
+    r = c.put("/api/lock-history/whole-song/settings",
+              json={"xcorr_whole_song_min_play_fraction": 0.5})
+    assert r.status_code == 200, r.text
+    assert r.json()["settings"]["xcorr_whole_song_min_play_fraction"] == 0.5
+    assert wsc.WholeSongConfig.from_settings(settings).min_play_fraction == 0.5
+    for bad in ({"xcorr_whole_song_max_clock_skew_ms": 50},
+                {"xcorr_whole_song_min_play_fraction": 1.5},
+                {"xcorr_whole_song_blend_requires_lock": 1}):
+        out = c.put("/api/lock-history/whole-song/settings", json=bad)
+        assert out.status_code == 422, (bad, out.text)

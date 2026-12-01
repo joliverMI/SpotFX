@@ -32,10 +32,10 @@ import hashlib
 import logging
 import os
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path                         # DIAGNOSTIC CSV
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 import numpy as np
 
@@ -75,6 +75,9 @@ from services.xcorr_evidence import EvidenceAccumulator
 # End-of-play whole-song check (the missing per-song watchdog). Pure vote +
 # decision + bounded log; this module runs it and performs the save.
 from services import whole_song_check
+
+if TYPE_CHECKING:                                # annotations only — the real
+    from services import player_boundary         # import is at its call site
 
 logger = logging.getLogger(__name__)
 
@@ -1581,7 +1584,9 @@ class AutoOffsetService:
             self._schedule_whole_song_check(
                 uri=uri, meta=meta, locked=False, frames=frames,
                 stored_ts=stored_ts, stored_bands=stored_bands,
-                play_context=_play_ctx, timeline=_timeline)
+                play_context=_play_ctx, timeline=_timeline,
+                song_start_mono=song_start, play_type=play_type,
+                best_quality=0.0, lock_song_ms=None)
             # A continued search that GAVE UP has already spent the rest of
             # the song's chances; relaunching would only find "no reachable
             # windows" and overwrite the failed badge with "Not checked".
@@ -1747,7 +1752,9 @@ class AutoOffsetService:
         self._schedule_whole_song_check(
             uri=uri, meta=meta, locked=_locked_via_stop, frames=frames,
             stored_ts=stored_ts, stored_bands=stored_bands,
-            play_context=_play_ctx, timeline=_timeline)
+            play_context=_play_ctx, timeline=_timeline,
+            song_start_mono=song_start, play_type=play_type,
+            best_quality=float(final.best_quality), lock_song_ms=_lock_song_ms)
 
         # Lock-and-stop: keep `_watching_uri` set so on_track_change's
         # "already watching this URI" guard suppresses a fresh xcorr task
@@ -1767,11 +1774,22 @@ class AutoOffsetService:
         frames: list, stored_ts: np.ndarray, stored_bands: list,
         play_context: PlayContext,
         timeline: Optional["whole_song_check.TimelineWatch"] = None,
+        song_start_mono: Optional[float] = None,
+        play_type: str = "",
+        best_quality: float = 0.0,
+        lock_song_ms: Optional[int] = None,
     ) -> Optional[asyncio.Task]:
         """Start the whole-song check for a play that just ended, when the
         cadence asks for one (services/whole_song_check.should_check). Runs on
         its own task so the sweep task (often already cancelled by the track
-        change) and the next song's sweep are never held up by it."""
+        change) and the next song's sweep are never held up by it.
+
+        `song_start_mono` is the capture clock's own zero (the `song_start`
+        the frame timestamps are measured from) — the one number the player
+        clock can be compared against, and so the one number that can tell a
+        wrong stored offset from a wrong capture clock. `play_type`,
+        `best_quality` and `lock_song_ms` describe the play the same way
+        services/lock_history.py grades it."""
         cfg = whole_song_check.WholeSongConfig.from_settings(settings)
         if not cfg.enabled:
             return None
@@ -1798,12 +1816,24 @@ class AutoOffsetService:
             return None
         if locked:
             self._whole_song_locked_plays = 0
+        from services.lock_history import compute_grade
+        evidence = whole_song_check.PlayEvidence(
+            locked=bool(locked),
+            grade=compute_grade(float(best_quality), bool(locked), lock_song_ms),
+            play_type=str(play_type or ""),
+            # The capture's own span, AFTER the timeline trim above: the part
+            # of the song this play can actually testify about.
+            play_span_ms=int(frames[-1][0] - frames[0][0]),
+            duration_ms=int(getattr(meta, "duration_ms", 0) or 0),
+            setlist_id=play_context.setlist_id,
+        )
         try:
             task = asyncio.get_running_loop().create_task(
                 self._run_whole_song_check(
                     uri=uri, title=meta.title or "", artist=meta.artist or "",
                     locked=locked, frames=list(frames), stored_ts=stored_ts,
-                    stored_bands=stored_bands, play_context=play_context, cfg=cfg),
+                    stored_bands=stored_bands, play_context=play_context, cfg=cfg,
+                    evidence=evidence, song_start_mono=song_start_mono),
                 name="auto-offset-whole-song",
             )
         except RuntimeError:
@@ -1816,18 +1846,51 @@ class AutoOffsetService:
         self, *, uri: str, title: str, artist: str, locked: bool,
         frames: list, stored_ts: np.ndarray, stored_bands: list,
         play_context: PlayContext, cfg: "whole_song_check.WholeSongConfig",
+        evidence: Optional["whole_song_check.PlayEvidence"] = None,
+        song_start_mono: Optional[float] = None,
     ) -> Optional["whole_song_check.Decision"]:
         """Vote the play's own audio over the whole song (worker thread) and,
         when `decide()` says so, correct the stored offset the next play loads.
-        Every check is logged and recorded; only CORRECTED writes."""
+        Every check is logged and recorded; only CORRECTED writes.
+
+        Before the vote, the player's own clock is asked where this song's
+        audio really began (`services/player_boundary.py`, one best-effort
+        read across the process split). Two things come of it: the overlap
+        seconds of a blend are dropped from the usable capture instead of the
+        whole play being thrown away, and a capture clock that does not
+        describe this song is a refusal rather than a saved offset — the
+        Dopamine defect, 2026-12-01 (services/whole_song_check.py's
+        "THE PROVENANCE GATES")."""
         meta = load_audio_shape_meta(uri)
         if meta is None:
             return None
         saved = _stored_base_offset(meta, play_context.setlist_id)
+        from services import player_boundary
+        clock = None
+        if song_start_mono is not None:
+            clock = await player_boundary.capture_clock_check(uri, float(song_start_mono))
+        if evidence is None:
+            # The provenance gates must not be bypassable by a caller that
+            # simply did not fill them in, so everything this method can see
+            # for itself is filled in here; `_schedule_whole_song_check` adds
+            # only the grade and the play type on top.
+            evidence = whole_song_check.PlayEvidence(
+                locked=bool(locked),
+                play_span_ms=int(frames[-1][0] - frames[0][0]) if frames else 0,
+                duration_ms=int(getattr(meta, "duration_ms", 0) or 0),
+                setlist_id=play_context.setlist_id,
+            )
+        evidence = replace(
+            evidence,
+            clock_skew_ms=(clock.skew_ms if clock else None),
+            clock_source=(clock.source if clock else ""),
+        )
+        live_lo, live_hi = _whole_song_live_span(frames, evidence, clock)
         try:
             vote = await asyncio.to_thread(
                 whole_song_check.whole_song_vote,
                 stored_ts, stored_bands, frames, saved_offset_ms=saved,
+                live_lo_ms=live_lo, live_hi_ms=live_hi,
             )
         except Exception as exc:                       # noqa: BLE001
             logger.warning("Whole-song check failed for %s: %s", uri, exc)
@@ -1835,7 +1898,8 @@ class AutoOffsetService:
         if vote is None:
             return None
         decision = whole_song_check.decide(
-            vote, cfg, verification=str(meta.offset_verification or ""))
+            vote, cfg, verification=str(meta.offset_verification or ""),
+            evidence=evidence)
         saved_flag: Optional[bool] = None
         if decision.action == whole_song_check.CORRECTED and decision.offset_ms is not None:
             try:
@@ -1851,17 +1915,20 @@ class AutoOffsetService:
                 logger.warning("Whole-song check: correction save failed for %s: %s", uri, exc)
                 saved_flag = False
             logger.warning(
-                "Whole-song check: CORRECTED %s — %s (%s) [%s]",
+                "Whole-song check: CORRECTED %s — %s (%s) [%s; %s]",
                 title or uri, decision.reason, uri,
                 "saved" if saved_flag else "SAVE FAILED",
+                player_boundary.describe(clock),
             )
         else:
-            logger.info("Whole-song check: %s — %s for %s (%s)",
-                        decision.action, decision.reason, title or uri, uri)
+            logger.info("Whole-song check: %s — %s for %s (%s; %s)",
+                        decision.action, decision.reason, title or uri, uri,
+                        player_boundary.describe(clock))
         try:
             entry = whole_song_check.record(
                 uri=uri, title=title, artist=artist, locked=locked,
-                vote=vote, decision=decision, saved=saved_flag)
+                vote=vote, decision=decision, saved=saved_flag,
+                evidence=evidence)
         except Exception as exc:                       # noqa: BLE001
             logger.warning("Whole-song check: log write failed for %s: %s", uri, exc)
             entry = None
@@ -2000,6 +2067,55 @@ class AutoOffsetService:
 
 
 # ── Module-level helpers ───────────────────────────────────────────────────────
+
+
+def _whole_song_live_span(
+    frames: list,
+    evidence: Optional["whole_song_check.PlayEvidence"],
+    clock: Optional["player_boundary.CaptureClockCheck"],
+) -> tuple[Optional[int], Optional[int]]:
+    """Which stretch of the CAPTURE the whole-song vote may compare against
+    (capture-clock ms), or (None, None) for all of it.
+
+    This is the Admiral's "drop only the overlap seconds rather than whole
+    plays" (2026-12-01). Two overlaps exist, and both are cut here rather
+    than being allowed to cast a vote:
+
+      * A LATE START the player clock measured, to the exact ms. A negative
+        skew means the capture began before this song's audio did, so its
+        first `-skew` ms are the PREVIOUS song still playing. Exactly those
+        ms are cut — no guard is added, because the measurement is good to
+        one 50 ms sample — and only when they amount to at least one window,
+        since a smaller overlap is less than the smallest stretch the vote
+        can score and cutting it would only cost reach for nothing.
+      * THE BLEND OUT. In a tracked (mix) Set List the next song crossfades
+        in OVER the end of this capture — the two songs are superimposed,
+        which no trim can separate — and the capture is only stopped when the
+        5 s Web API poll notices the track changed, so seconds of it are
+        two songs at once. `whole_song_check.TimelineWatch` cuts at the
+        break it sees and one second before it, which is the right cut for an
+        ordinary play (the next song merely FOLLOWS) and not enough for a
+        blend. One window is cut here for a Set List play only. We have no
+        measurement of his crossfade length — the player's boundary lands at
+        the flip, not at the start of the fade — so this is a conservative
+        guard, not a claim about its duration.
+
+    BE HONEST ABOUT WHAT A CUT COSTS. Narrowing the usable capture restricts
+    which SHIFTS the windows at that end can be scored at — a window whose
+    live counterpart would land in the cut has no reachable shift left and is
+    not scored at all — which is the same thing a shorter capture already
+    does to the vote's edges (`whole_song_vote`'s `s_lo`/`s_hi`). So a cut can
+    only ever remove evidence, never invent it, and it is kept to the two
+    overlaps above rather than applied as a routine margin."""
+    if not frames:
+        return (None, None)
+    lo: Optional[int] = None
+    hi: Optional[int] = None
+    if clock is not None and clock.skew_ms <= -whole_song_check.OVERLAP_GUARD_MS:
+        lo = int(frames[0][0]) + abs(int(clock.skew_ms))
+    if evidence is not None and evidence.setlist_id:
+        hi = int(frames[-1][0]) - whole_song_check.OVERLAP_GUARD_MS
+    return (lo, hi)
 
 
 def _planner_beats(meta) -> list[int]:
