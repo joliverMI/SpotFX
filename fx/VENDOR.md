@@ -3922,3 +3922,25 @@ against that commit.
      record. Unverified against his live room (standing order 35, no live
      test without his word — and his word on W5 stands, "just deploy when
      ready").
+
+108. `effects/melt.py` (vendored Melt, on top of #92): THE PHASE IS
+     RE-ANCHORED WHEN `speed` CHANGES (the Admiral, 2026-12-01: "the melt
+     effect speeds up wildly during these transitions... It happens when I
+     change house modes"). The vendored render reads `t1 = self.time(speed
+     * 5, timestep=self.timestep)`, so the drawn phase is the PRODUCT
+     `timestep * speed`, and a house mode's 5 s `speed` glide
+     (`spectra/services/house.py::_apply_motion`/`_restore_motion`, ~150
+     distinct values through the tween) re-scaled the WHOLE clock
+     accumulated since `on_activate` on every tween frame — a sweep
+     proportional to the instance's uptime (183x the resting rate at 1 h
+     32 m, past the frame rate, i.e. a strobe, past 8 h). `render_hsv` now
+     rescales `self.timestep` by `prev_speed / speed` whenever `speed`
+     changes (tracked in the new class attribute `_phase_speed`), wrapped
+     at `2 * _conversion_factor / speed` — a whole number of both `t1`'s
+     (x5) and `t2`'s (x6.5) periods, so the wrap moves neither phase and
+     `timestep` stays bounded across many changes. The phase is now an
+     INTEGRAL of speed rather than a product with it; byte-identical
+     whenever `speed` is steady. Evidence: `tests/test_melt_speed_glide.py`
+     + `scripts/check_melt_speed_glide.py`. `.claude/skills/melt-effect/
+     SKILL.md`'s "THE PHASE MUST STAY CONTINUOUS ACROSS A `speed` CHANGE"
+     section is the binding record.
