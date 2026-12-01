@@ -7,7 +7,16 @@ reactivity for now)."
 
 THIS IS HIS DATA. It writes exactly ONE file and nothing else:
 
-  storage/color_sets.json   + 12 colour sets and 1 group ("Holiday Ambient")
+  storage/color_sets.json   + 12 colour sets and 2 groups ("Holiday Ambient",
+                              all twelve; "Christmas", the first four)
+
+HOUSE-WIDE, his answer of 2026-11-30 ("Keep all, whole house, make the
+change, make Christmas a second group that has all the first four
+listed"): each palette now carries FIVE entries — the crystal (Matrix),
+the strips (Strips), the porch rail and dining table (Singles), the Hue
+bulbs (Hue), and last the 100-LED Holiday Strip by virtual id, exactly the
+gradient the proposal showed. Every colour in those entries is derived
+from that palette's own gradient; nothing was invented per fixture.
 
 The fixture itself is NOT seeded here: "Holiday Strip" (the WLED at
 192.168.40.129, 100 LEDs, pixels 0-99, DDP) was added through SPECTRA's own
@@ -31,7 +40,8 @@ FIVE DECISIONS THE DATA ENCODES, each found reading the live code and his
 own live data (storage/color_sets.json, read 2026-11-30: 54 sets, 8 groups):
 
   1. "NOT FOR MUSIC" IS `scene_v2_opt_out`, THE SWITCH THAT ALREADY EXISTS.
-     Every one of the 12 sets carries scene_v2_opt_out=True, which is the
+     Every one of the 12 sets AND BOTH GROUPS carry scene_v2_opt_out=True,
+     which is the
      one established "keep this out of the automatic music pools" flag:
      SceneV2.accepts_color_set (spectra/models/scene.py, models/scene_v2.py),
      scene_response._default_eligible_sets (the flare colour-jump pool),
@@ -43,19 +53,22 @@ own live data (storage/color_sets.json, read 2026-11-30: 54 sets, 8 groups):
      or ambient mode NAMES its sets explicitly, which the opt-out
      deliberately does not affect (drift_conductor's house branch), so
      ambient lighting keeps working. No new flag was invented for this.
-  2. THE GROUP IS NEVER AUTO-PICKED BY EITHER ENGINE ANYWAY. Every
-     automatic colour-set pool filters to kind=="set" before anything else
-     (color_wheel.wheel_positions, drift_conductor._destination_pool,
-     scene_sequencer._default_eligible_sets in both engines) — a Group is
-     a pool, not a palette, and has no wheel position to travel toward. A
-     Group is only ever reached by an explicit author choice (a
-     select_color_set action, a FireSceneAction's color_set_id, a house
-     mode's pick, POST /room-color/apply). The group's own
-     scene_v2_opt_out=True below is therefore DECLARATIVE: it records his
-     instruction and is honoured anywhere a card's opt-out is consulted,
-     but nothing today reads a GROUP's copy of it. The enforcement that
-     actually keeps these palettes out of music shows is decision 1 on the
-     members, plus the kind filter.
+  2. A GROUP IS IN NO AUTOMATIC POOL — SO ON A GROUP THE FLAG GATES THE
+     NAMED REFERENCE INSTEAD. Every automatic colour-set pool filters to
+     kind=="set" before anything else (color_wheel.wheel_positions,
+     drift_conductor._destination_pool, scene_sequencer.
+     _default_eligible_sets in both engines) — a Group is a pool, not a
+     palette, and has no wheel position to travel toward. A Group is only
+     ever reached by a NAMED reference. Since his 2026-11-30 answer that
+     reference is gated where it is an automatic MUSIC one: a stored
+     select_color_set trigger and a music/trigger-driven scene fire
+     (spectra/services/color_set_groups.resolve_for_fire_mode_gated,
+     music=True) and a sung word's match (scene_response.
+     _lyric_member_ids). A HOUSE-MODE fire passes music=False and still
+     reaches the group — ambient lighting is what the flag is for — as do
+     Force Colour, a manual apply and Preview. Decision 1 on the members
+     plus the kind filter still do the pool-level work; the group's own
+     copy is no longer merely declarative.
   3. THE GROUP CARRIES NO OVERRIDE `entries`. A group's own entries are a
      live overlay applied per virtual on top of the picked member — and
      since 2026-08-19 (his explicit ask) they also apply to a member fired
@@ -69,20 +82,34 @@ own live data (storage/color_sets.json, read 2026-11-30: 54 sets, 8 groups):
      would pick "whichever holiday is closest to the current colour"
      instead of the next holiday. His 8 existing groups are all synced
      because they are hue families; these are not.
-  5. EVERY ENTRY IS SCOPED TO THE `holiday-strip` VIRTUAL BY ID, not to a
-     device category. The new fixture is in no category (storage/
-     device_categories.json, read 2026-11-30), and adding it to "Strips"
-     would hand it to every Strips-scoped colour set and every scene's
-     Strips entry — including the music shows. Scoping by virtual_ids keeps
-     these palettes on the one strip they were asked for. House-wide
-     holiday colour (a second entry per set scoped to Matrix/Strips/
-     Singles) is a deliberate follow-up, not something to assume.
+  5. THE STRIP'S OWN ENTRY IS SCOPED BY VIRTUAL ID AND COMES LAST. The
+     fixture has since been added to the "Strips" and "Strips and Matrix"
+     categories (storage/device_categories.json, read 2026-11-30), so the
+     house-wide Strips entry already covers it; the explicit
+     virtual_ids=["holiday-strip"] entry is kept, and kept LAST, because
+     scene_compiler._set_entry_by_virtual resolves entries in order and
+     the last one matching a virtual wins — so the strip keeps exactly the
+     gradient the proposal showed even if the Strips entry is later tuned
+     for the TV backlight. The same ordering rule puts Hue after Singles:
+     "Singles" is [single-color-effect, hues] and "Hue" is [hues], so the
+     Hue entry gives the bulbs their own colour while the porch rail and
+     dining table keep the Singles one.
 
-WHAT THIS DOES NOT DO, and what the strip still needs before it lights: a
-colour set only recolours a virtual that is already rendering an effect.
-Nothing binds an effect to `holiday-strip` yet — no scene has a device entry
-for it and no house mode names it — so seeding these palettes lights nothing
-by itself. Wiring the strip into an ambient scene and a house mode is his
+  6. EVERY PER-FIXTURE COLOUR IS DERIVED FROM THE PALETTE'S OWN GRADIENT,
+     never hand-picked a thirteenth time: the crystal and the strips wear
+     the gradient and background as authored, the Singles wear its FIRST
+     stop as a solid, and the Hue bulbs wear its LAST stop — so a two-stop
+     palette reads as its own pair across the room (Christmas Classic:
+     green rail, red bulbs). The Singles/Hue entries carry no background
+     (a one-colour fixture has none), matching his "Night Light" set's
+     Singles entry exactly.
+
+WHAT THIS DOES NOT DO: a colour set only recolours a virtual that is
+ALREADY rendering an effect, and it is only applied when something names
+it. Nothing binds an effect to `holiday-strip` yet, and no scene or house
+mode names any of these cards — so seeding them lights nothing by itself
+and changes nothing about what the room is doing right now. Wiring the
+strip into an ambient scene and naming a group from a house mode is his
 call and a separate change.
 """
 from __future__ import annotations
@@ -91,6 +118,7 @@ import argparse
 import difflib
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -112,6 +140,22 @@ STRIP_VIRTUAL = "holiday-strip"
 GROUP_NAME = "Holiday Ambient"
 GROUP_COLOR = "#c2300f"
 LABELS = ("holiday", "ambient")
+
+#: The second group, his 2026-11-30 answer: "make Christmas a second group
+#: that has all the first four listed" — the first four palettes below, in
+#: the order he saw them.
+CHRISTMAS_GROUP_NAME = "Christmas"
+CHRISTMAS_GROUP_COLOR = "#0b7a2f"
+CHRISTMAS_MEMBER_COUNT = 4
+
+#: House-wide scoping (decision 5). The order IS the precedence: entries
+#: resolve per virtual in order and the last one matching wins
+#: (spectra/services/scene_compiler._set_entry_by_virtual), so Hue follows
+#: Singles (both cover `hues`) and the strip's own entry comes last of all.
+CAT_MATRIX = "Matrix"
+CAT_STRIPS = "Strips"
+CAT_SINGLES = "Singles"
+CAT_HUE = "Hue"
 
 
 class SeedError(RuntimeError):
@@ -191,8 +235,78 @@ def _card(raw: dict) -> dict:
     return json.loads(ColorSetCard(**raw).model_dump_json())
 
 
+_HEX = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\b")
+
+
+def gradient_stops(gradient: str) -> list[str]:
+    """Every colour stop of one of the gradients above, in order. The
+    strings are this file's own literals in the store's format, so reading
+    the hex stops off them is exact — and every one is additionally proven
+    to parse through fx.color.parse_gradient by the test suite."""
+    stops = _HEX.findall(gradient)
+    if len(stops) < 2:
+        raise SeedError(f"gradient {gradient!r} has fewer than two colour stops")
+    return stops
+
+
+def house_entries(gradient: str, bg: str, bg_bri: float) -> list[dict]:
+    """The five entries one palette wears across the house (decisions 5 and
+    6). ORDER IS PRECEDENCE — see CAT_* above.
+
+      Matrix        the crystal: the gradient on the palette's background
+      Strips        the TV backlight and the other 1D strips: the same
+      Singles       the porch rail and the dining table: the gradient's
+                    FIRST stop, solid, no background (a one-colour fixture
+                    has none — his "Night Light" Singles entry's shape)
+      Hue           the bulbs: the gradient's LAST stop, same shape, so a
+                    two-stop palette reads as its own pair across the room
+      holiday-strip the 100-LED strip, by virtual id, LAST so it keeps
+                    exactly the gradient the proposal showed
+    """
+    stops = gradient_stops(gradient)
+    multi = {"color_kind": "gradient", "color_value": gradient,
+             "bg_color": bg, "bg_mode": "overwrite",
+             "brightness": 1.0, "background_brightness": bg_bri}
+
+    def _scope(categories: tuple[str, ...] = (), virtuals: tuple[str, ...] = ()):
+        return {"virtual_ids": list(virtuals), "categories": list(categories),
+                "roles": []}
+
+    def _single(colour: str) -> dict:
+        return {"color_kind": "solid", "color_value": colour,
+                "bg_color": None, "bg_mode": None,
+                "brightness": 1.0, "background_brightness": None}
+
+    return [
+        {"scope": _scope(categories=(CAT_MATRIX,)), **multi},
+        {"scope": _scope(categories=(CAT_STRIPS,)), **multi},
+        {"scope": _scope(categories=(CAT_SINGLES,)), **_single(stops[0])},
+        {"scope": _scope(categories=(CAT_HUE,)), **_single(stops[-1])},
+        {"scope": _scope(virtuals=(STRIP_VIRTUAL,)), **multi},
+    ]
+
+
+def _group(name: str, marker: str, member_ids: list[str]) -> dict:
+    return {
+        "name": name, "color": marker, "kind": "group",
+        "labels": list(LABELS),
+        # Decision 3: no override entries — each palette carries its own look.
+        "entries": [],
+        "members": [{"color_set_id": c, "weight": 1.0} for c in member_ids],
+        "mode": "cycle", "cycle_behavior": "wrap", "exclude_current": True,
+        # Decision 4.
+        "palette_sync": False,
+        # Decision 2: on a GROUP this reads "ambient only — not for music",
+        # and since 2026-11-30 it is enforced on the one way a group is
+        # reached — a named reference from the music show. The members' own
+        # opt-out plus every pool's kind=="set" filter still do the
+        # pool-level work.
+        "scene_v2_opt_out": True,
+    }
+
+
 def colour_cards() -> dict[str, dict]:
-    """id -> canonical card for the 12 sets and the group, in order."""
+    """id -> canonical card for the 12 sets and the 2 groups, in order."""
     out: dict[str, dict] = {}
     member_ids: list[str] = []
     for name, marker, gradient, bg, bg_bri, label, _mood in PALETTES:
@@ -201,30 +315,17 @@ def colour_cards() -> dict[str, dict]:
         out[cid] = _card({
             "id": cid, "name": name, "color": marker, "kind": "set",
             "labels": [*LABELS, label],
-            "entries": [{
-                "scope": {"virtual_ids": [STRIP_VIRTUAL], "categories": [], "roles": []},
-                "color_kind": "gradient", "color_value": gradient,
-                "bg_color": bg, "bg_mode": "overwrite",
-                "brightness": 1.0, "background_brightness": bg_bri,
-            }],
+            "entries": house_entries(gradient, bg, bg_bri),
             # Decision 1: never in an automatic music pool. An ambient/house
             # mode that names the set explicitly is unaffected.
             "scene_v2_opt_out": True,
         })
     gid = _sid("color-set", GROUP_NAME)
-    out[gid] = _card({
-        "id": gid, "name": GROUP_NAME, "color": GROUP_COLOR, "kind": "group",
-        "labels": list(LABELS),
-        # Decision 3: no override entries — each palette carries its own look.
-        "entries": [],
-        "members": [{"color_set_id": c, "weight": 1.0} for c in member_ids],
-        "mode": "cycle", "cycle_behavior": "wrap", "exclude_current": True,
-        # Decision 4.
-        "palette_sync": False,
-        # Decision 2: declarative on a group; the members' own opt-out plus
-        # every pool's kind=="set" filter are what actually enforce it.
-        "scene_v2_opt_out": True,
-    })
+    out[gid] = _card({"id": gid, **_group(GROUP_NAME, GROUP_COLOR, member_ids)})
+    cgid = _sid("color-set", CHRISTMAS_GROUP_NAME)
+    out[cgid] = _card({"id": cgid, **_group(CHRISTMAS_GROUP_NAME,
+                                            CHRISTMAS_GROUP_COLOR,
+                                            member_ids[:CHRISTMAS_MEMBER_COUNT])})
     return out
 
 
@@ -308,28 +409,43 @@ def plan(root: Path, *, overwrite: bool = False) -> list[FilePlan]:
     return [plan_]
 
 
+#: (group name, how many of PALETTES it must name) — "Holiday Ambient"
+#: takes all twelve, "Christmas" the first four.
+EXPECTED_GROUPS: tuple[tuple[str, int], ...] = (
+    (GROUP_NAME, len(PALETTES)),
+    (CHRISTMAS_GROUP_NAME, CHRISTMAS_MEMBER_COUNT),
+)
+
+
 def check_members(plan_: FilePlan) -> list[str]:
-    """Every member id the group names must resolve to a seeded SET that is
-    opted out of the music pools, and the group must name all twelve.
-    Returns the problems (empty = complete)."""
+    """Both groups must exist, be marked ambient-only, and name exactly the
+    seeded SETS they are meant to — each of which is itself opted out of
+    the music pools. Returns the problems (empty = complete)."""
     cards = json.loads(plan_.after)
-    gid = _sid("color-set", GROUP_NAME)
-    group = cards.get(gid)
     problems: list[str] = []
-    if group is None:
-        return [f"the {GROUP_NAME!r} group is missing"]
-    members = [m["color_set_id"] for m in group.get("members") or []]
-    if len(members) != len(PALETTES):
-        problems.append(f"the group names {len(members)} members, expected {len(PALETTES)}")
-    for mid in members:
-        card = cards.get(mid)
-        if card is None:
-            problems.append(f"member {mid} resolves to no card")
+    for name, count in EXPECTED_GROUPS:
+        group = cards.get(_sid("color-set", name))
+        if group is None:
+            problems.append(f"the {name!r} group is missing")
             continue
-        if card.get("kind") != "set":
-            problems.append(f"member {card.get('name')!r} is not a set")
-        if not card.get("scene_v2_opt_out"):
-            problems.append(f"member {card.get('name')!r} is not opted out of the music pools")
+        if not group.get("scene_v2_opt_out"):
+            problems.append(f"the {name!r} group is not marked ambient only "
+                            f"(not for music)")
+        members = [m["color_set_id"] for m in group.get("members") or []]
+        expected = [_sid("color-set", p[0]) for p in PALETTES[:count]]
+        if members != expected:
+            problems.append(f"the {name!r} group names {len(members)} members, "
+                            f"expected exactly the first {count} palettes")
+        for mid in members:
+            card = cards.get(mid)
+            if card is None:
+                problems.append(f"{name!r} member {mid} resolves to no card")
+                continue
+            if card.get("kind") != "set":
+                problems.append(f"{name!r} member {card.get('name')!r} is not a set")
+            if not card.get("scene_v2_opt_out"):
+                problems.append(f"{name!r} member {card.get('name')!r} is not "
+                                f"opted out of the music pools")
     return problems
 
 
@@ -406,7 +522,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     for b in backups:
         print(f"backup: {b}")
     print(f"written. Nothing lights up: no scene or house mode names "
-          f"{STRIP_VIRTUAL!r} yet, and every set is opted out of the music pools.")
+          f"{STRIP_VIRTUAL!r} or any of these cards yet, every set is opted "
+          f"out of the music pools, and both groups are marked ambient only.")
     return 0
 
 

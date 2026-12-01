@@ -57,6 +57,11 @@ class ColorSetCard(BaseModel):
     kind:    Literal["set", "group"] = "set"
     labels:  list[str] = Field(default_factory=list)
     entries: list[ColorSetEntry] = Field(default_factory=list)
+    # On a SET: the global SceneV2 pool opt-out. On a GROUP: "ambient only —
+    # not for music" (the Admiral's ask, 2026-11-30). One field, two
+    # readings — see models/color_set.py's ColorSetCard.scene_v2_opt_out
+    # docstring for the whole rule, and color_set_groups.
+    # resolve_for_fire_mode_gated for the group half's enforcement.
     scene_v2_opt_out: bool = False
     # Per-item mode availability (owner ask 2026-08-17) — see
     # spectra/services/mode_availability.py. Distinct from the retired

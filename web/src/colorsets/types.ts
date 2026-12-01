@@ -49,6 +49,10 @@ export interface ColorSetCard {
    * the member nearest the room's current palette hue, not this group's own
    * private cursor. */
   palette_sync: boolean;
+  /** kind=set: out of every SceneV2's colour pool. kind=group: "ambient only
+   * — not for music", the group editor's own checkbox (his ask 2026-11-30) —
+   * see models/color_set.py's ColorSetCard.scene_v2_opt_out for the rule. */
+  scene_v2_opt_out?: boolean;
   /** kind=group: optional Dark/Light mode lanes (see ModeVariant). */
   dark_variant?: ModeVariant | null;
   light_variant?: ModeVariant | null;

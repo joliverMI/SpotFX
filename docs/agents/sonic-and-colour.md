@@ -376,6 +376,61 @@ writeup. Known gap, not fixed by this work: `ColorSetsPage.tsx`'s outer
 `useIsPhone()` treatment) — its toolbar is cramped at a real phone width,
 though every control works once reached.
 
+## A colour GROUP's "Ambient only (not for music)" — one field, two readings
+
+His ask, 2026-11-30: "make a color group for ambient lighting (not for
+music, the group should be turned off for music reactivity for now)." No new
+field was invented: the flag is `ColorSetCard.scene_v2_opt_out`, the switch
+that already meant "keep this out of the automatic music pools", and the
+group editor labels it in his words (`ColorSetsPage.tsx` in BOTH frontends,
+beside Palette Sync; help topic `colorsets-group-not-for-music` in both
+`helpContent.ts` files).
+
+The asymmetry is the thing to understand, and
+`models/color_set.py`'s `scene_v2_opt_out` docstring is its canonical
+record. On a SET the flag filters POOLS. A GROUP was never in a pool —
+every automatic pool filters to `kind=="set"` first (`color_wheel.
+wheel_positions`, `drift_conductor._destination_pool`, both engines'
+`_default_eligible_sets`) — so on a group it gates the only way a group is
+reached, a NAMED reference, and only where that reference is an automatic
+MUSIC one:
+
+* **blocked** — `color_set_groups.resolve_for_fire_mode_gated(card,
+  room_mode, music=True)` (the default; its callers are
+  `trigger_engine._default_select_color_set`, i.e. a stored
+  `select_color_set` trigger, and `scene_sequencer.fire_scene_by_id`), and
+  `scene_response._lyric_member_ids` (a sung word's match no longer expands
+  such a group to its members).
+* **allowed, deliberately** — a HOUSE-MODE fire: `fire_scene_by_id` passes
+  `music=origin != "house"`. Ambient lighting is what the flag exists FOR,
+  and a house mode names its cards explicitly, so gating it there would
+  break the feature. Force Colour, a manual apply and the editor's Preview
+  go through `resolve_for_fire` and never reach the gate at all — the same
+  "explicit human action bypasses automatic gating" convention as
+  `disabled`.
+
+`disabled` is still checked FIRST and wins the logged reason when both
+apply; mode availability still applies on top. Like `disabled`, this flag
+does NOT strip the group's override entries from an enabled member fired by
+its own id, does NOT withdraw the group's likelihood curve from its
+members' scores, and says nothing about the MEMBERS' own eligibility — a
+member set leaves the music pools only by carrying its own opt-out.
+
+Sonic owes no follow-up op here: SPECTRA's backend never writes colour
+sets (`spectra/services/color_sets.py` is a read-only projection by the
+one-directional bridge contract), so every colour-card flag is authored
+through spot-effects' own API from the frontend, exactly as `disabled` and
+`display_availability` already are.
+
+Content: `scripts/seed_holiday_color_sets.py` seeds his 12 holiday palettes
+house-wide and two groups ("Holiday Ambient" = all 12, "Christmas" = the
+first four), every set and both groups marked. Its module docstring carries
+the six decisions, including why the `holiday-strip` entry is scoped by
+virtual id and comes LAST (entry order is per-virtual precedence in
+`scene_compiler._set_entry_by_virtual`, and the strip is now in the Strips
+category). Specs: `tests/test_color_set_group_not_for_music.py`,
+`tests/test_seed_holiday_color_sets.py`.
+
 ## SPECTRA per-scene colour-set PREFERENCE — a second axis, not the same control as availability
 
 `SceneV2.preferred_color_set_mode` (`"default"|"dark"|"light"`,

@@ -109,6 +109,40 @@ class ColorSetCard(BaseModel):
     # SceneV2 global opt-out (design answer 3): True removes this set from
     # every SceneV2's pool, overriding any scene's own accept list. The legacy
     # scene/set-color path ignores this flag.
+    #
+    # ON A GROUP CARD the same flag reads "AMBIENT ONLY — NOT FOR MUSIC"
+    # (the Admiral's ask, 2026-11-30: "make a color group for ambient
+    # lighting (not for music, the group should be turned off for music
+    # reactivity for now)"). No second field was invented: this is already
+    # the one established "keep this out of the automatic music pools"
+    # switch, and the group editor labels it in those words.
+    #
+    # On a SET it filters POOLS (every automatic pool filters to
+    # kind=="set" first, so a group was never in one). A GROUP is only ever
+    # reached by a NAMED reference — a select_color_set trigger, a scene's
+    # color_set_id, a house mode's colour pick, Force Colour, a manual
+    # apply/Preview — so on a group the flag gates that reference instead,
+    # and only where the reference is an AUTOMATIC MUSIC one:
+    #
+    #   * blocked: a stored select_color_set trigger firing during the show
+    #     and a music/trigger-driven scene fire naming the group
+    #     (spectra/services/color_set_groups.resolve_for_fire_mode_gated,
+    #     music=True — its callers are trigger_engine._default_select_color_set
+    #     and scene_sequencer.fire_scene_by_id), and a sung word whose match
+    #     names the group (scene_response._lyric_member_ids).
+    #   * allowed, deliberately: a HOUSE-MODE fire (origin="house" passes
+    #     music=False) — ambient lighting is what the flag exists FOR, and a
+    #     house mode names its cards explicitly. Force Colour, a manual
+    #     apply, this page's Preview and a Light Show step are explicit human
+    #     actions and bypass it too, the same convention as `disabled`.
+    #
+    # Like `disabled` below, it does NOT strip the group's override entries
+    # from an enabled member fired by its own id, and does NOT withdraw the
+    # group's likelihood curve from its members' scores: both are authored
+    # appearance/weight layers on a member that is still eligible, not a
+    # statement about whether the group itself gets picked. It says nothing
+    # about the MEMBERS either — a member set stays in the music pools
+    # unless it carries its own opt-out.
     scene_v2_opt_out: bool = False
 
     # SPECTRA temporary disable (owner ask, 2026-08-25: "i want to be able

@@ -4117,11 +4117,21 @@ class ResponseEngine:
         return {"set_id": pick.picked_id, "rung": pick.rung}
 
     def _lyric_member_ids(self, set_ids) -> list[str]:
-        """A colour GROUP on a match stands for its member sets."""
+        """A colour GROUP on a match stands for its member sets — EXCEPT a
+        group marked "ambient only — not for music" (his ask 2026-11-30,
+        models/color_set.py's ColorSetCard.scene_v2_opt_out), which a sung
+        word never reaches: a word firing mid-song is the music show, and
+        the ask was that these palettes stay out of it. The word then has
+        one fewer match and the ordinary "scene_disallows"/no-match path
+        in lyric_pick handles it — nothing is silently substituted.
+        Members named on the match in their OWN right are unaffected; a
+        member's own pool opt-out is what keeps it out, as before."""
         out: list[str] = []
         for sid in set_ids:
             card = self._set_card(sid)
             if getattr(card, "kind", "set") == "group":
+                if getattr(card, "scene_v2_opt_out", False):
+                    continue
                 out.extend(m.color_set_id for m in getattr(card, "members", ()))
             else:
                 out.append(sid)
