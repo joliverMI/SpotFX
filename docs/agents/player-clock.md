@@ -387,7 +387,9 @@ sleeps the interval it slept before this existed. `diagnostics()` counts
 every refusal **by reason**, because the first question anyone asks about
 this feature is "why did it not fire" — `GET /api/debug/player-wake` is
 that read (`reader-off`, `not-fresh`, `other-player`, `cast-elsewhere`,
-`too-old`, `already-seen`, `no-transition`, `malformed`).
+`too-old`, `no-transition`, `malformed`). A repeated seq is a QUIET ROUND,
+not a refusal — the ordinary timed-out long poll, counted separately as
+`quiet_rounds` precisely so it doesn't bury the real refusals.
 
 `services/player_wake_client.py` is module-global with no DI seam for its
 own state, like `player_clock`'s; `tests/conftest.py`'s autouse

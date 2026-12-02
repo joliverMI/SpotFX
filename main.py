@@ -163,10 +163,12 @@ async def lifespan(app: FastAPI):
     if settings.song_source == "ledfx":
         from api.ledfx_song_client import polling_loop as _song_polling_loop
         _song_task_name = "ledfx-song-source"
+        _spotify_polling_active = False
         logger.info("Song source: LedFX (event-driven)")
     else:
         from api.spotify_client import polling_loop as _song_polling_loop
         _song_task_name = "spotify-poll"
+        _spotify_polling_active = True
         logger.info("Song source: Spotify API")
 
     # Always-on PCM ring buffer — fills continuously so force-recapture can
@@ -252,9 +254,12 @@ async def lifespan(app: FastAPI):
     # and no wake-driven request may land within one ordinary playing
     # interval of the previous one. Idle and inert while SPECTRA is down or
     # `player_clock_enabled` is off (the shipped default); see
-    # services/player_wake_client.py's THE FLOOR.
-    tasks.append(asyncio.create_task(
-        player_wake_client.run_supervised(), name="player-wake"))
+    # services/player_wake_client.py's THE FLOOR. Skipped entirely in LedFX
+    # song-source mode: that loop is event-driven and does no Spotify Web
+    # API polling, so there is no wait here for a wake to cut short.
+    if _spotify_polling_active:
+        tasks.append(asyncio.create_task(
+            player_wake_client.run_supervised(), name="player-wake"))
     # Sync-as-a-property-of-writing (2026-08-25): profile_manager.save_profile
     # marks every trigger write, this drain lands the marks in the copy
     # SPECTRA fires from — so a writer nobody remembered to hook still

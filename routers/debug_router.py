@@ -33,7 +33,9 @@ async def player_wake():
     The first question anyone asks about this feature is "why did it not
     fire", and a reason nobody counted is a question nobody can answer:
     `reader-off`, `not-fresh`, `other-player`, `cast-elsewhere`, `too-old`,
-    `already-seen`, `no-transition`, `malformed`. A read, and it can arm
+    `no-transition`, `malformed`. A repeated seq is a QUIET ROUND, not a
+    refusal — it is counted separately as `quiet_rounds`, since burying it
+    beside the real refusals would hide them. A read, and it can arm
     nothing — it only reports."""
     return player_wake_client.diagnostics()
 
