@@ -36,6 +36,7 @@ from services.jukebox import night as jukebox
 from services.jukebox import learning as jukebox_learning
 from services import absorb_lane
 from services import spotify_auth_age
+from services import player_wake_client
 from routers.settings_router import apply_settings_override
 from services import effect_params
 
@@ -162,10 +163,12 @@ async def lifespan(app: FastAPI):
     if settings.song_source == "ledfx":
         from api.ledfx_song_client import polling_loop as _song_polling_loop
         _song_task_name = "ledfx-song-source"
+        _spotify_polling_active = False
         logger.info("Song source: LedFX (event-driven)")
     else:
         from api.spotify_client import polling_loop as _song_polling_loop
         _song_task_name = "spotify-poll"
+        _spotify_polling_active = True
         logger.info("Song source: Spotify API")
 
     # Always-on PCM ring buffer — fills continuously so force-recapture can
@@ -243,6 +246,20 @@ async def lifespan(app: FastAPI):
     tasks.append(asyncio.create_task(
         spectra_liveness_reconciler.run_supervised(),
         name="spectra-liveness-reconciler"))
+    # THE WAKE (the Admiral, 2026-12-01): SPECTRA's player clock sees him
+    # press play, pause or skip within ~50 ms; this lane long-polls that one
+    # loopback read and cuts the Spotify polling loop's wait short, so a
+    # resume from idle is noticed in about a sample instead of up to 30 s.
+    # IT ADDS NO SPOTIFY REQUEST — a woken poll replaces the scheduled one,
+    # and no wake-driven request may land within one ordinary playing
+    # interval of the previous one. Idle and inert while SPECTRA is down or
+    # `player_clock_enabled` is off (the shipped default); see
+    # services/player_wake_client.py's THE FLOOR. Skipped entirely in LedFX
+    # song-source mode: that loop is event-driven and does no Spotify Web
+    # API polling, so there is no wait here for a wake to cut short.
+    if _spotify_polling_active:
+        tasks.append(asyncio.create_task(
+            player_wake_client.run_supervised(), name="player-wake"))
     # Sync-as-a-property-of-writing (2026-08-25): profile_manager.save_profile
     # marks every trigger write, this drain lands the marks in the copy
     # SPECTRA fires from — so a writer nobody remembered to hook still

@@ -305,15 +305,26 @@ def _isolated_player_clock(tmp_path, monkeypatch):
     Without this, a sample ingested in one test is still "the player's
     current position" in the next, and a calibration saved in one test
     writes the repo's real storage/spectra/speaker_clock.json and is then
-    applied to every later test's show clock."""
-    from spectra.services import player_clock, speaker_clock
+    applied to every later test's show clock.
+
+    THE WAKE's two halves are reset here too, for the same reason and in
+    the same breath: spectra/services/player_wake.py holds the edge
+    baseline and the transition counter, and services/player_wake_client.py
+    holds the pending wake the Spotify polling loop spends — a wake armed
+    in one test would otherwise cut the next test's cadence wait short."""
+    from services import player_wake_client
+    from spectra.services import player_clock, player_wake, speaker_clock
     monkeypatch.setattr(speaker_clock, "STORE_FILE",
                         tmp_path / "speaker_clock.json")
     player_clock.reset_for_tests()
+    player_wake.reset_for_tests()
     speaker_clock.reset_for_tests()
+    player_wake_client.reset_for_tests()
     yield
     player_clock.reset_for_tests()
+    player_wake.reset_for_tests()
     speaker_clock.reset_for_tests()
+    player_wake_client.reset_for_tests()
 
 
 @pytest.fixture(autouse=True)
