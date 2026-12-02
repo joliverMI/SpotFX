@@ -28,7 +28,9 @@ every refusal falls back to the exact line the show ran on before.
 | `spectra/services/player_clock.py` | The lane that pipes that program in over `docker exec`, the freshness rule, the boundary record, the device name. |
 | `spectra/services/speaker_clock.py` | The delay composition, the two references, the apply gate, the sign law, the diagnostics block, the confirmation ring. |
 | `spectra/services/speaker_clock_calibration.py` | The one-time calibration: the two numbers it measures, the acceptance rules, the named refusals. |
-| `spectra/api/timing.py` | `GET /api/timing/speaker-clock`, `POST /api/timing/speaker-clock/calibrate`. |
+| `spectra/api/timing.py` | `GET /api/timing/speaker-clock`, `GET /api/timing/player-transitions`, `POST /api/timing/speaker-clock/calibrate`. |
+| `spectra/services/player_wake.py` | THE WAKE, SPECTRA's half: the three edges, the pause settle, the transition counter, the long-polled wait. |
+| `services/player_wake_client.py` | THE WAKE, SpotFX's half: the long-polled lane, the admission rules, the floor under the Web API request rate. |
 | `spectra/services/engine.py::_compose_show_clock` | THE ONE place that decides which clock the show runs on. |
 | `scripts/measure_player_clock.py` | The live instrument. Read-only, and deliberately unable to drive his player. |
 | `scripts/report_player_clock.py` | The error budget, computed from a run. Pure analysis. |
@@ -243,12 +245,153 @@ pins the eight cadence values in effect on 2026-12-01 **and** asserts that
 nothing under `spectra/` can reach `api.spotify.com`, `spotipy` or the root
 Spotify client.
 
+The wake (below) is the one part that can MOVE a request rather than add
+one; its ceiling and the event-stream proof are in **The wake** section.
+
 **The deliberate non-goal.** SpotFX's end-of-song burst (500 ms through the
 last 8 000 ms) is now REDUNDANT for boundary detection — the player's
 trackid flips 1.6-2.9 s earlier on his own blended playlist. Removing it
 would lower the rate further, but it is root `config.py` and only takes
 effect on a **SpotFX restart**, which the work that built this was not
 authorized to perform. It is left exactly as it is.
+
+## The wake: SpotFX notices his music the instant the player moves
+
+The Admiral, 2026-12-01: *"Can we improve music detection from pause and
+idle with the new timing method? Maybe check the app state every second in
+idle?"* — answered better than once a second, and with no extra Spotify
+request.
+
+**What was wrong was the waiting, not the asking.** SpotFX polls the Web
+API every 5 s playing, 10 s paused, 30 s idle. The Web API is still the
+authority for song, playlist, context and queue. But a resume after a quiet
+evening could sit unnoticed for up to 30 s, and a pause for up to 10 s.
+The player's own clock already knows within one 50 ms sample.
+
+### The seam, and why it is this direction
+
+| File | What it owns |
+|---|---|
+| `spectra/services/player_wake.py` | The three EDGES, the pause settle, the transition counter, the long-polled wait. No background task: a waiter is what ticks `observe()`. |
+| `spectra/api/timing.py::get_player_transitions` | `GET /api/timing/player-transitions?since=&wait_ms=` — held until the counter moves (cap `MAX_WAIT_S`, 30 s), then answers with the block either way. |
+| `services/player_wake_client.py` | The root lane: one long-polled loopback read, the admission rules, THE FLOOR, and `sleep_until_next_poll()` — the call `api/spotify_client.polling_loop` makes in place of `asyncio.sleep(interval)`. |
+
+SPECTRA owns the reader, SpotFX owns the polling, so **SpotFX asks and
+SPECTRA answers** — the `services/player_boundary.py` direction, against
+SPECTRA's own port rather than `services/spectra_proxy.py` (a proxied read
+shares root's event loop and would go blind exactly when root is busy).
+Nothing pushes into root: `spectra/services/bridge.py` is one-directional
+by contract and a second way in would be a second thing that can disagree.
+
+It is a LONG POLL, not a fast poll, and that is the point: one idle
+loopback connection delivers a transition in ~50 ms, where either process
+polling the other at 20 Hz would cost twenty requests a second to find out
+the same thing. `load_room_controls()` is read **once per round**, not per
+tick — it is an uncached disk read, so a 20 Hz settings read would be the
+most expensive thing in the lane by orders of magnitude.
+
+### The three edges, and the five non-edges
+
+`play` (not-Playing → Playing), `track` (`mpris:trackid` moved WHILE
+playing), `pause` (Playing → not-Playing, **held for `PAUSE_SETTLE_S`**,
+0.5 s = ten samples).
+
+Deliberately NOT edges, each for its own reason:
+
+* **A seek.** Nothing in `player_wake` reads `Position` — true by
+  construction, not by a threshold.
+* **A pause that did not hold.** His player blips `Paused` around a track
+  change, and a pause/resume fidget is a hand on a keyboard. A resume
+  inside the settle window publishes *nothing at all* — not even a `play`.
+* **A track change while paused.** No music starts, so nothing is late;
+  the 10 s paused cadence catches it, and a paused scrub through a playlist
+  does not publish an edge per song.
+* **Staleness.** A quiet reader is not a pause. The last known state is
+  held; when the reader returns, a state that differs publishes exactly
+  ONE edge.
+* **The first sample ever.** It is the baseline. So is the first sample
+  after `player_clock_enabled` is switched back on, which is why flipping
+  the switch cannot fire a spurious edge.
+
+### THE FLOOR — the whole safety argument
+
+A wake can never cause a Web API request within `min_gap_s()` of the
+previous request, and `min_gap_s()` **is**
+`settings.poll_interval_playing_ms` — derived, not written as its own
+number, so the claim stays true if he ever changes that cadence.
+
+* The wake path cannot produce two requests closer together than the
+  ordinary playing cadence, so it is always slower than the 500 ms
+  end-of-song burst this process already runs.
+* A woken poll **replaces** the scheduled one: the loop computes the next
+  interval from it like any other poll.
+* Inside the end-of-song burst the floor is never reached, so the wake is
+  provably inert exactly where the cadence is already fastest — the
+  request instants come out byte-identical.
+* A wake that arrives inside the floor is **deferred, not discarded**, to
+  the earliest instant the floor allows (`"wake-floor"`).
+
+**Stated plainly, because it is the one honest asterisk:** the ceiling this
+holds is the *fastest cadence this process already sustains*, not the
+*current* interval. Pathological flapping — 200 pause/resume toggles in two
+minutes while idle — yields 25 requests in 120 s instead of 5, i.e. exactly
+the playing cadence, never more. A floor set to the *current* interval
+instead would make the headline case (30 s → 50 ms from idle) impossible,
+which is the thing he asked for.
+
+`tests/test_spotify_poll_rate_unchanged.py` section 4 drives event streams
+through the real admission code and the real wait on a virtual clock and
+counts the requests: the resume from idle costs none, the 200 toggles
+respect the floor and stay under the playing cadence, the burst window is
+identical with and without, and a lane that is down reproduces today's
+instants exactly.
+
+### Three more admission rules
+
+1. **One wake per transition.** The counter is the identity of an edge; a
+   seq already seen is never acted on twice.
+2. **The edge must be recent** (`MAX_TRANSITION_AGE_S`, 2 s). This is why
+   there is no "first contact" special case — a SpotFX restart, a SPECTRA
+   restart that reset the counter and a minute of unreachability all just
+   produce an old edge, and an old edge is refused.
+3. **The player must be one of ours and must be the one playing.** The
+   edge carries the container's own `DEVICE_NAME`, matched against
+   `settings.spotify_device_names`; and a wake is refused outright while
+   the Web API's last answer says something else is actively playing
+   (`state.on_target_device` False with a playing track). That is the
+   captain's stated limit — casting elsewhere falls back to ordinary
+   polling. An empty device name refuses too, but logs once at WARNING,
+   because the failure mode of a silent refusal is a feature that looks
+   built and never fires.
+
+**Why a spurious wake is cheap, and why that matters.** All a wake can do
+is make root ask Spotify the question it asks anyway, up to one interval
+early; the answer goes through the same `fetch_current_track()`, the same
+device gate, the same broadcast. That is what lets the gates above be cheap
+local checks instead of a cross-process negotiation about who is playing.
+
+### Pause hands the room back through the path it already uses
+
+Nothing new was invented for the hand-back. The faster poll writes
+`state.current_track.is_playing = False` and broadcasts it; the bridge's
+`is_playing()` feeds Ambient's music-precedence gate and house lighting on
+their own existing rules. Only the arrival time changed.
+
+### The one switch, and every way this degrades
+
+`player_clock_enabled` — his, live, no restart. There is deliberately **no
+new setting**: SPECTRA unreachable, SPECTRA older than the route, a
+nonsense body, the clock off, the reader down, the sample stale, the device
+not ours — every one of those leaves no pending wake and the polling loop
+sleeps the interval it slept before this existed. `diagnostics()` counts
+every refusal **by reason**, because the first question anyone asks about
+this feature is "why did it not fire" — `GET /api/debug/player-wake` is
+that read (`reader-off`, `not-fresh`, `other-player`, `cast-elsewhere`,
+`too-old`, `already-seen`, `no-transition`, `malformed`).
+
+`services/player_wake_client.py` is module-global with no DI seam for its
+own state, like `player_clock`'s; `tests/conftest.py`'s autouse
+`_isolated_player_clock` resets both halves.
 
 ## The error budget, measured
 

@@ -8,6 +8,7 @@ in non-advanced installs) is a one-import change in main.py.
 from fastapi import APIRouter, Query
 
 from api import ledfx_client
+from services import player_wake_client
 from services.auto_offset_service import auto_offset_service
 
 router = APIRouter(prefix="/api/debug", tags=["debug"])
@@ -20,6 +21,21 @@ async def ledfx_health():
     trips, recoveries). The buffer lives server-side so the Debug page shows
     the last several events even if it wasn't open when they happened."""
     return ledfx_client.get_health()
+
+
+@router.get("/player-wake")
+async def player_wake():
+    """THE WAKE's own record (services/player_wake_client.py): is the lane
+    up, which transition counter it has seen, how long since the last
+    Spotify request, and — the field this read exists for — every refusal
+    counted BY REASON.
+
+    The first question anyone asks about this feature is "why did it not
+    fire", and a reason nobody counted is a question nobody can answer:
+    `reader-off`, `not-fresh`, `other-player`, `cast-elsewhere`, `too-old`,
+    `already-seen`, `no-transition`, `malformed`. A read, and it can arm
+    nothing — it only reports."""
+    return player_wake_client.diagnostics()
 
 
 @router.get("/xcorr-frames")

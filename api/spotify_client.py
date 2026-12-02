@@ -18,7 +18,7 @@ from spotipy.oauth2 import SpotifyOAuth
 from config import settings, PROFILES_DIR
 from models.state import state, SpotifyTrackInfo, PrevTrackSnapshot
 from api.lastfm import fetch_lastfm_genres
-from services import spotify_auth_age
+from services import player_wake_client, spotify_auth_age
 
 logger = logging.getLogger(__name__)
 
@@ -338,6 +338,17 @@ async def polling_loop(broadcast_fn) -> None:
 
     Waits quietly if Spotify is not yet authenticated — the /auth/login flow
     will set the cached token and reset _sp, at which point polling resumes.
+
+    THE WAIT IS INTERRUPTIBLE (2026-12-01). SPECTRA's player clock sees him
+    press play, pause or skip within ~50 ms and publishes it; this loop
+    spends that to cut the current wait short, so a resume from idle is
+    noticed in about a sample instead of up to 30 s. The number of Spotify
+    requests does not go up: a woken poll REPLACES the scheduled one (this
+    loop computes the next interval from it like any other poll), and
+    `player_wake_client.min_gap_s()` forbids any wake-driven request within
+    one ordinary playing interval of the previous request. With SPECTRA
+    down, the player clock off or the reader stale, this is exactly
+    `asyncio.sleep(interval)`.
     """
     logger.info("Spotify polling loop started.")
     while True:
@@ -349,6 +360,17 @@ async def polling_loop(broadcast_fn) -> None:
             continue
 
         fetch_current_track()
+        # Stamp the request the wake's floor is measured from, for EVERY
+        # poll — scheduled or woken, answered or failed — because the floor
+        # counts requests made, not answers liked. Stamped here rather than
+        # inside the call, which only ever puts the floor later (fewer
+        # requests), never earlier.
+        player_wake_client.note_poll()
         await broadcast_fn(state)
         interval_ms = _poll_interval_ms()
-        await asyncio.sleep(interval_ms / 1000)
+        # THE WAIT, WHICH THE PLAYER MAY CUT SHORT. Identical to
+        # `asyncio.sleep(interval_ms / 1000)` unless SPECTRA's player clock
+        # has seen him press play, pause or skip — and even then it can
+        # never bring a Spotify request within `min_gap_s()` of the one
+        # above. See services/player_wake_client.py's THE FLOOR.
+        await player_wake_client.sleep_until_next_poll(interval_ms / 1000)

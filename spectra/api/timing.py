@@ -4,6 +4,7 @@ sound is running behind.
     GET /api/timing/effects-fire-later        the state block
     GET /api/timing/effects-fire-later/log    the raw series (drift picture)
     GET /api/timing/speaker-clock             every delay term live
+    GET /api/timing/player-transitions        hold until the player moves
     POST /api/timing/speaker-clock/calibrate  take one calibration
 
 THE READS ARE READS. THERE IS DELIBERATELY NO WRITE FOR RIVER'S NUMBER:
@@ -29,7 +30,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from spectra.services import known_buffer, speaker_clock
+from spectra.services import known_buffer, player_wake, speaker_clock
 
 router = APIRouter(prefix="/api/timing", tags=["spectra-timing"])
 
@@ -68,6 +69,39 @@ def get_speaker_clock() -> dict:
 
     A read, like every other read in this app."""
     return speaker_clock.state()
+
+
+@router.get("/player-transitions")
+async def get_player_transitions(since: int = -1, wait_ms: int = 0) -> dict:
+    """HOLD UNTIL THE PLAYER PLAYS, PAUSES OR CHANGES SONG — the one read
+    SpotFX uses to notice his music without asking Spotify more often (the
+    Admiral, 2026-12-01: "Can we improve music detection from pause and
+    idle with the new timing method?").
+
+    A LONG-POLLED READ, which is the whole point: the caller passes the
+    transition counter it last saw and is held — up to
+    `player_wake.MAX_WAIT_S` — until that counter moves, so a resume from
+    idle reaches the other process within about one 50 ms sample on ONE
+    idle loopback connection, instead of either process polling the other
+    twenty times a second to find out. `wait_ms=0` answers immediately,
+    which is what a diagnostic read wants.
+
+    It is a READ, and it is this direction on purpose: SPECTRA owns the
+    reader and SpotFX owns the Spotify polling, so SpotFX asks (the
+    `services/player_boundary.py` direction) and nothing here pushes into
+    the other process — see `spectra/services/player_wake.py`'s own
+    docstring, and `spectra/services/bridge.py`'s one-directional contract
+    for why a push would be the wrong shape.
+
+    A timeout answers with the current block rather than an error: "nothing
+    moved, and here is why nothing could have" (the lane off, the reader
+    down, the sample stale) is the information the caller needs to fall
+    back to its own cadence, and there is deliberately no second route to
+    ask for it.
+
+    Open, like every other read on this router. It cannot start, stop,
+    skip or pause anything, and it reads no store of his."""
+    return await player_wake.wait_for_transition(int(since), float(wait_ms) / 1000.0)
 
 
 class CalibrateRequest(BaseModel):
