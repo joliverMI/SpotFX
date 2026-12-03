@@ -382,8 +382,11 @@ things:
 - **the TV modes** — `media_mode()` answers None while the flag is down, so
   a playing or paused source never overlays "TV" / "TV paused": the clock's
   mode stays and every fixture keeps its clock look. **The TV strip is NOT
-  part of this**: `house_fixtures.lend_reasons` reads `media_active()` and
-  `tv_music` for itself, so Hyperion still gets the strip exactly as before.
+  part of this**: `house_fixtures.lend_reasons` reads `media_active()`,
+  `tv_music` and `tv_power` for itself, so Hyperion still gets the strip
+  exactly as before — but only while the LG TV itself reads on
+  (`tv_power is not False`; fm/tv-off-spectra-owns, 2026-12-03, see
+  `docs/HOUSE_HA_SEAM.md`'s TV power fact).
 - **every mode's music policy** — `effective_music()` / `effective_music_hue()`
   answer `"ignore"` / `"hold"` for EVERY mode while the flag is down,
   whatever the mode authored, so music on Serenity reads like silence to the
