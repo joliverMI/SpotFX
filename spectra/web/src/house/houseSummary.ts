@@ -260,7 +260,8 @@ export function seamLines(l: LightingStatus | undefined): string[] {
   const strip = l.tv_strip;
   if (strip && strip.devices.length) {
     out.push(strip.owner === 'spectra'
-      ? `TV strip: Spectra drives it${l.tv_music === true ? ' (TV Music on)' : ''}.`
+      ? `TV strip: Spectra drives it${l.tv_power === false ? ' (TV is off)'
+        : l.tv_music === true ? ' (TV Music on)' : ''}.`
       : `TV strip: ${strip.owner} — ${strip.why ?? 'lent'}.`);
   }
   const ml = l.media_lighting;

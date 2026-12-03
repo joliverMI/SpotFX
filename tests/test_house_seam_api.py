@@ -121,6 +121,28 @@ def test_tv_music_media_voice_and_recheck(client):
     assert lighting["seam_active"] is False
 
 
+def test_tv_power_posted_with_source_is_accepted_and_owns_the_strip(client):
+    """River's exact HA body (contract update, 2026-12-03): the extra
+    "source" field must not be rejected, and the strip ends up owned by
+    Spectra once the TV is reported off."""
+    from spectra.services import house_fixtures
+    r = client.post("/api/house/tv-power", json={"state": "off", "source": "ha"})
+    assert r.status_code == 200, r.text
+    assert r.json()["tv_power"] is False
+    assert house_fixtures.tv_strip_status()["owner"] == "spectra"
+
+
+def test_tv_power_is_recorded_normalised_and_surfaced(client):
+    r = client.put("/api/house/tv-power", json={"state": "off"})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "recorded" and r.json()["tv_power"] is False
+    r = client.post("/api/house/tv-power", json={"state": "playing"})
+    assert r.status_code == 200 and r.json()["tv_power"] is True
+    lighting = client.get("/api/house/mode").json()
+    assert lighting["tv_power"] is True
+    assert client.get("/api/house/fixtures").json()["tv_power"] is True
+
+
 def test_settings_round_trip_and_refuse_nonsense(client):
     r = client.get("/api/house/settings")
     s = r.json()["settings"]

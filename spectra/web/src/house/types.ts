@@ -131,6 +131,10 @@ export interface LightingStatus {
    * loan to Hyperion is unaffected. */
   media_lighting?: MediaLighting;
   tv_music?: boolean | null;
+  /** media_player.lg_webos_tv_oled83c4pua_3, normalised; null = never
+   * reported. False overrides tv_music/media's own lend — Spectra keeps
+   * the TV strip whenever the TV itself is off (fm/tv-off-spectra-owns). */
+  tv_power?: boolean | null;
   seam_active?: boolean;
   seam_reason?: string | null;
   tv_strip?: SeamTvStrip;
@@ -181,7 +185,7 @@ export interface SeamFixtures {
   acting: boolean; reason: string | null;
   /** A WLED's master brightness is Home Assistant's — Spectra never writes it (2026-10-12). */
   brightness_owner?: 'home_assistant';
-  tv_music: boolean | null; fixtures: SeamFixture[]; withheld: Record<string, string>;
+  tv_music: boolean | null; tv_power?: boolean | null; fixtures: SeamFixture[]; withheld: Record<string, string>;
   /** The last power Spectra switched each WLED to, and under which mode — re-sent only on a mode change. */
   power_applied?: Record<string, { mode: string; target: string; on: boolean | null; at_ms: number }>;
   rechecks: Record<string, { state: string; attempts?: number; after_s?: number; reason?: string; moved?: boolean }>;

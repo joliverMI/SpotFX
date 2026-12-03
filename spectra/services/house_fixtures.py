@@ -10,6 +10,17 @@ FIXTURES, and what Spectra then does to them:
              the sconces on the same virtual. Back on return, in step: the
              stream simply resumes — no power write. The lend holds whatever
              the current mode's plan says about the strip.
+  TV POWER   (fm/tv-off-spectra-owns, 2026-12-03) the LEND above holds only
+             while Home Assistant reports the LG TV itself on
+             (`set_tv_power`, `HouseState.tv_power`, POST /api/house/
+             tv-power from media_player.lg_webos_tv_oled83c4pua_3): while it
+             reads off/unavailable/standby, `lend_reasons()` does not lend
+             the strip on the TV-Music-off or media-active grounds, so
+             Spectra keeps streaming the strip (and HyperHDR's no-signal
+             grabber never gets it) even if TV Music was switched off or a
+             media source is still marked on. Never reported leaves the
+             LEND rule exactly as it always was. An explicit `lent_to`
+             override is unaffected.
   TV STRIP POWER IS HOME ASSISTANT'S (2026-11-12, the Admiral via River,
              after the strip went dark under a Roku: "the hand-back must be
              live:false only - never on:false or bri on tv-backlight when
@@ -175,6 +186,25 @@ TARGET_UNPOWERED = "unpowered"  # withheld, nothing written: its mains are off
 CONTROLLABLE_TYPES = {"wled"}
 
 _UNSET = object()
+
+#: media_player states the webos TV can report while genuinely powered
+#: (TV POWER FACT, fm/tv-off-spectra-owns) — "on" plus whatever playing-ish
+#: state it reports while on.
+_TV_POWER_ON_STATES = {"on", "playing", "paused", "idle", "buffering"}
+#: states that mean the TV itself is not powered
+_TV_POWER_OFF_STATES = {"off", "unavailable", "standby"}
+
+
+def _normalize_tv_power(raw_state: str) -> Optional[bool]:
+    """HA's raw media_player state -> True (on) / False (off) / None
+    (unrecognised — never flips the stored fact, so a word River's
+    automation never sends can't silently hand the strip either way)."""
+    v = (raw_state or "").strip().lower()
+    if v in _TV_POWER_ON_STATES:
+        return True
+    if v in _TV_POWER_OFF_STATES:
+        return False
+    return None
 
 
 # ── the transport (worker threads) ─────────────────────────────────────────
@@ -545,6 +575,34 @@ def set_tv_music(on: bool, *, source: str = "ha") -> dict:
     return {"status": "recorded", "tv_music": on, "tv_strip": tv_strip_status()}
 
 
+def set_tv_power(raw_state: str, *, source: str = "ha") -> dict:
+    """media_player.lg_webos_tv_oled83c4pua_3 as last reported to POST
+    /api/house/tv-power — HA's raw state string. Normalised: "on" and any
+    playing/paused/idle state the entity can report while powered = TV on;
+    "off"/"unavailable"/"standby" = TV off. While the TV reads off,
+    `lend_reasons()` stops lending the TV strip on the tv_music-off or
+    media-active grounds alone (an explicit `lent_to` override still
+    holds); while it reads on, today's rules are unchanged. An unrecognised
+    state is still recorded for diagnosis but never flips the stored fact.
+    Never reported (tv_power stays None) is today's behaviour, unchanged."""
+    raw = str(raw_state)
+    on = _normalize_tv_power(raw)
+    st = house_store.state()
+    if st.tv_power_raw == raw and (on is None or st.tv_power == on):
+        return {"status": "unchanged", "tv_power": st.tv_power, "raw": raw,
+                "tv_strip": tv_strip_status()}
+    st.tv_power_raw = raw
+    st.tv_power_ms = now_ms()
+    if on is not None:
+        st.tv_power = on
+    house_store.save_state()
+    _record("tv_power", {"on": on, "raw": raw, "source": source})
+    kick()
+    status = "recorded" if on is not None else "unrecognized"
+    return {"status": status, "tv_power": st.tv_power, "raw": raw,
+            "tv_strip": tv_strip_status()}
+
+
 def set_mains(fixtures: list[str], on: bool, *, source: str = "ha") -> dict:
     """Home Assistant reports the MAINS supply of these fixtures switched
     (his kitchen sconces: light.dimmer_kitchen_sconce). OFF: recorded, and
@@ -640,18 +698,26 @@ def is_tv_strip(did: str) -> bool:
 
 def lend_reasons(st=None) -> dict[str, str]:
     """device -> why it is lent, whatever the room's state (the FACT; whether
-    it is acted on is the gate's business)."""
+    it is acted on is the gate's business).
+
+    TV POWER FACT (fm/tv-off-spectra-owns): while the LG TV itself reads off
+    (st.tv_power is False), the tv_music-off and media-active reasons below
+    do NOT lend the TV strip — Spectra owns it whenever the TV is off or
+    unavailable, regardless of TV Music or a media source, since
+    Hyperion/HyperHDR has no real HDMI signal to paint without the TV on.
+    An explicit per-fixture `lent_to` override is unaffected either way."""
     from spectra.services import house
     st = st or house_store.state()
     out: dict[str, str] = {}
     strips = tv_strip_ids()
-    if st.tv_music is False:
-        for did in strips:
-            out[did] = "TV Music is off — Hyperion drives the strip"
-    if house.media_active(st):
-        for did in strips:
-            out.setdefault(did, f"the {st.media_source or 'media centre'} is "
-                                f"{st.media_state} — Hyperion drives the strip")
+    if st.tv_power is not False:
+        if st.tv_music is False:
+            for did in strips:
+                out[did] = "TV Music is off — Hyperion drives the strip"
+        if house.media_active(st):
+            for did in strips:
+                out.setdefault(did, f"the {st.media_source or 'media centre'} is "
+                                    f"{st.media_state} — Hyperion drives the strip")
     for did, ov in st.fixtures.items():
         if ov.lent_to:
             out.setdefault(did, f"lent to {ov.lent_to}")
@@ -1420,6 +1486,7 @@ def status() -> dict:
         "reason": house.inactive_reason(),
         "brightness_owner": "home_assistant",
         "tv_music": st.tv_music,
+        "tv_power": st.tv_power,
         "fixtures": fixtures,
         "withheld": device_output.withheld(),
         "power_applied": {d: dict(r) for d, r in st.power_applied.items()},

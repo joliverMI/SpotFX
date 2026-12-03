@@ -148,8 +148,10 @@ worth knowing cold:
    silently ignores the flag, which is the one way to break this feature
    without failing a test you thought to write. The TV strip's loan to
    Hyperion is deliberately OUTSIDE the flag
-   (`house_fixtures.lend_reasons` reads `media_active()`/`tv_music`
-   itself). A flip applies at once, OFF over
+   (`house_fixtures.lend_reasons` reads `media_active()`/`tv_music`/
+   `tv_power` itself) — and only while the LG TV itself reads on; off,
+   Spectra keeps the strip regardless of the flag, TV Music or media
+   (fm/tv-off-spectra-owns, 2026-12-03). A flip applies at once, OFF over
    `MEDIA_LIGHTING_OFF_GLIDE_S` (5 s). No stored mode is written: the one
    data change (Evening's `music_hue` `hold` -> `room`, and NOTHING else —
    **never `music`**, which carries his own tuned `"calm"` on Standard,
