@@ -488,6 +488,101 @@ def test_an_explicit_lend_is_honoured_and_given_back(seam):
     assert "tv-backlight" not in device_output.withheld()
 
 
+# ═══ 3b. the TV power fact (fm/tv-off-spectra-owns) ════════════════════════
+
+def test_tv_off_and_tv_music_off_does_not_lend_the_strip(seam):
+    """The reported overnight failure: TV off, TV Music manually off too —
+    Spectra must keep the strip (never hand it to Hyperion/HyperHDR) since
+    the TV itself has no signal for the grabber to paint."""
+    from fx import device_output
+    seam.set_mode()
+    _run(_settle(seam.hf))
+    seam.posts.clear()
+    seam.hf.set_tv_power("off")
+    seam.hf.set_tv_music(False)
+    _run(_settle(seam.hf))
+    assert "tv-backlight" not in device_output.withheld()
+    assert seam.hf.tv_strip_status()["owner"] == "spectra"
+
+
+def test_tv_off_and_media_active_does_not_lend_the_strip(seam):
+    from fx import device_output
+    seam.set_mode()
+    _run(_settle(seam.hf))
+    seam.hf.set_tv_power("off")
+    _run(seam.house.set_media(source="roku", state="playing"))
+    _run(_settle(seam.hf))
+    assert "tv-backlight" not in device_output.withheld()
+    assert seam.hf.tv_strip_status()["owner"] == "spectra"
+
+
+def test_tv_on_and_tv_music_off_still_lends_the_strip(seam):
+    """TV reads on: today's tv_music/media rules apply exactly as before
+    this change."""
+    from fx import device_output
+    seam.set_mode()
+    _run(_settle(seam.hf))
+    seam.posts.clear()
+    seam.hf.set_tv_power("on")
+    seam.hf.set_tv_music(False)
+    _run(_settle(seam.hf))
+    assert "tv-backlight" in device_output.withheld()
+    assert seam.hf.tv_strip_status()["owner"] == "hyperion"
+
+
+def test_tv_power_never_reported_keeps_todays_behaviour(seam):
+    """No HA post yet (tv_power stays None): tv_music/media lend exactly as
+    they did before this change existed."""
+    from fx import device_output
+    seam.set_mode()
+    _run(_settle(seam.hf))
+    assert seam.store.state().tv_power is None
+    seam.hf.set_tv_music(False)
+    _run(_settle(seam.hf))
+    assert "tv-backlight" in device_output.withheld()
+    assert seam.hf.tv_strip_status()["owner"] == "hyperion"
+
+
+def test_tv_power_survives_a_restart(seam):
+    """The fact is written to durable state, like tv_music, so a restart
+    (a fresh `state()` read) keeps it."""
+    seam.hf.set_tv_power("off")
+    st = seam.store.state()
+    assert st.tv_power is False
+    assert st.tv_power_raw == "off"
+
+
+def test_tv_power_normalizes_playing_paused_idle_as_on(seam):
+    for raw in ("on", "playing", "paused", "idle"):
+        res = seam.hf.set_tv_power(raw)
+        assert res["tv_power"] is True, raw
+
+
+def test_tv_power_normalizes_unavailable_and_standby_as_off(seam):
+    for raw in ("off", "unavailable", "standby"):
+        res = seam.hf.set_tv_power(raw)
+        assert res["tv_power"] is False, raw
+
+
+def test_tv_power_unrecognized_state_changes_nothing(seam):
+    seam.hf.set_tv_power("on")
+    res = seam.hf.set_tv_power("some_future_webos_state")
+    assert res["status"] == "unrecognized"
+    assert res["tv_power"] is True
+    assert seam.store.state().tv_power is True
+
+
+def test_tv_power_explicit_lend_override_still_applies_when_tv_off(seam):
+    """An explicit `lent_to` isn't the tv_music/media grounds this change
+    gates — it still lends the strip even with the TV reading off."""
+    from fx import device_output
+    seam.set_mode()
+    seam.hf.set_tv_power("off")
+    seam.hf.set_fixture("tv-backlight", lent_to="hyperion")
+    _run(_settle(seam.hf))
+    assert "tv-backlight" in device_output.withheld()
+
+
 def _no_tv_power(seam):
     """No payload to the TV strip ever carries power or brightness — over
     the device transport or the hand-back's own by-address one."""

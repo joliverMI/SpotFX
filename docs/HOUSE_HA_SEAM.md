@@ -52,9 +52,10 @@ Standard in the middle of the night.
 
 | Call | Body | Answer | Replaces (R#) |
 |---|---|---|---|
-| `GET /house/heartbeat` | — | `{"state", "lighting_ok", "house_enabled", "mode", "clock_mode", "ha_value", "phase", "media", "tv_music", "media_lighting", "tv_strip", "tv_strip_borrowed_by_voice", "voice", "voice_borrow", "withheld", "owner", "uptime_s", "at_ms"}` | R17's fallback read |
+| `GET /house/heartbeat` | — | `{"state", "lighting_ok", "house_enabled", "mode", "clock_mode", "ha_value", "phase", "media", "tv_music", "tv_power", "media_lighting", "tv_strip", "tv_strip_borrowed_by_voice", "voice", "voice_borrow", "withheld", "owner", "uptime_s", "at_ms"}` | R17's fallback read |
 | `PUT /house/mode` *(phase 1)* | `{"ha_mode": "<lighting_mode>", "source": "ha"}` | `status`: applied / unchanged / held_manual / unmapped | R1 |
 | `PUT /house/tv-music` | `{"on": true \| false}` | `status`: recorded / unchanged; `tv_strip` | R6 |
+| `PUT` / `POST /house/tv-power` *(2026-12-03, fm/tv-off-spectra-owns)* | `{"state": "<media_player.lg_webos_tv_oled83c4pua_3 state>", "source": "ha"}` | `status`: recorded / unchanged / unrecognized; `tv_power`; `tv_strip` | — |
 | `PUT /house/media` | `{"source": "roku" \| "switch" \| "bluray" \| …, "state": "playing" \| "paused" \| "idle" \| "stopped"}` | `status`: applied / recorded / unchanged; `note` when no mode answers | R7 |
 | `GET` / `POST /house/media-lighting` *(2026-11-30)* | `{"on": true \| false, "source": "ha"}` | `status`: applied / recorded / unchanged; `media_lighting`: `{"on", "reported", "since_ms", "source"}` | R18 |
 | `PUT /house/fixture/{id}` | `{"state": "on" \| "off"}` and/or `{"lent_to": "hyperion" \| null}` | `status`: recorded / unchanged; `override`, `applied`, `acting` | R6, R9 |
@@ -117,6 +118,34 @@ the WLEDs report `live: false`. Re-assert the mode (R1) when it comes back.
 - **One exception** (2026-11-15, fm/spectra-voice-indicators): a lent TV
   strip in `settings.voice_fixtures` can be borrowed by the voice overlay
   instead of left to Hyperion/HyperHDR — see Voice (R8) below.
+
+### TV power fact (2026-12-03, fm/tv-off-spectra-owns)
+
+The night of 2026-12-02/03 the TV strip sat showing HyperHDR's no-signal
+pattern for hours: the LG TV and media centre were off since 03:12 EST, and
+`switch.tv_music_lighting` was manually switched off at 03:17, so the lend
+rules above handed the strip to HyperHDR even though HyperHDR had no real
+HDMI signal to paint — only its own no-signal grabber output.
+
+- `PUT`/`POST /house/tv-power` reports `media_player.lg_webos_tv_oled83c4pua_3`'s
+  own HA state (the **raw string**, e.g. `"on"`, `"playing"`, `"off"`,
+  `"unavailable"`, `"standby"` — not a bool). Spectra normalises it:
+  `on`/`playing`/`paused`/`idle`/`buffering` → TV on; `off`/`unavailable`/
+  `standby` → TV off; anything else is recorded (`status: "unrecognized"`)
+  but never flips the stored fact.
+- **While the TV reads off, the TV-Music-off and media-active lend reasons
+  above do NOT lend the TV strip** — Spectra keeps streaming it. An
+  explicit `lent_to` override (`PUT /house/fixture/tv-backlight {"lent_to":
+  "hyperion"}`) is unaffected either way. While the TV reads on, the lend
+  rules above apply exactly as written.
+- Never reported (`tv_power: null`) is today's behaviour, unchanged — so
+  shipping this endpoint changes nothing in his room until Home Assistant
+  starts posting to it.
+- **Post on every state change of `media_player.lg_webos_tv_oled83c4pua_3`,
+  plus once at HA start** (the same "also pull/post at startup" shape as
+  R18's media-lighting flag, so a state that changed while Spectra was down
+  is not lost). Read it back from `tv_power` on `GET /house/mode`,
+  `GET /house/heartbeat`, and `GET /house/fixtures`.
 
 ### Media / TV mode (R7)
 

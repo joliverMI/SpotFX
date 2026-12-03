@@ -24,6 +24,15 @@ and ACTED ON only while a mode drives the room):
   GET    /api/house/fixtures       every override and what was applied
   PUT    /api/house/tv-music       {"on": true|false} — OFF lends the TV strip
   POST                             to Hyperion, ON takes it back
+  PUT    /api/house/tv-power       {"state": "<media_player state>"} — Home
+  POST                             Assistant's own raw state for
+                                   media_player.lg_webos_tv_oled83c4pua_3
+                                   (post on every change, plus once at HA
+                                   start). While it reads off/unavailable/
+                                   standby, the TV strip is NEVER lent on the
+                                   tv-music-off or media-active grounds alone
+                                   — Spectra keeps it until the TV itself
+                                   reads on again (fm/tv-off-spectra-owns).
   GET    /api/house/media-lighting the MEDIA LIGHTING flag
   POST                             {"on": true|false, "source": "ha"} —
   PUT                              Home Assistant's own
@@ -261,6 +270,11 @@ class TvMusicRequest(BaseModel):
     source: str = "ha"
 
 
+class TvPowerRequest(BaseModel):
+    state: str
+    source: str = "ha"
+
+
 class MediaRequest(BaseModel):
     source: Optional[str] = None
     state: str
@@ -337,6 +351,25 @@ async def put_tv_music(body: TvMusicRequest):
 @router.post("/tv-music")
 async def post_tv_music(body: TvMusicRequest):
     return await _tv_music(body)
+
+
+async def _tv_power(body: TvPowerRequest):
+    from spectra.services import house_fixtures
+    return house_fixtures.set_tv_power(body.state, source=body.source)
+
+
+@router.put("/tv-power")
+async def put_tv_power(body: TvPowerRequest):
+    return await _tv_power(body)
+
+
+@router.post("/tv-power")
+async def post_tv_power(body: TvPowerRequest):
+    """Home Assistant's media_player.lg_webos_tv_oled83c4pua_3 — post on
+    every state change, plus once at HA start. Idempotent and always 200.
+    See house_fixtures.set_tv_power for the normalisation and
+    house_fixtures.lend_reasons for what an "off" report changes."""
+    return await _tv_power(body)
 
 
 async def _media(body: MediaRequest):

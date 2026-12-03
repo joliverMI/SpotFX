@@ -466,6 +466,21 @@ class HouseState(BaseModel):
     #: switch.tv_music_lighting as last reported; None = never reported
     tv_music: Optional[bool] = None
     tv_music_ms: Optional[int] = None
+    # ── THE TV POWER FACT (fm/tv-off-spectra-owns, 2026-12-03 — the
+    #    Admiral via River, after the TV strip sat overnight showing
+    #    HyperHDR's no-signal pattern while the TV and media centre were
+    #    both off) — media_player.lg_webos_tv_oled83c4pua_3 as last
+    #    reported to POST /api/house/tv-power, normalised: on. None = never
+    #    reported, so nothing changes the day this ships until Home
+    #    Assistant posts. While it reads OFF, house_fixtures.lend_reasons()
+    #    does not lend the TV strip on the tv_music-off or media-active
+    #    grounds (only an explicit per-fixture `lent_to` can still lend it);
+    #    while it reads ON, today's rules are unchanged. ──
+    tv_power: Optional[bool] = None
+    tv_power_ms: Optional[int] = None
+    #: the raw Home Assistant state string last reported ("on", "playing",
+    #: "off", "unavailable", ...) — kept for diagnosis, whatever it normalises to
+    tv_power_raw: Optional[str] = None
     #: the media source on (roku / switch / bluray / ...) and its state;
     #: None or "stopped" = no media centre
     media_source: Optional[str] = None

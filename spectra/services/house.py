@@ -2477,6 +2477,7 @@ def status_dict() -> dict:
         "words": media_words(st.media_source, st.media_state) if media_on else [],
     }
     out["tv_music"] = st.tv_music
+    out["tv_power"] = st.tv_power
     out["media_lighting"] = media_lighting_status(st)
     out["seam_active"] = layer_active()
     out["seam_reason"] = inactive_reason()
@@ -2705,6 +2706,7 @@ def heartbeat() -> dict:
         out["media"] = ({"source": st.media_source, "state": st.media_state}
                         if media_active(st) else None)
         out["tv_music"] = st.tv_music
+        out["tv_power"] = st.tv_power
         out["media_lighting"] = media_lighting(st)
         out["withheld"] = device_output.withheld()
         out["mains_off"] = sorted(st.mains_off)
