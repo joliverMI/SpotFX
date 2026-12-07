@@ -110,14 +110,29 @@ export interface RecordedAudio {
   duration_s: number | null;
 }
 
-/** One of the four job steps, with the words the page shows — the server
+/** One of the three job steps, with the words the page shows — the server
  * sends the labels (`recorder_jobs.JOB_STEPS`) so they are stated once. */
 export interface JobStep {
   key: string;
   label: string;
 }
 
-export type VideoState = 'uploaded' | 'aligning' | 'muxing' | 'verifying' | 'done' | 'failed';
+export type VideoState =
+  'uploaded' | 'queued' | 'reading' | 'producing' | 'finishing' | 'done' | 'failed';
+
+/** The live step, straight from the worker CHILD's own `progress.json`
+ * (`recorder_jobs.video_view`) — never from the manifest, whose own
+ * `state` stays `queued` for a job's entire run and never becomes
+ * `reading`/`producing`/`finishing`. `null` before a job has written one.
+ * `steps` is carried here too, the same list `RecordedVideo.steps` has,
+ * because the worker writes it fresh into its own file. */
+export interface JobProgress {
+  step: string;
+  label: string;
+  steps: JobStep[];
+  note: string | null;
+  updated_wall_s: number;
+}
 
 /** `OUTPUT_KINDS` — what a finished job offers for download. `raw` is the
  * file he uploaded and exists from the upload onward, so it is offered
@@ -128,10 +143,12 @@ export type OutputKind = 'synced' | 'share' | 'phonemic' | 'raw';
  * `finished_wall_s` are wave 1's `recorder_jobs.failure_result()`; the
  * measured fields below are the worker's (wave 3), named after
  * `~/vlad-capture-wheels/interface-0.2.0.md` and normalised by the worker
- * — `within_ms` is `max(|worst_residual_ms| + verify confidence, align
- * confidence)` rounded up to 5 ms, `strength` is the package's
- * `peak_over_rival`. Every one is optional, because wave 1 sends none of
- * them, and the page must render an honest card either way. */
+ * — `within_ms` is `|worst_residual_ms|` rounded UP to 5 ms
+ * (`spectra/recorder_worker/outcome.within_ms`); the measurement's own
+ * spread is reported BESIDE it and deliberately never folded in.
+ * `strength` is the package's `peak_over_rival`. Every one is optional,
+ * because wave 1 sends none of them, and the page must render an honest
+ * card either way. */
 export interface JobResult {
   ok: boolean;
   reason_code: string | null;
@@ -164,6 +181,14 @@ export interface RecordedVideo {
   outputs: Partial<Record<OutputKind, string>>;
   result: JobResult | null;
   steps: JobStep[];
+  /** The live step while the job runs — see `JobProgress`. `null` once no
+   * job has ever reported one. */
+  progress: JobProgress | null;
+  /** Whether a worker process is actually alive for this video right now
+   * (`recorder_jobs.is_running`) — the honest answer to "is this still
+   * going, or did the process die", which `state` alone cannot give after
+   * a restart. */
+  running: boolean;
   /** "The clean sound matches your phone's own sound to within N ms,
    * checked." — the server's own wording (plan §5.4), or `null`. */
   confidence_sentence: string | null;
