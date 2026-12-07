@@ -566,11 +566,98 @@ def test_a_manifest_left_recording_becomes_interrupted_at_startup():
     assert final["state"] == "interrupted"
     assert final["interrupted_reason"] == "spectra_restart"
     assert final["orphan_capture_stopped"] is False
+    assert final["orphan_exit_confirmed"] is None
     assert final["audio"]["complete"] is False
     assert final["audio"]["duration_s"] == 3.2
     # THE PARTIAL AUDIO IS KEPT — he filmed something during it.
     assert store.audio_path(rec_id).read_bytes() == b"partial flac"
     assert "stopped early" in vr.interrupted_sentence(final)
+
+
+def test_recovery_waits_for_the_orphan_to_exit_before_probing_the_partial(monkeypatch):
+    """`_signal_and_wait()`'s own stop path treats this wait as load-
+    bearing (SIGINT is what makes `pw-record` finalise its file); startup
+    recovery's orphan-stop branch must keep the same order: signal, THEN
+    confirm the exit, THEN probe — never probe in the same breath as the
+    signal."""
+    events: list[str] = []
+    rec_id = store.new_id(1_796_000_000.0)
+    manifest = store.new_manifest(rec_id, started_wall_s=1_796_000_000.0,
+                                  started_mono_s=1.0,
+                                  argv=vr.capture_argv("tap.flac"),
+                                  pid=9999, requested_wall_s=1_796_000_000.0)
+    store.create(rec_id, manifest)
+    store.audio_path(rec_id).write_bytes(b"partial flac")
+
+    alive = {"value": True}
+
+    def fake_is_our_capture(pid, rid):
+        assert pid == 9999
+        assert rid == rec_id
+        events.append("check")
+        return alive["value"]
+
+    def fake_kill(pid, sig):
+        events.append("kill")
+        assert pid == 9999
+        assert sig == signal.SIGINT
+
+    async def fake_sleep(seconds):
+        events.append("sleep")
+        alive["value"] = False   # the capture exits during the first wait
+
+    async def probe(_path):
+        events.append("probe")
+        return {"bytes": 20, "duration_s": 4.1, "rate": 48000, "channels": 2,
+                "format": "flac"}
+
+    monkeypatch.setattr(vr, "_is_our_capture", fake_is_our_capture)
+    monkeypatch.setattr(vr.os, "kill", fake_kill)
+
+    landed = _go(vr.recover_interrupted(probe=probe, sleep=fake_sleep))
+    assert events == ["check", "kill", "check", "sleep", "check", "probe"]
+    assert [m["id"] for m in landed] == [rec_id]
+    final = store.read_manifest(rec_id)
+    assert final["orphan_capture_stopped"] is True
+    assert final["orphan_exit_confirmed"] is True
+    assert final["audio"]["duration_s"] == 4.1
+
+
+def test_an_orphan_outliving_its_grace_still_completes_recovery_uncertainly(monkeypatch):
+    """A capture that never confirms its exit must not block startup
+    forever: recovery still lands the manifest and probes the file, but
+    marks the duration it found as unconfirmed rather than pretending the
+    wait succeeded."""
+    rec_id = store.new_id(1_796_000_000.0)
+    manifest = store.new_manifest(rec_id, started_wall_s=1_796_000_000.0,
+                                  started_mono_s=1.0,
+                                  argv=vr.capture_argv("tap.flac"),
+                                  pid=9999, requested_wall_s=1_796_000_000.0)
+    store.create(rec_id, manifest)
+    store.audio_path(rec_id).write_bytes(b"partial flac")
+
+    monkeypatch.setattr(vr, "_is_our_capture", lambda pid, rid: True)
+    killed: list[tuple] = []
+    monkeypatch.setattr(vr.os, "kill",
+                        lambda pid, sig: killed.append((pid, sig)))
+    sleeps: list[float] = []
+
+    async def fake_sleep(seconds):
+        sleeps.append(seconds)
+
+    async def probe(_path):
+        return {"bytes": 999, "duration_s": 999.0, "rate": 48000,
+                "channels": 2, "format": "flac"}
+
+    landed = _go(vr.recover_interrupted(probe=probe, sleep=fake_sleep))
+    assert killed == [(9999, signal.SIGINT)]
+    assert len(sleeps) > 0
+    assert [m["id"] for m in landed] == [rec_id]
+    final = store.read_manifest(rec_id)
+    assert final["orphan_capture_stopped"] is True
+    assert final["orphan_exit_confirmed"] is False
+    # Recovery still completes and probes — it does not block startup.
+    assert final["audio"]["duration_s"] == 999.0
 
 
 def test_recovery_is_a_no_op_for_a_recording_that_already_stopped():

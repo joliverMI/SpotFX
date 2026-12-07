@@ -140,6 +140,17 @@ MAX_RECORDING_S = 7200.0
 #: How long a stop waits for the capture to finalise its file after the
 #: first signal, before escalating.
 STOP_GRACE_S = 10.0
+#: How long STARTUP RECOVERY waits for an orphaned capture to confirm its
+#: own exit after being signalled, before giving up and probing anyway.
+#: Deliberately its OWN, much shorter constant than `STOP_GRACE_S`: this
+#: runs on SPECTRA's own startup path, so every second here is a second
+#: added to how long the room takes to come back after a deploy or a
+#: crash. The trade is a probed duration that might be wrong in the rare
+#: case the capture is still finalising its file, against a bounded delay
+#: on every ordinary restart.
+RECOVERY_ORPHAN_GRACE_S = 2.0
+#: The poll interval within that grace period.
+RECOVERY_ORPHAN_POLL_S = 0.1
 #: How long Start waits to see whether the capture survived its own spawn.
 #: A missing target or a missing PipeWire socket makes the tool exit
 #: immediately, and that must be a REFUSAL at the press, not a recording
@@ -967,7 +978,28 @@ def _is_our_capture(pid: int, rec_id: str) -> bool:
     return CAPTURE_BINARY in os.path.basename(argv[0]) and rec_id in joined
 
 
-async def recover_interrupted(*, probe=None) -> list[dict]:
+async def _wait_for_orphan_exit(pid: int, rec_id: str, *, grace_s: float,
+                                sleep: Callable[[float], Any] = asyncio.sleep,
+                                poll_s: float = RECOVERY_ORPHAN_POLL_S) -> bool:
+    """Poll `/proc` for the orphan's own exit after it has been signalled —
+    it is NOT a child of this process, so `os.waitpid` cannot be used on
+    it. Stops as soon as the pid is gone OR has been reused by something
+    that is no longer this recording's own capture (the same identity
+    check the kill itself was gated on), so a reused pid ends the wait
+    rather than extending it. Bounded by `grace_s`: a capture that
+    outlives it must not block startup, so this gives up and reports the
+    exit as unconfirmed rather than waiting longer."""
+    elapsed = 0.0
+    while True:
+        if not _is_our_capture(pid, rec_id):
+            return True
+        if elapsed >= grace_s:
+            return False
+        await sleep(poll_s)
+        elapsed += poll_s
+
+
+async def recover_interrupted(*, probe=None, sleep=None) -> list[dict]:
     """THE COLD-START ENTRY POINT, called from `spectra/app.py`'s lifespan.
 
     A manifest still saying `recording` is proof the process that owned it
@@ -977,7 +1009,14 @@ async def recover_interrupted(*, probe=None) -> list[dict]:
 
     An ORPHANED capture still alive from the dead process is stopped
     first, by its exact pid and only after `/proc` confirms it is that
-    recording's own capture. Never a pattern match on an argv.
+    recording's own capture. Never a pattern match on an argv. Its actual
+    exit is then polled for (`_wait_for_orphan_exit`), bounded by the
+    short, startup-sensitive `RECOVERY_ORPHAN_GRACE_S` — SIGINT is what
+    makes `pw-record` finalise its file, so probing before that can read
+    a truncated trailer. A capture that outlives the grace does not block
+    startup: the probe still runs, but `orphan_exit_confirmed` on the
+    manifest says the duration it found should not be trusted the way a
+    confirmed one would be.
 
     A no-op with nothing on disk, which is every ordinary start."""
     from spectra.services import recordings_store as st
@@ -991,6 +1030,7 @@ async def recover_interrupted(*, probe=None) -> list[dict]:
             continue
         pid = (manifest.get("capture") or {}).get("pid")
         orphan_stopped = False
+        orphan_exit_confirmed = None
         if isinstance(pid, int) and pid > 0 and _is_our_capture(pid, rec_id):
             try:
                 os.kill(pid, signal.SIGINT)
@@ -1000,10 +1040,20 @@ async def recover_interrupted(*, probe=None) -> list[dict]:
             except OSError:
                 logger.exception("recorder: could not stop the orphaned "
                                  "capture for %s", rec_id)
+            if orphan_stopped:
+                orphan_exit_confirmed = await _wait_for_orphan_exit(
+                    pid, rec_id, grace_s=RECOVERY_ORPHAN_GRACE_S,
+                    sleep=sleep or asyncio.sleep)
+                if not orphan_exit_confirmed:
+                    logger.warning(
+                        "recorder: the orphaned capture %s (pid %d) did not "
+                        "confirm its exit within %.1fs — probing anyway",
+                        rec_id, pid, RECOVERY_ORPHAN_GRACE_S)
         manifest["state"] = "interrupted"
         manifest["interrupted_reason"] = "spectra_restart"
         manifest["stopped_by"] = "spectra_restart"
         manifest["orphan_capture_stopped"] = orphan_stopped
+        manifest["orphan_exit_confirmed"] = orphan_exit_confirmed
         if manifest.get("stopped_wall_s") is None:
             manifest["stopped_wall_s"] = time.time()
         try:
