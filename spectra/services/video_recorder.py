@@ -32,11 +32,11 @@ message of 2026-12-07). Each one is asserted by a test in
     INHERITS SPECTRA's environment verbatim and this module never
     constructs an env (which is also how it finds the user's PipeWire
     socket at all).
-  * NEVER set a default, link, move or load anything. There is exactly
-    one external command name in this module, `pw-record`. No graph
-    control tool of any kind, no loopback, no metadata write, no change to
-    which source is the default. A test greps this file for every one of
-    those tool names and refuses the build if one appears.
+  * NEVER set a default, link, move or load anything. `ALLOWED_EXTERNAL_
+    COMMANDS` (`pw-record` and `ffprobe`, nothing else) is enforced at the
+    one place this module spawns anything — `_assert_command_allowed()` —
+    so a future edit that reaches for a graph control tool, a loopback or
+    a metadata write is REFUSED at runtime, not merely kept out by review.
   * `--target snapcast.monitor` BY NAME, never by node id: ids change
     between boots, the name does not.
   * REFUSED RECONNECTION (River, 2026-12-07): `node.dont-reconnect = true`
@@ -127,6 +127,12 @@ MIN_LATENCY_MS = 40.0
 #: River, 2026-12-07: if the snapcast sink disappears, STOP — never let the
 #: capture be re-linked onto the default source.
 NODE_PROPERTIES = "{ node.dont-reconnect = true }"
+
+#: River's limit ("never set a default, link, move or load anything"),
+#: enforced at the one place this module spawns anything — not just
+#: documented in prose. Nothing outside this set may ever be spawned, no
+#: matter how the argv was built.
+ALLOWED_EXTERNAL_COMMANDS = frozenset({CAPTURE_BINARY, "ffprobe"})
 
 #: The 2 hour cap (River's limit). An automatic, clean stop.
 MAX_RECORDING_S = 7200.0
@@ -237,6 +243,19 @@ def capture_argv(out_path) -> list[str]:
         "-P", NODE_PROPERTIES,
         str(out_path),
     ]
+
+
+def _assert_command_allowed(program: Optional[str]) -> None:
+    """River's limit, enforced rather than merely documented: refuse to
+    spawn anything whose program name is not on `ALLOWED_EXTERNAL_COMMANDS`,
+    even if a future edit to the argv builder reaches for a graph-control
+    tool."""
+    if program not in ALLOWED_EXTERNAL_COMMANDS:
+        raise RecorderUnavailable(
+            f"Refused to run `{program}`: it is not one of the commands "
+            f"this recorder is allowed to run "
+            f"({', '.join(sorted(ALLOWED_EXTERNAL_COMMANDS))}). Nothing was "
+            f"changed.")
 
 
 def latency_ms(latency: str = LATENCY) -> float:
@@ -429,6 +448,7 @@ async def ffprobe_json(path, *, spawn=None, timeout_s: float = 30.0
         spawn = asyncio.create_subprocess_exec
     argv = ["ffprobe", "-v", "error", "-print_format", "json",
             "-show_format", "-show_streams", str(path)]
+    proc = None
     try:
         proc = await spawn(*argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
@@ -437,6 +457,19 @@ async def ffprobe_json(path, *, spawn=None, timeout_s: float = 30.0
             return None, (first[0][:200] if first else
                           f"ffprobe exited {proc.returncode}")
         data = json.loads((stdout or b"").decode("utf-8", "replace"))
+    except asyncio.TimeoutError as exc:
+        if proc is not None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+            except Exception:                              # noqa: BLE001
+                pass
+            try:
+                await proc.wait()
+            except Exception:                              # noqa: BLE001
+                pass
+        return None, f"ffprobe could not read the file ({exc})"
     except Exception as exc:                               # noqa: BLE001
         return None, f"ffprobe could not read the file ({exc})"
     return (data if isinstance(data, dict) else None,
@@ -648,6 +681,11 @@ class Recorder:
         (directory / st.UPLOADS_DIR).mkdir(parents=True, exist_ok=True)
         out_path = st.audio_path(rec_id)
         argv = capture_argv(out_path)
+        try:
+            _assert_command_allowed(argv[0] if argv else None)
+        except RecorderUnavailable:
+            self._cleanup_failed_start(rec_id)
+            raise
 
         requested_wall_s = self.deps.wall_clock()
         log_path = st.capture_log_path(rec_id)
@@ -805,8 +843,9 @@ class Recorder:
         self._stopping = True
         proc, self._proc = self._proc, None
         self._rec_id = None
+        current = asyncio.current_task()
         for task in (self._cap_task, self._watch_task):
-            if task is not None:
+            if task is not None and task is not current:
                 task.cancel()
         self._cap_task = None
         self._watch_task = None

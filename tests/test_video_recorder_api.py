@@ -531,7 +531,21 @@ def test_the_confidence_wording_is_the_one_vlad_asked_for():
 
 
 def test_wave_one_has_no_runner_and_never_imports_the_package():
+    """`RUNNER is None` is the behavioural half; the other half — that
+    running a job through the wave-1 stub never actually imports VLAD's
+    package into the live process — is checked on `sys.modules` itself,
+    which a source grep for "import vlad" cannot see past (it would miss
+    `importlib.import_module("vlad")` or an import nested under a guard)."""
+    import sys
+
     assert recorder_jobs.RUNNER is None
-    source = open(recorder_jobs.__file__, encoding="utf-8").read()
-    assert "import vlad" not in source
-    assert "from vlad" not in source
+    rec_id = store.new_id(NOW)
+    manifest = store.new_manifest(rec_id, started_wall_s=NOW, started_mono_s=1.0,
+                                  argv=["pw-record"], pid=1, requested_wall_s=NOW)
+    manifest["videos"] = [{"id": "v1", "state": "uploaded", "result": None}]
+    store.create(rec_id, manifest)
+
+    asyncio.run(recorder_jobs.run_job(rec_id, "v1"))
+
+    assert not any(name.startswith("vlad_capture") or name.startswith("vlad-capture")
+                   for name in sys.modules)

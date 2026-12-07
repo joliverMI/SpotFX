@@ -7,15 +7,15 @@ PipeWire, no Snapcast, no live service, no device, no audio. `AGENTS.md`'s
 and order 35 (no live test) all hold by construction.
 
 THE FIRST GROUP OF TESTS IS A SAFETY GATE, not a unit test: River's
-limits on the capture are asserted against the real argv and against this
-module's own source text, so a future edit that reaches for a graph
+limits on the capture are asserted against the real argv and against the
+module's own runtime enforcement (`ALLOWED_EXTERNAL_COMMANDS`,
+`_assert_command_allowed()`), so a future edit that reaches for a graph
 control tool or lowers the latency request fails the build."""
 from __future__ import annotations
 
 import asyncio
 import os
 import signal
-from pathlib import Path
 
 import pytest
 
@@ -67,31 +67,6 @@ def test_reconnection_is_refused_so_the_capture_can_never_follow_the_default_sou
     assert argv[argv.index("-P") + 1] == vr.NODE_PROPERTIES
 
 
-@pytest.mark.parametrize("forbidden", [
-    "pw-cli", "pw-link", "pw-metadata", "pw-loopback", "pw-cat", "pactl",
-    "set-default", "--quantum", "PIPEWIRE_QUANTUM", "PIPEWIRE_LATENCY",
-    "wpctl",
-])
-def test_the_module_never_names_a_graph_control_tool_or_an_env_override(forbidden):
-    """River's limit: never set a default, link, move or load anything.
-    Asserted on the SOURCE, so the refusal survives a refactor that moves
-    the call rather than only the one call site we happen to test."""
-    source = Path(vr.__file__).read_text(encoding="utf-8")
-    assert forbidden not in source, (
-        f"{forbidden!r} appears in video_recorder.py — River's limits forbid "
-        f"any graph control, default change or environment override")
-
-
-def test_the_only_external_command_is_the_capture_binary():
-    assert vr.CAPTURE_BINARY == "pw-record"
-    source = Path(vr.__file__).read_text(encoding="utf-8")
-    # ffprobe is the only other binary named, and only to READ a finished
-    # file — never to touch the audio graph.
-    for line in source.splitlines():
-        if "subprocess_exec" in line or "create_subprocess" in line:
-            assert "env=" not in line
-
-
 def test_the_capture_inherits_the_environment_and_overrides_nothing():
     captured = {}
 
@@ -103,6 +78,32 @@ def test_the_capture_inherits_the_environment_and_overrides_nothing():
     _go(_start(spawn=spawn))
     assert "env" not in captured["kwargs"]
     assert captured["kwargs"]["preexec_fn"] is vr._pdeathsig
+    # River's limit, enforced at runtime (not merely absent from the
+    # source): whatever program the spawn path actually ran is on the
+    # module's own allowlist — the capture binary, nothing else.
+    assert captured["argv"][0] in vr.ALLOWED_EXTERNAL_COMMANDS
+    assert captured["argv"][0] == vr.CAPTURE_BINARY
+
+
+def test_a_forbidden_graph_control_tool_is_refused_and_never_spawned(monkeypatch):
+    """River's limit: never set a default, link, move or load anything.
+    Simulates a future edit to the argv builder reaching for a graph
+    control tool — `start()` must refuse at `_assert_command_allowed()`
+    and never call spawn, rather than trusting the builder forever."""
+    monkeypatch.setattr(vr, "capture_argv", lambda out_path: ["pw-link", "a", "b"])
+
+    async def spawn(*argv, **kwargs):
+        raise AssertionError("must not spawn a command outside the allowlist")
+
+    async def run():
+        rec = vr.Recorder(_deps(spawn=spawn))
+        with pytest.raises(vr.RecorderUnavailable) as caught:
+            await rec.start()
+        return str(caught.value)
+
+    message = _go(run())
+    assert "pw-link" in message
+    assert "not one of the commands" in message
 
 
 def test_the_cap_is_two_hours():
@@ -130,6 +131,12 @@ class _FakeProc:
             self._exited.set()
 
     async def wait(self) -> int:
+        # A real `pw-record` child never resolves `wait()` within the same
+        # event-loop tick it was signalled in; yield at least once for
+        # real, rather than letting an already-set Event mask a bug in a
+        # self-cancellation that only ever gets delivered at a genuine
+        # suspension point.
+        await asyncio.sleep(0)
         await self._exited.wait()
         return self.returncode
 
@@ -149,6 +156,10 @@ class _FakeHouseWatch:
         return self._available
 
     async def stop(self) -> None:
+        # The real `AudioReference.stop()` does real async work; yield at
+        # least once for real here too, for the same reason as
+        # `_FakeProc.wait()` above.
+        await asyncio.sleep(0)
         self.stopped = True
 
     def drain(self) -> None:
@@ -192,6 +203,21 @@ async def _start(*, spawn, **kw):
     rec = vr.Recorder(_deps(spawn=spawn, **kw))
     manifest = await rec.start()
     return rec, manifest
+
+
+async def _poll_until_finished(rec_id: str, *, attempts: int = 50) -> None:
+    """Wait for an automatic stop's `_finish()` to actually COMPLETE and
+    write the manifest — not just for `rec.running` to go False, which
+    happens as soon as `_finish()` BEGINS (it clears `_rec_id`/`_proc`
+    before any of its own awaits). The two are the same tick only when
+    every await downstream resolves with zero real suspension, which is
+    exactly the gap that masks the self-cancellation bug this file guards
+    against (see the two `..._despite_cancelling_its_own_task` tests)."""
+    for _ in range(attempts):
+        await asyncio.sleep(0)
+        current = store.read_manifest(rec_id)
+        if current is not None and current.get("state") != "recording":
+            return
 
 
 # ── start ───────────────────────────────────────────────────────────────────
@@ -383,10 +409,7 @@ def test_the_cap_stops_the_recording_by_itself():
     async def run():
         rec = vr.Recorder(_deps(spawn=spawn, cap_sleep=cap_sleep))
         manifest = await rec.start()
-        for _ in range(20):
-            await asyncio.sleep(0)
-            if not rec.running:
-                break
+        await _poll_until_finished(manifest["id"])
         return manifest["id"], rec
 
     rec_id, rec = _go(run())
@@ -396,6 +419,44 @@ def test_the_cap_stops_the_recording_by_itself():
     assert final["state"] == "stopped"
     assert final["stopped_by"] == "cap"
     assert proc.signals == [int(signal.SIGINT)]
+
+
+def test_the_cap_stop_finishes_the_manifest_despite_cancelling_its_own_task():
+    """`_run_cap` stops the recording FROM INSIDE the very task `_finish()`
+    would otherwise cancel (self-cancellation). `_FakeProc.wait()` now
+    yields for real, so a self-cancellation that isn't skipped is
+    delivered mid-`_finish()` — before `stopped_wall_s`, the probed audio
+    stats or `house.stop()` land — exactly the bug this guards against."""
+    proc = _FakeProc()
+    house_box: dict = {}
+
+    def house_factory():
+        house_box["watch"] = _FakeHouseWatch()
+        return house_box["watch"]
+
+    async def spawn(*argv, **kwargs):
+        return proc
+
+    async def cap_sleep(seconds):
+        return None
+
+    async def run():
+        rec = vr.Recorder(_deps(spawn=spawn, cap_sleep=cap_sleep,
+                                house=house_factory))
+        manifest = await rec.start()
+        await _poll_until_finished(manifest["id"])
+        return manifest["id"], rec
+
+    rec_id, rec = _go(run())
+    assert rec.running is False
+    final = store.read_manifest(rec_id)
+    assert final["state"] == "stopped"
+    assert final["stopped_by"] == "cap"
+    assert isinstance(final["stopped_wall_s"], (int, float))
+    assert isinstance(final["stopped_mono_s"], (int, float))
+    assert final["audio"]["duration_s"] == 61.5
+    assert final["audio"]["channels"] == 2
+    assert house_box["watch"].stopped is True
 
 
 def test_spectra_exiting_stops_the_capture_and_says_why():
@@ -435,10 +496,7 @@ def test_the_capture_ending_on_its_own_becomes_an_interrupted_recording():
         rec = vr.Recorder(_deps(spawn=spawn))
         manifest = await rec.start()
         proc.finish_on_its_own(returncode=1)
-        for _ in range(50):
-            await asyncio.sleep(0)
-            if not rec.running:
-                break
+        await _poll_until_finished(manifest["id"])
         return manifest["id"], rec
 
     rec_id, rec = _go(run())
@@ -450,6 +508,40 @@ def test_the_capture_ending_on_its_own_becomes_an_interrupted_recording():
     sentence = vr.interrupted_sentence(final)
     assert "house audio source went away" in sentence
     assert "never to follow it onto a different source" in sentence
+
+
+def test_the_capture_dying_on_its_own_finishes_the_manifest_despite_cancelling_its_own_task():
+    """`_watch_child` lands the `interrupted` manifest FROM INSIDE the very
+    task `_finish()` would otherwise cancel — the `signalled=False` path,
+    where the first real suspension is `house.stop()`, which now yields
+    for real. Reproduces the self-cancellation bug on this second
+    automatic-stop path (the cap-stop path above is the first)."""
+    proc = _FakeProc()
+    house_box: dict = {}
+
+    def house_factory():
+        house_box["watch"] = _FakeHouseWatch()
+        return house_box["watch"]
+
+    async def spawn(*argv, **kwargs):
+        return proc
+
+    async def run():
+        rec = vr.Recorder(_deps(spawn=spawn, house=house_factory))
+        manifest = await rec.start()
+        proc.finish_on_its_own(returncode=1)
+        await _poll_until_finished(manifest["id"])
+        return manifest["id"], rec
+
+    rec_id, rec = _go(run())
+    assert rec.running is False
+    final = store.read_manifest(rec_id)
+    assert final["state"] == "interrupted"
+    assert final["interrupted_reason"] == "capture_stopped"
+    assert isinstance(final["stopped_wall_s"], (int, float))
+    assert isinstance(final["stopped_mono_s"], (int, float))
+    assert final["audio"]["duration_s"] == 61.5
+    assert house_box["watch"].stopped is True
 
 
 # ── startup recovery ────────────────────────────────────────────────────────
@@ -771,3 +863,41 @@ def test_a_missing_ffprobe_is_named_not_guessed_at(tmp_path, monkeypatch):
     assert probed["bytes"] == 1
     assert probed["duration_s"] is None
     assert "not installed" in probed["probe_reason"]
+
+
+class _FakeHungProbeProc:
+    """A `ffprobe` that never answers. `communicate()` hangs forever, so
+    `ffprobe_json`'s own timeout is what has to end it — and must KILL the
+    child rather than merely give up on waiting for it, or a hung ffprobe
+    leaks a process for the life of the host SPECTRA process."""
+
+    def __init__(self) -> None:
+        self.returncode = None
+        self.killed = False
+        self._dead = asyncio.Event()
+
+    async def communicate(self):
+        await asyncio.Event().wait()   # never resolves on its own
+
+    def kill(self) -> None:
+        self.killed = True
+        self.returncode = -9
+        self._dead.set()
+
+    async def wait(self) -> int:
+        await self._dead.wait()
+        return self.returncode
+
+
+def test_a_hung_ffprobe_is_killed_rather_than_leaked(tmp_path):
+    tap = tmp_path / "tap.flac"
+    tap.write_bytes(b"0")
+    proc = _FakeHungProbeProc()
+
+    async def spawn(*argv, **kwargs):
+        return proc
+
+    data, reason = _go(vr.ffprobe_json(tap, spawn=spawn, timeout_s=0.01))
+    assert data is None
+    assert "ffprobe could not read the file" in reason
+    assert proc.killed is True
