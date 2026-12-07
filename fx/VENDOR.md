@@ -3944,3 +3944,24 @@ against that commit.
      + `scripts/check_melt_speed_glide.py`. `.claude/skills/melt-effect/
      SKILL.md`'s "THE PHASE MUST STAY CONTINUOUS ACROSS A `speed` CHANGE"
      section is the binding record.
+
+109. `devices/__init__.py` (the base Device, on top of #93): A LIVE
+     `pixel_count` CHANGE ON AN ALREADY-ACTIVE DEVICE NOW RESIZES
+     `self._pixels` ITSELF (the Admiral, 2026-12-06: growing the Holiday
+     Strip, WLED/DDP, from 100 to 200 LEDs). `self._pixels` was otherwise
+     only (re)sized in `activate()`, never called again on a device that
+     is already active, so it stayed the OLD size forever once the room
+     was up — his own live PUT to `/api/devices/{id}` returned 400,
+     "could not broadcast input array from shape (200,3) into shape
+     (100,3)", from `clear_virtual_segments`'s flush-on-deactivate
+     zero-fill assigning a NEW-length array into the OLD-size buffer.
+     `update_config` now resizes `self._pixels` to the new `pixel_count`
+     right after config validation, before segment re-sync or any
+     flush-on-deactivate zero-fill runs, keeping existing pixel values
+     (truncated or zero-padded) rather than clearing them. `clear_virtual_
+     segments` also now clips the range it zeroes to `self._pixels`'s
+     actual bounds, sizing the zero-fill from that clipped range rather
+     than the segment's own width, so the same crash can't recur
+     regardless of which side — segment metadata or the pixel buffer —
+     catches up to the new length first. Evidence:
+     `tests/test_device_live_resize.py`.

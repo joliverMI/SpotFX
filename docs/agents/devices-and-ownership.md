@@ -188,6 +188,30 @@ backs ONLY the `porch-rail` and `dining-table` WLED devices and nothing
 else, so no virtual-routing change was needed to give those two their
 own category.
 
+## Live `pixel_count` resize on an already-active device (2026-12-06)
+
+`Device.update_config` (`fx/devices/__init__.py`) now resizes `self._pixels`
+to the new `pixel_count` itself, right after validating the config and
+before anything else (segment re-activation, a flush-on-deactivate
+zero-fill) touches it. Before this, `self._pixels` was only ever (re)sized
+in `activate()`, which is never called again on a device that is already
+active — so a device's own PUT (`PUT /api/devices/{id}`, the endpoint the
+device-edit page's `pixel_count` field hits) grew or shrank `pixel_count`
+in config while the buffer that actually gets sent to the fixture stayed
+the OLD size forever, with no restart able to see the new length. Growing
+silently dropped every write past the old length (the shape guard in
+`update_pixels` skips a mismatched assignment rather than resizing); with
+`flush_on_deactivate` on, it crashed outright — `Device.clear_virtual_
+segments`'s zero-fill assigning a NEW-length zero array into the OLD-size
+buffer, "could not broadcast input array from shape (new,3) into shape
+(old,3)" — the exact 400 a live resize of the Holiday Strip (100 -> 200
+LEDs) returned. `clear_virtual_segments` also now clips the segment it is
+zeroing to `self._pixels`'s actual bounds (sizing the zero array from that
+clipped range, not the segment's own width), so the crash can't recur
+regardless of which side — segment metadata or the pixel buffer — updates
+first. Regression coverage: `tests/test_device_live_resize.py`, offline via
+`fx.headless`'s dummy-device harness.
+
 ## A per-LED `pixel_map` on a device (the TV ring, 2026-11-12)
 
 `fx/devices/__init__.py` (VENDOR.md #93): every device accepts `pixel_map`
