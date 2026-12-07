@@ -145,7 +145,9 @@ class FakeEngine:
         self.now_ms: int = 0   # replay clock (song time), set by the driver
 
     def apply_save(self, uri: str, raw_offset_ms: int, quality: float,
-                   source: str = "sweep", bypass_drift_cap: bool = False) -> bool:
+                   source: str = "sweep", bypass_drift_cap: bool = False,
+                   accum_support: Optional[int] = None,
+                   accum_sanity_r: Optional[float] = None) -> bool:
         if uri != self._last_uri:
             return False
         if quality <= self._play_best_quality:
@@ -159,9 +161,16 @@ class FakeEngine:
         # Cold-start progressive exception (mirrors trigger_engine.apply_save).
         if source == "progressive" and self._play_best_quality == 0.0:
             effective_bypass = True
+        # Accumulated-evidence bypass (mirrors trigger_engine.apply_save).
+        accum_trusted = (
+            source == "sweep-accum"
+            and accum_support is not None and accum_sanity_r is not None
+            and int(accum_support) >= int(getattr(settings, "engine_accum_bypass_support", 3))
+            and float(accum_sanity_r) >= float(getattr(settings, "engine_accum_bypass_sanity_r", 0.80))
+        )
         if drift_cap > 0 and quality < bypass_q and not effective_bypass:
             drift = abs(new_effective - self._loaded_offset_ms)
-            if drift > drift_cap:
+            if drift > drift_cap and not accum_trusted:
                 return False
         self._shape_offset_ms = new_effective
         self._shape_offset_quality = quality
@@ -222,7 +231,9 @@ class FakeMetaStore:
         return vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) // 2
 
     def save_offset(self, uri: str, offset_ms: int, quality: float,
-                    source: str = "sweep", bypass_drift_cap: bool = False) -> None:
+                    source: str = "sweep", bypass_drift_cap: bool = False,
+                    accum_support: Optional[int] = None,
+                    accum_sanity_r: Optional[float] = None) -> None:
         self.history.insert(0, {"offset_ms": int(offset_ms),
                                 "quality": round(quality, 3), "source": source})
         self.history = self.history[:5]   # _OFFSET_HISTORY_CAP
@@ -238,4 +249,6 @@ class FakeMetaStore:
         # quality boost (auto_offset_service._save_offset).
         apply_quality = float(quality) * (1.6 if source == "anchor" else 1.0)
         self.engine.apply_save(uri, int(offset_ms), apply_quality, source,
-                               bypass_drift_cap=bypass_drift_cap)
+                               bypass_drift_cap=bypass_drift_cap,
+                               accum_support=accum_support,
+                               accum_sanity_r=accum_sanity_r)

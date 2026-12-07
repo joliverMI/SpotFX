@@ -572,6 +572,19 @@ class Settings(BaseSettings):
     # With this floor, only really-confident measurements (Q ≥ 0.85) are
     # trusted to far-jump even when the loaded baseline appears anti-correlated.
     engine_anti_corr_bypass_q: float = 0.85
+    # Accumulated-evidence drift-cap bypass (the "recovered then snapped back"
+    # fault, 2026-12-04 — data/offset-snapback/report.md). A `sweep-accum`
+    # save has ALREADY passed the sweep's own disk gate: accumulated mass,
+    # dominance, support ≥ 2 and a sanity r at the global threshold. When that
+    # peak also carries STRONG support (at least this many agreeing windows)
+    # and a sanity r at the whole-song confirmation bar
+    # (`xcorr_whole_song_min_r`), the engine trusts it to cross the in-song
+    # drift cap even though the accumulator's own Q (the sweep's best per-
+    # window quality) sits below `engine_drift_bypass_q`. Per-window
+    # ("sweep-window") and anchor saves keep the cap unchanged — on
+    # 2026-12-04 those were the two refusals that were RIGHT.
+    engine_accum_bypass_support: int = 3
+    engine_accum_bypass_sanity_r: float = 0.80
     # Round 9: stickiness gate on the engine-snap path. A per-window measurement
     # whose offset is more than `engine_snap_far_jump_ms` away from the engine's
     # CURRENT offset (not the loaded baseline) is suppressed unless one of:

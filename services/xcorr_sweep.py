@@ -536,6 +536,13 @@ class WindowOutcome:
     # Diagnostics
     agree_now: float
     baseline_anti_corr: bool
+    # The accumulated-evidence peak behind a "sweep-accum" `disk_save`: how
+    # many windows agree, and this window's r at that peak. The engine's
+    # drift cap reads them as its second opinion when the peak's own Q is
+    # low (services/trigger_engine.py's accum bypass). None for every other
+    # disk_save source, and None when no save was decided.
+    accum_support: Optional[int] = None
+    accum_sanity_r: Optional[float] = None
 
 
 @dataclass
@@ -813,6 +820,8 @@ class SweepEvaluator:
             eff_r, eff_q = cfg.single_save_r, cfg.single_save_q
 
         disk_save: Optional[tuple[int, float, str, bool]] = None
+        accum_support: Optional[int] = None
+        accum_sanity_r: Optional[float] = None
         single_escape = (is_global_best and self.verification != "user_verified"
                          and win_r >= eff_r and win_quality >= eff_q)
         if self.accumulator is not None:
@@ -838,6 +847,8 @@ class SweepEvaluator:
                 )
                 disk_save = (peak.offset_ms, max(0.0, self.best_quality),
                              "sweep-accum", self.baseline_anti_corr)
+                accum_support = int(peak.support)
+                accum_sanity_r = float(sanity_r)
                 self._last_accum_save_offset = peak.offset_ms
             elif single_escape:
                 tag = "far-jump" if is_far_jump else "near"
@@ -873,6 +884,8 @@ class SweepEvaluator:
                 if disk_save[2] == "sweep-accum":
                     self._last_accum_save_offset = None
                 disk_save = None
+                accum_support = None
+                accum_sanity_r = None
 
         return WindowOutcome(
             win_start=win_start, win_end=win_end,
@@ -886,6 +899,7 @@ class SweepEvaluator:
             difficulty=difficulty,
             engine_snap=engine_snap, disk_save=disk_save,
             agree_now=_agree_now, baseline_anti_corr=self.baseline_anti_corr,
+            accum_support=accum_support, accum_sanity_r=accum_sanity_r,
         )
 
     # ── Lock-and-stop (call AFTER applying this window's engine snap) ─────────

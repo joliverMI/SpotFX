@@ -2140,9 +2140,10 @@ export const HELP_SECTIONS: HelpSection[] = [
       {
         id: 'debug-lock',
         title: 'Lock badge & live nudge',
-        keywords: 'locked suspect recovering pearson confidence buffer nudge',
+        keywords: 'locked suspect recovering pearson confidence buffer nudge snap held drift cap saved engine offset',
         body: [
           'The lock badge shows the matcher\'s state (LOCKED / SUSPECT / RECOVERING / IDLE / NO LOCK) with the rolling Pearson r — its live confidence in the current alignment.',
+          'SNAP HELD: the matcher measured a new offset and wrote it to disk, but the engine refused to jump to it mid-song — its drift cap treats a big jump away from the offset loaded at song start as a likely false match. The badge\'s own offset is the one the room is actually firing on; the held number is what is now saved, and it is what the next play will load. Sync state\'s Shape row spells the same disagreement out in full ("saved +7750 → engine held at +4903 by the drift cap"). Nothing is shown there while the two agree.',
         ],
         table: [
           ['[ / ]', 'Nudge spot-effects\' LedFX trigger buffer −50 / +50 ms live.'],
