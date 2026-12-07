@@ -3974,10 +3974,13 @@ against that commit.
      "a 'twinkle' effect for Christmas Classic and Christmas Warm ...
      similar to the wled twinkle fox ... In addition to twinkle, I want a
      retro chase, similar to old school christmas lights"). Not in the
-     fork source at `/home/javi/ledfx-src`; shipped **pre-tuning-gate**
-     (`docs/ADDING_EFFECTS.md`) — the effects and their registry entries
-     exist, no scene is seeded with either, and every default is a
-     designed number, not his.
+     fork source at `/home/javi/ledfx-src`; shipped pre-tuning-gate
+     (`docs/ADDING_EFFECTS.md`) and then cleared it live, 2026-12-06
+     ("Tune now", "Chase", "Done") — every default he watched is what
+     already shipped, unchanged, and
+     `scripts/seed_holiday_effect_scenes.py` (the `holiday-scenes` skill)
+     now seeds "Holiday Twinkle" and "Holiday Chase" with them, added to
+     the house rotation the same way House Fish is.
 
      `holiday_bulbs.py` answers his own question — "I am concerned that my
      string lights [...] and the actual strips, which have higher density
@@ -4029,5 +4032,6 @@ against that commit.
      `tests/test_twinkle.py`, `tests/test_retro_chase.py` (shared harness:
      `tests/holiday_harness.py`), `scripts/check_holiday_help_topics.mjs`.
      `.claude/skills/twinkle-effect/SKILL.md` and `.claude/skills/
-     retro-chase-effect/SKILL.md` are the binding records. Unverified
-     against his live room — no scene seeded, per the tuning gate.
+     retro-chase-effect/SKILL.md` are the binding records. Verified
+     against his live room, 2026-12-06, and seeded as "Holiday Twinkle"/
+     "Holiday Chase" (`.claude/skills/holiday-scenes`).

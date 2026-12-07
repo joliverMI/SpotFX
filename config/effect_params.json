@@ -6731,7 +6731,7 @@
           "default": 3.0,
           "aspect": "shape",
           "help_topic": "holiday-clump-gap",
-          "note": "Consecutive LEDs that act as ONE bulb (the Admiral, 2026-12-06: \"clump = 3 consecutive LEDs\"). 1 on the holiday strip, whose LEDs are already 101.6 mm apart; 3 on a dense 60/m strip. FREE in light - measured 0.193 to 0.199 mean luminance across clump 1..12 on a 560-px strip, because grouping changes which LEDs SHARE a state and never switches one off. Authored per fixture on the scene entry (a per-virtual entry overrides the per-category one)."
+          "note": "Consecutive LEDs that act as ONE bulb (the Admiral, 2026-12-06: \"clump = 3 consecutive LEDs\"). 3 on the holiday strip and on a dense 60/m strip alike, his own live-tuned call overriding the LED-pitch argument for 1 on the holiday strip (see the twinkle-effect/retro-chase-effect skills). FREE in light - measured 0.193 to 0.199 mean luminance across clump 1..12 on a 560-px strip, because grouping changes which LEDs SHARE a state and never switches one off. Authored per fixture on the scene entry (a per-virtual entry overrides the per-category one)."
         },
         "gap_size": {
           "label": "Gap Size",
@@ -6742,7 +6742,7 @@
           "default": 6.0,
           "aspect": "shape",
           "help_topic": "holiday-clump-gap",
-          "note": "LEDs left dark between one bulb and the next (the Admiral, 2026-12-06: \"gap = 6 LEDs, so a dense strip reads like a string of lights\"). 0 on the holiday strip. COSTS LIGHT in proportion - only clump/(clump+gap) of the strip can ever light, so clump 3 / gap 6 measured 0.0666 mean luminance against 0.1962 at gap 0. Measured bulb pitch on a 60/m strip: gap 6 = 150 mm, gap 3 = 100 mm (the string's own pitch is 101.6 mm)."
+          "note": "LEDs left dark between one bulb and the next (the Admiral, 2026-12-06: \"gap = 6 LEDs, so a dense strip reads like a string of lights\"). 6 on the holiday strip too, his own live-tuned call (see the twinkle-effect/retro-chase-effect skills for the LED-pitch argument this overrode). COSTS LIGHT in proportion - only clump/(clump+gap) of the strip can ever light, so clump 3 / gap 6 measured 0.0666 mean luminance against 0.1962 at gap 0. Measured bulb pitch on a 60/m strip: gap 6 = 150 mm, gap 3 = 100 mm (the string's own pitch is 101.6 mm)."
         },
         "rate": {
           "motion": true,
@@ -6863,7 +6863,7 @@
           "default": 3.0,
           "aspect": "shape",
           "help_topic": "holiday-clump-gap",
-          "note": "Consecutive LEDs that act as ONE bulb (the Admiral, 2026-12-06: \"clump = 3 consecutive LEDs\"). 1 on the holiday strip, whose LEDs are already 101.6 mm apart; 3 on a dense 60/m strip. FREE in light - measured 0.193 to 0.199 mean luminance across clump 1..12 on a 560-px strip, because grouping changes which LEDs SHARE a state and never switches one off. Authored per fixture on the scene entry (a per-virtual entry overrides the per-category one)."
+          "note": "Consecutive LEDs that act as ONE bulb (the Admiral, 2026-12-06: \"clump = 3 consecutive LEDs\"). 3 on the holiday strip and on a dense 60/m strip alike, his own live-tuned call overriding the LED-pitch argument for 1 on the holiday strip (see the twinkle-effect/retro-chase-effect skills). FREE in light - measured 0.193 to 0.199 mean luminance across clump 1..12 on a 560-px strip, because grouping changes which LEDs SHARE a state and never switches one off. Authored per fixture on the scene entry (a per-virtual entry overrides the per-category one)."
         },
         "gap_size": {
           "label": "Gap Size",
@@ -6874,7 +6874,7 @@
           "default": 6.0,
           "aspect": "shape",
           "help_topic": "holiday-clump-gap",
-          "note": "LEDs left dark between one bulb and the next (the Admiral, 2026-12-06: \"gap = 6 LEDs, so a dense strip reads like a string of lights\"). 0 on the holiday strip. COSTS LIGHT in proportion - only clump/(clump+gap) of the strip can ever light, so clump 3 / gap 6 measured 0.0666 mean luminance against 0.1962 at gap 0. Measured bulb pitch on a 60/m strip: gap 6 = 150 mm, gap 3 = 100 mm (the string's own pitch is 101.6 mm)."
+          "note": "LEDs left dark between one bulb and the next (the Admiral, 2026-12-06: \"gap = 6 LEDs, so a dense strip reads like a string of lights\"). 6 on the holiday strip too, his own live-tuned call (see the twinkle-effect/retro-chase-effect skills for the LED-pitch argument this overrode). COSTS LIGHT in proportion - only clump/(clump+gap) of the strip can ever light, so clump 3 / gap 6 measured 0.0666 mean luminance against 0.1962 at gap 0. Measured bulb pitch on a 60/m strip: gap 6 = 150 mm, gap 3 = 100 mm (the string's own pitch is 101.6 mm)."
         },
         "step_hz": {
           "motion": true,

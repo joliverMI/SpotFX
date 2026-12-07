@@ -106,11 +106,14 @@ own live data (storage/color_sets.json, read 2026-11-30: 54 sets, 8 groups):
 
 WHAT THIS DOES NOT DO: a colour set only recolours a virtual that is
 ALREADY rendering an effect, and it is only applied when something names
-it. Nothing binds an effect to `holiday-strip` yet, and no scene or house
-mode names any of these cards — so seeding them lights nothing by itself
-and changes nothing about what the room is doing right now. Wiring the
-strip into an ambient scene and naming a group from a house mode is his
-call and a separate change.
+it. This script itself binds no effect to `holiday-strip` and names none
+of these cards from a scene or house mode —
+`scripts/seed_holiday_effect_scenes.py` (the "Holiday Twinkle"/"Holiday
+Chase" scenes, see the `holiday-scenes` skill) is what puts
+`twinkle`/`retro_chase` on the strip and adds both scenes to the house
+rotation, so which of these cards actually lights the strip is decided by
+whichever colour set each house mode's pool resolves to, not by this
+script.
 """
 from __future__ import annotations
 
