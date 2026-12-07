@@ -4035,3 +4035,23 @@ against that commit.
      retro-chase-effect/SKILL.md` are the binding records. Verified
      against his live room, 2026-12-06, and seeded as "Holiday Twinkle"/
      "Holiday Chase" (`.claude/skills/holiday-scenes`).
+
+111. `effects/twinkle.py` (SpotFX-authored on top of #110): THE RESTING
+     RATE DROPPED 75% (the Admiral, 2026-12-07: "they twinkle too often" /
+     "lower it by 75%", then "change the code per your rec for twinkle
+     rate" once a scene-level `rate` override alone did not survive
+     Standard house mode — Standard's own motion-0.8 hook kept overwriting
+     it back to #110's 0.36). `RATE_MIN, RATE_MAX` 0..0.45 -> 0..0.1125 and
+     the schema default 0.36 -> 0.09 (`config/effect_params.json`'s
+     mirrored registry entry and scene default moved with it), so the
+     holiday strip's Standard motion-0.8 hook now lands on 0.09 fades/s
+     rather than 0.36 — #110's own landed numbers, superseded. A scene
+     authored at the old 0.36 is CLAMPED ON LOAD rather than rejected
+     (`spectra/models/scene.py`'s `TWINKLE_RATE_MAX`, same mechanism and
+     reason as `RADIAL_BASE_ROTATION_MAX`, #106 — fx's own
+     `_apply_config(validate=True)` drops the whole device-entry write on
+     a schema mismatch, not just the one field). `retro_chase.py`'s
+     `step_hz` range/default and every other effect's speed are untouched.
+     Evidence: `tests/test_twinkle.py`'s new ceiling/clamp cases.
+     `.claude/skills/twinkle-effect/SKILL.md` and `.claude/skills/
+     retro-chase-effect/SKILL.md` are the binding records.

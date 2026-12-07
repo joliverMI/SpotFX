@@ -114,3 +114,13 @@ to 1/0 (or 3/3) on the strength of the pitch math alone.
 4. STILL OPEN: the background field, which must come from a per-virtual
    COLOUR SET entry — a scene entry's own `background_brightness` is
    overwritten by the colour set. No sung label, on purpose.
+
+## 2026-12-07 — the twinkle rate cut did NOT touch this effect
+
+The Admiral's "they twinkle too often" / "change the code per your rec for
+twinkle rate" ask dropped `twinkle`'s `rate` registry range and default to
+1/4 of their old values (0..0.45 -> 0..0.1125, 0.36 -> 0.09) — see the
+twinkle-effect skill. `tests/holiday_harness.py`'s shared `TWINKLE` fixture
+dict changed its `rate` value for that reason; its separate `CHASE` dict,
+and this effect's own `step_hz` range/default, are untouched. `step_hz`'s
+motion mapping (0.8 -> 2.0 steps/s) still holds exactly as before.

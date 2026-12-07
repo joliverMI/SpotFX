@@ -960,9 +960,9 @@ def _clamp_numeric(value, cap: float):
     return cap if value > cap else value
 
 
-def _clamp_base_rotation_value(value, cap: float):
-    """Clamp one `base_rotation` value, whatever shape it's stored in: a
-    plain scalar, or a `ValueBinding`-shaped dict (map mode's out_min/
+def _clamp_bound_scalar(value, cap: float):
+    """Clamp one param value, whatever shape it's stored in: a plain
+    scalar, or a `ValueBinding`-shaped dict (map mode's out_min/
     out_max/fallback, steps mode's per-step values)."""
     if isinstance(value, dict) and value.get("bind") == "signal":
         value = dict(value)
@@ -983,13 +983,41 @@ def _clamp_base_rotation_value(value, cap: float):
     return _clamp_numeric(value, cap)
 
 
-def _clamp_base_rotation_params(params, cap: float):
-    if not isinstance(params, dict) or _RADIAL_SPEED_PARAM not in params:
+def _clamp_param_in_params(params, param_name: str, cap: float):
+    if not isinstance(params, dict) or param_name not in params:
         return params
     params = dict(params)
-    params[_RADIAL_SPEED_PARAM] = _clamp_base_rotation_value(
-        params[_RADIAL_SPEED_PARAM], cap)
+    params[param_name] = _clamp_bound_scalar(params[param_name], cap)
     return params
+
+
+def _clamp_param_in_devices(data: dict, param_name: str, cap: float) -> dict:
+    """Clamp `param_name` on every device entry's params, and every
+    effect_steps variant's params, in a raw scene dict — down to `cap`.
+    Shared by every per-param load-time clamp below; each caller owns its
+    own cap constant and its own reason for needing one."""
+    devices = data.get("devices")
+    if isinstance(devices, list):
+        new_devices = []
+        for dev in devices:
+            dev = _as_dict(dev) if dev is not None else dev
+            if isinstance(dev, dict):
+                if "params" in dev:
+                    dev = {**dev, "params": _clamp_param_in_params(
+                        dev.get("params"), param_name, cap)}
+                steps = dev.get("effect_steps")
+                if isinstance(steps, list):
+                    new_steps = []
+                    for step in steps:
+                        step = _as_dict(step) if step is not None else step
+                        if isinstance(step, dict) and "params" in step:
+                            step = {**step, "params": _clamp_param_in_params(
+                                step.get("params"), param_name, cap)}
+                        new_steps.append(step)
+                    dev = {**dev, "effect_steps": new_steps}
+            new_devices.append(dev)
+        data["devices"] = new_devices
+    return data
 
 
 def _clamp_radial_base_rotation(data: dict) -> dict:
@@ -999,27 +1027,7 @@ def _clamp_radial_base_rotation(data: dict) -> dict:
     own comment for why this runs on load instead of relying on fx's own
     schema validation."""
     cap = RADIAL_BASE_ROTATION_MAX
-    devices = data.get("devices")
-    if isinstance(devices, list):
-        new_devices = []
-        for dev in devices:
-            dev = _as_dict(dev) if dev is not None else dev
-            if isinstance(dev, dict):
-                if "params" in dev:
-                    dev = {**dev, "params":
-                           _clamp_base_rotation_params(dev.get("params"), cap)}
-                steps = dev.get("effect_steps")
-                if isinstance(steps, list):
-                    new_steps = []
-                    for step in steps:
-                        step = _as_dict(step) if step is not None else step
-                        if isinstance(step, dict) and "params" in step:
-                            step = {**step, "params": _clamp_base_rotation_params(
-                                step.get("params"), cap)}
-                        new_steps.append(step)
-                    dev = {**dev, "effect_steps": new_steps}
-            new_devices.append(dev)
-        data["devices"] = new_devices
+    data = _clamp_param_in_devices(data, _RADIAL_SPEED_PARAM, cap)
 
     kinds = data.get("flare_kinds")
     if isinstance(kinds, list):
@@ -1044,6 +1052,30 @@ def _clamp_radial_base_rotation(data: dict) -> dict:
             new_kinds.append(kind)
         data["flare_kinds"] = new_kinds
     return data
+
+
+# 2026-12-07 (the Admiral: "they twinkle too often" / "change the code per
+# your rec for twinkle rate"): Twinkle's `rate` ceiling dropped from 0.45 to
+# 0.1125 (fx/effects/twinkle.py's own RATE_MAX is the source of truth;
+# config/effect_params.json's registry entry mirrors it for Sonic/UI) so the
+# holiday strip's Standard motion-0.8 hook lands on 0.09 instead of 0.36 — a
+# scene-level `rate` override alone did not survive that hook, so the range
+# itself moved. Same hazard as RADIAL_BASE_ROTATION_MAX above: a scene
+# authored at the old 0.36 would otherwise reach fx's
+# `_apply_config(validate=True)` and drop its whole device-entry write on
+# load. Clamped here instead. Twinkle carries no flare kinds in any shipped
+# scene (`.claude/skills/twinkle-effect`), so unlike radial's clamp this one
+# covers only device entry params and effect_steps variants.
+TWINKLE_RATE_MAX = 0.1125
+_TWINKLE_RATE_PARAM = "rate"
+
+
+def _clamp_twinkle_rate(data: dict) -> dict:
+    """Clamp every `rate` value on a device entry or effect_steps variant in
+    a raw scene dict down to TWINKLE_RATE_MAX. See that constant's own
+    comment for why this runs on load instead of relying on fx's own schema
+    validation."""
+    return _clamp_param_in_devices(data, _TWINKLE_RATE_PARAM, TWINKLE_RATE_MAX)
 
 
 def _migrate_flare_kinds(data: dict) -> dict:
@@ -1339,6 +1371,8 @@ class SceneV2(BaseModel):
             data = _migrate_flare_kinds(dict(data))
         if isinstance(data, dict):
             data = _clamp_radial_base_rotation(dict(data))
+        if isinstance(data, dict):
+            data = _clamp_twinkle_rate(dict(data))
         return data
 
     @model_validator(mode="after")

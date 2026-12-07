@@ -78,10 +78,22 @@ back to 1/0 (or to 3/3) on the strength of this section alone.
 House lighting maps a fixture's `motion` hook LINEARLY into the registry
 min/max (`spectra/services/house.py::_apply_motion`: `lo + motion * (hi -
 lo)`), and the holiday strip's own Standard hook is **motion 0.8**. `rate`'s
-0..0.45 is chosen so 0.8 lands on 0.36 fades/second, the resting twinkle this
-was designed around. **Widening the max speeds his whole string up** with no
-scene edit anywhere, which is exactly the kind of change that looks harmless
-in a diff. `tests/test_twinkle.py` holds the arithmetic.
+0..0.1125 is chosen so 0.8 lands on 0.09 fades/second, the resting twinkle
+this was designed around. **Widening the max speeds his whole string up**
+with no scene edit anywhere, which is exactly the kind of change that looks
+harmless in a diff. `tests/test_twinkle.py` holds the arithmetic.
+
+**2026-12-07 (the Admiral: "they twinkle too often" / "change the code per
+your rec for twinkle rate"):** the range was 0..0.45 (0.8 -> 0.36) until he
+first tried a scene-level `rate` override alone and it did not survive
+Standard house mode — Standard's own motion-0.8 hook kept overwriting it
+back to 0.36. Shrinking the RANGE, not the scene, is what makes a 75%
+slowdown hold everywhere, Standard included. A scene authored at the old
+0.36 is clamped to the new max on load rather than rejected —
+`spectra/models/scene.py`'s `TWINKLE_RATE_MAX`, same mechanism as that
+file's `RADIAL_BASE_ROTATION_MAX` and for the same reason (fx's own
+`_apply_config(validate=True)` would otherwise drop the whole device
+entry's write, not just this one field).
 
 ## The phase is integrated, and the per-bulb dice are hashed, not stored
 
@@ -125,11 +137,13 @@ with his say — not to a code change.
 
 1. DONE 2026-12-06: his live tuning confirmed `rate`, `density`,
    `clump_size`/`gap_size`, `incandescent` and the field all AT their
-   shipped `config/effect_params.json` defaults (rate 0.36, density 0.55,
-   rate_spread 1, incandescent 1, color_jitter 1) — nothing to absorb, he
-   approved what already shipped, except `clump_size`/`gap_size` on the
+   then-shipped `config/effect_params.json` defaults (rate 0.36, density
+   0.55, rate_spread 1, incandescent 1, color_jitter 1) — nothing to absorb,
+   he approved what already shipped, except `clump_size`/`gap_size` on the
    scene's own `holiday-strip` entry (3/6, see above — a scene-data value,
-   not a registry default).
+   not a registry default). SUPERSEDED 2026-12-07: `rate`'s default (and
+   its registry max) dropped to 1/4 of that — see "The `rate` range IS the
+   house motion scale" above.
 2. DONE: `scripts/seed_holiday_effect_scenes.py` and the `holiday-scenes`
    skill now exist: two scenes shaped like House Fish, `fish` on the
    crystal, the Singles unchanged, **no sequencer entry and no flare

@@ -56,7 +56,7 @@ BLACK_BG = {"background_color": "#000000", "background_brightness": 0.0}
 #: one flat colour, so a measurement is about the pattern and not the palette
 GREEN = "linear-gradient(90deg, #00ff00 0%, #00ff00 100%)"
 
-TWINKLE = dict(rate=0.36, density=0.55, rate_spread=1.0, incandescent=1.0,
+TWINKLE = dict(rate=0.09, density=0.55, rate_spread=1.0, incandescent=1.0,
                color_jitter=1.0, clump_size=1.0, gap_size=0.0,
                brightness=1.0, gradient=GREEN, **BLACK_BG)
 CHASE = dict(step_hz=2.0, channels=4.0, groups_lit=1.0, color_repeat=5.0,

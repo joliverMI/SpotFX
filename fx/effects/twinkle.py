@@ -34,9 +34,18 @@ phase integrated, a rate change changes the rate and nothing else.
 THE MOTION RANGE IS THE MOTION SCALE. `rate`'s registry min/max is not a
 free choice: house lighting maps a fixture's `motion` hook LINEARLY into it
 (`house.py::_apply_motion`: `lo + motion * (hi - lo)`), and the holiday
-strip's own Standard hook is motion 0.8. 0..0.45 is chosen so that 0.8 lands
-on 0.36 fades/second — the resting twinkle this was designed around. Widen
-the max and his existing hook silently speeds the whole string up.
+strip's own Standard hook is motion 0.8. 0..0.1125 is chosen so that 0.8
+lands on 0.09 fades/second — the resting twinkle this was designed around.
+Widen the max and his existing hook silently speeds the whole string up.
+
+2026-12-07 (the Admiral: "they twinkle too often" / "change the code per
+your rec for twinkle rate"): the range was 0..0.45 (0.8 -> 0.36) until a
+scene-level override of `rate` alone did not survive Standard house mode —
+Standard's own motion-0.8 hook kept overwriting it back to whatever this
+range landed on. Shrinking the range itself, not the scene, is what makes
+the slowdown hold everywhere, Standard included. A scene authored at the
+old 0.36 is clamped to the new max on load, not rejected — see
+`spectra/models/scene.py`'s `TWINKLE_RATE_MAX`.
 
 NO BACKGROUND CODE HERE, on purpose. TwinkleFox's own background rule (a
 field showing wherever the twinkles are dark) is exactly what the base class
@@ -66,7 +75,7 @@ RATE_SPREAD_MAX = 1.875
 
 #: The holiday strip's Standard house hook (motion 0.8) lands here. Keep the
 #: pair in step with config/effect_params.json's min/max for `rate`.
-RATE_MIN, RATE_MAX = 0.0, 0.45
+RATE_MIN, RATE_MAX = 0.0, 0.1125
 
 
 class Twinkle(GradientEffect):
@@ -87,7 +96,7 @@ class Twinkle(GradientEffect):
             vol.Optional(
                 "rate",
                 description="Fades per second for an average bulb",
-                default=0.36,
+                default=0.09,
             ): vol.All(vol.Coerce(float),
                        vol.Range(min=RATE_MIN, max=RATE_MAX)),
             vol.Optional(
