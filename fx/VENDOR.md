@@ -3965,3 +3965,69 @@ against that commit.
      regardless of which side — segment metadata or the pixel buffer —
      catches up to the new length first. Evidence:
      `tests/test_device_live_resize.py`.
+
+110. `effects/twinkle.py`, `effects/retro_chase.py` (both ENTIRELY NEW,
+     SpotFX-authored) + `effects/holiday_bulbs.py` (NEW, the clump/gap
+     bulb model they share) + a two-entry addition to `device_model.py`
+     (`STRIP_PHASE_EXCEPTIONS`): THE HOLIDAY LOOKS (the holiday effects
+     plan, `data/holiday-effects-plan/report.md`; the Admiral, 2026-12-01:
+     "a 'twinkle' effect for Christmas Classic and Christmas Warm ...
+     similar to the wled twinkle fox ... In addition to twinkle, I want a
+     retro chase, similar to old school christmas lights"). Not in the
+     fork source at `/home/javi/ledfx-src`; shipped **pre-tuning-gate**
+     (`docs/ADDING_EFFECTS.md`) — the effects and their registry entries
+     exist, no scene is seeded with either, and every default is a
+     designed number, not his.
+
+     `holiday_bulbs.py` answers his own question — "I am concerned that my
+     string lights [...] and the actual strips, which have higher density
+     lights will need different treatments [...] do we need separate
+     effect settings for strips and strings" — with two shared fixture
+     settings rather than a second code path: `clump_size` (consecutive
+     LEDs acting as one bulb — FREE in light, measured mean luminance
+     0.193-0.199 across clump 1..12 on a 560-px strip) and `gap_size`
+     (LEDs left dark between bulbs — COSTS light in proportion to
+     `clump/(clump+gap)`), his own 2026-12-06 numbers ("clump = 3
+     consecutive LEDs... gap = 6 LEDs, so a dense strip reads like a
+     string of lights"). `layout()` turns them into a per-pixel bulb index
+     and a lit/gap mask; `hash01` is a deterministic integer-avalanche
+     hash (not `fract(sin(x) * large)`, which loses uniformity over the
+     tens of thousands of fade-counter ticks an evening produces) behind
+     every per-bulb die in both effects, so a clump/gap change or a live
+     strip resize re-lays the string without re-rolling it.
+
+     `twinkle.py` is a port of FastLED's TwinkleFox (Mark Kriegsman, Dec
+     2015 — what WLED's own "Twinklefox" is itself a port of): every bulb
+     on its own clock and rate (spread up to 2.9x), an attack-decay fade
+     rather than a sine breath, a density gate drawn once per fade rather
+     than per frame, and `coolLikeIncandescent` cooling a dying bulb
+     toward amber (scaled up from FastLED's own ~3%/5% — too small to see
+     — to `COOL_MAX` 0.55, a named deviation). `retro_chase.py` is the old
+     multifunction string: N interleaved channels lit one at a time, a
+     hard integer step with nothing interpolated between two steps, and a
+     per-bulb colour fixed from the colour set's gradient rather than
+     drawn per frame — the Admiral's own correction of the first draft
+     ("It must not move smoothly. It stutters across in blocks, slowly:
+     discrete steps, block by block") is the whole spec, held by keeping
+     `rise_ms`/`decay_ms` well under `1000 / step_hz` so the incandescent
+     tail never bridges one step into the next.
+
+     Both effects integrate their own clock (`self._phase += rate * dt`,
+     never `accumulated_time * rate`) to avoid the melt speed-glide bug
+     (#108, `tests/test_melt_speed_glide.py`) under a house mode's motion
+     glide, and both register their motion-scaled param (`rate` 0..0.45,
+     `step_hz` 0..2.5) so the holiday strip's Standard `motion` hook of
+     0.8 lands on the resting number they were designed around (0.36
+     fades/s, 2.0 steps/s) — `spectra/services/house.py::_apply_motion`'s
+     linear map, asserted in each effect's own test. Neither effect
+     subscribes to audio, carries a `phase`/`phase_progress` pair, or
+     joins `STRIP_PHASE_EFFECTS`/`morph.supported_effects`/the sequencer;
+     `STRIP_PHASE_EXCEPTIONS` names both with the reason ("we won't use
+     this for music, it should only be on for house modes") — the
+     Admiral's own structural partition between the holiday looks and the
+     music show. Evidence: `tests/test_holiday_bulbs.py`,
+     `tests/test_twinkle.py`, `tests/test_retro_chase.py` (shared harness:
+     `tests/holiday_harness.py`), `scripts/check_holiday_help_topics.mjs`.
+     `.claude/skills/twinkle-effect/SKILL.md` and `.claude/skills/
+     retro-chase-effect/SKILL.md` are the binding records. Unverified
+     against his live room — no scene seeded, per the tuning gate.

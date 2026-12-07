@@ -186,24 +186,26 @@
     },
     "retro-chase-effect": {
       "skill": ".claude/skills/retro-chase-effect/SKILL.md",
-      "note": "fx/effects/holiday_bulbs.py and tests/holiday_harness.py are the clump/gap bulb model and rig this effect SHARES with the twinkle, so they are listed under both: a change to the model has to be reflected in both skills.",
+      "note": "fx/effects/holiday_bulbs.py, tests/holiday_harness.py and scripts/check_holiday_help_topics.mjs are the clump/gap bulb model, its test rig, and the help-topic check this effect SHARES with the twinkle, so they are listed under both: a change to any of them has to be reflected in both skills.",
       "files": [
         "fx/effects/retro_chase.py",
         "fx/effects/holiday_bulbs.py",
         "tests/holiday_harness.py",
         "tests/test_retro_chase.py",
-        "tests/test_holiday_bulbs.py"
+        "tests/test_holiday_bulbs.py",
+        "scripts/check_holiday_help_topics.mjs"
       ]
     },
     "twinkle-effect": {
       "skill": ".claude/skills/twinkle-effect/SKILL.md",
-      "note": "fx/effects/holiday_bulbs.py and tests/holiday_harness.py are shared with the retro chase - see that entry's note.",
+      "note": "fx/effects/holiday_bulbs.py, tests/holiday_harness.py and scripts/check_holiday_help_topics.mjs are shared with the retro chase - see that entry's note.",
       "files": [
         "fx/effects/twinkle.py",
         "fx/effects/holiday_bulbs.py",
         "tests/holiday_harness.py",
         "tests/test_twinkle.py",
-        "tests/test_holiday_bulbs.py"
+        "tests/test_holiday_bulbs.py",
+        "scripts/check_holiday_help_topics.mjs"
       ]
     }
   },
