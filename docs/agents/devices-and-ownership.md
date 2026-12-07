@@ -418,10 +418,11 @@ The plan is `data/spectra-video-recorder-plan/report.md` (scout report,
 **What it is for.** He presses Start in SPECTRA, films with the phone's
 ordinary camera app, presses Stop, drops the video on the page, and gets
 the finished video back with the house's clean stereo sound lined up to
-the picture. Wave 1 (shipped here) is the server side only: the recorder,
-its storage and the API. The page is wave 2; the alignment and the mux are
-wave 3 and belong to VLAD's `vlad-capture-avsync` package, run in a
-separate worker process — never in this one.
+the picture. Wave 1 was the server side only: the recorder,
+its storage and the API. Wave 2 (also here) is the `/record` page. The
+alignment and the mux are wave 3 and belong to VLAD's
+`vlad-capture-avsync` package, run in a separate worker process — never in
+this one.
 
 **THE CAPTURE IS ONE ORDINARY READER AND NOTHING ELSE.** Exactly one
 command per recording, `pw-record` on `snapcast.monitor` BY NAME at
@@ -546,6 +547,66 @@ pruner he has collected it.
 `https://serenity…/spectra` straight to this process, so an upload from
 the phone does NOT cross spot-effects' reverse proxy and its 60 s read
 timeout. Only an upload addressed to port 8000 would.
+
+**THE PAGE** (`/record`, Engine ▾ Record beside AV Sync — wave 2,
+`spectra/web/src/record/`). Four cards in one column at every width,
+because the phone is where he reads it: the house recording with its
+Start/Stop, the clip with its drop zone and each clip's job, the
+recordings list, and where the files go. `RecordPage.tsx`'s docstring says
+why it is NOT part of `/avsync` (that page's session dies on navigation
+and promises never to write media; this one writes media on purpose and
+must survive the phone going into a pocket).
+
+Three rules the page is built to hold, each with a test behind it in
+`scripts/check_record_page.mjs` (run by `tests/test_record_page.py`, no
+socket opened — `fetch` and `XMLHttpRequest` are both faked):
+
+  * **THE SENTENCES ARE THE SERVER'S.** Every refusal and every job
+    outcome is written once in `recorder_jobs.REASONS` and friends, and the
+    page renders those verbatim. It never shows a job's `detail`, and
+    never a status code or a method in front of a sentence — which is why
+    `api/client.ts`'s `ApiError` now carries a bare `detail` beside its
+    developer-facing `message`.
+  * **A MISSING FIELD IS AN ABSENT LINE, NEVER A ZERO.** The confidence
+    and strength sentences come from the server; the drift line and the
+    short-clip caveat are the page's. Wave 1 sends none of them and the
+    card is still honest. `recordWords.ts` owns every sentence the page
+    decides for itself, pure and testable, for the reason
+    `absorb/absorbSummary.ts` exists.
+  * **AN EMPTY STATE IS DRAWN.** Nothing recorded, a recording with no
+    clip, a host missing `pw-record`, a recording still running — each
+    says what it is and what to do, never `return null` (the
+    design-fidelity audit's own lesson).
+
+The upload is the one call that does not go through `api/client.ts`:
+`record/upload.ts` uses `XMLHttpRequest`, because it is the only portable
+byte counter there is and a gigabyte clip over a phone's network needs a
+progress bar that moves.
+
+**NO MOCKUP FRAME EXISTS FOR THIS PAGE, and none was invented.** The
+Admiral-approved artifact (`data/ui-layout-plan/explainer-final.html`, and
+its mechanical copy `docs/design/spectra-ui-mockups.html`) predates the
+recorder and contains no Record frame, so `scripts/check_ui_fidelity.py`
+has no pair to render for it — and hand-adding one to the frozen reference
+would claim an approval he never gave AND be erased by the next
+`scripts/regenerate_ui_mockups.py` run, which copies that artifact
+verbatim. What the page is held to instead is the set of rules that audit
+produced, asserted in `check_record_page.mjs`'s §8: the app's own `.card`
+/ `.card-title` / `.empty-note` / chip / meter vocabulary, ONE help
+affordance per page (the menu row's "?", no circle of the page's own —
+audit item S3), every hover tip actually opening the topic it names, a
+disabled button that looks disabled, and one column at every width.
+
+**THE FIVE RECORDER SETTINGS HAVE NO EDITING SURFACE YET**
+(`recordings_budget_gb`, `recordings_keep_days`, `verify_tolerance_ms`,
+`mic_pass_mark`, `max_upload_gb`). `PUT /api/record/settings` is a true
+partial update and the page reads them, but nothing writes them — the
+plan's §2.2 draws the budget as a LINE, not an editor, so one was not
+built. The consequence to know: the §6 disk-budget sentence says "raise
+the budget in Settings" and there is no such control, so until one exists
+the answer is to download a finished video or delete a recording (both of
+which the page does offer). Sonic has no recorder domain either
+(`.claude/skills/sonic-ops` is the checklist when one is added).
 
 ## A LIGHT WE ARE STREAMING TO THAT IS NOT LIT (`dark_fixture_watch.py`)
 

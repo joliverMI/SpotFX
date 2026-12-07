@@ -65,6 +65,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/review', label: 'Review', match: exact('/review'), icon: 'review' },
       { to: '/feedback', label: 'Feedback', match: exact('/feedback'), icon: 'chat' },
       { to: '/avsync', label: 'AV Sync', match: exact('/avsync'), icon: 'sync' },
+      { to: '/record', label: 'Record', match: exact('/record'), icon: 'video' },
       { to: '/house', label: 'House', match: exact('/house'), icon: 'home' },
       { to: '/testbed', label: 'Test Bed', match: exact('/testbed'), icon: 'flask' },
       { to: '/absorb', label: 'Absorb', match: exact('/absorb'), icon: 'absorb' },
@@ -81,11 +82,15 @@ export const NAV_GROUPS: NavGroup[] = [
  * (`/absorb`, Absorb Music, 2026-10-21, filed under Engine beside Test Bed,
  * Timing and Review: the other library-maintenance surfaces; `/sung-labels`,
  * lyrics plan step 3, filed under Artifacts beside Colours, since it describes
- * the colour sets and effects). */
+ * the colour sets and effects; `/record`, the synced video recorder, wave 2
+ * of data/spectra-video-recorder-plan/report.md, filed under Engine BESIDE
+ * AV SYNC — the plan's §2.1 decision, since the two share the phone and the
+ * subject and differ only in which one writes media to disk). */
 export const ALL_NAV_ROUTES = [
   '/', '/scenes', '/colorsets', '/devices', '/rooms', '/room-effects', '/show',
   '/debug', '/status', '/timing', '/review', '/feedback', '/avsync', '/house',
   '/testbed', '/timeline', '/settings', '/absorb', '/jukebox', '/sung-labels',
+  '/record',
 ];
 
 /** Which group (if any) contains the current route — for highlighting the

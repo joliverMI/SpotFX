@@ -189,6 +189,10 @@ export const ICONS = {
    * /absorb): a linked playlist played silently so every song's audio
    * shape is captured into the library. */
   absorb: 'M3 14h5l1.5 3h5l1.5-3h5v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z M13 2v7 M13 2l4 2 M11 11a2 2 0 1 0 0-4a2 2 0 0 0 0 4Z',
+  /** A camcorder — the synced video recorder (Engine ▾ Record, /record):
+   * Start/Stop a stereo recording of the house sound so a phone video can
+   * be given that sound lined up to the picture. */
+  video: 'M15 7a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1Z M15 10.5L22 6v12l-7-4.5Z',
   /* ── THE HOME DROPS PANEL's toggle bar (predrop plan step 1, home/
    * HomeDrops.tsx): one icon per part of a drop, the double tick, remove,
    * edit and Testing. The part glyphs are tinted by the Timeline's own

@@ -24,6 +24,7 @@ const ROUTE_TOPICS: [prefix: string, topic: string][] = [
   ['/jukebox', 'jukebox'],
   ['/timing', 'timing-debug'],
   ['/avsync', 'av-sync-page'],
+  ['/record', 'record-page'],
   ['/show', 'light-show-page'],
   ['/house', 'house-page'],
   ['/rooms', 'room-builder'],
