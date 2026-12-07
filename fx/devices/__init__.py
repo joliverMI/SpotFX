@@ -135,6 +135,39 @@ class Device(BaseRegistry):
             validated_config = type(self).schema()(config)
             self._config = validated_config
 
+            # SpotFX deviation (live-resize-fix, 2026-12-06): a device's
+            # pixel_count can change on an already-active device (growing
+            # or shrinking a physical strip, e.g. a WLED run gaining a
+            # second string). self._pixels is otherwise only (re)sized in
+            # activate(), which is never called again while the device is
+            # already active — so without this, it stays the OLD size
+            # forever. That silently drops every write to it once the new
+            # length is live (the shape guard in update_pixels skips
+            # mismatched writes) and, worse, crashes outright the moment
+            # anything assigns a NEW-length array into it directly (e.g.
+            # clear_virtual_segments' flush_on_deactivate zeroing, right
+            # below in this same call, once the segments catch up to the
+            # new length): "could not broadcast input array from shape
+            # (new,3) into shape (old,3)". Resize HERE, before segments or
+            # effects are touched, so the buffer already matches by the
+            # time anything below needs it — the resize then applies
+            # cleanly, live, with no restart. Existing pixels are kept
+            # (truncated or zero-padded) rather than cleared, so a shrink
+            # doesn't blank the strip for no reason.
+            if self._active and self._pixels is not None:
+                try:
+                    new_pixel_count = self.pixel_count
+                except (KeyError, TypeError, ValueError):
+                    new_pixel_count = None
+                if (
+                    new_pixel_count is not None
+                    and new_pixel_count != self._pixels.shape[0]
+                ):
+                    resized_pixels = np.zeros((new_pixel_count, 3))
+                    kept = min(self._pixels.shape[0], new_pixel_count)
+                    resized_pixels[:kept] = self._pixels[:kept]
+                    self._pixels = resized_pixels
+
             # Iterate all the base classes and check to see if there is a custom
             # implementation of config updates. If to notify the base class.
             valid_classes = list(type(self).__bases__)
@@ -752,9 +785,21 @@ class Device(BaseRegistry):
             else:
                 if self._pixels is not None:
                     if self._ledfx.config.get("flush_on_deactivate", False):
-                        self._pixels[segment[1] : segment[2] + 1] = np.zeros(
-                            (segment[2] - segment[1] + 1, 3)
-                        )
+                        # SpotFX deviation (live-resize-fix, 2026-12-06): a
+                        # stored segment can momentarily describe a bigger
+                        # (or smaller) range than self._pixels actually is
+                        # — mid a live pixel_count change, this runs before
+                        # the device's own segment metadata has caught up
+                        # to the new size. Clip to the buffer's real bounds
+                        # and size the zero-fill from that clipped range,
+                        # rather than the segment's own width, so this can
+                        # never raise "could not broadcast input array...".
+                        start = segment[1]
+                        end = min(segment[2], self._pixels.shape[0] - 1)
+                        if end >= start:
+                            self._pixels[start : end + 1] = np.zeros(
+                                (end - start + 1, 3)
+                            )
         self._segments = new_segments
 
         if self.priority_virtual:
