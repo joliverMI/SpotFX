@@ -57,6 +57,7 @@ a refusal is the job's honest answer, not an HTTP error.
 from __future__ import annotations
 
 import os
+import shutil
 from typing import Any
 
 from fastapi import APIRouter, Body, File, HTTPException, UploadFile
@@ -183,10 +184,16 @@ async def get_recording(rec_id: str) -> dict:
 
 @router.delete("/{rec_id}")
 async def delete_recording(rec_id: str) -> dict:
-    _recording_or_404(rec_id)
+    manifest = _recording_or_404(rec_id)
     if recorder.recording_id == rec_id:
         raise HTTPException(409, "That recording is still running. Stop it "
                                  "before deleting it.")
+    for video in manifest.get("videos") or []:
+        video_id = video.get("id")
+        if isinstance(video_id, str) and recorder_jobs.is_running(rec_id, video_id):
+            raise HTTPException(409, f"The video {video_id!r} in this "
+                                     "recording is still being synced — "
+                                     "wait for it to finish, then delete.")
     store.delete(rec_id)
     return {"deleted": rec_id, "disk": store.disk_state()}
 
@@ -355,9 +362,13 @@ async def post_run_job(rec_id: str, video_id: str) -> dict:
 async def delete_video(rec_id: str, video_id: str) -> dict:
     manifest = _recording_or_404(rec_id)
     video = _video_or_404(manifest, video_id)
+    await recorder_jobs.cancel_job(rec_id, video_id)
+    manifest = store.read_manifest(rec_id) or manifest
+    video = store.find_video(manifest, video_id) or video
     for relative in list((video.get("outputs") or {}).values()):
         _unlink(_inside(rec_id, relative))
     _unlink(_inside(rec_id, video.get("file")))
+    shutil.rmtree(store.job_dir(rec_id, video_id), ignore_errors=True)
     manifest["videos"] = [v for v in manifest.get("videos") or []
                           if v.get("id") != video_id]
     store.write_manifest(rec_id, manifest)

@@ -382,23 +382,36 @@ def test_a_job_directory_with_no_job_file_says_so(tmp_path):
     assert (job_dir / worker_job.RESULT_FILE).exists()
 
 
-def test_the_worker_runs_one_binary_and_names_it(tmp_path):
+def test_the_worker_calls_exactly_one_binary_and_it_is_ffprobe(tmp_path, monkeypatch):
     """The worker's own single spawn is a duration probe. The package runs
     ffmpeg and ffprobe for itself; nothing else of ours does, and the
     allowlist is enforced rather than described — the same shape as the
-    capture's (`video_recorder.ALLOWED_EXTERNAL_COMMANDS`)."""
-    import re
-
+    capture's (`video_recorder.ALLOWED_EXTERNAL_COMMANDS`). Proved by
+    actually running a job through each of the worker's own scenarios and
+    watching what it hands `subprocess.run`, not by reading its source."""
     assert worker_job.ALLOWED_EXTERNAL_COMMANDS == frozenset({"ffprobe"})
-    source = Path(worker_job.__file__).read_text()
-    spawns = re.findall(r"(?:subprocess\.(?:run|Popen|call|check_output)"
-                        r"|os\.(?:system|exec\w+|spawn\w+)"
-                        r"|create_subprocess_\w+)", source)
-    # One, and it is the probe's.
-    assert spawns == ["subprocess.run"], spawns
-    for forbidden in ("pw-record", "pw-cli", "pw-link", "pactl", "ffmpeg -",
-                      "vlad-avsync"):
-        assert forbidden not in source
+    calls: list[list[str]] = []
+
+    def spying_run(argv, **kwargs):
+        calls.append(list(argv))
+        return subprocess.CompletedProcess(argv, 0, stdout="31.000\n", stderr="")
+
+    monkeypatch.setattr(worker_job.subprocess, "run", spying_run)
+
+    def crashing_produce(*_a, **_kw):
+        raise RuntimeError("boom")
+
+    for produce, want_reason in (
+        (_FakeProduce(package_json()), None),
+        (_FakeProduce(refusal_json("no_clear_match")), "weak"),
+        (crashing_produce, "package_crashed"),
+    ):
+        calls.clear()
+        job_dir = make_job(tmp_path)
+        result = worker_job.run(job_dir, produce=produce)
+        assert [argv[0] for argv in calls] == ["ffprobe"], (result, calls)
+        if want_reason is not None:
+            assert result["reason_code"] == want_reason
 
 
 def test_the_entry_point_takes_one_job_directory_and_nothing_else(tmp_path):

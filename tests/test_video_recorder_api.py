@@ -512,6 +512,94 @@ def test_deleting_a_video_removes_its_files_and_leaves_the_recording(monkeypatch
     assert store.read_manifest(rec_id)["state"] == "stopped"
 
 
+def _no_orphan_directories() -> None:
+    """`list_ids()` lists every directory on disk; `list_manifests()`
+    skips any one `prune()` cannot see because its manifest is missing —
+    the exact leak a delete racing a still-running job can create."""
+    seen = {m.get("id") for m in store.list_manifests()}
+    assert set(store.list_ids()) == seen
+
+
+def _live_client():
+    """A `TestClient` used as a context manager keeps ONE portal — and so
+    one event loop — for every call made through it, the same shape the
+    real server's own persistent loop has. A job dispatched by one call
+    through it is still genuinely running when a later call checks on
+    it; `_client()`'s bare instance tears its portal down, and the task
+    with it, at the end of each individual call."""
+    from fastapi.testclient import TestClient
+    from spectra.app import create_app
+    return TestClient(create_app())
+
+
+def test_deleting_a_recording_with_a_running_job_refuses_409(monkeypatch):
+    _fake_video_probe(monkeypatch)
+
+    async def fake_runner(_rec_id, _video_id, _manifest):
+        await asyncio.Event().wait()                       # never resolves
+        return {"ok": True, "within_ms": 5.0, "files": {}}      # pragma: no cover
+
+    monkeypatch.setattr(recorder_jobs, "RUNNER", fake_runner)
+
+    with _live_client() as client:
+        rec_id = _stopped(client)
+        _upload(client, rec_id)
+        assert recorder_jobs.is_running(rec_id, "v1")
+
+        response = client.delete(f"/api/record/{rec_id}")
+        assert response.status_code == 409
+        assert "v1" in response.json()["detail"]
+        assert "still being synced" in response.json()["detail"]
+        # Refused, not cancelled: the job the 409 named is still running.
+        assert recorder_jobs.is_running(rec_id, "v1")
+        assert store.read_manifest(rec_id) is not None
+        _no_orphan_directories()
+
+
+def test_deleting_one_video_waits_for_its_job_to_actually_stop_first(monkeypatch):
+    _fake_video_probe(monkeypatch)
+    hold = asyncio.Event()
+
+    async def fake_runner(rec_id, video_id, _manifest):
+        job_dir = store.job_dir(rec_id, video_id)
+        job_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            await hold.wait()
+        except asyncio.CancelledError:
+            # Stands in for the worker child's own `log()`/`_write_json()`
+            # helpers, which `mkdir(parents=True, exist_ok=True)` and keep
+            # writing for a moment after being asked to stop — the exact
+            # race a delete that does not wait would lose.
+            (job_dir / "late_write.txt").write_text("late")
+            raise
+        return {"ok": True, "within_ms": 5.0, "files": {}}      # pragma: no cover
+
+    monkeypatch.setattr(recorder_jobs, "RUNNER", fake_runner)
+
+    with _live_client() as client:
+        rec_id = _stopped(client)
+        _upload(client, rec_id)
+        assert recorder_jobs.is_running(rec_id, "v1")
+        job_dir = store.job_dir(rec_id, "v1")
+        for _ in range(200):
+            if job_dir.exists():
+                break
+            client.get(f"/api/record/{rec_id}/videos/v1")
+        else:
+            raise AssertionError("the fake job never started")
+
+        response = client.delete(f"/api/record/{rec_id}/videos/v1")
+        assert response.status_code == 200
+        assert response.json()["deleted"] == "v1"
+        # The job was actually stopped, including its trailing write,
+        # before its directory was removed — otherwise "late_write.txt"
+        # would have recreated it after the delete.
+        assert not job_dir.exists()
+        assert not recorder_jobs.is_running(rec_id, "v1")
+        assert store.read_manifest(rec_id)["videos"] == []
+        _no_orphan_directories()
+
+
 # ── settings over HTTP ──────────────────────────────────────────────────────
 
 def test_settings_put_is_a_partial_update_and_a_bad_value_is_422():

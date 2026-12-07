@@ -113,6 +113,24 @@ def is_running(rec_id: str, video_id: str) -> bool:
     return task is not None and not task.done()
 
 
+async def cancel_job(rec_id: str, video_id: str) -> None:
+    """Cancel a running job and wait until it has actually stopped — not
+    merely asked to. `run_worker_job()`'s own `CancelledError` handler
+    stops the worker child by its session id before this task's
+    cancellation completes, so a caller about to delete this video's
+    files never races something still writing into them."""
+    task = _TASKS.get((rec_id, video_id))
+    if task is None or task.done():
+        return
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    except Exception:                                      # noqa: BLE001
+        pass
+
+
 def land_result(manifest: dict, video: dict, result: dict) -> dict:
     """Write one job's outcome onto its video entry. `outputs` is MERGED,
     never replaced: `raw` was put there by the upload and must survive a
