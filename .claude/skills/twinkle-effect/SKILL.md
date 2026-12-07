@@ -51,18 +51,27 @@ reads like a string of lights."
 | `clump_size` | consecutive LEDs acting as ONE bulb. **Free in light** — measured mean luminance 0.193→0.199 across clump 1..12 on a 560-px strip, because grouping changes which LEDs share a state and never switches one off |
 | `gap_size` | LEDs left dark between bulbs. **Costs light in proportion**: only `clump/(clump+gap)` of the strip can ever light, so clump 3 / gap 6 measured 0.0666 against 0.1962 at gap 0 |
 
-His holiday strip is clump 1 / gap 0 — its LEDs are already 101.6 mm apart,
-so each one is already a bulb. The registry defaults (3 and 6) are his words
-and are shaped for a DENSE strip, so **a holiday-strip scene entry must
-carry 1 and 0 explicitly**, or the string shows a bulb only every 914 mm.
+By this math, the holiday strip's LEDs are already 101.6 mm apart, so each
+one is already a bulb, and the registry defaults (3 and 6) are shaped for a
+DENSE strip — the argument going into the tuning gate was that **a
+holiday-strip scene entry should carry 1 and 0 explicitly**, or the string
+shows a bulb only every 914 mm.
 
 Measured bulb pitch on a 60/m strip: gap 6 = 150 mm, gap 3 = 100 mm. The
-string's own pitch is 101.6 mm, so **clump 3 / gap 3 is the setting that
-actually matches the string** (4.92 separate lights per metre against the
-string's 4.96, counted in physical space) and gap 6 is half again as wide
-and a third as bright. That is a tuning-gate choice, not a bug — his stated
-default ships, and the measurement is in `tests/test_twinkle.py` and the
-registry note so the trade is visible.
+string's own pitch is 101.6 mm, so by that same math **clump 3 / gap 3** is
+the setting that would actually match the string's own pitch (4.92 separate
+lights per metre against the string's 4.96), and gap 6 is half again as
+wide and a third as bright — the trade the registry note and
+`tests/test_twinkle.py`'s measurement made visible going into the gate.
+
+**HIS ACTUAL 2026-12-06 TUNING OVERRODE ALL OF THE ABOVE.** On the real,
+physical holiday string he watched exactly clump 3 / gap 6 — the unchanged
+dense-strip default, not 1/0 and not 3/3 — then said "Chase", "Done", "Do
+whatever I just saw while tuning." `scripts/seed_holiday_effect_scenes.py`
+seeds that approved 3/6 onto the `holiday-strip` entry of both Holiday
+Twinkle and Holiday Chase (see the `holiday-scenes` skill). His word on the
+day is the final say over the math above — do not "fix" the seeded 3/6
+back to 1/0 (or to 3/3) on the strength of this section alone.
 
 ## The `rate` range IS the house motion scale
 
@@ -114,15 +123,25 @@ with his say — not to a code change.
 
 ## Still owed (the tuning gate, `docs/ADDING_EFFECTS.md` Phase 3)
 
-1. He tunes `rate`, `density`, `clump_size`/`gap_size`, `incandescent` and
-   the field live; absorb the values into `config/effect_params.json`
-   defaults.
-2. Then `scripts/seed_holiday_effect_scenes.py` (not written yet) + a
-   `holiday-scenes` skill: two scenes shaped like House Fish, `fish` on the
-   crystal, the Singles unchanged, **no sequencer entry and no flare kinds**.
-3. The holiday strip has NO `FixtureHook` in Evening / Dim / Night light, so
-   a twinkle set there would run all night at bedtime (out of scope, flagged
-   in `data/holiday-effects-plan/report.md` §7).
+1. DONE 2026-12-06: his live tuning confirmed `rate`, `density`,
+   `clump_size`/`gap_size`, `incandescent` and the field all AT their
+   shipped `config/effect_params.json` defaults (rate 0.36, density 0.55,
+   rate_spread 1, incandescent 1, color_jitter 1) — nothing to absorb, he
+   approved what already shipped, except `clump_size`/`gap_size` on the
+   scene's own `holiday-strip` entry (3/6, see above — a scene-data value,
+   not a registry default).
+2. DONE: `scripts/seed_holiday_effect_scenes.py` and the `holiday-scenes`
+   skill now exist: two scenes shaped like House Fish, `fish` on the
+   crystal, the Singles unchanged, **no sequencer entry and no flare
+   kinds**, added to every house mode whose scene pool already names House
+   Fish.
+3. STILL OPEN: the holiday strip has NO `FixtureHook` in any mode, so a
+   twinkle/chase set in a mode like Night light would run all night at
+   bedtime (out of scope, flagged in `data/holiday-effects-plan/report.md`
+   §7). The seeder's `--skip-mode NAME` flag is the interim, apply-time
+   mitigation (e.g. `--skip-mode "Night light"`) — it keeps a mode's pool
+   from carrying either scene until this is decided, but is not a fix for
+   the missing hook itself.
 
 Deliberately NOT done: no sung label (`spectra/services/sung_labels.py`'s
 `EFFECT_SEEDS`). A sung word must never be able to pick a holiday look
