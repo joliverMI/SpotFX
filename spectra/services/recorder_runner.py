@@ -416,6 +416,9 @@ def recover_jobs(*, store=None) -> list[str]:
                 result = None
                 if store.valid_video_id(video_id):
                     result = read_result(store.job_dir(rec_id, video_id))
+                    if result is not None:
+                        result["outputs"] = outputs_for(
+                            rec_id, result.get("files"), store=store)
                 if result is None:
                     result = recorder_jobs.failure_result(
                         "interrupted",

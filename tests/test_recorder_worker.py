@@ -653,6 +653,8 @@ def test_a_rerun_clears_the_previous_attempt_s_outputs_and_result():
 # ── after a restart ─────────────────────────────────────────────────────────
 
 def test_a_job_the_child_finished_while_we_were_down_is_adopted():
+    """The worker only ever writes a "files" key of absolute paths, never
+    "outputs" — this fixture matches that real shape."""
     rec_id, manifest = _recording()
     video = store.find_video(manifest, "v1")
     video["state"] = "producing"
@@ -661,7 +663,7 @@ def test_a_job_the_child_finished_while_we_were_down_is_adopted():
     job_dir.mkdir(parents=True, exist_ok=True)
     (job_dir / worker_job.RESULT_FILE).write_text(json.dumps(
         {"ok": True, "within_ms": 5.0, "reason": "good",
-         "outputs": {"synced": "jobs/v1/synced.mp4"}}))
+         "files": {"master": str(job_dir / "synced.mp4")}}))
 
     assert recorder_runner.recover_jobs() == [f"{rec_id}/v1"]
     landed = store.find_video(store.read_manifest(rec_id), "v1")
