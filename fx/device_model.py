@@ -269,6 +269,17 @@ STRIP_PHASE_EXCEPTIONS = {
     "pulse": "the Singles' one-colour light with its own lull/drop and flash budget",
     "gradient": "the house Singles' breathing colour (House Star/House Fish), not a strip",
     "blender": "a Matrix compositing helper (blends other virtuals), not a strip look",
+    # THE HOLIDAY LOOKS (2026-12-06, the Admiral on the holiday effects plan:
+    # "we won't use this for music, it should only be on for house modes").
+    # Staying out of the strip phase layer is not an oversight to be fixed
+    # later — it IS the partition. The layer is what hands an effect
+    # charge/lull/drop, the drop shockwave, the lull dark point and the flare
+    # punch, so an effect that never joins it structurally cannot react to a
+    # song, whatever a scene author does. Neither effect subscribes to audio
+    # either, and neither is in morph.supported_effects or the sequencer, so
+    # nothing auto-picks them for a show.
+    "twinkle": "an ambient holiday look for house modes only - never music-reactive",
+    "retro_chase": "an ambient holiday look for house modes only - never music-reactive",
 }
 
 PHASE_EFFECTS = frozenset({

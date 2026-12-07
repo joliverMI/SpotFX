@@ -3574,6 +3574,43 @@ export const HELP_SECTIONS: HelpSection[] = [
         ],
       },
       {
+        id: 'holiday-clump-gap',
+        title: 'Strings and strips: clump size and gap size',
+        keywords: 'clump size gap size holiday strip string lights bulb spacing dense led 4 inches 60 per metre background field red 0.07 gaps dark twinkle retro chase christmas separate lights brightness cost',
+        body: [
+          'A string of lights and a strip of LEDs are not the same thing, and the two holiday effects need telling which one they are on. The holiday strip is 200 LEDs spaced every 4 inches (101.6 mm), so every LED already IS a bulb. The TV backlight and the kitchen sconces pack 60 LEDs into a metre, so the same effect draws one continuous glowing line instead. Two settings close that gap, and both effects have them: CLUMP SIZE is how many LEDs in a row act as one bulb, and GAP SIZE is how many are left dark between one bulb and the next. On the holiday strip set them to 1 and 0. On a dense strip, 3 and 6 puts a 50 mm bulb every 150 mm.',
+          'CLUMP SIZE IS FREE; GAP SIZE COSTS LIGHT. Worth knowing which is which. Grouping LEDs only changes which of them share a state — it never switches one off, and measured across clump 1 to 12 on the TV strip the light output held between 0.193 and 0.199. A gap really does switch LEDs off, in proportion: at clump 3 with gap 6 only a third of the strip can ever light, measured 0.067 against 0.196 with no gap. That is the price of real darkness between the bulbs, and it is worth paying — without it a dense strip has no gaps to read as gaps.',
+          'HOW WIDE TO SET THE GAP. The holiday string\'s own bulbs sit 101.6 mm apart. On a 60-per-metre strip, clump 3 with gap 3 is a bulb every 100 mm — the same spacing, and the same number of separate lights per metre as the string itself (4.9 against 5.0, counted as the eye counts them rather than as LEDs). Clump 3 with gap 6 is every 150 mm: half again as wide, and a third of the light. Both are good-looking strings; 3 and 6 is where they ship.',
+          'THE BACKGROUND FIELD FILLS THE GAPS, which makes it the setting that decides whether a dense strip reads as a string of lights at all. Christmas Classic paints a red field at 0.8 behind its green, and at that level every gap is lit: a 560-LED strip becomes one continuous red line with brighter green patches on it — measured as ONE separate light instead of 34. At 0.07 or below the field stays under the level where the eye reads "lit", so the gaps stay dark and the bulbs stay separate while the strip still glows warm.',
+          'WHERE TO SET THEM. Clump and gap live on the scene\'s device entry, so one scene can give the holiday strip 1 and 0 and the dense strips 3 and 6 — an entry for one fixture wins over the entry for its whole category. The background field is different: it comes from the COLOUR SET, and the colour set\'s value overwrites whatever a scene entry says, so a per-fixture field has to be set as an entry on the colour set itself.',
+        ],
+      },
+      {
+        id: 'holiday-twinkle',
+        title: 'Twinkle — Christmas bulbs, each on its own clock',
+        keywords: 'twinkle twinklefox fox fastled wled christmas classic warm holiday rate density spread incandescent amber cool colour spread house mode motion not music ambient',
+        body: [
+          'TWINKLE is the Twinkle Fox look, built for the Christmas colour sets: every bulb on the string keeps its own clock, lights with a quick flash and fades away slowly over twice as long, and cools towards amber as it dies the way a real filament does. No two bulbs are ever at the same point, and nothing travels along the strip. Bulb by bulb it is also a gate, not a wave — a bulb either lights for a whole fade or sits that one out, and it keeps one colour for the whole fade rather than drifting through the palette.',
+          'THE SETTINGS. Twinkle Rate is how many fades an average bulb does in a second. Twinkle Density is the share of its turns a bulb lights at all — the lower it is, the sparser the string. Rate Spread is how much bulbs differ in speed (1 gives the Twinkle Fox spread of up to nearly three times; 0 makes every bulb the same speed, which reads mechanical). Incandescent Fade is how far a dying bulb goes amber — 0 leaves it the palette\'s own colour. Color Spread is how widely bulbs draw from the colour set\'s gradient; at 0 every bulb wears its first colour.',
+          'THE SPEED COMES FROM THE HOUSE MODE. Twinkle Rate is the effect\'s own motion setting, so a mode\'s MOTION for that fixture is what actually sets it while the house is resting — the holiday strip\'s 80% in Standard lands on the rate this was designed around. Change the fixture\'s motion, not the effect, to make the string livelier in one mode than another.',
+          'IT CANNOT REACT TO MUSIC, by construction rather than by a switch: it takes no audio at all and it is not one of the effects the show drives through a build, a lull or a drop. It is for the house modes, which is what it was asked for. For the same reason nothing picks it automatically for a song.',
+          'Its clump and gap settings, and the background field behind the bulbs, are the same two-fixtures question as the chase\'s — see "Strings and strips".',
+        ],
+      },
+      {
+        id: 'holiday-retro-chase',
+        title: 'Retro Chase — old-school lights that stutter',
+        keywords: 'retro chase christmas old school multifunction string channels step rate stutter slide tail decay warm up dull glow floor colour repeat reverse brightness house mode motion not music',
+        body: [
+          'RETRO CHASE is the old multifunction Christmas string: the lit bulbs jump one place, hold perfectly still for half a second, then jump again. It stutters; it never slides. That is how the real thing works — the string is wired in several interleaved channels (every fourth bulb on one of them) and the controller lights one channel at a time, so each bulb has a FIXED colour and all that changes is which ones are on.',
+          'THE SETTINGS. Step Rate is steps a second, and slow is the point — 2 is where it ships. Channels is one-in-how-many bulbs is lit at a time. Channels Lit is how many of them are on together. Color Repeat is how many bulbs the colour set\'s gradient spreads over before it repeats; 1 makes every bulb the same colour. Warm-up and Tail are the filament: a near-instant rise, so a step reads as a step, and a short glow after it switches off. Dull Glow is what an unlit bulb keeps between steps, as real filaments do. Reverse chases the other way.',
+          'THE TAIL IS THE ONE SETTING THAT CAN SPOIL IT. It fades away gradually, so a bulb is still visible for roughly four times the Tail number — a 90 ms tail is seen for about a third of a second. Keep that under the length of one step (half a second at 2 steps a second, so under about 130 ms) and each jump is followed by a real dark beat. Push it past that and the glow of the last bulb is still there when the next one lights, which is exactly what makes a chase read as sliding smoothly instead of stuttering.',
+          'CHANNELS IS ALSO THE BRIGHTNESS KNOB, which is worth knowing before tuning anything else: on the holiday string, 2 channels measured 0.43 average brightness, 4 measured 0.23 and 6 measured 0.17, where the room\'s other strips sit between 0.08 and 0.13. As it ships the chase is the brightest thing on the strips.',
+          'THE COLOURS COME FROM THE COLOUR SET, like everything else here: the chase samples the active set and holds each bulb\'s colour. So a multi-coloured retro string is simply a multi-coloured colour set, and Christmas Classic\'s single green gives a single-colour chase where only the motion moves.',
+          'Like the twinkle, it takes no audio and the show never drives it — it is a house-mode look. Its speed comes from the fixture\'s MOTION setting, and its clump and gap are the two-fixtures question in "Strings and strips".',
+        ],
+      },
+      {
         id: 'house-fixtures',
         title: 'Fixture settings: level, motion, frame-rate cap, off',
         keywords: 'fixture category everything level brightness percent motion speed resting fps frame rate cap energy off',
