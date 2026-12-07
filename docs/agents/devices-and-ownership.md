@@ -431,9 +431,11 @@ graph: no graph control of any kind, no default-source change, no
 loopback, no quantum request, and no environment override (the child
 inherits SPECTRA's environment verbatim, which is also how it finds the
 user's PipeWire socket). `tests/test_video_recorder.py` asserts every one
-of those limits — including a grep of the module's own source for the
-names of the tools it must never run, so an edit that reaches for one
-fails the build rather than reaching his live audio graph.
+of those limits against the module's own runtime enforcement
+(`ALLOWED_EXTERNAL_COMMANDS`, checked by `_assert_command_allowed()` at
+BOTH of the module's spawn sites — the capture and the `ffprobe` probe),
+so an edit that reaches for a disallowed tool is refused at runtime
+rather than merely caught by review.
 
 **WHY NOT THE EXISTING AUDIO HUB.** The hub (`fx/audio_ingest.py`) is
 MONO channel 0 at 44.1 kHz, every consumer assumes mono blocks (the
