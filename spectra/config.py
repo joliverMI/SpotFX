@@ -609,6 +609,18 @@ TV_PROBE_FILE = SPECTRA_STORAGE / "tv_probe_results.json"
 # spectra/services/tv_launch.py.
 TV_LAUNCH_FILE = SPECTRA_STORAGE / "tv_launch.json"
 
+# THE SYNCED VIDEO RECORDER (data/spectra-video-recorder-plan/report.md,
+# wave 1): one directory per recording under RECORDINGS_DIR, each holding
+# its own `manifest.json`, the read-only stereo tap of the house audio,
+# the raw videos he uploaded and whatever a job produced from them. Media
+# — never a repo file: `storage/spectra/` is gitignored in full
+# (`.gitignore`), which is exactly why the recorder's files live here and
+# nowhere else. RECORDER_SETTINGS_FILE holds the disk budget, the
+# retention days and the two job thresholds — see
+# spectra/services/recordings_store.py.
+RECORDINGS_DIR = SPECTRA_STORAGE / "recordings"
+RECORDER_SETTINGS_FILE = SPECTRA_STORAGE / "recorder.json"
+
 
 def ledfx_url() -> str:
     """Base URL of the external LedFX service (the owner's real-fire path

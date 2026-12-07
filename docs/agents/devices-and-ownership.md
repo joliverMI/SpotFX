@@ -405,6 +405,146 @@ different jobs). The short list:
   clock shift is removed. Any future change to how this setting reaches
   the show must clear that bar, not a round-tripped JSON value.
 
+## SYNCED VIDEO RECORDER (`/record`) — the house's own sound, lined up to a phone video
+
+**The three service modules' own docstrings are the binding statements**:
+`spectra/services/video_recorder.py` (the capture and River's limits),
+`recordings_store.py` (the layout, the manifest, the disk budget and the
+pruning) and `recorder_jobs.py` (the job's shape and the plain-words
+failure table). `spectra/api/video_recorder.py` carries the API contract.
+The plan is `data/spectra-video-recorder-plan/report.md` (scout report,
+2026-12-07, accepted by firstmate); this section is the durable summary.
+
+**What it is for.** He presses Start in SPECTRA, films with the phone's
+ordinary camera app, presses Stop, drops the video on the page, and gets
+the finished video back with the house's clean stereo sound lined up to
+the picture. Wave 1 (shipped here) is the server side only: the recorder,
+its storage and the API. The page is wave 2; the alignment and the mux are
+wave 3 and belong to VLAD's `vlad-capture-avsync` package, run in a
+separate worker process — never in this one.
+
+**THE CAPTURE IS ONE ORDINARY READER AND NOTHING ELSE.** Exactly one
+command per recording, `pw-record` on `snapcast.monitor` BY NAME at
+48 kHz stereo s16 with the tool's own 100 ms latency, writing FLAC into
+the recording's directory. That is the whole of its contact with the audio
+graph: no graph control of any kind, no default-source change, no
+loopback, no quantum request, and no environment override (the child
+inherits SPECTRA's environment verbatim, which is also how it finds the
+user's PipeWire socket). `tests/test_video_recorder.py` asserts every one
+of those limits — including a grep of the module's own source for the
+names of the tools it must never run, so an edit that reaches for one
+fails the build rather than reaching his live audio graph.
+
+**WHY NOT THE EXISTING AUDIO HUB.** The hub (`fx/audio_ingest.py`) is
+MONO channel 0 at 44.1 kHz, every consumer assumes mono blocks (the
+melbank the room's lights actually hear), and the stream is CLOSED
+whenever SPECTRA does not own the room or the house has been quiet for two
+minutes under a house mode — a recording riding it would go silent
+mid-way. The recorder reads the same monitor in its own process instead,
+and the hub is untouched. The hub's one job here is the "was the house
+actually making a sound" check, through `av_sync_audio_ref.AudioReference`
+used exactly as it is.
+
+**RECONNECTION IS REFUSED ON PURPOSE** (River, 2026-12-07): the capture
+carries `node.dont-reconnect = true`, so if the snapcast sink disappears
+the capture STOPS. It must never be re-linked onto whatever the default
+source happens to be — which could be a microphone in the room. A capture
+that ends that way is an `interrupted` recording with a sentence he can
+read, never a silently different recording.
+
+**A CAPTURE MUST NEVER OUTLIVE THE PROCESS THAT OWNS IT.** Four belts,
+because this is the one failure that writes to his disk unattended: the
+2 hour cap (`MAX_RECORDING_S`, a clean automatic stop); the lifespan stop
+in `spectra/app.py` after `yield`; `PR_SET_PDEATHSIG` on the child for a
+crash with no lifespan at all; and an `atexit` hook as the synchronous
+last resort. On the way back up, `recover_interrupted()` lands any
+manifest still saying `recording` to `interrupted` with its partial audio
+KEPT and probed. A child is only ever stopped BY ITS EXACT PID, and a
+recovered orphan only after `/proc/<pid>/cmdline` confirms both the
+capture binary and that recording's own id — never a pattern match on an
+argv (`AGENTS.md`), which here would also match the live house's own
+long-running readers of this same monitor.
+
+**THE MANIFEST IS THE RECORDING'S WHOLE TRUTH**
+(`storage/spectra/recordings/<stamp>-<6hex>/manifest.json`): both clock
+pairs (wall and monotonic, read back to back at Start and at Stop, with
+`clock_adjust_ms` recording any step between them — the only honest way
+to convert one of SPECTRA's monotonic light stamps into wall time), the
+audio's own probed facts, which songs played (read at Stop from the show
+log, zero new taps), the house-audio silence fraction, and one entry per
+uploaded video. `silent_fraction` is `null`, never `0.0`, when no hub was
+open: "SPECTRA was not driving the room" is a different fact from "the
+room was silent". A recording is never REFUSED for being silent — the
+check is a sentence, because that is the one thing he cannot tell from a
+waveform.
+
+**STORAGE AND THE BUDGET.** Everything lives under
+`storage/spectra/recordings/`, which is gitignored in full — the one hard
+requirement on the location, asserted against `git check-ignore` itself in
+`tests/test_video_recorder_storage.py`, because this is a PUBLIC
+repository and these are his media files. Settings in
+`storage/spectra/recorder.json`: `recordings_budget_gb` (20),
+`recordings_keep_days` (30), `verify_tolerance_ms` (40), `mic_pass_mark`
+(2.0), `max_upload_gb` (4). `prune()` runs at every Start and after every
+job: retention age first, then the budget, oldest first. Two protections,
+and the second is the one to read before changing anything here — a
+recording whose finished video he has NEVER DOWNLOADED is pruned last of
+all, and inside `UNDOWNLOADED_FLOOR_DAYS` (7) of its job it is not a
+candidate at all. If the budget cannot be met without crossing that
+floor, pruning REFUSES and says `over_budget`, and the API turns that into
+a sentence rather than deleting the one file he was coming back for.
+Retention days is still absolute: a months-old recording goes at 30 days
+even if its video was never collected (`tests/
+test_video_recorder_storage.py` states that interaction explicitly).
+
+**THE JOB IS STUBBED IN WAVE 1, VISIBLY.** `recorder_jobs.RUNNER` is
+`None`, so every job refuses at once with `package_missing` and the
+sentence that names what is absent — returned as a NORMAL 200 carrying the
+job's own failed state, not an HTTP error, because that is the exact shape
+a real refusal takes in wave 3. Nothing in this process has ever imported
+the package. The package will arrive as a WHEEL copied to serenity and
+pinned BY HASH, never a git dependency (VLAD, 2026-12-07):
+`vlad-capture` is private and this repository is public, so no wheel, no
+URL and no credential for one may be committed here.
+
+**THE FAILURE TABLE IS THE PRODUCT.** `recorder_jobs.REASONS` is the
+plan's §6 table: one sentence per way this can fail, written for a person.
+`reason` is the sentence and nothing else; the technical `detail` stays
+its own field, for the job's log and for VLAD. The confidence figure is
+worded as VLAD asked — "the clean sound matches your phone's own sound to
+within N ms" — never a bare offset, and never the flash calibration's own
+`confidence_ms`, which reported 9.3 ms on the clip that turned out to be
+0.99 s wrong.
+
+**THE LIGHT EVENT LOG IS DELIBERATELY NOT BUILT** (the plan's §4). Light
+matching placed an approved clip 0.99 s wrong and ordinary show events
+could not place either clip; SPECTRA has no per-fixture write stamp, a
+virtual fans out to several devices, and the package ignores `device_id`
+anyway. The phone-mic whole-recording match is the main and only method.
+What wave 1 keeps so a v2 is cheap: the clock pairing in the manifest, the
+recording id, and `device_console`'s existing device table.
+
+**THE API CONTRACT** (`spectra/api/video_recorder.py`, what wave 2's page
+is built on): `GET /api/record/status`, `POST /api/record/start`,
+`POST /api/record/stop`, `GET|PUT /api/record/settings`,
+`GET /api/record/recordings`, `GET|DELETE /api/record/{rec}`,
+`GET /api/record/{rec}/audio`, `POST /api/record/{rec}/videos` (streamed
+to disk in 1 MiB chunks, never read whole; extension gate then an
+`ffprobe` gate requiring a picture AND the phone's own sound and ten
+seconds), `GET /api/record/{rec}/videos/{v}`,
+`POST /api/record/{rec}/videos/{v}/run`,
+`DELETE /api/record/{rec}/videos/{v}`, and
+`GET /api/record/{rec}/videos/{v}/download/{synced|share|phonemic|raw}`.
+A recording id must match `recordings_store.ID_RE`, so the static
+segments can never be read as one and no caller's string is ever joined
+onto a path unchecked. Downloading the SYNCED video is what tells the
+pruner he has collected it.
+
+**HIS UPLOAD PATH.** `tailscale serve` sends
+`https://serenity…/spectra` straight to this process, so an upload from
+the phone does NOT cross spot-effects' reverse proxy and its 60 s read
+timeout. Only an upload addressed to port 8000 would.
+
 ## A LIGHT WE ARE STREAMING TO THAT IS NOT LIT (`dark_fixture_watch.py`)
 
 **`spectra/services/dark_fixture_watch.py`'s module docstring is the binding

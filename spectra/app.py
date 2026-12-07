@@ -47,6 +47,7 @@ from spectra.api import light_show as light_show_api
 from spectra.api import house as house_api
 from spectra.api import house_audio as house_audio_api
 from spectra.api import second_account as second_account_api
+from spectra.api import video_recorder as video_recorder_api
 from spectra.api import (av_sync, device_preview, devices as devices_api,
                          feedback, fire_history,
                          flare_preview, gradient2d, intensity_scale, journey,
@@ -165,6 +166,7 @@ def create_app() -> FastAPI:
     app.include_router(house_api.router)
     app.include_router(house_audio_api.router)
     app.include_router(second_account_api.router)
+    app.include_router(video_recorder_api.router)
 
     @app.websocket("/api/ws")
     async def ws_endpoint(ws: WebSocket):
@@ -281,6 +283,15 @@ async def _standalone_lifespan(app):
     # makes it harmless.
     from spectra.services import av_sync_pattern
     await av_sync_pattern.recover_stale_pattern()
+    # THE SYNCED VIDEO RECORDER (spectra/services/video_recorder.py): a
+    # manifest still saying `recording` is proof the process that owned
+    # that capture died. Land it to `interrupted` — partial audio kept and
+    # probed — and stop any capture child orphaned by the dead process, by
+    # its exact pid and only after /proc confirms it is that recording's
+    # own. River's limit: a capture must never outlive Spectra. A no-op
+    # with nothing on disk, which is every ordinary start.
+    from spectra.services import video_recorder
+    await video_recorder.recover_interrupted()
     # Freeze state is in-memory only on the fresh HueDevice objects
     # resume_own_room() just built (fx/devices/hue.py's own docstring) — a
     # restart while ambient was genuinely holding a quiet room would
@@ -453,6 +464,12 @@ async def _standalone_lifespan(app):
             await task
         except asyncio.CancelledError:
             pass
+    # A HOUSE-AUDIO CAPTURE MUST NEVER OUTLIVE THIS PROCESS (River's
+    # limit, spectra/services/video_recorder.py). Before anything else is
+    # torn down: stop the capture by its exact pid and finalise its
+    # manifest as `interrupted` with the reason he can read. Never raises.
+    from spectra.services import video_recorder
+    await video_recorder.recorder.stop_for_shutdown()
     await engine.stop()
     await device_preview.stop()
     # Release the room outputs cleanly on SIGTERM (deploy restarts): a
