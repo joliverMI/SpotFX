@@ -795,6 +795,22 @@ def _probe_spawn(payload, *, returncode=0, stderr=b""):
     return spawn
 
 
+def test_ffprobes_own_spawn_site_is_also_allowlisted(monkeypatch, tmp_path):
+    """The allowlist guards BOTH of this module's spawn sites, not just the
+    capture. Simulates a future edit to `_ffprobe_argv()` reaching for a
+    tool outside the allowlist: `ffprobe_json` must refuse with its own
+    stated-reason contract — never an exception — and never call spawn."""
+    monkeypatch.setattr(vr, "_ffprobe_argv", lambda path: ["pw-cli", "a", "b"])
+
+    async def spawn(*argv, **kwargs):
+        raise AssertionError("must not spawn a command outside the allowlist")
+
+    data, reason = _go(vr.ffprobe_json(tmp_path / "tap.flac", spawn=spawn))
+    assert data is None
+    assert "pw-cli" in reason
+    assert "not one of the commands" in reason
+
+
 def test_the_uploaded_video_gate_reads_both_streams_and_the_phones_clock(tmp_path):
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(b"0" * 64)

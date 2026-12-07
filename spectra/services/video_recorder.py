@@ -33,10 +33,11 @@ message of 2026-12-07). Each one is asserted by a test in
     constructs an env (which is also how it finds the user's PipeWire
     socket at all).
   * NEVER set a default, link, move or load anything. `ALLOWED_EXTERNAL_
-    COMMANDS` (`pw-record` and `ffprobe`, nothing else) is enforced at the
-    one place this module spawns anything — `_assert_command_allowed()` —
-    so a future edit that reaches for a graph control tool, a loopback or
-    a metadata write is REFUSED at runtime, not merely kept out by review.
+    COMMANDS` (`pw-record` and `ffprobe`, nothing else) is enforced via
+    `_assert_command_allowed()` at BOTH of this module's spawn sites — the
+    capture in `_start_locked` and the probe in `ffprobe_json` — so a
+    future edit that reaches for a graph control tool, a loopback or a
+    metadata write is REFUSED at runtime, not merely kept out by review.
   * `--target snapcast.monitor` BY NAME, never by node id: ids change
     between boots, the name does not.
   * REFUSED RECONNECTION (River, 2026-12-07): `node.dont-reconnect = true`
@@ -129,9 +130,9 @@ MIN_LATENCY_MS = 40.0
 NODE_PROPERTIES = "{ node.dont-reconnect = true }"
 
 #: River's limit ("never set a default, link, move or load anything"),
-#: enforced at the one place this module spawns anything — not just
-#: documented in prose. Nothing outside this set may ever be spawned, no
-#: matter how the argv was built.
+#: enforced at both of this module's spawn sites — not just documented in
+#: prose. Nothing outside this set may ever be spawned, no matter how the
+#: argv was built.
 ALLOWED_EXTERNAL_COMMANDS = frozenset({CAPTURE_BINARY, "ffprobe"})
 
 #: The 2 hour cap (River's limit). An automatic, clean stop.
@@ -436,6 +437,14 @@ def songs_in_window(started_wall_s: float, stopped_wall_s: float,
 
 # ── probing the recorded audio ──────────────────────────────────────────────
 
+def _ffprobe_argv(path) -> list[str]:
+    """THE one command line for a probe, in one place, same reason as
+    `capture_argv()` — so the allowlist check holds this to the same
+    seam the test for `capture_argv()` holds the capture to."""
+    return ["ffprobe", "-v", "error", "-print_format", "json",
+            "-show_format", "-show_streams", str(path)]
+
+
 async def ffprobe_json(path, *, spawn=None, timeout_s: float = 30.0
                       ) -> tuple[Optional[dict], Optional[str]]:
     """One `ffprobe -print_format json` read, shared by the audio probe and
@@ -446,8 +455,11 @@ async def ffprobe_json(path, *, spawn=None, timeout_s: float = 30.0
         if shutil.which("ffprobe") is None:
             return None, "ffprobe is not installed on this host"
         spawn = asyncio.create_subprocess_exec
-    argv = ["ffprobe", "-v", "error", "-print_format", "json",
-            "-show_format", "-show_streams", str(path)]
+    argv = _ffprobe_argv(path)
+    try:
+        _assert_command_allowed(argv[0] if argv else None)
+    except RecorderUnavailable as exc:
+        return None, str(exc)
     proc = None
     try:
         proc = await spawn(*argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
