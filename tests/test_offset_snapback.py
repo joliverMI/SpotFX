@@ -189,6 +189,57 @@ def test_the_logged_play_ends_on_the_offset_the_whole_song_check_confirmed(clean
     assert 20100 not in landed and 9125 not in landed
 
 
+# ── finalize()'s own sweep-accum save carries no bypass evidence ──────────
+# The per-window accum bypass needs a sanity_r (this window's
+# landscape.r_at(peak)) that only exists while a window's landscape is in
+# hand. SweepEvaluator.finalize() runs once, after the window loop ends,
+# with no landscape — so its own sweep-accum branch cannot produce one. By
+# design, not oversight: the save below still reaches disk, but the SAME
+# accumulated peak that crosses the drift cap via the per-window path
+# (test_a_well_supported_accum_peak_crosses_the_drift_cap) is held when it
+# arrives through finalize() instead.
+
+def _finalized_accum_peak():
+    from services.xcorr_evidence import EvidenceAccumulator
+    from services.xcorr_sweep import SweepConfig, SweepEvaluator
+
+    cfg = SweepConfig(
+        global_threshold=0.50, old_correlating_floor=0.50, old_correlating_margin=0.20,
+        save_confirm_tol_ms=300, save_min_confirm=2.0, save_min_confirm_anti=1.5,
+        save_min_quality=0.50, single_save_r=0.78, single_save_q=0.70,
+        single_save_far_r=0.90, single_save_far_q=0.85, far_jump_ms=1000,
+        engine_snap_far_jump_ms=1000, engine_snap_far_jump_q=0.85, lock_q=0.70,
+        lock_agree_windows=3,
+    )
+    accumulator = EvidenceAccumulator(max_offset_ms=30_000)
+    for _ in range(SUPPORT):
+        accumulator.add_gaussian(center_ms=TRUTH_MS, mass=1.0)
+    ev = SweepEvaluator(cfg, uri=URI, verification="auto_verified",
+                        play_type="natural", seed_offset_ms=LOADED_MS,
+                        accumulator=accumulator)
+    ev.best_quality = ACCUM_Q
+    return ev.finalize().disk_save
+
+
+def test_finalize_sweep_accum_save_is_still_held_by_the_drift_cap(clean_state):
+    disk_save = _finalized_accum_peak()
+    assert disk_save is not None
+
+    # The production end-of-play call site (services/auto_offset_service.py)
+    # unpacks exactly these four values and forwards none of them as
+    # accum_support/accum_sanity_r.
+    offset_ms, quality, source, bypass = disk_save
+    assert source == "sweep-accum"
+    assert offset_ms == TRUTH_MS
+
+    engine = _engine_mid_play()
+    applied = engine.apply_save(URI, offset_ms, quality, source=source,
+                                bypass_drift_cap=bypass)
+
+    assert applied is False
+    assert engine._shape_offset_ms == LOADED_MS
+
+
 # ── What the Debug page is told ────────────────────────────────────────────
 
 def test_a_refused_snap_is_published_for_the_page_to_show(clean_state):

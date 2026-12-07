@@ -373,9 +373,9 @@ class TriggerEngine:
         self._loaded_offset_ms: int = 0
         # The last snap the in-song drift cap REFUSED this play (or None).
         # Published on state.timing as `shape_offset_held` so the Debug page
-        # can say "saved +7750, engine +4903, held by drift cap" instead of
-        # flashing the saved value and silently reverting to the engine's
-        # (2026-12-04 — data/offset-snapback/report.md).
+        # can say "measured +7750, engine +4903, held by drift cap" instead
+        # of flashing the measured value and silently reverting to the
+        # engine's (2026-12-04 — data/offset-snapback/report.md).
         self._held_snap: Optional[dict] = None
         # Per-song librosa cache — avoids re-reading the JSON every beat-sequence fire.
         self._beats_cache: Optional[list] = None

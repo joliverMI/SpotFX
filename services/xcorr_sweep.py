@@ -1060,6 +1060,19 @@ class SweepEvaluator:
             )
         elif self.accumulator is not None:
             # Phase 3: final save reads the accumulated evidence function.
+            # No drift-cap bypass evidence here, by design, not oversight:
+            # the bypass (services/trigger_engine.py's apply_save) needs a
+            # sanity_r — this window's landscape.r_at(-peak.offset_ms), a
+            # property of the LAST window's landscape, which process_window
+            # only receives as a per-call argument and this evaluator never
+            # retains. Recomputing it post-loop would mean re-running a
+            # cross-correlation, and a stale or substitute r would weaken
+            # the very gate that keeps the correct refusals (e.g. a late
+            # far-jump at low Q) refused. This save still reaches disk and
+            # shapes the next play's baseline — the part that matters once
+            # the play has ended — it just does so with the engine's
+            # in-song drift cap in force, same as any other sweep-window
+            # save mid-play.
             peak = self.accumulator.dominant()
             if (peak is not None
                     and peak.mass >= cfg.accum_lock_mass
