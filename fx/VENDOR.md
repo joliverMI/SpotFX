@@ -233,7 +233,8 @@ variables named `ledfx` (the core object handle) are untouched.
     value (`sat(t) = t * target_sat`) — producing a dim-AND-desaturated
     (grey) midpoint the plain RGB path it replaced never produced (`mix_colors`
     scales an RGB vector, which leaves its saturation ratio unchanged). Fix:
-    also adopt the other end's SATURATION for an achromatic endpoint, the
+    also adopt the other end's SATURATION for an achromatic endpoint (since
+    NARROWED to a BLACK endpoint — see the 2026-12-07 paragraph below), the
     same way hue already is, so only VALUE ramps — verified byte-identical
     to the plain RGB path in both directions (fade in from black, fade out
     to black) on real pairs from his library. Colour-to-colour crossings
@@ -243,8 +244,35 @@ variables named `ledfx` (the core object handle) are untouched.
     (`data/spectra-grey-midpoint-transition/brief.md`), whose own dip lives
     in `mix_colors` (the plain RGB path), not this function. Evidence:
     `scripts/check_hue_blend_achromatic_desaturation.py`; tests:
-    `tests/test_hue_tween_achromatic_saturation.py`. Not yet ported back to
-    the fork source at `/home/javi/ledfx-src`.
+    `tests/test_hue_tween_achromatic_saturation.py`.
+
+    **2026-12-07, PR fm/frost-blue-lingers — that rule NARROWED to black,
+    and `_interp` now finalises on its target** (docs/SPECTRA_SPEC.md §83's
+    second fix; the Admiral: "it seems to keep some of the winter frost blue
+    on the strips and string. Not on the matrix"). Adopting the other end's
+    saturation is right for BLACK, where value goes to 0 and saturation
+    cannot be seen, and WRONG for a LIT white or grey: with hue adopted,
+    saturation adopted and value already 1.0 at both ends, the HSV delta for
+    a chromatic -> white pair was ALL ZEROS, so the tween held its start
+    colour for the whole fade and never arrived. Candy Cane's Strips entry
+    has a white background, so after Winter Frost the strips and the holiday
+    string kept Winter Frost's blue — at Candy Cane's full background
+    brightness, brighter than Winter Frost ever showed. Two changes:
+    `hue_tween_fields` adopts saturation for BLACK only, so a lit white or
+    grey end keeps its own and the path is a desaturation in place with the
+    hue held (blue -> pale blue -> white) — the same rule
+    `fx/background_fade.py::path`, a SpotFX-authored module (#68), already
+    applied to the live background fade, so the two now agree; and
+    `Effect._interp` returns the TARGET on a colour tween's final frame
+    rather than a sample of the path, mirroring the gradient path's own
+    `self._config[key] = target_str`. Black endpoints, chromatic->chromatic
+    crossings and gradient-string targets are unchanged by construction.
+    Tests: `tests/test_colour_tween_lands_on_white.py` (effect-level, on the
+    real render path via `tests/holiday_harness.py`) and the white/grey half
+    of `tests/test_hue_tween_achromatic_saturation.py`. Diagnosis:
+    `/home/javi/fleet-spotfx/data/frost-blue-lingers/report.md`. Not yet
+    ported back to the fork source at `/home/javi/ledfx-src` (neither half
+    of this deviation is).
 
 14. `effects/blackhole.py`: `_phase_burst()`/`draw()` — the drop-payoff
     explosion (BEHAVIOUR CHANGE, PR fm/spectra-blackhole-explosion-twice-as-

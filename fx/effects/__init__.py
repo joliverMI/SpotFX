@@ -125,20 +125,43 @@ def hue_tween_fields(
     """Precompute HSV endpoints for a hue-path tween between two RGB curves
     (each (3, n), 0..255). Returns (hsv_start, hsv_delta) such that the value
     at progress t is hsv_start + t * hsv_delta (hue wrapped mod 1). Hue takes
-    the shortest arc around the wheel; where one end is achromatic (grey /
-    black / white, hue undefined) it adopts the other end's hue AND
-    saturation, so the blend fades value (brightness) in place instead of
-    sweeping through arbitrary red or dipping through grey on the way to/from
-    the achromatic endpoint."""
+    the shortest arc around the wheel.
+
+    An ACHROMATIC endpoint has no hue of its own, so it adopts the other
+    end's HUE — the blend never sweeps through an arbitrary red on the way
+    to or from it. What it does with SATURATION depends on whether that
+    endpoint is dark or lit, and the two cases are opposites:
+
+      * BLACK (value < `achromatic`) adopts the other end's SATURATION too.
+        Value goes to (or comes from) 0, where saturation cannot be seen,
+        so the whole fade is a brightness ramp in one colour — never a dip
+        through grey (docs/SPECTRA_SPEC.md §83).
+      * A LIT WHITE or GREY (saturation < `achromatic`, value >= it) keeps
+        its OWN saturation, so the path is a desaturation in place with the
+        hue held: blue -> pale blue -> white, and white -> pale red -> red
+        coming back. Adopting saturation here instead made every field of
+        the delta zero for a chromatic -> white pair (same hue by adoption,
+        same saturation by adoption, value 1.0 at both ends), so the tween
+        held the START colour for its whole duration and never arrived —
+        the Admiral's "it seems to keep some of the winter frost blue on
+        the strips and string" (2026-12-07, docs/SPECTRA_SPEC.md §83).
+
+    This is the rule `fx/background_fade.py::path` already applies to the
+    live background fade; the two now agree (fx/VENDOR.md deviation 13)."""
     s_hsv = rgb_curve_to_hsv(start_curve)
     t_hsv = rgb_curve_to_hsv(target_curve)
-    s_gray = (s_hsv[1] < achromatic) | (s_hsv[2] < achromatic)
-    t_gray = (t_hsv[1] < achromatic) | (t_hsv[2] < achromatic)
+    s_black = s_hsv[2] < achromatic
+    t_black = t_hsv[2] < achromatic
+    s_gray = s_black | (s_hsv[1] < achromatic)
+    t_gray = t_black | (t_hsv[1] < achromatic)
     h_s = np.where(s_gray, t_hsv[0], s_hsv[0])
     h_t = np.where(t_gray, h_s, t_hsv[0])
     dh = ((h_t - h_s + 0.5) % 1.0) - 0.5
-    sat_s = np.where(s_gray, t_hsv[1], s_hsv[1])
-    sat_t = np.where(t_gray, sat_s, t_hsv[1])
+    # Saturation is adopted for BLACK only (the two np.where are mutually
+    # exclusive, as in background_fade.path's if/elif); a lit white or grey
+    # end keeps its own, which is what makes the path to white travel.
+    sat_s = np.where(s_black & ~t_black, t_hsv[1], s_hsv[1])
+    sat_t = np.where(t_black & ~s_black, sat_s, t_hsv[1])
     hsv_start = np.stack([h_s, sat_s, s_hsv[2]])
     hsv_delta = np.stack([dh, sat_t - sat_s, t_hsv[2] - s_hsv[2]])
     return hsv_start, hsv_delta
@@ -702,7 +725,11 @@ class Effect(BaseRegistry):
 
         blend: how colour/gradient params travel — "rgb" (straight per-channel
         lerp; complementary colours pass through grey) or "hue" (HSV
-        shortest-arc rotation around the colour wheel; saturation preserved)."""
+        shortest-arc rotation around the colour wheel, saturation carried
+        across — except at an achromatic endpoint, where `hue_tween_fields`
+        splits black from a lit white/grey; read its docstring). Either way
+        the last frame of a colour or gradient tween is the TARGET itself,
+        never a sample of the path (`_interp`, `_advance_tweens`)."""
         with self.lock:
             if not isinstance(targets, dict) or not targets:
                 return
@@ -836,6 +863,17 @@ class Effect(BaseRegistry):
         if kind == "numeric":
             return tw["start"] + (tw["target"] - tw["start"]) * t
         if kind == "color":
+            if t >= 1.0:
+                # Finalize on the real target string, exactly as the
+                # gradient path does (_advance_tweens' target_str): the
+                # last frame of a fade is the target, not a sample of the
+                # path to it. A hue path cannot be relied on to ARRIVE —
+                # for a chromatic -> white pair its whole delta is zero
+                # (fx/VENDOR.md deviation 13) — and the engine's own
+                # bookkeeping (executor.current, the persisted
+                # config_override) records the target either way, so the
+                # live config has to agree with it.
+                return tw["target"]
             if "hsv_start" in tw:  # hue-path blend (transition_blend="hue")
                 r, g, b = self._hue_lerp(tw, t)[:, 0]
             else:
