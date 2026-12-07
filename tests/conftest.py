@@ -276,6 +276,29 @@ def _isolated_tv_launch(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_video_recorder(tmp_path, monkeypatch):
+    """THE SYNCED VIDEO RECORDER (spectra/services/video_recorder.py +
+    recordings_store.py) — same class as _isolated_tv_launch above: module-
+    level config paths read on every load/save, and reached from a
+    production surface (`GET /api/record/status` lists the directory and
+    reads the settings). Without this, a test that starts a (faked)
+    recording writes a directory into the repo's real
+    `storage/spectra/recordings/` — HIS recordings, with his media in
+    them — and `prune()` would then be free to DELETE them.
+
+    The single `recorder` instance is reset both sides, because one test's
+    fake capture child would otherwise still be "the recording that is
+    running" in the next (and a second Start is refused by design)."""
+    from spectra import config as scfg
+    from spectra.services import video_recorder
+    monkeypatch.setattr(scfg, "RECORDINGS_DIR", tmp_path / "recordings")
+    monkeypatch.setattr(scfg, "RECORDER_SETTINGS_FILE", tmp_path / "recorder.json")
+    video_recorder.recorder.reset_for_tests()
+    yield
+    video_recorder.recorder.reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
 def _isolated_known_buffer(tmp_path, monkeypatch):
     """THE KNOWN AUDIO BUFFER (spectra/services/known_buffer.py) — same
     class as _isolated_fire_history below: no DI seam, module globals, and
