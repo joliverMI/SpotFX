@@ -22,9 +22,13 @@ Achromatic endpoints, where hue is undefined:
   * GREY / WHITE (saturation < ACHROMATIC, still lit) adopts only the other
     end's hue and keeps its own saturation, so white -> red passes through
     pink and never through a different hue. (fx.effects.hue_tween_fields,
-    the param-tween helper, adopts saturation for every achromatic end,
-    which is right for black and a jump for white — this module does not
-    share that rule.)
+    the param-tween helper, adopted saturation for EVERY achromatic end
+    until 2026-12-07 — right for black, and for white not the "jump" this
+    docstring used to call it but a MISS: the whole HSV delta came out zero
+    and a glide to white never left its start colour, so the strips and the
+    holiday string kept the previous colour set's colour. It now splits the
+    two cases exactly as this module does, and the two rules agree —
+    fx/VENDOR.md deviation 13, docs/SPECTRA_SPEC.md §83.)
 
 The duration is `duration_s()`: a per-call override (a ContextVar, so it
 follows one asyncio task and anything it hands to `asyncio.to_thread`, and

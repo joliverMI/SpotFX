@@ -82,8 +82,9 @@ def test_white_to_a_colour_passes_through_its_paler_self():
     h, s, v = _hsv(mid)
     assert h < 0.01 or h > 0.99, f"white->red took another hue: {mid}"
     assert 0.3 < s < 0.7 and v > 0.99, f"not a pale red midway: {mid}"
-    # NOT fx.effects.hue_tween_fields' rule, which adopts the colour's full
-    # saturation for every achromatic end and jumps straight to red here.
+    # The rule fx.effects.hue_tween_fields shares since 2026-12-07; before
+    # that it adopted the colour's full saturation for every achromatic end,
+    # which started this fade at full red instead of white.
     assert background_fade.at(start, delta, 0.0)[1] > 250
 
 

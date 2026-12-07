@@ -859,6 +859,38 @@ function, still open as its own backlog item. `fx/VENDOR.md` deviation
 #13. Real numbers, before/after: `scripts/check_hue_blend_achromatic_
 desaturation.py`, `tests/test_hue_tween_achromatic_saturation.py`.
 
+**That saturation rule was TOO WIDE, and the second defect it caused is
+also fixed** (`docs/SPECTRA_SPEC.md` §83's second fix, PR
+fm/frost-blue-lingers, his report 2026-12-07: "it seems to keep some of the
+winter frost blue on the strips and string. Not on the matrix"). Adopting
+the far end's saturation is right for BLACK (value goes to 0, saturation
+cannot be seen) and wrong for a LIT white or grey: hue adopted, saturation
+adopted and value already 1.0 at both ends made the HSV delta for a
+chromatic → white pair ALL ZEROS, so the tween held its START colour for
+the whole fade and `Effect._interp` wrote that last sample back into the
+config — the fixture then kept the previous colour set's colour
+indefinitely, at the new set's background brightness. Candy Cane's *Strips*
+entry is the only white background in his holiday rotation, which is why
+the strips and the holiday string stuck and the matrix (red background,
+chromatic) did not. Fix: `hue_tween_fields` adopts saturation for BLACK
+only, so a lit white or grey keeps its own and the path is a desaturation
+in place with the hue held (blue → pale blue → white — the rule
+`fx/background_fade.py::path` already used, and so his 2026-10-11 "by
+rotation around wheel"); and `Effect._interp` returns the TARGET on a
+colour tween's last frame, mirroring the gradient path's own
+`self._config[key] = target_str`. **Two readings worth carrying forward**:
+a solid-to-solid `gradient` is a COLOUR-kind param, not a gradient-kind one
+(`_classify_param` only takes the gradient path when either end is a
+gradient string), so Candy Cane's solid white matrix foreground took the
+same broken tween; and NOTHING outside the effect could see the miss — the
+conductor's `VirtualState`, `executor.current` and the persisted
+`fx-live/config.json` all record the TARGET, and the param watchdog
+excludes `gradient`/`background_color` by design, so a live `effect._config`
+has no external read. Tests:
+`tests/test_colour_tween_lands_on_white.py` (effect-level, real render
+path). Diagnosis: `/home/javi/fleet-spotfx/data/frost-blue-lingers/
+report.md`.
+
 **A genuine effect-type switch also had a real brightness-coverage gap —
 FIXED** (`data/spectra-transition-brightness-flash/report.md`, PR
 fm/spectra-brightness-carry-forward, his authorisation: "do it and ride it

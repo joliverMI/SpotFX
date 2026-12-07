@@ -78,9 +78,15 @@ def _lerp_hex(a: str, b: str, t: float) -> str:
     Hue bulb renders any desaturated RGB as WHITE light. Hue takes the
     shortest arc; saturation and value interpolate linearly, so two equally
     vivid stops stay exactly that vivid all the way across. An achromatic
-    end adopts the other end's hue AND saturation (only brightness ramps),
-    the same rule the render-side tween (fx/effects/__init__.
-    hue_tween_fields) applies to every glide."""
+    end adopts the other end's hue AND saturation (only brightness ramps).
+    That was the render-side tween's rule too until 2026-12-07, when
+    fx/effects/__init__.hue_tween_fields narrowed saturation-adoption to a
+    BLACK end (a lit white or grey now keeps its own, so a glide to white
+    desaturates in place and ARRIVES — fx/VENDOR.md deviation 13,
+    docs/SPECTRA_SPEC.md §83). This sampler is SPATIAL, not a tween: a white
+    vertex here samples as the opposite edge's colour rather than white, and
+    nothing sticks, so it was left alone by that fix. Worth narrowing the
+    same way if he ever authors a white or grey vertex in the square."""
     ha, sa, va = colorsys.rgb_to_hsv(*_hex_to_rgb(a))
     hb, sb, vb = colorsys.rgb_to_hsv(*_hex_to_rgb(b))
     grey_a = sa < ACHROMATIC or va < ACHROMATIC
