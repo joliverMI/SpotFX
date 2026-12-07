@@ -12,20 +12,32 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   const res = await fetch(url, opts);
   if (!res.ok) {
     const detail = await errorDetail(res);
-    throw new ApiError(`${method} ${url} → ${res.status}${detail ? `: ${detail}` : ''}`, res.status);
+    throw new ApiError(`${method} ${url} → ${res.status}${detail ? `: ${detail}` : ''}`,
+                       res.status, detail);
   }
   return res.json() as Promise<T>;
 }
 
 /** An HTTP error with its status attached, so a caller can branch on the
  * status (a proxy 502/504) without parsing the message text, which is the
- * backend's own wording and not a contract. */
+ * backend's own wording and not a contract.
+ *
+ * `detail` is the server's own sentence ALONE, with no method, URL or
+ * status glued to the front — `message` keeps that prefix, because it is
+ * what a developer reads in a console and what every existing caller
+ * already shows. A surface whose refusals are written for a person to act
+ * on renders `detail` instead (the synced video recorder's every refusal
+ * is such a sentence: `spectra/api/video_recorder.py`). It is `''` when
+ * the body carried no detail at all. */
 export class ApiError extends Error {
   status: number;
 
-  constructor(message: string, status: number) {
+  detail: string;
+
+  constructor(message: string, status: number, detail = '') {
     super(message);
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -59,7 +71,8 @@ export async function apiPostForm<T = unknown>(path: string, form: FormData): Pr
   const res = await fetch(url, { method: 'POST', body: form });
   if (!res.ok) {
     const detail = await errorDetail(res);
-    throw new ApiError(`POST ${url} → ${res.status}${detail ? `: ${detail}` : ''}`, res.status);
+    throw new ApiError(`POST ${url} → ${res.status}${detail ? `: ${detail}` : ''}`,
+                       res.status, detail);
   }
   return res.json() as Promise<T>;
 }

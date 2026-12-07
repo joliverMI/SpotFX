@@ -22,6 +22,7 @@ import StatusPage from './status/StatusPage';
 import BuilderPage from './timeline/BuilderPage';
 import TimingVizPage from './timingviz/TimingVizPage';
 import AvSyncPage from './avsync/AvSyncPage';
+import RecordPage from './record/RecordPage';
 import RoomsPage from './rooms/RoomsPage';
 import RoomEffectsPage from './roomeffects/RoomEffectsPage';
 import DebugPage from './debug/DebugPage';
@@ -45,6 +46,7 @@ const PAGE_TITLES: [string, string][] = [
   ['/jukebox', 'Jukebox'],
   ['/timing', 'Timing'],
   ['/avsync', 'AV Sync'],
+  ['/record', 'Record'],
   ['/show', 'Light Show'],
   ['/house', 'House'],
   ['/rooms', 'Rooms'],
@@ -150,6 +152,7 @@ export default function App() {
           <Route path="/jukebox" element={<JukeboxPage />} />
           <Route path="/timing" element={<TimingVizPage />} />
           <Route path="/avsync" element={<AvSyncPage />} />
+          <Route path="/record" element={<RecordPage />} />
           <Route path="/show" element={<LightShowPage />} />
           <Route path="/house" element={<HousePage />} />
           <Route path="/rooms" element={<RoomsPage />} />

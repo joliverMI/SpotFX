@@ -76,7 +76,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         title: 'The grouped top menu',
         keywords: 'home artifacts engine settings dropdown keyboard touch tap hold group',
         body: [
-          'Home · Artifacts ▾ (Scenes, Colours, Devices, Rooms, Room FX, Light Show) · Engine ▾ (Debug, Status, Timing, Review, Feedback, AV Sync, House, Test Bed, Absorb, Timeline) · Settings.',
+          'Home · Artifacts ▾ (Scenes, Colours, Devices, Rooms, Room FX, Light Show) · Engine ▾ (Debug, Status, Timing, Review, Feedback, AV Sync, Record, House, Test Bed, Absorb, Timeline) · Settings.',
           'Tap a group to open its dropdown; tap an item to go there (closes the menu); tap outside, tap the group again, or press Escape to close. With a mouse, pointing at the other group while one is open switches straight to it. Keyboard: ↑/↓ moves between items, Enter/Space opens a group or follows an item, Escape returns focus to the group button.',
           'Every dropdown item carries its own icon. The group containing the page you\'re on is highlighted with an accent underline; inside an open dropdown, the current page\'s row is filled and carries an accent bar down its left edge. Feedback lives under Engine, next to Review (it reads feedback sessions).',
         ],
@@ -3126,6 +3126,122 @@ export const HELP_SECTIONS: HelpSection[] = [
         keywords: 'aruco tags led mapping vision frames jpeg seam hook future calibration patterns',
         body: [
           'The later ArUco-tag / LED-position / ambient-effect mapping work is NOT built here — on purpose. What is prepared is the seam it will plug into: with the frame tap switched on (Privacy card, off by default), the phone sends small JPEG stills of what the camera sees, each stamped with its capture time, to SPECTRA\'s memory only (GET /spectra/api/av-sync/frame/latest shows the newest; at most 8 are held; cleared on disconnect; nothing on disk). Nothing in SPECTRA inspects or recognises anything in a frame today.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'record-page',
+    title: 'Record — give a phone video the house\'s own sound',
+    keywords: 'record recording video phone camera film sync synced audio stereo upload drop clip tap house sound mux align confidence serenity vlad',
+    intro:
+      'Press Start, film the room with your phone’s ordinary camera app, press Stop, then drop the video on this page. You get the video back with the house’s own clean stereo sound lined up to the picture, and one line saying how closely the two match. A clip that cannot be synced is never delivered — the page says, in words, why not. This is a different page from AV Sync on purpose: AV Sync measures a number and writes no media; this one writes media and keeps nothing secret about where.',
+    entries: [
+      {
+        id: 'record-what-this-does',
+        title: 'What this does, in order',
+        keywords: 'how to steps start film stop drop upload download order workflow',
+        body: [
+          '1. Press Start. SPECTRA begins ONE read-only stereo recording of exactly what the house speakers are playing, on serenity’s own disk. It touches no light and changes nothing in the room.',
+          '2. Film with the phone’s ORDINARY camera app — not this page — with the phone’s sound ON. The phone’s own microphone recording is what the match uses, so a silent video can never be synced.',
+          '3. Press Stop. The recording is finished and its sound file closed.',
+          '4. Drop the video on this page (or tap the box to choose it). The upload shows its bytes as they go, and the job starts by itself the moment the file has landed.',
+          '5. Collect the finished video from the Download buttons. It carries the house’s sound; the phone’s own sound is kept as a separate file beside it, never mixed in.',
+        ],
+      },
+      {
+        id: 'record-start-stop',
+        title: 'Before you start, and the one big button',
+        keywords: 'start stop refuse disabled https address music playing twenty seconds two hour cap limit',
+        body: [
+          'Use the address you always use — the https one. It reaches SPECTRA directly, so a large upload does not cross the other app’s proxy and its one-minute read limit. A page opened on port 8000 instead can time a very large upload out.',
+          'The house should be PLAYING. The match works by comparing the phone’s microphone against the house recording, so a recording made in silence has nothing to match against. The status card says which it is, in words.',
+          'Keep the phone’s sound on, and film at least ten seconds — twenty is better. Under ten seconds the upload is refused; under twenty the pass mark on the match is provisional, and the result says so.',
+          'A recording stops itself cleanly at two hours, and the card warns you before it gets there. It also stops — rather than quietly following the sound somewhere else — if the house audio source disappears; such a recording is marked "stopped early", and clips filmed inside the part that was recorded can still be synced.',
+          'Start refuses, with a sentence, when a recording is already running, when the recorder is not installed on serenity, or when recordings are over their disk budget. The button says why before you press it.',
+        ],
+      },
+      {
+        id: 'record-house-audio',
+        title: 'Whether the house was making a sound',
+        keywords: 'silent silence house audio hub music playing not driving the room check',
+        body: [
+          '"House audio: music playing" means SPECTRA could hear the room while the recording ran. "House audio: silent" means it could hear and there was nothing — a clip filmed then cannot be synced, and the recording says so rather than letting a job fail later.',
+          'There is a third answer, and it is not silence: when SPECTRA is not driving the room it cannot check at all. "SPECTRA was not listening" and "the room was silent" are different facts, and the page never reports one as the other. The recording still reads the house output directly in that case, so it is worth filming anyway.',
+        ],
+      },
+      {
+        id: 'record-upload',
+        title: 'Dropping the video on the page',
+        keywords: 'upload drop zone file picker progress cancel mp4 mov format refused too large too short no sound',
+        body: [
+          'One video at a time, dropped on the box or chosen by tapping it. The upload is streamed to disk in pieces, never held in memory, so a gigabyte clip is fine; the bar shows the bytes actually sent and Cancel stops it, keeping nothing.',
+          'A clip can only be dropped on a recording that has STOPPED — the whole recording is what the clip is matched against. A recording that stopped early is still fine to drop on.',
+          'The upload is refused, each with its own sentence, when: the recording is still running; the file is not a video; recordings are over their disk budget; the file is larger than the upload limit (nothing partial is kept); the video tools are not installed on serenity; or the file has no picture, no sound track, or is under ten seconds.',
+        ],
+      },
+      {
+        id: 'record-the-number',
+        title: 'What the number means',
+        keywords: 'confidence within ms checked strength rival drift ppm pass mark short clip provisional residual',
+        body: [
+          'The line you act on reads: "The clean sound matches your phone’s own sound to within N ms, checked." That is the worst disagreement found anywhere in the clip — start, middle and end, not an average — widened by how precisely the match itself is known. The word "checked" is literal: the finished file is measured again after it is written, and a file that fails that check is not delivered at all.',
+          'Beneath it: "The match was N times stronger than its nearest rival." This is the figure that catches a confident wrong answer. A clip can look well-placed and be a second out if the music repeats; the strength, not the millisecond figure, is what says the place was the right one.',
+          'When the phone’s clock and the house’s clock ran at slightly different speeds, a drift line says how far apart and that it was corrected.',
+          'Under twenty seconds the pass mark on the strength is provisional, and an extra line says so. A short clip can still be right — it is simply harder to be sure.',
+          'What the number does NOT say: that the lights or the picture are in time. It compares sound with sound. The phone’s own delay between what it saw and what it heard is not measured by anything here.',
+        ],
+      },
+      {
+        id: 'record-downloads',
+        title: 'The files you get back',
+        keywords: 'download synced share copy phone mic raw original keep separate not mixed pruner collected',
+        body: [
+          'The synced video is the one you came for: your picture, the house’s clean stereo sound. The share copy is the same thing re-encoded small enough to send to someone.',
+          'The phone’s own sound is a file of its own, never mixed into the finished video. That is deliberate — it is the evidence the match was made from, and it keeps the delivered video clean.',
+          'The clip you uploaded is kept untouched too, so the job can be run again without filming anything twice.',
+          'Downloading the SYNCED video has one deliberate side effect: it is how the recorder knows you have collected it. Until then that recording is the last one pruned, and it is never pruned inside a week of its job. Nothing on the page fetches it for you.',
+        ],
+      },
+      {
+        id: 'record-when-it-cannot-sync',
+        title: 'When it cannot sync, and what each reason means',
+        keywords: 'failed refused cannot sync weak ambiguous unstable overlap verify check package missing ffmpeg tools reason try again',
+        body: [
+          'A clip that cannot be placed is said so plainly, and the finished video is NOT offered for download. The common reasons, in the page’s own words: the phone’s sound did not match clearly enough (the room was too quiet, or the phone too far from the speakers); the music repeats too evenly to tell one place from another (a clip with a vocal or a change in the song works better); different parts of the clip disagree about where they belong (was the phone’s recording paused or cut?); or the house recording does not cover the whole video (start recording before you film and stop after).',
+          'A finished file that fails its own check is not kept. "Synced video failed its check" means the sound was measured after muxing and was further out than the allowed tolerance; nothing is delivered rather than something being quietly wrong.',
+          '"The sync package is not installed on serenity" is what every job says today: the matching and the muxing belong to a separate package that is not on the host yet, and SPECTRA deliberately never imports it into the process that runs the room. Nothing was changed by the attempt; the clip you uploaded is kept, and "Run again" will work once the package is there.',
+          'Run again is worth pressing when the reason was something absent — the package, the video tools — and not when the clip itself could not be matched: the same clip will reach the same answer.',
+        ],
+      },
+      {
+        id: 'record-where-files-go',
+        title: 'Where the files go, and how long they are kept',
+        keywords: 'storage disk budget gb days prune retention delete serenity cloud repository private flac',
+        body: [
+          'Everything lives on serenity’s own disk, inside SPECTRA’s storage folder, one directory per recording: the house sound as a FLAC file, the clip you uploaded, and whatever the job wrote. Nothing is sent to any cloud or third party, and that folder can never reach the code repository — it is excluded from it outright.',
+          'Recordings are kept up to 20 GB and 30 days by default, and the oldest go first. Two protections sit on top of plain age: a finished video you have never downloaded is pruned LAST of all, and it is not a candidate at all within a week of its job. If the budget cannot be met without crossing that line, pruning REFUSES and says so rather than deleting the one file you were coming back for.',
+          'Delete, on a recording, removes its sound and its clips from the disk and cannot be undone. Delete on a clip removes just that clip and whatever its job made; the house recording itself stays.',
+          'The house sound can be downloaded on its own, as a FLAC file, for anything offline.',
+        ],
+      },
+      {
+        id: 'record-audio-ear-early',
+        title: 'The recorder’s ear is 150 ms early, and why that is fine',
+        keywords: 'snapcast latency 150 ms early ear monitor offset correction speakers delay',
+        body: [
+          'What SPECTRA records is the house stream as it leaves the machine, which is about 150 ms AHEAD of what a speaker with no added delay would be playing. That is a real head start, and it is the reason SPECTRA’s effects can react to a beat at all.',
+          'It changes nothing here, and nothing adds it back. The match is file against file: the phone’s microphone recording against the house recording, with the answer measured rather than assumed. Whatever head start the recording has is already inside the number the match finds, so correcting for it would be counting it twice.',
+        ],
+      },
+      {
+        id: 'record-not-in-this-version',
+        title: 'What this version does not do, and why',
+        keywords: 'lights marker flash light log unreliable not built future wave three worker',
+        body: [
+          'The lights are not used to line up a clip. It was tried: light matching placed an approved clip almost a second wrong, and ordinary show changes could not place a clip at all. SPECTRA also has no record of when an individual fixture actually lit — a virtual light fans out to several devices. So the phone’s microphone against the whole house recording is the one method, and there is no light event log in this version.',
+          'There is no marker flash either. Flashing the room to mark a moment is a light action in your room, so it would need your word first, and it cannot be worth building while light matching is the unreliable half. The capability still exists on the AV Sync page for measurement.',
+          'The matching and the muxing themselves run in a separate process from the one driving the room, never inside it — a large calculation in the render loop freezes the lights, which is a lesson this codebase has already paid for once.',
         ],
       },
     ],
