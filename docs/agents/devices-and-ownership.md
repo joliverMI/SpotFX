@@ -418,11 +418,13 @@ The plan is `data/spectra-video-recorder-plan/report.md` (scout report,
 **What it is for.** He presses Start in SPECTRA, films with the phone's
 ordinary camera app, presses Stop, drops the video on the page, and gets
 the finished video back with the house's clean stereo sound lined up to
-the picture. Wave 1 was the server side only: the recorder,
-its storage and the API. Wave 2 (also here) is the `/record` page. The
-alignment and the mux are wave 3 and belong to VLAD's
-`vlad-capture-avsync` package, run in a separate worker process — never in
-this one.
+the picture. Wave 1 was the server side: the recorder, its storage and
+the API. Wave 2 (also here) is the `/record` page. Wave 3 is the job
+runner that actually lines a video up — `spectra/recorder_worker/`, in a
+separate worker process around VLAD's `vlad-capture-avsync` — never in
+this one. Nothing of this is deployed by being merged: the live
+`spectra.service` runs what was last restarted on the host, and the
+wheel has to be installed there too.
 
 **THE CAPTURE IS ONE ORDINARY READER AND NOTHING ELSE.** Exactly one
 command per recording, `pw-record` on `snapcast.monitor` BY NAME at
@@ -500,18 +502,141 @@ Retention days is still absolute: a months-old recording goes at 30 days
 even if its video was never collected (`tests/
 test_video_recorder_storage.py` states that interaction explicitly).
 
-**THE JOB IS STUBBED IN WAVE 1, VISIBLY.** `recorder_jobs.RUNNER` is
-`None`, so every job refuses at once with `package_missing` and the
-sentence that names what is absent — returned as a NORMAL 200 carrying the
-job's own failed state, not an HTTP error, because that is the exact shape
-a real refusal takes in wave 3. Nothing in this process has ever imported
-the package. The package will arrive as a WHEEL copied to serenity and
-pinned BY HASH, never a git dependency (VLAD, 2026-12-07):
-`vlad-capture` is private and this repository is public, so no wheel, no
-URL and no credential for one may be committed here.
+**THE JOB RUNS IN A CHILD PROCESS (wave 3).**
+`spectra/recorder_worker/` is the worker: `python -m
+spectra.recorder_worker <job-dir>`, spawned by
+`spectra/services/recorder_runner.py`. The live process is the room's
+render loop and engine, so a whole-recording FFT and two ffmpeg passes
+belong anywhere but here (`docs/SPECTRA_PROCESS_SPLIT.md`, the 9.7 s
+freeze), and the child is also what keeps VLAD's package out of
+`sys.modules` here — installed or missing. `recorder_jobs.DEFAULT_RUNNER`
+is that runner; a missing package is still the stated refusal, "the sync
+package is not installed on serenity", and never a crash.
+`tests/test_video_recorder_api.py` asserts the absence on `sys.modules`
+itself, which a source grep cannot do.
 
-**THE FAILURE TABLE IS THE PRODUCT.** `recorder_jobs.REASONS` is the
-plan's §6 table: one sentence per way this can fail, written for a person.
+**ONE `produce` CALL, ON THE WHOLE UNCUT RECORDING.** Not the
+align → deliver → verify chain the plan first sketched: VLAD's
+interface 0.2.0 moves `produce`'s outputs to their names only after the
+master AND the share copy have been MEASURED against the phone's own
+sound, so a file that failed its check never exists where the page could
+pick it up. The recording goes in as it is — a rival placement outside a
+pre-cut would go unseen, which is exactly how a clip gets confidently
+placed in the wrong place (VLAD's answer 4). Three things are never asked
+for, each for a reason: `--lights` (light matching placed an approved clip
+0.99 s wrong and cannot place a clip at all), `--tap-early` (a MEASURED
+offset already contains the 150 ms the recorded source runs ahead of the
+rooms — adding it again would move every finished video by 150 ms), and
+`--force` (every job has a fresh directory, so an output already there
+means this job has already run).
+
+**THE JOB DIRECTORY IS THE WHOLE PROTOCOL**, with no pipe and no shared
+state: the live process writes `job.json` (absolute paths, HIS
+`verify_tolerance_ms` and `mic_pass_mark`), and the child writes
+`progress.json` while it works, `result.json` when it is done, and
+`log.txt` throughout — including the package's ENTIRE JSON, which is
+what VLAD reads when something looks wrong. So a job survives the live
+process restarting under it: `recorder_runner.recover_jobs()` at startup
+ADOPTS a result the child finished while we were down, and otherwise
+lands the video as `interrupted` with the sentence that says the uploaded
+file is kept and it can be run again. A card never sits at "Matching…"
+for ever.
+
+**A JOB IS DISPATCHED, NOT AWAITED.** The upload and `POST .../run` both
+answer at once with the video `queued` (`recorder_jobs.start_job`), and
+the page polls `GET .../videos/{v}`, whose `progress` comes from the
+child's own file. A real job is minutes — VLAD measured `produce` at
+269 s for a 31 s clip on one core, writing the share copy dominating —
+and a POST that held his phone open for that long would time out
+somewhere in between. A second press while one is in flight starts
+nothing. The child is niced to 10 with its numpy/ffmpeg threads capped at
+2, gets its own session so a timeout can stop IT AND ITS OWN ffmpeg by
+that session's id (never a pattern on an argv), and carries
+`PR_SET_PDEATHSIG` so a restart cannot leave an hour of ffmpeg running.
+`recorder_runner.timeout_s()` is derived from VLAD's measurements rather
+than guessed: 900 s plus 25 s per clip second, capped at 90 minutes,
+about six times the measured cost.
+
+**THE PAGE'S FIGURE IS `worst_residual_ms`, AND THE SPREAD IS NOT FOLDED
+IN** (VLAD's answer 9). The headline is the worst of the finished clip's
+start, middle and end — not the whole clip's `residual_ms`, because the
+end of a clip can be out while the whole reads well — across BOTH
+checked files, rounded UP to 5 ms so it is never understated, and worded
+one way only: "the clean sound matches your phone's own sound to within
+N ms". Never as the picture or the lights being within N ms: the check
+compares sound with sound, and the phone's own picture-to-sound offset is
+measured by nothing here. The measurement's own spread rides beside it as
+`spread_ms`, and the reason it is not added into the headline is on
+record: the 2026-12-01 file that was 987 ms late reported a spread of
+0.03 ms, and the flash calibration reported 9 ms of agreement on the same
+file. A tight spread is not evidence of a right answer; `strength`
+(`peak_over_rival`) is.
+
+**HIS OWN PASS MARK IS A SECOND, STRICTER GATE.** VLAD's mark of 2 is
+fixed in the package and provisional — it rests on two clips from one
+session, which scored 4.7 and 3.4, against at most 1.6 for audio that did
+not contain the clip. `mic_pass_mark` in his recorder settings can only be
+STRICTER, and when a clip clears VLAD's mark but not his, the worker
+DELETES the files the package wrote: a file that did not meet the mark he
+set must not be downloadable. The first real recordings get looked at,
+because two clips from one session is what the mark rests on.
+
+**THE PACKAGE ARRIVES AS A HASH-PINNED WHEEL, OUTSIDE THIS REPOSITORY.**
+`requirements-recorder.txt` names `vlad-capture-avsync` by `file://` URL
+and sha256, with the directory given as `$SPECTRA_RECORDER_WHEEL_DIR` so
+this PUBLIC file carries nobody's home path; installed with
+`pip install --no-deps --require-hashes -r requirements-recorder.txt`
+(numpy and scipy come from `requirements.txt`, and a hash-pinned file may
+not name an unpinned dependency). `vlad-capture` is PRIVATE and this
+repository is PUBLIC: no wheel, no URL and no credential for one may ever
+be committed here, and his own filmed clips — private footage — never
+enter the repository, a test fixture or a committed log.
+`scripts/check_recorder_deps.py` holds all of that: one requirement
+pinned by one hash, no `.whl` tracked anywhere, no home path in the pin,
+the live modules importing with the package BLOCKED at the meta path, the
+package named in exactly one module of ours (the worker's
+`load_package()`), and the worker's own modules importing with the whole
+server stack blocked — which is why the failure table lives in
+`spectra/recorder_worker/outcome.py`. It exits 0 whether or not the
+package is installed, and says which it found: being absent is not a
+failure.
+
+**THE SHAPE WAVE 2'S PAGE READS.** One shape for success and failure,
+so a card never has to guess which kind of result it has.
+`GET /api/record/{rec}/videos/{v}` is the manifest's video entry plus
+`steps`, `progress`, `running`, `confidence_sentence`,
+`strength_sentence` and `recording_state`; `result` is what the worker
+wrote (`result_version` 1):
+
+| Field | Means |
+|---|---|
+| `ok` | true only when the files exist and passed their own check |
+| `reason_code` / `reason` | the recorder's code, and THE SENTENCE to show; `null` / the confidence sentence on success |
+| `detail` | the technical account (the package's own message) — for the log and for VLAD, never the card |
+| `step` | which step it reached: `reading`, `producing`, `finishing` |
+| `within_ms` | the page's figure: the size of `worst_residual_ms`, rounded up to 5 ms |
+| `worst_residual_ms` / `spread_ms` | the measurement and its spread, signed; negative means the clean sound is late |
+| `strength` | `peak_over_rival` — how many times better than the nearest rival; VLAD's provisional mark is 2 |
+| `offset_s` / `drift_ppm` | where the clip sits in the recording, and any clock drift corrected |
+| `short_clip_note` / `drift_note` | extra lines to show when they are not `null` |
+| `clip_s`, `tolerance_ms`, `pass_mark`, `elapsed_s`, `package_version` | what the job was run with, and what it cost |
+| `files` | the child's absolute paths; the page uses `outputs` instead |
+| `outputs` | `raw`, and on success `synced`, `share`, `phonemic` — the `{kind}` of the download route. A FAILED job leaves only `raw` |
+
+`progress` is `{step, label, steps, note, updated_wall_s}` read from the
+child's own file, so the page can show where a running job has got to,
+and `running` says whether this process still has a task for it.
+
+**THE FAILURE TABLE IS THE PRODUCT.** `recorder_jobs.REASONS` (defined in
+`spectra/recorder_worker/outcome.py` and re-exported) is the plan's §6
+table: one sentence per way this can fail, written for a person.
+`outcome.PACKAGE_REASONS` joins VLAD's stable codes to it, and two joins
+matter more than the rest — `bad_arguments` (his exit 64) is NEVER shown
+as "could not sync this clip", because it means the recorder asked
+wrongly and sending him off to film again for our bug is the worst answer
+available; and `out_of_sync` versus `not_checked` is the difference
+between "measured and wrong" and "could not be measured", which are
+different sentences and must stay so.
 `reason` is the sentence and nothing else; the technical `detail` stays
 its own field, for the job's log and for VLAD. The confidence figure is
 worded as VLAD asked — "the clean sound matches your phone's own sound to
@@ -542,6 +667,16 @@ A recording id must match `recordings_store.ID_RE`, so the static
 segments can never be read as one and no caller's string is ever joined
 onto a path unchecked. Downloading the SYNCED video is what tells the
 pruner he has collected it.
+
+**DELETING A RECORDING REFUSES; DELETING ONE VIDEO CANCELS.**
+`DELETE /{rec}` is 409'd by a still-running recording AND by any of its
+videos whose job is still running — it asks him to wait rather than
+cancel on his behalf. `DELETE /{rec}/videos/{v}` goes the other way:
+`recorder_jobs.cancel_job` cancels that one job and AWAITS the task, so
+`run_worker_job()`'s own `CancelledError` handler has actually stopped
+the worker child by its session id before the video's outputs, upload
+and job directory are removed — a delete can never race a child still
+writing into the files it is about to unlink.
 
 **HIS UPLOAD PATH.** `tailscale serve` sends
 `https://serenity…/spectra` straight to this process, so an upload from

@@ -292,6 +292,14 @@ async def _standalone_lifespan(app):
     # with nothing on disk, which is every ordinary start.
     from spectra.services import video_recorder
     await video_recorder.recover_interrupted()
+    # And the other half: a VIDEO JOB that was running when the process
+    # died. Its worker child may well have finished while we were down
+    # (its result is a file in the job's own directory), so adopt that;
+    # anything else lands as `interrupted` with the sentence that says the
+    # uploaded file is kept and it can be run again. Never a card that
+    # sits at "Matching..." for ever.
+    from spectra.services import recorder_runner
+    recorder_runner.recover_jobs()
     # Freeze state is in-memory only on the fresh HueDevice objects
     # resume_own_room() just built (fx/devices/hue.py's own docstring) — a
     # restart while ambient was genuinely holding a quiet room would

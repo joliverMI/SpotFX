@@ -1,0 +1,41 @@
+# THE SYNCED VIDEO RECORDER'S ONE EXTRA DEPENDENCY — VLAD's alignment and
+# mux package, which is NOT part of this repository and never will be.
+#
+# `vlad-capture` is PRIVATE and this repository is PUBLIC. The package
+# therefore arrives as a WHEEL FILE copied to serenity by hand, pinned
+# here BY ITS SHA-256, and installed from outside the repository. The
+# wheel contains VLAD's source: it must never be committed here, never
+# attached to a pull request, and never fetched by anything in this repo.
+# There is no git URL and no credential for one, on purpose.
+#
+# The wheel's directory is named by an environment variable so that this
+# PUBLIC file carries no path into anybody's home directory:
+#
+#     export SPECTRA_RECORDER_WHEEL_DIR=/home/javi/vlad-capture-wheels
+#     /home/javi/SpotFX/.venv/bin/pip install --no-deps --require-hashes \
+#         -r requirements-recorder.txt
+#     /home/javi/SpotFX/.venv/bin/vlad-avsync --version      # 0.2.0
+#
+# `--require-hashes` is the point of the file: pip refuses the install if
+# the wheel is not byte-for-byte the one VLAD built and this line names.
+# `--no-deps` is correct here and not a shortcut: the package needs only
+# numpy>=1.26 and scipy>=1.11, which `requirements.txt` already installs
+# (serenity's live venv runs numpy 2.4.4 and scipy 1.17.1), and a
+# hash-pinned file may not name an unpinned dependency.
+#
+# IT IS NOT A HARD REQUIREMENT OF THE SERVER. SPECTRA runs, serves the
+# Record page and records audio without it; only the job that lines a
+# video up needs it, that job runs in a separate worker process
+# (`spectra/recorder_worker/`), and a missing package is a stated refusal
+# on the page ("the sync package is not installed on serenity"), never a
+# crash. `scripts/check_recorder_deps.py` reports what is and is not
+# there, and exits 0 either way.
+#
+# ffmpeg and ffprobe (6.1.1 on serenity) with libx264 and zscale are host
+# binaries, not pip packages, and are already installed.
+#
+# To move to a new version: VLAD builds the wheel from merged main, copies
+# it to serenity, and sends its sha256; change BOTH the filename and the
+# hash below in the same commit.
+vlad-capture-avsync @ file://${SPECTRA_RECORDER_WHEEL_DIR}/vlad_capture_avsync-0.2.0-py3-none-any.whl \
+    --hash=sha256:bd19099cd84be9f56642920fd44bdc2be27b9d9f4824c774552f2104ad9ae5d4

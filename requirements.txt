@@ -29,3 +29,9 @@ netifaces2>=0.0.22        # fx.utils network helpers
 pyfastnoiselite>=0.0.7    # noise2d effect
 requests>=2.31.0          # fx.utils WLED helper + hue.py REST (already transitive via spotipy)
 python-mbedtls==2.9.2     # Hue entertainment DTLS (fx/devices/hue.py)
+
+# NOT HERE, on purpose: the synced video recorder's alignment package.
+# VLAD's `vlad-capture-avsync` is a PRIVATE wheel, hash-pinned outside
+# this public repository in `requirements-recorder.txt`, and the server
+# runs and records without it — only a video job needs it, in its own
+# worker process. `scripts/check_recorder_deps.py` says what is there.
