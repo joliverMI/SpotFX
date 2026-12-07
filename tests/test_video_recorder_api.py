@@ -6,8 +6,15 @@ THE API CONTRACT WAVE 2'S PAGE IS BUILT ON is asserted here path by path,
 so a change that breaks the page's shape fails here first.
 
 NOTHING RUNS A REAL CAPTURE OR A REAL JOB. The capture is a fake spawn,
-`ffprobe` is a fake probe, and the job runner is wave 1's own stated
-refusal. No PipeWire, no Snapcast, no live service, no device."""
+`ffprobe` is a fake probe, and `recorder_jobs.RUNNER` is `None` for the
+whole suite (`tests/conftest.py`'s `_isolated_video_recorder`), so an
+upload never launches a worker child behind a test's back. No PipeWire,
+no Snapcast, no live service, no device.
+
+A JOB IS DISPATCHED, NOT AWAITED (wave 3), so an upload answers with the
+video `queued` and the outcome lands a moment later. `_settle()` is how
+these tests wait for that landing without a sleep in the body of a
+test."""
 from __future__ import annotations
 
 import asyncio
@@ -20,6 +27,21 @@ from spectra.services import recordings_store as store
 from spectra.services import video_recorder as vr
 
 NOW = 1_796_167_501.0
+
+
+def _settle(client, rec_id: str, video_id: str = "v1", tries: int = 200) -> dict:
+    """Wait for a DISPATCHED job to land, then return the video as the API
+    serves it. The job runner is `None` all suite long, so this is only
+    ever waiting for one already-scheduled coroutine to be stepped by the
+    test client's own loop — never for real work."""
+    import time
+
+    for _ in range(tries):
+        body = client.get(f"/api/record/{rec_id}/videos/{video_id}").json()
+        if body.get("state") in ("done", "failed"):
+            return body
+        time.sleep(0.01)
+    raise AssertionError(f"job {rec_id}/{video_id} never landed: {body}")
 
 
 def _client():
@@ -270,16 +292,22 @@ def test_an_upload_lands_on_disk_in_chunks_and_the_job_refuses_in_wave_1(monkeyp
     assert video["bytes"] == 4096
     assert video["file"] == "uploads/v1.mp4"
     assert (store.uploads_dir(rec_id) / "v1.mp4").read_bytes() == b"0" * 4096
-    # THE JOB STARTS BY ITSELF and, in wave 1, refuses by name.
-    assert video["state"] == "failed"
-    assert video["result"]["reason_code"] == "package_missing"
-    # The SENTENCE is the sentence; the technical detail is its own field.
-    assert video["result"]["reason"] == recorder_jobs.REASONS["package_missing"]
-    assert "not built yet" in video["result"]["detail"]
-    assert "wave 3" not in video["result"]["reason"]
+    # THE JOB STARTS BY ITSELF, and the response does NOT wait for it: a
+    # real one is minutes of matching and two ffmpeg passes.
+    assert video["state"] == "queued"
+    assert video["result"] is None
     assert video["probe"]["creation_time"] == "2026-12-07T23:16:00Z"
     assert [s["key"] for s in video["steps"]] == [
-        "reading", "aligning", "muxing", "verifying"]
+        "reading", "producing", "finishing"]
+
+    # ... and then it lands, here as the stated "no worker" refusal.
+    landed = _settle(client, rec_id)
+    assert landed["state"] == "failed"
+    assert landed["result"]["reason_code"] == "package_missing"
+    # The SENTENCE is the sentence; the technical detail is its own field.
+    assert landed["result"]["reason"] == recorder_jobs.REASONS["package_missing"]
+    assert "no recorder worker" in landed["result"]["detail"]
+    assert "worker" not in landed["result"]["reason"]
 
 
 def test_uploading_to_a_running_recording_is_409(monkeypatch):
@@ -382,14 +410,16 @@ def test_an_upload_to_an_interrupted_recording_is_allowed(monkeypatch):
 
 # ── the job endpoints ───────────────────────────────────────────────────────
 
-def test_running_a_job_again_still_refuses_with_the_package_sentence(monkeypatch):
+def test_running_a_job_again_dispatches_it_and_the_refusal_lands(monkeypatch):
     client = _client()
     rec_id = _stopped(client)
     _fake_video_probe(monkeypatch)
     _upload(client, rec_id)
+    _settle(client, rec_id)
     response = client.post(f"/api/record/{rec_id}/videos/v1/run")
     assert response.status_code == 200          # a real failure, not an HTTP error
-    body = response.json()
+    assert response.json()["state"] == "queued"
+    body = _settle(client, rec_id)
     assert body["state"] == "failed"
     assert body["result"]["reason_code"] == "package_missing"
     assert "ask VLAD" in body["result"]["reason"]
@@ -409,6 +439,7 @@ def test_a_download_of_something_the_job_never_made_explains_why(monkeypatch):
     rec_id = _stopped(client)
     _fake_video_probe(monkeypatch)
     _upload(client, rec_id)
+    _settle(client, rec_id)
     response = client.get(f"/api/record/{rec_id}/videos/v1/download/synced")
     assert response.status_code == 404
     assert response.json()["detail"] == recorder_jobs.REASONS["package_missing"]
@@ -530,15 +561,22 @@ def test_the_confidence_wording_is_the_one_vlad_asked_for():
     assert recorder_jobs.confidence_sentence({"within_ms": None}) is None
 
 
-def test_wave_one_has_no_runner_and_never_imports_the_package():
-    """`RUNNER is None` is the behavioural half; the other half — that
-    running a job through the wave-1 stub never actually imports VLAD's
-    package into the live process — is checked on `sys.modules` itself,
-    which a source grep for "import vlad" cannot see past (it would miss
-    `importlib.import_module("vlad")` or an import nested under a guard)."""
+def test_the_default_runner_is_the_worker_and_the_package_stays_out_of_here():
+    """TWO HALVES. `DEFAULT_RUNNER` is the worker runner, so a deployment
+    with the package installed really does run jobs (the suite itself
+    holds `RUNNER` at `None` so no test spawns a child). And the other
+    half — that running a job never imports VLAD's package into the
+    LIVE process — is checked on `sys.modules` itself, which a source
+    grep for "import vlad" cannot see past (it would miss
+    `importlib.import_module("vlad")` or an import nested under a
+    guard)."""
     import sys
 
-    assert recorder_jobs.RUNNER is None
+    from spectra.services import recorder_runner
+
+    assert recorder_jobs.DEFAULT_RUNNER is recorder_runner.run_worker_job
+    assert recorder_jobs.RUNNER is None          # tests/conftest.py, by design
+
     rec_id = store.new_id(NOW)
     manifest = store.new_manifest(rec_id, started_wall_s=NOW, started_mono_s=1.0,
                                   argv=["pw-record"], pid=1, requested_wall_s=NOW)

@@ -44,12 +44,15 @@ this process and does NOT cross spot-effects' reverse proxy (the plan's
 §1.5) — only an upload addressed to port 8000 would, where that proxy's
 own read timeout applies.
 
-IN WAVE 1 EVERY JOB REFUSES with `package_missing`, because the worker is
-not built and the package is not installed. That refusal is returned as a
-NORMAL 200 response carrying the job's own failed state, not an HTTP
-error: it is the job's honest outcome, and it is the exact shape a real
-refusal takes in wave 3, so the page renders a real failure card rather
-than a placeholder.
+A JOB IS DISPATCHED, NOT AWAITED (wave 3). The upload and
+`POST .../run` both return at once with the video `queued`, because a
+real job is minutes of matching plus two ffmpeg passes and no phone would
+hold the request open that long. The page polls
+`GET .../videos/{v}`, whose `progress` is read from the worker child's
+own `progress.json` — not from anything this process remembers, so a
+restart mid-job does not lose the account of where it got to. An outcome,
+good or refused, arrives as a NORMAL 200 carrying the job's own state:
+a refusal is the job's honest answer, not an HTTP error.
 """
 from __future__ import annotations
 
@@ -282,10 +285,13 @@ async def post_video(rec_id: str, file: UploadFile = File(...)) -> dict:
     manifest.setdefault("videos", []).append(video)
     store.write_manifest(rec_id, manifest)
 
-    # The job starts by itself on a finished upload (§5.2) — in wave 1 that
-    # is the stated `package_missing` refusal, carried back in this same
-    # response so he is never left watching a card that will never move.
-    entry = await recorder_jobs.run_job(rec_id, video_id)
+    # THE JOB STARTS BY ITSELF on a finished upload (§5.2) and this
+    # response does NOT wait for it: a real job is minutes of matching and
+    # two ffmpeg passes (VLAD measured 269 s for a 31 s clip), and a POST
+    # that held his phone open for that long would time out somewhere
+    # between the two. The video comes back `queued`; the page polls
+    # `GET .../videos/{v}` and reads the worker's own `progress`.
+    entry = await recorder_jobs.start_job(rec_id, video_id)
     manifest = store.read_manifest(rec_id) or manifest
     return {"video": recorder_jobs.video_view(manifest, entry),
             "disk": store.disk_state()}
@@ -332,13 +338,15 @@ async def get_video(rec_id: str, video_id: str) -> dict:
 
 @router.post("/{rec_id}/videos/{video_id}/run")
 async def post_run_job(rec_id: str, video_id: str) -> dict:
-    """Run, or run again. In wave 1 this always comes back with the job
-    FAILED and `package_missing` — a 200 carrying a real failure, not an
-    HTTP error, because that is what the page will render for every real
-    refusal too."""
+    """Run, or run again — dispatched, not awaited (see the upload). The
+    video comes back `queued` and the page polls it. A press while the
+    same job is already in flight starts nothing and says so by handing
+    back the same running entry; a real refusal later arrives as a NORMAL
+    200 carrying the job's own failed state, never an HTTP error, because
+    a refusal is the job's honest outcome."""
     manifest = _recording_or_404(rec_id)
     _video_or_404(manifest, video_id)
-    entry = await recorder_jobs.run_job(rec_id, video_id)
+    entry = await recorder_jobs.start_job(rec_id, video_id)
     manifest = store.read_manifest(rec_id) or manifest
     return recorder_jobs.video_view(manifest, entry)
 

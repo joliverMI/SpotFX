@@ -290,11 +290,25 @@ def _isolated_video_recorder(tmp_path, monkeypatch):
     fake capture child would otherwise still be "the recording that is
     running" in the next (and a second Start is refused by design)."""
     from spectra import config as scfg
-    from spectra.services import video_recorder
+    from spectra.services import recorder_jobs, video_recorder
     monkeypatch.setattr(scfg, "RECORDINGS_DIR", tmp_path / "recordings")
     monkeypatch.setattr(scfg, "RECORDER_SETTINGS_FILE", tmp_path / "recorder.json")
+    # NO TEST EVER SPAWNS A WORKER CHILD BY ACCIDENT. Since wave 3
+    # `recorder_jobs.RUNNER` is the real runner, and an upload or a
+    # `/run` press DISPATCHES it in the background — so without this a
+    # test that uploads a 4 KB fake clip would launch a real
+    # `python -m spectra.recorder_worker` behind its own back. `None` is
+    # the module's own "there is no worker here" path, which refuses at
+    # once; a test that wants the real one passes `runner=` or patches
+    # `recorder_jobs.RUNNER` itself (`DEFAULT_RUNNER` is still the real
+    # one, so the default can be asserted without reloading anything).
+    monkeypatch.setattr(recorder_jobs, "RUNNER", None)
+    recorder_jobs._TASKS.clear()
     video_recorder.recorder.reset_for_tests()
     yield
+    for task in list(recorder_jobs._TASKS.values()):
+        task.cancel()
+    recorder_jobs._TASKS.clear()
     video_recorder.recorder.reset_for_tests()
 
 
