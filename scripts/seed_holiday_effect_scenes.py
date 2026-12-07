@@ -216,11 +216,13 @@ def _read(path: Path) -> Optional[str]:
     return path.read_text(encoding="utf-8") if path.exists() else None
 
 
-def _plan_pools(path: Path, fish_id: str, new_scene_ids: dict[str, str]) -> FilePlan:
+def _plan_pools(path: Path, fish_id: str, new_scene_ids: dict[str, str],
+                 skip_modes: frozenset[str] = frozenset()) -> FilePlan:
     """Add both new scenes to every house mode whose scene pool already
-    names "House Fish" — the rotation he saw while tuning. Idempotent: a
-    mode that already carries a pick for one of them keeps it; nothing
-    else about that mode, or any mode not naming House Fish, changes."""
+    names "House Fish" — the rotation he saw while tuning — except any mode
+    named in skip_modes, left alone entirely. Idempotent: a mode that
+    already carries a pick for one of them keeps it; nothing else about
+    that mode, or any mode not naming House Fish, changes."""
     from spectra.models.house_mode import HouseLibrary, ScenePick, now_ms
     before = _read(path)
     if before is None:
@@ -228,9 +230,15 @@ def _plan_pools(path: Path, fish_id: str, new_scene_ids: dict[str, str]) -> File
     before_lib = HouseLibrary(**json.loads(before))
     before_by_id = {m.id: m for m in before_lib.modes}
 
+    unknown = skip_modes - {m.name for m in before_lib.modes}
+    if unknown:
+        raise SeedError(f"--skip-mode names no such house mode: {sorted(unknown)}")
+
     lib = HouseLibrary(**json.loads(before))
     touched: list[str] = []
     for m in lib.modes:
+        if m.name in skip_modes:
+            continue
         if not any(p.scene_id == fish_id for p in m.scenes):
             continue
         present = {p.scene_id for p in m.scenes}
@@ -256,7 +264,8 @@ def _plan_pools(path: Path, fish_id: str, new_scene_ids: dict[str, str]) -> File
     return FilePlan(path, before, after, [], touched, [])
 
 
-def plan(root: Path, *, overwrite: bool = False) -> list[FilePlan]:
+def plan(root: Path, *, overwrite: bool = False,
+         skip_modes: frozenset[str] = frozenset()) -> list[FilePlan]:
     scenes_path = root / "storage" / "spectra" / "scenes.json"
     modes_path = root / "storage" / "spectra" / "house_modes.json"
 
@@ -275,7 +284,7 @@ def plan(root: Path, *, overwrite: bool = False) -> list[FilePlan]:
 
     fish = _by_name(scenes, HOUSE_FISH)
     new_scene_ids = {v["name"]: k for k, v in new_scenes.items()}
-    pools_plan = _plan_pools(modes_path, fish["id"], new_scene_ids)
+    pools_plan = _plan_pools(modes_path, fish["id"], new_scene_ids, skip_modes)
 
     return [
         FilePlan(scenes_path, scenes_raw, json.dumps(scenes_after, indent=2), s_add, s_upd, s_kept),
@@ -327,11 +336,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--apply", action="store_true", help="write (default: dry run)")
     ap.add_argument("--overwrite", action="store_true",
                     help="replace a seeded scene he has edited since (default: keep his)")
+    ap.add_argument("--skip-mode", dest="skip_modes", action="append", default=[],
+                    metavar="NAME", help="exclude this house mode from the pool-addition "
+                    "step only (repeatable; the two scenes are still seeded into "
+                    "scenes.json either way)")
     ap.add_argument("--root", type=Path, default=REPO,
                     help="the checkout whose storage/ is seeded (default: this one)")
     args = ap.parse_args(argv)
     try:
-        plans = plan(args.root, overwrite=args.overwrite)
+        plans = plan(args.root, overwrite=args.overwrite,
+                     skip_modes=frozenset(args.skip_modes))
     except SeedError as exc:
         print(f"REFUSED: {exc}")
         return 2

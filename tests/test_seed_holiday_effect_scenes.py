@@ -214,6 +214,43 @@ def test_a_mode_with_no_house_fish_pick_is_never_touched(root):
     assert standard["scenes"] == [{"scene_id": "other", "weight": 1.0}]
 
 
+def test_skip_mode_excludes_a_mode_from_the_pool_step_only(root):
+    plans = seed.plan(root, skip_modes=frozenset({"Night light"}))
+    pool_plan = plans[1]
+    assert pool_plan.updated == ["Dim"], "the skipped mode is never touched"
+    backups = seed.apply(plans, root / "b")
+    after = _files(root)
+
+    added = {v["name"] for k, v in json.loads(after["storage/spectra/scenes.json"]).items()
+              if v["name"] in (seed.SCENE_TWINKLE, seed.SCENE_CHASE)}
+    assert added == {seed.SCENE_TWINKLE, seed.SCENE_CHASE}, \
+        "the two scenes are still seeded even though Night light is skipped"
+
+    lib = json.loads(after["storage/spectra/house_modes.json"])
+    by_name = {m["name"]: m for m in lib["modes"]}
+    assert by_name["Night light"]["scenes"] == [{"scene_id": HOUSE_FISH_ID, "weight": 1.0}], \
+        "the skipped mode's pool is untouched"
+    dim_picked = {p["scene_id"] for p in by_name["Dim"]["scenes"]}
+    assert {k for k, v in json.loads(after["storage/spectra/scenes.json"]).items()
+            if v["name"] == seed.SCENE_TWINKLE}.pop() in dim_picked
+    assert {k for k, v in json.loads(after["storage/spectra/scenes.json"]).items()
+            if v["name"] == seed.SCENE_CHASE}.pop() in dim_picked
+
+
+def test_skip_mode_via_cli_is_wired_through(root):
+    assert seed.main(["--root", str(root), "--apply",
+                      "--skip-mode", "Night light"]) == 0
+    lib = json.loads((root / "storage/spectra/house_modes.json").read_text())
+    by_name = {m["name"]: m for m in lib["modes"]}
+    assert by_name["Night light"]["scenes"] == [{"scene_id": HOUSE_FISH_ID, "weight": 1.0}]
+    assert len(by_name["Dim"]["scenes"]) == 3
+
+
+def test_skip_mode_with_an_unknown_name_is_refused(root):
+    with pytest.raises(seed.SeedError, match="Nite Light"):
+        seed.plan(root, skip_modes=frozenset({"Nite Light"}))
+
+
 def test_a_pool_that_already_has_the_new_scenes_is_left_alone_on_rerun(root):
     seed.apply(seed.plan(root), root / "b")
     path = root / "storage" / "spectra" / "house_modes.json"
