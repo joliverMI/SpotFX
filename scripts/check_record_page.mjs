@@ -277,9 +277,8 @@ const W = await bundle(
     'ONE video still running anywhere in the list is enough to poll fast');
   ok(W.recordingsHaveRunningJob({ recordings: [stoppedRecording([stalledVideo()])] }) === true,
     'a stalled job is still non-terminal by `state`, so it keeps polling fast too — the stall must surface promptly');
-  const queriesSrc = readFileSync(join(web, 'src/record/queries.ts'), 'utf8');
-  ok(/useRecordings[\s\S]*?recordingsHaveRunningJob\(q\.state\.data\)\s*\?\s*1000\s*:\s*10_000/.test(queriesSrc),
-    'useRecordings itself is wired to this same tested predicate, 1 s fast / 10 s slow');
+  // `useRecordings` itself is wired to this same predicate — proven behaviorally
+  // on the real mounted page, in §2c below, once the fetch-fake "world" exists.
 
   // the confidence lines
   const lines = W.resultLines(doneVideo());
@@ -529,6 +528,33 @@ console.log('\n§2b with ONLY a running recording, the drop zone is withheld and
     + 'coming rather than a surprise');
   await click(tid(c, 'record-start-stop'));
   ok(!!tid(c, 'record-drop'), 'and Stop brings the drop zone up');
+  P.unmount();
+}
+
+console.log('\n§2c `useRecordings` is really wired to the fast/slow predicate — on the live, mounted page, not a string match');
+{
+  const recordingsGets = () =>
+    world.requests.filter((r) => r.method === 'GET' && r.url === '/spectra/api/record/recordings').length;
+
+  world = newWorld('with-clips');
+  world.recordings = [stoppedRecording([runningVideo('v5')])];
+  P.mount();
+  await P.settle();
+  const afterMountRunning = recordingsGets();
+  await P.settle(150);
+  ok(recordingsGets() > afterMountRunning,
+    'a non-terminal job in the list makes the mounted page re-fetch /record/recordings inside ~1.2 s');
+  P.unmount();
+
+  world = newWorld('with-clips');
+  world.recordings = [stoppedRecording([doneVideo('v6'), failedVideo('v7')])];
+  P.mount();
+  await P.settle();
+  const afterMountDone = recordingsGets();
+  await P.settle(150);
+  ok(recordingsGets() === afterMountDone,
+    'and with only finished jobs it does NOT re-fetch that fast — the slow 10 s cadence, proven by the '
+    + 'absence of a re-fetch rather than by reading queries.ts\'s source');
   P.unmount();
 }
 
