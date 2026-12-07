@@ -110,6 +110,33 @@ def test_the_motion_range_is_the_motion_scale_his_hook_lands_on():
                                           twinkle_module.RATE_MAX)
 
 
+def test_the_new_ceiling_is_75_percent_below_the_old_one():
+    """The Admiral, 2026-12-07: "they twinkle too often" / "lower it by 75%"
+    / "change the code per your rec for twinkle rate". 0.36 was the old
+    landed rate (max 0.45); 0.09 is 75% slower, and the new max (0.1125)
+    is what makes motion 0.8 land there instead."""
+    old_landed, new_landed = 0.36, 0.09
+    assert new_landed == pytest.approx(old_landed * 0.25, rel=1e-9)
+    assert SCHEMA["rate"] == pytest.approx(new_landed, rel=1e-9)
+    assert ENTRY["params"]["rate"]["default"] == pytest.approx(new_landed, rel=1e-9)
+
+
+def test_the_effect_schema_still_rejects_the_old_rate_outright():
+    """Twinkle's own CONFIG_SCHEMA is NOT where a stored 0.36 gets handled —
+    it stays a hard reject, same as radial's base_rotation Range
+    (spectra/models/scene.py's RADIAL_BASE_ROTATION_MAX comment explains
+    why: fx's `_apply_config(validate=True)` drops the whole write on a
+    schema mismatch rather than clamping). The forgiving path is the scene
+    model's load-time clamp, tested in test_seed_holiday_effect_scenes /
+    spectra model tests, not here."""
+    import voluptuous as vol
+    with pytest.raises(vol.Invalid):
+        twinkle_module.Twinkle.schema()({"rate": 0.36})
+    # but the new max itself is accepted
+    validated = twinkle_module.Twinkle.schema()({"rate": 0.1125})
+    assert validated["rate"] == pytest.approx(0.1125, rel=1e-9)
+
+
 def test_the_params_the_editor_shows_link_their_help_topics():
     """InitialSetTab.tsx draws `meta.help_topic && <HelpLink topic=...>`
     beside the slider, so a setting with no topic is a setting with no
@@ -148,7 +175,7 @@ def test_a_rate_change_moves_the_pattern_by_nothing_at_all(uptime_s):
     ever accumulated and the pattern swept at a rate proportional to UPTIME.
     Here the phase is an INTEGRAL of the rate, so a write moves it by zero at
     any uptime, and only the rate from here on changes."""
-    slow, fast = 0.12, 0.36            # a tripling, inside the registry range
+    slow, fast = 0.03, 0.09            # a tripling, inside the registry range
     run = H.drive("twinkle", dict(H.TWINKLE, rate=slow), H.STRING, seconds=3.0)
     if uptime_s:
         run.age(uptime_s)
@@ -211,11 +238,19 @@ def test_clump_size_changes_the_bulbs_not_the_light(clump):
     changes which LEDs SHARE a state and never switches one off, so the
     light level is independent of it. (The plan's earlier `bulb_fill` idea
     reached the same look at half the luminance; this bar is what would have
-    caught it.)"""
+    caught it.)
+
+    SECONDS IS 4x THE OLD VALUE (24, not 6): the 2026-12-07 rate cut (0.36 ->
+    0.09, the Admiral's 75% slowdown) means a bulb now needs ~4x as long to
+    complete enough fade cycles for a time-average to converge independent
+    of bulb count — at the old 6 s window most clump settings' bulbs
+    completed a full cycle inside the measured span; at 0.09 they would not,
+    and different clump counts (different nb, so a different HASH SAMPLE of
+    per-bulb phase offsets) would then disagree by chance, not by clump."""
     base = H.drive("twinkle", dict(H.TWINKLE, clump_size=1.0, gap_size=0.0),
-                   H.DENSE, seconds=6.0)
+                   H.DENSE, seconds=24.0)
     run = H.drive("twinkle", dict(H.TWINKLE, clump_size=clump, gap_size=0.0),
-                  H.DENSE, seconds=6.0)
+                  H.DENSE, seconds=24.0)
     assert H.luminance(run.frames) == pytest.approx(H.luminance(base.frames),
                                                     rel=0.06)
     assert H.lit_share(run.frames) == pytest.approx(H.lit_share(base.frames),
@@ -376,3 +411,48 @@ def test_a_colour_set_change_repaints_without_recreating_the_effect():
     red = run.step(1)[0]
     assert red[:, 0].max() > 100 and red[:, 1].max() < 1
     assert float(run.effect._phase) > phase        # same instance, still running
+
+
+# ── 8. a stored 0.36 is clamped on load, not rejected ───────────────────────
+# (the Admiral, 2026-12-07: twinkle rate dropped to 1/4 of the old ceiling.
+# Same mechanism, and same reason, as spectra/models/scene.py's
+# RADIAL_BASE_ROTATION_MAX / test_radial_base_rotation.py.)
+
+def test_a_scene_authored_above_the_old_ceiling_is_clamped_on_load():
+    from spectra.models.scene import SceneV2, TWINKLE_RATE_MAX
+
+    assert TWINKLE_RATE_MAX == 0.1125  # 0.45 before 2026-12-07
+    scene = SceneV2(
+        name="Old Holiday Twinkle backup",
+        devices=[{
+            "target_kind": "virtual",
+            "target": "holiday-strip",
+            "effect_type": "twinkle",
+            "params": {"rate": 0.36, "density": 0.55},
+        }],
+    )
+    dev = scene.devices[0]
+    assert dev.params["rate"] == pytest.approx(TWINKLE_RATE_MAX, rel=1e-9)
+    # an in-range value must survive untouched
+    assert dev.params["density"] == 0.55
+
+
+def test_an_effect_step_variant_above_the_old_ceiling_is_clamped_on_load():
+    from spectra.models.scene import SceneV2, TWINKLE_RATE_MAX
+
+    scene = SceneV2(
+        name="Old Holiday Twinkle with a step",
+        devices=[{
+            "target_kind": "virtual",
+            "target": "holiday-strip",
+            "effect_type": "retro_chase",
+            "params": {},
+            "effect_steps": [{
+                "threshold": 0.7,
+                "effect_type": "twinkle",
+                "params": {"rate": 0.36},
+            }],
+        }],
+    )
+    step = scene.devices[0].effect_steps[0]
+    assert step.params["rate"] == pytest.approx(TWINKLE_RATE_MAX, rel=1e-9)

@@ -6750,10 +6750,10 @@
           "type": "numeric",
           "smooth": true,
           "min": 0,
-          "max": 0.45,
-          "default": 0.36,
+          "max": 0.1125,
+          "default": 0.09,
           "help_topic": "holiday-twinkle",
-          "note": "Fades per second for an average bulb. HOUSE LIGHTING MAPS A FIXTURE'S motion HOOK LINEARLY INTO THIS RANGE (spectra/services/house.py::_apply_motion, lo + motion * (hi - lo)), so min/max here IS the motion scale, not a free choice: the holiday strip's Standard hook is motion 0.8, which lands on 0.36. Widening the max speeds his whole string up without anyone editing a scene."
+          "note": "Fades per second for an average bulb. HOUSE LIGHTING MAPS A FIXTURE'S motion HOOK LINEARLY INTO THIS RANGE (spectra/services/house.py::_apply_motion, lo + motion * (hi - lo)), so min/max here IS the motion scale, not a free choice: the holiday strip's Standard hook is motion 0.8, which lands on 0.09 (75% slower than the 0.36 this shipped with, the Admiral 2026-12-07 - a scene-level rate alone didn't hold in Standard, so the range itself moved). Widening the max speeds his whole string up without anyone editing a scene."
         },
         "density": {
           "label": "Twinkle Density",
@@ -6844,7 +6844,7 @@
       "defaults": {
         "clump_size": 3.0,
         "gap_size": 6.0,
-        "rate": 0.36,
+        "rate": 0.09,
         "density": 0.55,
         "rate_spread": 1.0,
         "incandescent": 1.0,
