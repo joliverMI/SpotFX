@@ -323,6 +323,13 @@
         "scripts/add_house_fish_solo_burst.py",
         "tests/test_seed_house_lighting.py"
       ]
+    },
+    "holiday-scenes": {
+      "skill": ".claude/skills/holiday-scenes/SKILL.md",
+      "files": [
+        "scripts/seed_holiday_effect_scenes.py",
+        "tests/test_seed_holiday_effect_scenes.py"
+      ]
     }
   }
 }

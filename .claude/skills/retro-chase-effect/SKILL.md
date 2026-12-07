@@ -90,10 +90,27 @@ luminance 0.078 on the TV strip against 0.233 on the string). If he wants the
 dense strips to read as bright as the string, `channels 2` or a smaller gap
 is the lever. Tuning-gate material, measured in `tests/test_retro_chase.py`.
 
+**`clump_size 3 / gap_size 6` on the holiday STRING itself is also his,
+approved live 2026-12-06** — not only on the dense strips above. The
+twinkle-effect skill's clump/gap section argued, from the string's own LED
+pitch, that the physical holiday string should carry clump 1 / gap 0 or at
+most 3/3; on his real tuning session he watched exactly 3/6 (groups of 3
+lit, 6 dark) on the string itself, said "Chase", "Done", "Do whatever I just
+saw while tuning", and `scripts/seed_holiday_effect_scenes.py` seeds that
+3/6 onto both Holiday Twinkle's and Holiday Chase's `holiday-strip` entry
+(see the `holiday-scenes` skill and the twinkle-effect skill's fuller
+account). His word on the day is final — do not "fix" the seeded 3/6 back
+to 1/0 (or 3/3) on the strength of the pitch math alone.
+
 ## Still owed
 
-Same list as the twinkle's (its skill has it): his live tuning, then the
-scene seeder and a `holiday-scenes` skill, and the background field, which
-must come from a per-virtual COLOUR SET entry — a scene entry's own
-`background_brightness` is overwritten by the colour set. No sung label, on
-purpose.
+1. DONE 2026-12-06: his live tuning on the dense strips and the string.
+2. DONE: `scripts/seed_holiday_effect_scenes.py` and the `holiday-scenes`
+   skill now exist (see that skill).
+3. STILL OPEN, same as the twinkle's: the holiday strip has no
+   `FixtureHook` in any mode, so it would run all night in a mode like
+   Night light until that is decided; the seeder's `--skip-mode NAME` is
+   the interim, apply-time mitigation, not a fix for the missing hook.
+4. STILL OPEN: the background field, which must come from a per-virtual
+   COLOUR SET entry — a scene entry's own `background_brightness` is
+   overwritten by the colour set. No sung label, on purpose.

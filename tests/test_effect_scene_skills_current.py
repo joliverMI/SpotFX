@@ -34,10 +34,12 @@ def test_manifest_loads_and_has_both_sections():
     # His 10 live music scenes, plus house lighting's two house scenes
     # (phase 4), which share ONE skill (they are seeded together), plus the
     # Sauron scene whose seed script is written but gated on his tuning
-    # session (2026-10-10).
-    assert len(m["scenes"]) == 12
+    # session (2026-10-10), plus the two holiday house scenes (phase 2+3,
+    # 2026-12-06), which also share ONE skill.
+    assert len(m["scenes"]) == 13
     assert "house-scenes" in m["scenes"]
     assert "sauron-scene" in m["scenes"]
+    assert "holiday-scenes" in m["scenes"]
 
 
 def test_effect_change_without_skill_is_a_violation():
