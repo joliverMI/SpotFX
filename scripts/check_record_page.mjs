@@ -77,12 +77,15 @@ function loadData(file, name) {
 }
 
 // ── fixtures, shaped exactly as spectra/api/video_recorder.py answers ────
+// THE THREE WAVE-3 STEPS (`recorder_worker.outcome.JOB_STEPS`) — not the
+// plan's original four. The manifest's own `state` NEVER becomes one of
+// these keys; only `video.progress.step`, read live off the worker
+// child's own `progress.json`, ever does (`recorder_jobs.video_view`).
 const REC_ID = '20261207T201611Z-a1b2c3';
 const STEPS = [
   { key: 'reading', label: 'Reading the video' },
-  { key: 'aligning', label: 'Matching the phone\'s sound to the house recording' },
-  { key: 'muxing', label: 'Writing the synced video' },
-  { key: 'verifying', label: 'Checking the result' },
+  { key: 'producing', label: 'Matching the phone\'s sound, writing the video and checking it' },
+  { key: 'finishing', label: 'Putting the finished video where you can download it' },
 ];
 const PACKAGE_MISSING_SENTENCE =
   'The sync package is not installed on serenity. Nothing was changed; ask VLAD.';
@@ -97,7 +100,8 @@ const failedVideo = (id = 'v1') => ({
   outputs: { raw: `uploads/${id}.mp4` },
   result: { ok: false, reason_code: 'package_missing', reason: PACKAGE_MISSING_SENTENCE,
     detail: PACKAGE_MISSING_DETAIL, step: null, finished_wall_s: 1_765_000_201 },
-  steps: STEPS, confidence_sentence: null, strength_sentence: null, recording_state: 'stopped',
+  steps: STEPS, progress: null, running: false,
+  confidence_sentence: null, strength_sentence: null, recording_state: 'stopped',
 });
 
 const doneVideo = (id = 'v2') => ({
@@ -109,11 +113,33 @@ const doneVideo = (id = 'v2') => ({
     phonemic: `jobs/${id}/out_phonemic.m4a`, raw: `uploads/${id}.mp4` },
   result: { ok: true, reason_code: null, reason: null, detail: null, step: null,
     finished_wall_s: 1_765_000_380, within_ms: 15, strength: 132.57, drift_ppm: 2.4 },
-  steps: STEPS,
+  steps: STEPS, progress: null, running: false,
   confidence_sentence: 'The clean sound matches your phone\'s own sound to within 15 ms, checked.',
   strength_sentence: 'The match was 132.6x stronger than its nearest rival.',
   recording_state: 'stopped',
 });
+
+// A job wave 3 has DISPATCHED: the manifest's own `state` is `queued` for
+// the whole run, and the live step rides in `progress` alone. `running`
+// is `true` — a worker process actually answers for it.
+const runningVideo = (id = 'v3') => ({
+  id, file: `uploads/${id}.mp4`, bytes: 20_000_000, state: 'queued',
+  uploaded_wall_s: 1_765_000_400, probe: { has_video: true, has_audio: true, duration_s: 50.0,
+    width: 1920, height: 1080, creation_time: null, reason: null, bytes: 20_000_000 },
+  job_finished_wall_s: null, downloaded_at_wall_s: null,
+  outputs: { raw: `uploads/${id}.mp4` },
+  result: null, steps: STEPS,
+  progress: { step: 'producing', label: STEPS[1].label, steps: STEPS, note: null,
+    updated_wall_s: 1_765_000_410 },
+  running: true,
+  confidence_sentence: null, strength_sentence: null, recording_state: 'stopped',
+});
+
+// THE SAME `queued` state, but the worker that was running it is gone —
+// SPECTRA restarted, or the child died — before `recover_jobs()` landed
+// it. `state` alone cannot tell this from `runningVideo` above; `running`
+// is the one field that can.
+const stalledVideo = (id = 'v4') => ({ ...runningVideo(id), running: false });
 
 const stoppedRecording = (videos = []) => ({
   id: REC_ID, state: 'stopped',
@@ -206,17 +232,53 @@ const W = await bundle(
     && /Press Stop first/.test(W.uploadRefusal({ ...stoppedRecording(), state: 'recording' }) ?? ''),
     'a running recording does not, and says to press Stop first');
 
-  // the four steps
+  // the three steps — wave 3's shape: `state` stays `queued` for the
+  // whole run, and the live step comes from `progress` alone
   const phases = (v) => W.stepPhases(v).map((s) => s.phase).join(',');
   ok(phases({ state: 'uploaded', steps: STEPS, result: null })
-    === 'pending,pending,pending,pending', 'an un-run job lights nothing');
-  ok(phases({ state: 'muxing', steps: STEPS, result: null })
-    === 'done,done,current,pending', 'mid-job the step it is on is the current one');
-  ok(phases(doneVideo()) === 'done,done,done,done', 'a finished job lights all four');
-  ok(phases(failedVideo()) === 'pending,pending,pending,pending',
+    === 'pending,pending,pending', 'an un-run job lights nothing');
+  ok(phases({ state: 'queued', steps: STEPS, result: null, progress: null })
+    === 'pending,pending,pending',
+    'queued with no progress yet lights nothing — the honest gap before the child writes its first step');
+  ok(phases(runningVideo()) === 'done,current,pending',
+    'THE LIVE STEP COMES FROM `progress`, not `state` — which stays "queued" for the whole run');
+  ok(phases(stalledVideo()) === 'done,current,pending',
+    'and the same is true of a STALLED job — stepPhases reads the step it was last on either way');
+  ok(phases(doneVideo()) === 'done,done,done', 'a finished job lights all three');
+  ok(phases(failedVideo()) === 'pending,pending,pending',
     'a failure with NO named step lights nothing red — claiming a step would say the job got somewhere it did not');
-  ok(phases({ ...failedVideo(), result: { ...failedVideo().result, step: 'verifying' } })
-    === 'done,done,done,failed', 'a failure the worker named marks that step, and the ones before it done');
+  ok(phases({ ...failedVideo(), result: { ...failedVideo().result, step: 'finishing' } })
+    === 'done,done,failed', 'a failure the worker named marks that step, and the ones before it done');
+
+  // `progress`/`running` (wave 3) and the Stalled state they make possible
+  ok(W.videoIsWorking({ state: 'queued' }) === true, 'queued counts as still working');
+  ok(W.videoIsWorking({ state: 'uploaded' }) === false, 'an un-run upload does not');
+  ok(W.videoIsWorking({ state: 'done' }) === false && W.videoIsWorking({ state: 'failed' }) === false,
+    'done and failed are both terminal');
+  ok(W.videoHasStalled(runningVideo()) === false, 'a job a worker actually answers for is not stalled');
+  ok(W.videoHasStalled(stalledVideo()) === true,
+    'the SAME non-terminal state with no live worker process has stalled — `running` is the honest tell');
+  ok(W.videoHasStalled(doneVideo()) === false, 'a finished job is never "stalled", whatever `running` says');
+  const workingHead = W.jobHeadline(runningVideo());
+  ok(workingHead.word === 'Working' && workingHead.tone === 'live', 'a live worker reads Working');
+  const stalledHead = W.jobHeadline(stalledVideo());
+  ok(stalledHead.word === 'Stalled' && stalledHead.tone === 'warn',
+    'and a dead one reads Stalled, in warning tone, from the very same `state`');
+  ok(W.stalledLine(runningVideo()) === null, 'no stalled sentence while it is actually running');
+  ok(/run the job again/.test(W.stalledLine(stalledVideo()) ?? ''),
+    'the stalled sentence tells him to run it again');
+  ok(W.stalledLine(doneVideo()) === null, 'nor for a finished job');
+
+  // the recordings-list polling cadence (`useRecordings`, mirroring `useRecorderStatus`)
+  ok(W.recordingsHaveRunningJob(null) === false, 'no data yet polls slowly rather than erroring');
+  ok(W.recordingsHaveRunningJob({ recordings: [stoppedRecording([doneVideo(), failedVideo()])] }) === false,
+    'a list with only finished jobs polls slowly');
+  ok(W.recordingsHaveRunningJob({ recordings: [stoppedRecording([doneVideo(), runningVideo()])] }) === true,
+    'ONE video still running anywhere in the list is enough to poll fast');
+  ok(W.recordingsHaveRunningJob({ recordings: [stoppedRecording([stalledVideo()])] }) === true,
+    'a stalled job is still non-terminal by `state`, so it keeps polling fast too — the stall must surface promptly');
+  // `useRecordings` itself is wired to this same predicate — proven behaviorally
+  // on the real mounted page, in §2c below, once the fetch-fake "world" exists.
 
   // the confidence lines
   const lines = W.resultLines(doneVideo());
@@ -469,6 +531,33 @@ console.log('\n§2b with ONLY a running recording, the drop zone is withheld and
   P.unmount();
 }
 
+console.log('\n§2c `useRecordings` is really wired to the fast/slow predicate — on the live, mounted page, not a string match');
+{
+  const recordingsGets = () =>
+    world.requests.filter((r) => r.method === 'GET' && r.url === '/spectra/api/record/recordings').length;
+
+  world = newWorld('with-clips');
+  world.recordings = [stoppedRecording([runningVideo('v5')])];
+  P.mount();
+  await P.settle();
+  const afterMountRunning = recordingsGets();
+  await P.settle(150);
+  ok(recordingsGets() > afterMountRunning,
+    'a non-terminal job in the list makes the mounted page re-fetch /record/recordings inside ~1.2 s');
+  P.unmount();
+
+  world = newWorld('with-clips');
+  world.recordings = [stoppedRecording([doneVideo('v6'), failedVideo('v7')])];
+  P.mount();
+  await P.settle();
+  const afterMountDone = recordingsGets();
+  await P.settle(150);
+  ok(recordingsGets() === afterMountDone,
+    'and with only finished jobs it does NOT re-fetch that fast — the slow 10 s cadence, proven by the '
+    + 'absence of a re-fetch rather than by reading queries.ts\'s source');
+  P.unmount();
+}
+
 console.log('\n§3 a refusal shows the SERVER\'s own sentence, with nothing in front of it');
 {
   world = newWorld('stopped');
@@ -552,8 +641,8 @@ console.log('\n§5 a finished job — the confidence sentence and the downloads'
   ok(/last one pruned/.test(text(done)),
     'and downloading the synced video is said to be what releases the recording to the pruner');
   const steps = [...done.querySelectorAll('.record-step')].map((s) => s.className);
-  ok(steps.length === 4 && steps.every((cl) => /record-step-done/.test(cl)),
-    'all four of the server\'s steps are drawn, all done');
+  ok(steps.length === 3 && steps.every((cl) => /record-step-done/.test(cl)),
+    'all three of the server\'s steps are drawn, all done');
 
   // the list row and its destructive action
   const row = $(c, `[data-recording-id="${REC_ID}"]`);
@@ -574,6 +663,39 @@ console.log('\n§5 a finished job — the confidence sentence and the downloads'
   await click(del);
   ok(lastWrite()?.method === 'DELETE' && lastWrite().url === `/spectra/api/record/${REC_ID}`,
     'and a confirmed one reaches DELETE /record/{rec}');
+}
+
+console.log('\n§5b wave 3\'s background job shape — the live step from `progress`, and a stalled job');
+{
+  world = newWorld('with-clips');
+  world.recordings = [stoppedRecording([runningVideo('v3')])];
+  const c = P.mount();
+  await P.settle();
+  const job = c.querySelector('[data-testid="record-job"]');
+  ok(text(job.querySelector('[data-testid="record-job-state"]')) === 'Working',
+    'a queued-with-progress job reads Working, not Stalled, while a worker is alive');
+  const steps = [...job.querySelectorAll('.record-step')].map((s) => s.className);
+  ok(steps.length === 3, 'the three wave-3 steps are drawn, not the plan\'s original four');
+  ok(/record-step-done/.test(steps[0]) && /record-step-current/.test(steps[1])
+    && /record-step-pending/.test(steps[2]),
+    'THE LIVE STEP COMES FROM `progress`, not the manifest `state` — which stays "queued" the whole run');
+  ok(!job.querySelector('[data-testid="record-job-stalled"]'), 'and no stalled note while it is really running');
+  const runBtn = [...job.querySelectorAll('button')].find((b) => /Run the job again/.test(b.textContent));
+  ok(runBtn?.disabled === true, 'Run again is disabled while a worker is actually running');
+
+  world.recordings = [stoppedRecording([stalledVideo('v4')])];
+  P.unmount();
+  const c2 = P.mount();
+  await P.settle();
+  const job2 = c2.querySelector('[data-testid="record-job"]');
+  ok(text(job2.querySelector('[data-testid="record-job-state"]')) === 'Stalled',
+    'the SAME manifest state (queued) with no live worker process reads Stalled — `running` tells the two apart');
+  ok(/run the job again/.test(text(job2.querySelector('[data-testid="record-job-stalled"]')) ?? ''),
+    'and the stalled note says to run it again');
+  const runBtn2 = [...job2.querySelectorAll('button')].find((b) => /Run the job again/.test(b.textContent));
+  ok(runBtn2?.disabled === false,
+    'and the button is live — nothing is actually running to collide with, so a retry is not blocked');
+  P.unmount();
 }
 
 console.log('\n§6 empty and interrupted states are DRAWN, never nothing');

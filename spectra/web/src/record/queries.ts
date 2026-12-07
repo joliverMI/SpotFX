@@ -6,8 +6,17 @@
  * from with the phone in his hand, so the page must be right when he comes
  * back to it rather than only while it is open. `GET /status` is one
  * manifest read and one `getsize`, so it is polled every second while a
- * recording runs and every ten otherwise; the list is a directory walk, so
- * it is polled slowly and invalidated on every action that changes it.
+ * recording runs and every ten otherwise.
+ *
+ * THE LIST MIRRORS THAT SAME CADENCE, for a reason wave 3 added: a job is
+ * now DISPATCHED, not awaited (`recorder_jobs.start_job` answers `queued`
+ * at once and runs the worker child in the background), so without this
+ * the list's own 30 s poll could show a running job's card up to 30 s
+ * behind its real step, or a finished video up to 30 s late. `useRecordings`
+ * polls every second for as long as `recordingsHaveRunningJob` (below,
+ * from `recordWords.ts`) finds any video still in flight, and every ten
+ * otherwise — exactly `useRecorderStatus`'s own rule, off the list's own
+ * data instead of the status route's.
  *
  * NOTHING HERE PRE-FETCHES A DOWNLOAD. Fetching the SYNCED video stamps
  * `downloaded_at_wall_s`, which is what releases the recording to the
@@ -15,6 +24,7 @@
  * press, never a thumbnail or a probe. */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiDel, apiGet, apiPost } from '../api/client';
+import { recordingsHaveRunningJob } from './recordWords';
 import type {
   DeleteResponse, RecordedVideo, Recording, RecorderStatus, RecordingsResponse,
 } from './types';
@@ -35,13 +45,16 @@ export function useRecorderStatus() {
   });
 }
 
-/** The list and the disk line. Polled slowly (it walks the recordings
- * directory); every action below invalidates it. */
+/** The list and the disk line. Every second while any video across any
+ * recording is still in flight (a background job wave 3 dispatches rather
+ * than awaits), every ten otherwise — mirroring `useRecorderStatus`'s own
+ * cadence. Every action below also invalidates it, for an immediate
+ * refresh on top of the poll. */
 export function useRecordings() {
   return useQuery({
     queryKey: RECORD_KEYS.recordings,
     queryFn: () => apiGet<RecordingsResponse>('/record/recordings'),
-    refetchInterval: 30_000,
+    refetchInterval: (q) => (recordingsHaveRunningJob(q.state.data) ? 1000 : 10_000),
   });
 }
 

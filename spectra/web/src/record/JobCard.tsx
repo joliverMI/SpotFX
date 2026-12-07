@@ -1,6 +1,6 @@
 /** ONE UPLOADED CLIP AND ITS JOB (wave 2, §2.2 item 4 and §5.4).
  *
- * The four steps with the one it is on, then either the confidence
+ * The three steps with the one it is on, then either the confidence
  * sentence and the downloads, or the stated reason it could not be
  * synced. Three things this component holds on purpose:
  *
@@ -20,7 +20,7 @@ import InfoTip from '../components/InfoTip';
 import { downloadHref } from './queries';
 import {
   OUTPUT_LABELS, PHONE_MIC_NOTE, SYNCED_DOWNLOAD_NOTE, clipLine, failureLine,
-  jobHeadline, resultLines, stepPhases,
+  jobHeadline, resultLines, stalledLine, stepPhases,
 } from './recordWords';
 import type { OutputKind, RecordedVideo } from './types';
 
@@ -46,9 +46,13 @@ export default function JobCard({ recId, video, onRun, onDelete, busy }: {
   const steps = stepPhases(video);
   const lines = resultLines(video);
   const failure = failureLine(video);
+  const stalled = stalledLine(video);
   const outputs = video.outputs ?? {};
   const kinds = KIND_ORDER.filter((k) => !!outputs[k]);
-  const working = video.state !== 'done' && video.state !== 'failed' && video.state !== 'uploaded';
+  // A worker process actually alive is what should block Run/Delete — not
+  // merely a non-terminal `state`, which stays `queued` for a stalled job
+  // too (`video.running`, the honest answer `state` alone cannot give).
+  const jobRunning = video.running;
 
   return (
     <div className="record-job" data-testid="record-job"
@@ -90,6 +94,9 @@ export default function JobCard({ recId, video, onRun, onDelete, busy }: {
       {failure && (
         <p className="record-failure" role="alert" data-testid="record-job-failure">{failure}</p>
       )}
+      {stalled && (
+        <p className="record-note record-warn" role="alert" data-testid="record-job-stalled">{stalled}</p>
+      )}
 
       {kinds.length > 0 && (
         <div className="record-downloads" data-testid="record-downloads">
@@ -123,7 +130,7 @@ export default function JobCard({ recId, video, onRun, onDelete, busy }: {
             ? 'Runs the same clip again. Worth it when the reason was the sync package or the video tools being absent, and not when the clip itself could not be matched.'
             : 'Runs the match and the mux again from the clip you uploaded. Nothing already downloaded is changed.'}
         >
-          <button onClick={onRun} disabled={!!busy || working}>
+          <button onClick={onRun} disabled={!!busy || jobRunning}>
             {video.state === 'failed' ? 'Run again' : 'Run the job again'}
           </button>
         </InfoTip>
@@ -131,7 +138,7 @@ export default function JobCard({ recId, video, onRun, onDelete, busy }: {
           topic="record-where-files-go"
           text="Removes this clip and anything the job made from it. The house recording itself is kept."
         >
-          <button className="danger" onClick={onDelete} disabled={!!busy || working}>
+          <button className="danger" onClick={onDelete} disabled={!!busy || jobRunning}>
             Delete this clip
           </button>
         </InfoTip>

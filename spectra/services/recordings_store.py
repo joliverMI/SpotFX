@@ -441,9 +441,11 @@ def find_video(manifest: dict, video_id: str) -> Optional[dict]:
 def new_video(video_id: str, *, file: str, bytes_: int,
               uploaded_wall_s: float, probe: Optional[dict] = None) -> dict:
     """One entry in the manifest's `videos` list. `state` walks
-    uploaded → aligning → muxing → verifying → done | failed; `result`
-    carries the job's own outcome (wave 3) and `downloaded_at_wall_s`
-    is what `prune()` reads to know whether he has actually collected the
+    uploaded → queued → done | failed (it stays `queued` for a job's
+    whole run; the live step is read from the worker's own `progress`
+    instead — see `recorder_jobs.VIDEO_STATES`); `result` carries the
+    job's own outcome (wave 3) and `downloaded_at_wall_s` is what
+    `prune()` reads to know whether he has actually collected the
     finished video yet."""
     return {
         "id": video_id,

@@ -21,7 +21,7 @@
  * Each names its owner so a change there is findable from here. */
 import type {
   DiskState, HouseAudio, JobStep, Recording, RecordedVideo, RecorderStatus,
-  RecorderTools, RecordingSong,
+  RecorderTools, RecordingSong, RecordingsResponse,
 } from './types';
 
 /** `video_recorder.SILENT_RECORDING_FRACTION` — above this the recording
@@ -288,12 +288,44 @@ export function uploadRefusal(rec: Recording | null | undefined): string | null 
   return null;
 }
 
-/** HOW FAR THROUGH A JOB EACH OF THE SERVER'S FOUR STEPS IS. The states
- * walk uploaded -> aligning -> muxing -> verifying -> done | failed
- * (`recorder_jobs.VIDEO_STATES`), and the step list comes from the server
- * (`recorder_jobs.JOB_STEPS`) so its words are stated once. `reading` is
- * the step the `uploaded` state has not entered yet, so nothing is lit
- * until the job actually runs.
+/** Whether the STATE MACHINE still counts this video's job as in flight —
+ * uploaded but never run, and the two terminal states, are excluded. The
+ * manifest's own `state` only ever walks `uploaded -> queued -> done |
+ * failed` (`recorder_jobs.VIDEO_STATES`); it never becomes `reading`,
+ * `producing` or `finishing` — those are the worker CHILD's own steps,
+ * reported live through `progress` and never written back here. Used to
+ * poll the recordings list fast while a job is dispatched in the
+ * background (wave 3's `recorder_jobs.start_job`) rather than awaited —
+ * `recordingsHaveRunningJob` below is what `queries.ts`'s `useRecordings`
+ * actually calls. */
+export function videoIsWorking(video: RecordedVideo): boolean {
+  return video.state !== 'done' && video.state !== 'failed' && video.state !== 'uploaded';
+}
+
+/** Any video, across any recording in the list just read, whose job the
+ * state machine still calls in flight — what decides whether the list
+ * polls fast (1 s) or slowly (10 s), the same way `useRecorderStatus`
+ * polls fast only while a recording is actually running. */
+export function recordingsHaveRunningJob(data: RecordingsResponse | null | undefined): boolean {
+  return (data?.recordings ?? []).some((r) => (r.videos ?? []).some(videoIsWorking));
+}
+
+/** The state machine still calls the job in flight, but no worker process
+ * answers for it (`video.running`, `recorder_jobs.is_running`) — the
+ * process died, or SPECTRA restarted before `recorder_runner.recover_jobs`
+ * landed it. `state` alone cannot say this; `running` is the honest
+ * answer the server sends. */
+export function videoHasStalled(video: RecordedVideo): boolean {
+  return videoIsWorking(video) && !video.running;
+}
+
+/** HOW FAR THROUGH A JOB EACH OF THE SERVER'S THREE STEPS IS. The
+ * manifest's own `state` stays `queued` for a job's ENTIRE run (see
+ * `videoIsWorking` above), so the live step comes from `video.progress`,
+ * read straight off the worker child's own `progress.json`
+ * (`recorder_jobs.video_view`) — falling back to `state` only so an
+ * un-run `uploaded` video and a freshly `queued` one with no `progress`
+ * yet both light nothing, honestly, rather than guessing a step.
  *
  * A FAILED JOB MARKS ONLY A STEP THE WORKER NAMED. With no `result.step`
  * — which is the truth for wave 1's `package_missing`, where the job
@@ -304,7 +336,7 @@ export type StepPhase = 'done' | 'current' | 'pending' | 'failed';
 
 export function stepPhases(video: RecordedVideo): { step: JobStep; phase: StepPhase }[] {
   const steps = video.steps ?? [];
-  const currentIndex = steps.findIndex((s) => s.key === video.state);
+  const currentIndex = steps.findIndex((s) => s.key === (video.progress?.step ?? video.state));
   const failedIndex = video.state === 'failed' && video.result?.step
     ? steps.findIndex((s) => s.key === video.result?.step)
     : -1;
@@ -320,13 +352,16 @@ export function stepPhases(video: RecordedVideo): { step: JobStep; phase: StepPh
   });
 }
 
-/** The job card's own headline. */
+/** The job card's own headline. `Stalled` is told apart from `Working` by
+ * `video.running` alone — the state machine says the same thing (still in
+ * flight) for both. */
 export function jobHeadline(video: RecordedVideo): { word: string; tone: Tone } {
   switch (video.state) {
     case 'done': return { word: 'Synced', tone: 'ok' };
     case 'failed': return { word: 'Not synced', tone: 'bad' };
     case 'uploaded': return { word: 'Waiting to run', tone: 'idle' };
-    default: return { word: 'Working', tone: 'live' };
+    default:
+      return videoHasStalled(video) ? { word: 'Stalled', tone: 'warn' } : { word: 'Working', tone: 'live' };
   }
 }
 
@@ -357,6 +392,15 @@ export function failureLine(video: RecordedVideo): string | null {
   return video.result?.reason
     ?? 'This clip was not synced, and the recorder has no sentence for the reason yet — the '
       + "job's own log has the detail.";
+}
+
+/** THE STALLED MESSAGE: told only when `videoHasStalled` is true, so a
+ * card never claims a dead process is still working. The uploaded clip is
+ * always kept, so running the job again is the honest next step. */
+export function stalledLine(video: RecordedVideo): string | null {
+  if (!videoHasStalled(video)) return null;
+  return 'This job is not actually running any more — SPECTRA may have restarted while it was '
+    + 'mid-way. The uploaded clip is kept; run the job again.';
 }
 
 /** What the uploaded clip itself turned out to be, for the job card's

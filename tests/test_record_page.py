@@ -14,6 +14,18 @@ DRAWN rather than returned as nothing; and every help topic the page's own
 controls name being a real `HELP_SECTIONS` entry. This test runs it so the
 proof fires on every full test run.
 
+IT ALSO PROVES WAVE 3's JOB SHAPE (the background dispatch wave 3 added
+after this page was built): the live step comes from `video.progress`,
+never from the manifest's own `state` — which stays `queued` for a job's
+entire run; a job a worker process actually answers for reads Working,
+and the SAME `queued` state with no live worker (`video.running: false`)
+reads Stalled instead, with its own sentence and its Run/Delete buttons
+left live rather than blocked; and `useRecordings`'s own polling cadence —
+1 s while any video anywhere in the list is still non-terminal, 10 s
+otherwise, mirroring `useRecorderStatus` — is proven both as pure logic
+(`recordingsHaveRunningJob`) and as the exact expression `queries.ts`
+wires it through.
+
 NO LIVE ACCESS: the check opens no socket at all. `fetch` and
 `XMLHttpRequest` are both replaced by recording fakes, so nothing here can
 reach the live `spectra.service` on :8010 or its real recordings

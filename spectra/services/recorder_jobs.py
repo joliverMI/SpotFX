@@ -4,13 +4,14 @@ plain-words failure table, and the ONE seam wave 3 fills in.
 
 WHAT A JOB IS. He uploads the video he filmed on his phone; the job gives
 it the house's own clean stereo sound, lined up to the picture, and checks
-its own work before offering anything for download. Four steps, in this
-order, each a line on the page (§5.3):
+its own work before offering anything for download. The plan's §5.3 sketched
+four steps, but wave 3 found the package reports no progress inside its one
+`produce` call (its own gap 7), so there are three, each a line on the page:
 
-    reading    read both files and their own facts
-    aligning   match the phone's own sound against the house recording
-    muxing     write the synced video
-    verifying  check the finished file and refuse to deliver a bad one
+    reading     read both files and their own facts
+    producing   match the phone's own sound against the house recording,
+                write the synced video, and check it
+    finishing   put the finished video where he can download it
 
 THE ARITHMETIC IS NOT SPECTRA'S AND NEVER WILL BE. Matching and muxing
 belong to VLAD's `vlad-capture-avsync` package, run in a SEPARATE worker
@@ -68,9 +69,12 @@ logger = logging.getLogger(__name__)
 #: be a step the page could watch stand still.
 JOB_STEPS = outcome.JOB_STEPS
 
-#: The states a video entry walks. `failed` and `done` are terminal; the
-#: middle ones are the worker's own steps, so the state a reader sees is
-#: the step the child is actually on.
+#: The states a video entry walks. `failed` and `done` are terminal; in
+#: practice the manifest's own `state` goes straight from `uploaded` to
+#: `queued` and stays there for the job's entire run — `reading`,
+#: `producing` and `finishing` are listed here but are never written back
+#: to the manifest, because they are the worker child's own steps,
+#: reported live through `progress` (`video_view()`) instead.
 VIDEO_STATES = ("uploaded", "queued", "reading", "producing", "finishing",
                 "done", "failed")
 
