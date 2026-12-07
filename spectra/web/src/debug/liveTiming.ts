@@ -28,9 +28,10 @@ export interface LiveTrack {
  * (services/trigger_engine.py's apply_save, published on state.timing as
  * `shape_offset_held`). Null/absent when nothing is being held. */
 export interface HeldSnap {
-  /** What the save measured — the value now on disk, which the next play
-   * will load. */
-  saved_ms: number;
+  /** What the save measured. NOT necessarily on disk: some sources
+   * (e.g. "sweep-window", "progressive") call apply_save directly with
+   * no preceding sidecar write, so this can be an engine-only value. */
+  measured_ms: number;
   /** Where the engine would have moved to had it taken the snap (the save
    * plus this song's perception trim). */
   offset_ms: number;
@@ -157,6 +158,21 @@ function sign(ms: number): string {
   return `${ms >= 0 ? '+' : ''}${Math.round(ms)}`;
 }
 
+/** `timing.shape_offset_held`, but null while `timing` itself is stale for
+ * `trackUri` (between songs, or for a song with no profile at all —
+ * services/trigger_engine.py's own comment on `state.timing`). Every reader
+ * of `shape_offset_held` must go through this, not the raw field, so a
+ * stale block can't surface the PREVIOUS song's refused snap as the one
+ * playing now. */
+export function heldSnapFor(
+  timing: TimingInfo,
+  trackUri: string | null | undefined,
+): HeldSnap | null {
+  const timingUri = typeof timing.uri === 'string' ? timing.uri : null;
+  const timingIsThisSong = !timingUri || !trackUri || timingUri === trackUri;
+  return timingIsThisSong ? timing.shape_offset_held ?? null : null;
+}
+
 /** One line describing a disagreement between the offset on disk and the one
  * the engine is actually firing on, or null when there is nothing to say.
  *
@@ -171,12 +187,10 @@ export function offsetDisagreementNote(
   timing: TimingInfo,
   trackUri: string | null | undefined,
 ): string | null {
-  const timingUri = typeof timing.uri === 'string' ? timing.uri : null;
-  const timingIsThisSong = !timingUri || !trackUri || timingUri === trackUri;
   const engine = timing.shape_offset_ms != null ? Number(timing.shape_offset_ms) : null;
-  const held = timingIsThisSong ? timing.shape_offset_held ?? null : null;
+  const held = heldSnapFor(timing, trackUri);
   if (!held) return null;
-  return `saved ${sign(held.saved_ms)} → engine held at `
+  return `measured ${sign(held.measured_ms)} → engine held at `
     + `${engine != null ? sign(engine) : sign(held.loaded_ms)} by the ${held.reason} `
     + `(${sign(held.drift_ms)} ms from the loaded ${sign(held.loaded_ms)}, `
     + `cap ${held.cap_ms} ms, Q ${held.quality.toFixed(2)} < ${held.bypass_q.toFixed(2)})`;

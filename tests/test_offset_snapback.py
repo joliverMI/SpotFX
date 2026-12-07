@@ -192,16 +192,16 @@ def test_the_logged_play_ends_on_the_offset_the_whole_song_check_confirmed(clean
 # ── What the Debug page is told ────────────────────────────────────────────
 
 def test_a_refused_snap_is_published_for_the_page_to_show(clean_state):
-    """Item 2 of the fix: the page must be able to say "saved +7750, engine
-    +4903, held by the drift cap" instead of flashing the saved value and
-    silently reverting. `shape_offset_held` is what lets it."""
+    """Item 2 of the fix: the page must be able to say "measured +7750,
+    engine +4903, held by the drift cap" instead of flashing the measured
+    value and silently reverting. `shape_offset_held` is what lets it."""
     engine = _engine_mid_play()
 
     engine.apply_save(URI, TRUTH_MS, ACCUM_Q, source="sweep-window")
 
     held = engine._held_snap
     assert held is not None
-    assert held["saved_ms"] == TRUTH_MS, "the number now on disk"
+    assert held["measured_ms"] == TRUTH_MS, "what the refused save measured"
     assert held["offset_ms"] == TRUTH_MS, "where the engine would have moved (trim 0 here)"
     assert held["loaded_ms"] == LOADED_MS
     assert held["drift_ms"] == TRUTH_MS - LOADED_MS

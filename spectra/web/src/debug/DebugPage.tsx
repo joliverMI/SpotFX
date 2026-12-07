@@ -15,7 +15,7 @@ import { useFollowWindow } from '../timeline/hooks/useFollowWindow';
 import CollapsibleCard from '../components/CollapsibleCard';
 import HelpLink from '../help/HelpLink';
 import { useToast } from '../components/Toast';
-import { ensureLiveState, getLiveProgressMs, offsetDisagreementNote,
+import { ensureLiveState, getLiveProgressMs, heldSnapFor, offsetDisagreementNote,
   useLiveStore } from './liveTiming';
 import { DIFF_MIN_SPAN_MS } from './diff';
 import { diffBands, plannedEvents as plannedEventsLayer, rollingR, savedVsLive, spikes as spikesLayer, xcorrWins } from './layers';
@@ -107,7 +107,7 @@ export default function DebugPage() {
   // play's baseline) while the engine keeps firing on the loaded value. Both
   // numbers are shown rather than one overwriting the other
   // (data/offset-snapback/report.md, 2026-12-04).
-  const heldSnap = timing.shape_offset_held ?? null;
+  const heldSnap = heldSnapFor(timing, uri);
   const savedForThisSong = savedOffset && savedOffset.uri === uri ? savedOffset : null;
   const offsetNote = offsetDisagreementNote(timing, uri);
 
@@ -376,7 +376,7 @@ export default function DebugPage() {
           monitor={feeds.monitor}
           offsetMs={timing.shape_offset_ms != null ? Number(timing.shape_offset_ms) : null}
           quality={timing.shape_offset_quality != null ? Number(timing.shape_offset_quality) : null}
-          heldOffsetMs={heldSnap ? Number(heldSnap.saved_ms) : null}
+          heldOffsetMs={heldSnap ? Number(heldSnap.measured_ms) : null}
           heldReason={heldSnap ? heldSnap.reason : null}
         />
         <HelpLink topic="debug-lock" title="Lock badge & live nudge" />

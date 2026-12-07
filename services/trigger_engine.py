@@ -1116,9 +1116,11 @@ class TriggerEngine:
                         self._loaded_offset_ms, drift_cap, source, quality, bypass_q,
                     )
                     self._held_snap = {
-                        # What the save itself measured — the number now on
-                        # disk, which the next play will load.
-                        "saved_ms":    int(raw_offset_ms),
+                        # What the save itself measured. NOT necessarily
+                        # what's on disk: "sweep-window" and "progressive"
+                        # call apply_save directly with no preceding sidecar
+                        # write, so for those sources nothing was persisted.
+                        "measured_ms": int(raw_offset_ms),
                         # Where the engine would have moved to had it taken
                         # the snap (the save plus this song's perception trim).
                         "offset_ms":   int(new_effective),

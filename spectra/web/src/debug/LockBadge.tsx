@@ -71,9 +71,9 @@ export default function LockBadge({
           fontSize: 11, fontWeight: 600, padding: '1px 8px', borderRadius: 10,
           background: '#3a331b', color: '#ffb300',
         }}
-          title={`A newer offset (${heldOffsetMs >= 0 ? '+' : ''}${heldOffsetMs}ms) was written to disk `
+          title={`A newer offset (${heldOffsetMs >= 0 ? '+' : ''}${heldOffsetMs}ms) was measured `
             + `but refused by the engine's ${heldReason ?? 'drift cap'}. The room is still firing on the `
-            + 'offset shown here; the saved one shapes the next play\'s baseline.'}>
+            + 'offset shown here; see the Sync state row for whether the measured one reached disk.'}>
           SNAP HELD {heldOffsetMs >= 0 ? '+' : ''}{heldOffsetMs}ms
         </span>
       )}
