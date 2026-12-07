@@ -3206,12 +3206,13 @@ export const HELP_SECTIONS: HelpSection[] = [
       {
         id: 'record-when-it-cannot-sync',
         title: 'When it cannot sync, and what each reason means',
-        keywords: 'failed refused cannot sync weak ambiguous unstable overlap verify check package missing ffmpeg tools reason try again',
+        keywords: 'failed refused cannot sync weak ambiguous unstable overlap verify check package missing ffmpeg tools reason try again stalled died restarted',
         body: [
           'A clip that cannot be placed is said so plainly, and the finished video is NOT offered for download. The common reasons, in the page’s own words: the phone’s sound did not match clearly enough (the room was too quiet, or the phone too far from the speakers); the music repeats too evenly to tell one place from another (a clip with a vocal or a change in the song works better); different parts of the clip disagree about where they belong (was the phone’s recording paused or cut?); or the house recording does not cover the whole video (start recording before you film and stop after).',
           'A finished file that fails its own check is not kept. "Synced video failed its check" means the sound was measured after muxing and was further out than the allowed tolerance; nothing is delivered rather than something being quietly wrong.',
           '"The sync package is not installed on serenity" is what every job says today: the matching and the muxing belong to a separate package that is not on the host yet, and SPECTRA deliberately never imports it into the process that runs the room. Nothing was changed by the attempt; the clip you uploaded is kept, and "Run again" will work once the package is there.',
-          'Run again is worth pressing when the reason was something absent — the package, the video tools — and not when the clip itself could not be matched: the same clip will reach the same answer.',
+          'A card reading "Stalled" is different from one reading "Working": the job itself died — usually because SPECTRA restarted midway — rather than finishing with an answer. The uploaded clip is always kept, so "Run again" is the right next step.',
+          'Run again is worth pressing when the reason was something absent — the package, the video tools — or when the job stalled, and not when the clip itself could not be matched: the same clip will reach the same answer.',
         ],
       },
       {

@@ -93,8 +93,7 @@ PR_SET_PDEATHSIG = 1
 
 #: The states a video entry is in while its job is running — what
 #: `recover_jobs()` looks for after a restart.
-RUNNING_STATES = ("queued", "reading", "producing", "finishing",
-                  "aligning", "muxing", "verifying")
+RUNNING_STATES = ("queued", "reading", "producing", "finishing")
 
 
 def timeout_s(clip_s: Optional[float]) -> float:

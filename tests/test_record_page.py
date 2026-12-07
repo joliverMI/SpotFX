@@ -9,7 +9,7 @@ status code in front of it; the upload reaching
 `POST /record/{rec}/videos` with the file; wave 1's `package_missing`
 refusal as a real failure card that offers no synced download and never
 shows the job's technical `detail`; a finished job's confidence sentence
-and its three downloads; the empty, interrupted and missing-tool states all
+and its four downloads; the empty, interrupted and missing-tool states all
 DRAWN rather than returned as nothing; and every help topic the page's own
 controls name being a real `HELP_SECTIONS` entry. This test runs it so the
 proof fires on every full test run.
