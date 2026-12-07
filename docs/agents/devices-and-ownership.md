@@ -668,6 +668,16 @@ segments can never be read as one and no caller's string is ever joined
 onto a path unchecked. Downloading the SYNCED video is what tells the
 pruner he has collected it.
 
+**DELETING A RECORDING REFUSES; DELETING ONE VIDEO CANCELS.**
+`DELETE /{rec}` is 409'd by a still-running recording AND by any of its
+videos whose job is still running — it asks him to wait rather than
+cancel on his behalf. `DELETE /{rec}/videos/{v}` goes the other way:
+`recorder_jobs.cancel_job` cancels that one job and AWAITS the task, so
+`run_worker_job()`'s own `CancelledError` handler has actually stopped
+the worker child by its session id before the video's outputs, upload
+and job directory are removed — a delete can never race a child still
+writing into the files it is about to unlink.
+
 **HIS UPLOAD PATH.** `tailscale serve` sends
 `https://serenity…/spectra` straight to this process, so an upload from
 the phone does NOT cross spot-effects' reverse proxy and its 60 s read
