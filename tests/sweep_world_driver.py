@@ -159,7 +159,8 @@ class FakeEngine:
         self.calls: list[tuple] = []
 
     def apply_save(self, uri, raw_offset_ms, quality, source="sweep",
-                   bypass_drift_cap=False):
+                   bypass_drift_cap=False, accum_support=None,
+                   accum_sanity_r=None):
         applied = float(quality) > self._play_best_quality
         self.calls.append(("apply_save", uri, int(raw_offset_ms),
                            round(float(quality), 6), source, bool(bypass_drift_cap),
@@ -241,6 +242,11 @@ class Trace:
     accumulators: list = field(default_factory=list)
     ladders: list = field(default_factory=list)
     meta: Optional[SimpleNamespace] = None
+    # Per save, the accumulated-evidence peak the sweep handed `_save_offset`
+    # for the engine's drift cap to judge: (source, accum_support,
+    # accum_sanity_r). Kept out of `saves` so the pinned baseline tuples that
+    # module compares stay the shape they have always been.
+    save_evidence: list[tuple] = field(default_factory=list)
 
     # Fields added to lock_history.record()'s call args by later features,
     # verified in their OWN tests (never here — this module proves the
@@ -531,9 +537,15 @@ def run_world(mod: ModuleType, world: World, monkeypatch, tmp_path: Path, *,
                                            match_q=float(got[2]), candidate=candidates[-1])
 
     def record_save(uri, offset_ms, quality=0.0, source="sweep", bypass_drift_cap=False,
-                    play_context=None):
+                    play_context=None, replace_history=False,
+                    accum_support=None, accum_sanity_r=None):
         trace.saves.append((uri, int(offset_ms), round(float(quality), 6), source,
                             bool(bypass_drift_cap)))
+        trace.save_evidence.append((
+            source,
+            None if accum_support is None else int(accum_support),
+            None if accum_sanity_r is None else round(float(accum_sanity_r), 6),
+        ))
 
     patches = {
         "AudioCaptureStream": _capture_class(world, trace, real_sleep),

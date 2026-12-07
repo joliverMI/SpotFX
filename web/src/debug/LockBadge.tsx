@@ -22,10 +22,17 @@ export default function LockBadge({
   monitor,
   offsetMs,
   quality,
+  heldOffsetMs = null,
+  heldReason = null,
 }: {
   monitor: MonitorStatus | null;
   offsetMs: number | null;
   quality: number | null;
+  /** A snap the engine's in-song drift cap refused this play, if any — the
+   * badge says so, because `offsetMs` alone cannot: it is the value the
+   * engine kept, and the disk now holds a different one. */
+  heldOffsetMs?: number | null;
+  heldReason?: string | null;
 }) {
   // Re-render every second so staleness flips without new messages.
   const [, tick] = useState(0);
@@ -59,6 +66,17 @@ export default function LockBadge({
         offset {offsetMs != null ? `${offsetMs >= 0 ? '+' : ''}${offsetMs}ms` : '—'}
         {quality != null && quality > 0 ? `  Q=${quality.toFixed(2)}` : ''}
       </span>
+      {heldOffsetMs != null && (
+        <span style={{
+          fontSize: 11, fontWeight: 600, padding: '1px 8px', borderRadius: 10,
+          background: '#3a331b', color: '#ffb300',
+        }}
+          title={`A newer offset (${heldOffsetMs >= 0 ? '+' : ''}${heldOffsetMs}ms) was measured `
+            + `but refused by the engine's ${heldReason ?? 'drift cap'}. The room is still firing on the `
+            + 'offset shown here; see the Sync state row for whether the measured one reached disk.'}>
+          SNAP HELD {heldOffsetMs >= 0 ? '+' : ''}{heldOffsetMs}ms
+        </span>
+      )}
       {fresh && monitor.recoveries > 0 && (
         <span style={{ fontSize: 11, color: '#ff5252' }}>
           {monitor.recoveries} recover{monitor.recoveries === 1 ? 'y' : 'ies'} this play

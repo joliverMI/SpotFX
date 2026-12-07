@@ -371,6 +371,12 @@ class TriggerEngine:
         # `engine_in_song_drift_cap_ms` away from this are rejected as
         # likely beat-tile false matches.
         self._loaded_offset_ms: int = 0
+        # The last snap the in-song drift cap REFUSED this play (or None).
+        # Published on state.timing as `shape_offset_held` so the Debug page
+        # can say "measured +7750, engine +4903, held by drift cap" instead
+        # of flashing the measured value and silently reverting to the
+        # engine's (2026-12-04 — data/offset-snapback/report.md).
+        self._held_snap: Optional[dict] = None
         # Per-song librosa cache — avoids re-reading the JSON every beat-sequence fire.
         self._beats_cache: Optional[list] = None
         self._sections_cache: Optional[list] = None  # librosa sections for value bindings
@@ -506,6 +512,7 @@ class TriggerEngine:
             # New song — clear the play-best floor so any anchor or sweep
             # save this play can override the median-derived starting baseline.
             self._play_best_quality = 0.0
+            self._held_snap = None
             meta = load_audio_shape_meta(uri)
             # Resolve the offset from whichever slot fits the current context
             # (Set List override or default), then layer the user's perception
@@ -1003,7 +1010,9 @@ class TriggerEngine:
             )
 
     def apply_save(self, uri: str, raw_offset_ms: int, quality: float,
-                   source: str = "sweep", bypass_drift_cap: bool = False) -> bool:
+                   source: str = "sweep", bypass_drift_cap: bool = False,
+                   accum_support: Optional[int] = None,
+                   accum_sanity_r: Optional[float] = None) -> bool:
         """Apply a fresh save to the live engine if its quality beats the
         best seen this play. Layers the current perception trim on top.
 
@@ -1012,7 +1021,13 @@ class TriggerEngine:
         song start, _play_best_quality is reset to 0 so the first save with
         any quality wins. Subsequent saves must strictly improve to override.
 
-        Returns True if applied. False = ignored (lower quality than current).
+        `accum_support` / `accum_sanity_r` describe the accumulated-evidence
+        peak behind a `sweep-accum` save (how many windows agree, and the
+        current window's r at that peak). They are the drift cap's second
+        opinion — see the accum bypass below. None for every other source.
+
+        Returns True if applied. False = ignored (lower quality than current,
+        wrong song, or refused by the in-song drift cap).
         """
         if uri != self._last_uri:
             logger.info(
@@ -1061,15 +1076,63 @@ class TriggerEngine:
         # false-match defense. Mid-play snaps keep the cap unchanged.
         if source == "progressive" and self._play_best_quality == 0.0:
             effective_bypass = True
+        # Accumulated-evidence exception (2026-12-04, the "recovered then
+        # snapped back" fault — data/offset-snapback/report.md). A
+        # `sweep-accum` save is not one window's guess: the sweep already
+        # required accumulated mass, dominance, support and a sanity r before
+        # it would write it to disk. Judging it on Q alone made the engine
+        # refuse what the disk trusted — on We Won't Be Alone the room ran
+        # 2.85 s late for a whole play while four such saves were refused at
+        # Q 0.63, and the post-play whole-song check then agreed with every
+        # one of them (33/36 windows, r 0.89). So when the peak carries
+        # strong support AND a sanity r at the whole-song confirmation bar,
+        # it crosses the cap. `sweep-window` and `anchor` saves do not: the
+        # same play's +20100 and +9125 single-window refusals were correct.
+        accum_bypass_support = int(getattr(settings, "engine_accum_bypass_support", 3))
+        accum_bypass_r = float(getattr(settings, "engine_accum_bypass_sanity_r", 0.80))
+        accum_trusted = (
+            source == "sweep-accum"
+            and accum_support is not None and accum_sanity_r is not None
+            and int(accum_support) >= accum_bypass_support
+            and float(accum_sanity_r) >= accum_bypass_r
+        )
         if drift_cap > 0 and quality < bypass_q and not effective_bypass:
             drift = abs(new_effective - self._loaded_offset_ms)
             if drift > drift_cap:
-                logger.info(
-                    "Engine: reject snap — %+dms is %+dms from loaded %+dms (cap=%dms, source=%s, Q=%.2f<%.2f)",
-                    new_effective, new_effective - self._loaded_offset_ms,
-                    self._loaded_offset_ms, drift_cap, source, quality, bypass_q,
-                )
-                return False
+                if accum_trusted:
+                    logger.info(
+                        "Engine: accum bypass — %+dms is %+dms from loaded %+dms (cap=%dms, "
+                        "Q=%.2f<%.2f) but the accumulated peak has support=%d≥%d and "
+                        "sanity_r=%.2f≥%.2f, so the cap does not hold it",
+                        new_effective, new_effective - self._loaded_offset_ms,
+                        self._loaded_offset_ms, drift_cap, quality, bypass_q,
+                        int(accum_support), accum_bypass_support,
+                        float(accum_sanity_r), accum_bypass_r,
+                    )
+                else:
+                    logger.info(
+                        "Engine: reject snap — %+dms is %+dms from loaded %+dms (cap=%dms, source=%s, Q=%.2f<%.2f)",
+                        new_effective, new_effective - self._loaded_offset_ms,
+                        self._loaded_offset_ms, drift_cap, source, quality, bypass_q,
+                    )
+                    self._held_snap = {
+                        # What the save itself measured. NOT necessarily
+                        # what's on disk: "sweep-window" and "progressive"
+                        # call apply_save directly with no preceding sidecar
+                        # write, so for those sources nothing was persisted.
+                        "measured_ms": int(raw_offset_ms),
+                        # Where the engine would have moved to had it taken
+                        # the snap (the save plus this song's perception trim).
+                        "offset_ms":   int(new_effective),
+                        "quality":     round(float(quality), 3),
+                        "source":      str(source),
+                        "drift_ms":    int(new_effective - self._loaded_offset_ms),
+                        "cap_ms":      int(drift_cap),
+                        "loaded_ms":   int(self._loaded_offset_ms),
+                        "bypass_q":    round(float(bypass_q), 2),
+                        "reason":      "drift cap",
+                    }
+                    return False
         logger.info(
             "Engine: snap %+dms → %+dms (Q %.2f → %.2f, source=%s, trim=%+d) for %s",
             self._shape_offset_ms, new_effective,
@@ -1078,6 +1141,7 @@ class TriggerEngine:
         self._shape_offset_ms = new_effective
         self._shape_offset_quality = quality
         self._play_best_quality = quality
+        self._held_snap = None
         return True
 
     def systemic_residual_for(self, uri: str, raw_offset_ms: int) -> Optional[int]:
@@ -6903,6 +6967,9 @@ class TriggerEngine:
                 "buffer_ms":             settings.ledfx_trigger_buffer_ms,
                 "shape_offset_source":   "setlist" if state.active_setlist_id else "default",
                 "active_setlist_id":     state.active_setlist_id,
+                # The snap the drift cap refused this play, if any — the
+                # Debug page shows it beside the engine's own value.
+                "shape_offset_held":     self._held_snap,
             }
 
             if not settings.legacy_trigger_engine_enabled:

@@ -1053,7 +1053,9 @@ class AutoOffsetService:
             if outcome.disk_save is not None:
                 _sv_offset, _sv_q, _sv_source, _sv_bypass = outcome.disk_save
                 _save_offset(uri, _sv_offset, _sv_q,
-                             source=_sv_source, bypass_drift_cap=_sv_bypass)
+                             source=_sv_source, bypass_drift_cap=_sv_bypass,
+                             accum_support=outcome.accum_support,
+                             accum_sanity_r=outcome.accum_sanity_r)
 
             # DIAGNOSTIC CSV ──────────────────────────────────────────
             if settings.xcorr_csv_logging:
@@ -2675,7 +2677,9 @@ def _save_offset(uri: str, offset_ms: int, quality: float = 0.0,
                  source: str = "sweep",
                  bypass_drift_cap: bool = False,
                  play_context: Optional[PlayContext] = None,
-                 replace_history: bool = False) -> None:
+                 replace_history: bool = False,
+                 accum_support: Optional[int] = None,
+                 accum_sanity_r: Optional[float] = None) -> None:
     """Persist offset + quality score, mark as auto_verified, hot-reload trigger engine.
 
     When the active context is a tracked Set List, write into
@@ -2698,6 +2702,11 @@ def _save_offset(uri: str, offset_ms: int, quality: float = 0.0,
     twins; the sidecar's `offset_history` also records it with its source.
     The systemic-offset learner is not fed by a whole-song correction — it
     learns from in-play locks against the loaded offset, which this is not.
+
+    `accum_support` / `accum_sanity_r` carry the accumulated-evidence peak's
+    own support count and sanity r for a `sweep-accum` save, so the engine's
+    in-song drift cap can judge the peak on its evidence rather than on the
+    sweep's per-window Q alone (services/trigger_engine.py's accum bypass).
     """
     from datetime import datetime, timezone
     meta = load_audio_shape_meta(uri)
@@ -2789,20 +2798,33 @@ def _save_offset(uri: str, offset_ms: int, quality: float = 0.0,
     apply_quality = float(quality) * (1.6 if source == "anchor" else 1.0)
     try:
         from main import engine
-        # Systemic-offset learner: record how far this confirmed lock landed
-        # from the offset loaded at song start (the residual neither the
-        # per-song baseline nor the per-Set-List bias predicted) BEFORE
-        # apply_save mutates the live offset. No-op unless the learner is on.
+        # Systemic-offset learner: how far this confirmed lock landed from the
+        # offset loaded at song start (the residual neither the per-song
+        # baseline nor the per-Set-List bias predicted). Measured BEFORE
+        # apply_save for clarity — apply_save never touches the loaded
+        # baseline this reads — and RECORDED only when the engine actually
+        # accepted the snap. A snap the engine refused is not evidence of a
+        # systemic bias: on 2026-12-04 four refused saves of the same peak
+        # fed the learner four near-duplicate +2.85 s residuals it had
+        # declined to act on (data/offset-snapback/report.md, item 3). The
+        # same gate also stops a repeat save of an already-applied peak from
+        # double-counting one measurement. No-op unless the learner is on.
+        residual = None
         if source != whole_song_check.SOURCE:
             try:
-                from services import systemic_offset
                 residual = engine.systemic_residual_for(uri, int(offset_ms))
-                if residual is not None:
-                    systemic_offset.record(residual, float(quality))
+            except Exception as exc:
+                logger.debug("systemic_offset residual failed: %s", exc)
+        applied = engine.apply_save(uri, int(offset_ms), apply_quality, source,
+                                    bypass_drift_cap=bypass_drift_cap,
+                                    accum_support=accum_support,
+                                    accum_sanity_r=accum_sanity_r)
+        if applied and residual is not None:
+            try:
+                from services import systemic_offset
+                systemic_offset.record(residual, float(quality))
             except Exception as exc:
                 logger.debug("systemic_offset record failed: %s", exc)
-        engine.apply_save(uri, int(offset_ms), apply_quality, source,
-                          bypass_drift_cap=bypass_drift_cap)
     except Exception as exc:
         logger.warning("Auto-offset: could not apply offset to trigger engine: %s", exc)
 

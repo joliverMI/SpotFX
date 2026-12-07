@@ -428,7 +428,9 @@ def replay_play(stem: str, scenario: Scenario, *,
         if outcome.disk_save is not None:
             d_off, d_q, d_source, d_bypass = outcome.disk_save
             store.save_offset(uri, d_off, d_q, source=d_source,
-                              bypass_drift_cap=d_bypass)
+                              bypass_drift_cap=d_bypass,
+                              accum_support=outcome.accum_support,
+                              accum_sanity_r=outcome.accum_sanity_r)
 
         traces.append(WindowTrace(
             win_start=win_start, win_end=win_end,

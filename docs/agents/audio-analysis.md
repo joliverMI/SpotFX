@@ -55,6 +55,61 @@ captured audio for MIA (`tests/fixtures/`, the two captures that sit
 ~5375ms apart in their own timelines) through the real production kernel
 (`xcorr_window_full`/`EvidenceAccumulator`/`SweepEvaluator.lock_and_stop`).
 
+## TWO AUTHORITIES ON ONE NUMBER — the disk's offset vs the engine's (2026-12-04)
+
+A song's offset is judged TWICE, by two gates with different inputs, and the
+Debug page shows the result of both. Read this before touching either.
+
+- **The disk gate** (`services/xcorr_sweep.py`'s per-window decision): the
+  accumulated-evidence peak writes the sidecar when its mass, dominance,
+  support and sanity r clear the sweep's own bars. `_save_offset`
+  (`services/auto_offset_service.py`) then writes disk, feeds the systemic
+  learner and pushes `shape_offset_updated` to every open page.
+- **The engine gate** (`TriggerEngine.apply_save`): the in-song drift cap
+  refuses a snap more than `engine_in_song_drift_cap_ms` from the offset
+  loaded at song start unless its Q clears `engine_drift_bypass_q`. The
+  engine's `_shape_offset_ms` — not the sidecar — is what the room fires on
+  and what `state.timing` publishes.
+
+**They can disagree for a whole play.** The Admiral, 2026-12-04: "audio
+offset is off the mark. On the debug page, it looked like it recovered, and
+then snapped back to being wrong." On We Won't Be Alone the sweep measured
++7750 against a 2026-08-09 baseline of +4903 and saved it four times
+(support 3→9, sanity r 0.89–0.92); the cap refused every one on Q alone
+(0.63 < 0.70, drift 2847 ms > 2000 ms), the room ran ~2.85 s late for 3¼
+minutes, and the post-play whole-song check then agreed with the refused
+value (33/36 windows, r 0.89). Full diagnosis:
+`data/offset-snapback/report.md`.
+
+Three things came out of it, and each is load-bearing:
+
+1. **The cap reads the evidence, not just Q, for an accumulated peak.** A
+   `sweep-accum` save whose peak carries `accum_support ≥
+   engine_accum_bypass_support` (3) and `accum_sanity_r ≥
+   engine_accum_bypass_sanity_r` (0.80, the whole-song confirmation bar)
+   crosses the cap. Those two numbers travel from `SweepEvaluator` on
+   `WindowOutcome.accum_support` / `.accum_sanity_r`, through `_save_offset`,
+   into `apply_save`. **`sweep-window` and `anchor` saves keep the cap
+   unchanged** — the same play's single-window +20100 (Q 0.48) and +9125
+   (Q 0.52) refusals were correct, and are pinned as such.
+2. **The page never shows one number as if it were the other.** The
+   `shape_offset_updated` handler (`spectra/web/src/debug/liveTiming.ts` and
+   `web/src/live/liveStore.ts`) used to overwrite `timing.shape_offset_ms`
+   with the value just written to disk; the next 1 Hz `state` broadcast put
+   the engine's back, which IS the "recovered then snapped back" the Admiral
+   saw. It now lands in its own `savedOffset` field, Sync state carries a
+   "Saved" row beside "Shape", and the engine publishes
+   `state.timing.shape_offset_held` (`TriggerEngine._held_snap`) so the page
+   can name the refusal — a "SNAP HELD" chip on the lock badge and one amber
+   line under the Shape row. A trim also separates the two numbers, so their
+   differing is not by itself a fault; only the held record is.
+3. **The systemic learner only learns from snaps the engine took.**
+   `_save_offset` records the residual after `apply_save` returns True, not
+   before it is called. The four refused saves had fed it four
+   near-duplicate +2.85 s residuals it had just declined to act on.
+
+Spec: `tests/test_offset_snapback.py` (the logged play, in order).
+
 ## THE WHOLE-SONG CHECK — the per-song offset watchdog (2026-10-13)
 
 `services/whole_song_check.py`'s module docstring is the binding statement

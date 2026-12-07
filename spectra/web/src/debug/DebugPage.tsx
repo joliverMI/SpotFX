@@ -15,7 +15,8 @@ import { useFollowWindow } from '../timeline/hooks/useFollowWindow';
 import CollapsibleCard from '../components/CollapsibleCard';
 import HelpLink from '../help/HelpLink';
 import { useToast } from '../components/Toast';
-import { ensureLiveState, getLiveProgressMs, useLiveStore } from './liveTiming';
+import { ensureLiveState, getLiveProgressMs, heldSnapFor, offsetDisagreementNote,
+  useLiveStore } from './liveTiming';
 import { DIFF_MIN_SPAN_MS } from './diff';
 import { diffBands, plannedEvents as plannedEventsLayer, rollingR, savedVsLive, spikes as spikesLayer, xcorrWins } from './layers';
 import { apiGet as spectraGet } from '../api/client';
@@ -98,8 +99,17 @@ export default function DebugPage() {
   const ledfxRttMs = useLiveStore((s) => s.ledfxRttMs);
   const lastPollAt = useLiveStore((s) => s.lastPollAt);
   const analyzedOverride = useLiveStore((s) => s.analyzedOverride);
+  const savedOffset = useLiveStore((s) => s.savedOffset);
   const uri = track?.spotify_uri ?? null;
   const shapeOffsetMs = Number(timing.shape_offset_ms ?? 0);
+  // The engine and the disk can hold different offsets for the same song:
+  // a save the in-song drift cap refused stays on disk (and shapes the next
+  // play's baseline) while the engine keeps firing on the loaded value. Both
+  // numbers are shown rather than one overwriting the other
+  // (data/offset-snapback/report.md, 2026-12-04).
+  const heldSnap = heldSnapFor(timing, uri);
+  const savedForThisSong = savedOffset && savedOffset.uri === uri ? savedOffset : null;
+  const offsetNote = offsetDisagreementNote(timing, uri);
 
   const { data: meta } = useAudioShapeMeta(uri);
   const { data: shape } = useAudioShapeData(uri, meta?.capture_complete ?? false);
@@ -366,6 +376,8 @@ export default function DebugPage() {
           monitor={feeds.monitor}
           offsetMs={timing.shape_offset_ms != null ? Number(timing.shape_offset_ms) : null}
           quality={timing.shape_offset_quality != null ? Number(timing.shape_offset_quality) : null}
+          heldOffsetMs={heldSnap ? Number(heldSnap.measured_ms) : null}
+          heldReason={heldSnap ? heldSnap.reason : null}
         />
         <HelpLink topic="debug-lock" title="Lock badge & live nudge" />
       </div>
@@ -587,6 +599,26 @@ export default function DebugPage() {
           <span style={{ opacity: 0.5 }}>
             {timing.shape_offset_quality != null ? `ms (Q=${Number(timing.shape_offset_quality).toFixed(2)})` : 'ms (per-song xcorr)'}
           </span>
+          {savedForThisSong && (
+            <>
+              <span>Saved</span><span>{savedForThisSong.offsetMs}</span>
+              <span style={{ opacity: 0.5 }}
+                title="The offset the matcher last wrote to disk for this song. The engine may hold a different value for the rest of the play (its drift cap), and a per-song perception trim also separates the two; the saved number is what the next play loads.">
+                {savedForThisSong.quality != null
+                  ? `ms (on disk, Q=${savedForThisSong.quality.toFixed(2)})`
+                  : 'ms (on disk)'}
+              </span>
+            </>
+          )}
+          {offsetNote && (
+            <>
+              <span />
+              <span style={{ gridColumn: '2 / span 2', fontSize: 11, color: '#ffb300' }}
+                title="The engine's in-song drift cap refused the newer offset as an implausible mid-song jump, so the room is still firing on the value it loaded at song start. The refused value stays on disk and shapes the next play's baseline.">
+                {offsetNote}
+              </span>
+            </>
+          )}
           <b>Total offset</b><b>{timing.effective_offset_ms ?? '—'}</b><span style={{ opacity: 0.5 }}>ms — positive fires earlier</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
