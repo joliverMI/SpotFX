@@ -1243,10 +1243,11 @@ export const HELP_SECTIONS: HelpSection[] = [
       {
         id: 'debug-lock',
         title: 'Lock badge & live nudge',
-        keywords: 'locked suspect recovering pearson confidence buffer nudge frame suspect mismatch',
+        keywords: 'locked suspect recovering pearson confidence buffer nudge frame suspect mismatch snap held drift cap saved engine offset',
         body: [
           'The lock badge shows the matcher\'s state (LOCKED / SUSPECT / RECOVERING / IDLE / NO LOCK) with the rolling Pearson r — its live confidence in the current alignment.',
           'A "Lock idle" badge tinted amber instead of grey is a frame-mismatch advisory: this song hard-locked far from the room\'s own recent band, and it has hand-placed marks. The lock itself is unaffected — the offset firing is exactly what was measured — the tint and its tooltip just flag that this song\'s captured audio shape and the marks on it may not share a timing frame. Same as the "frame?" chip on the Timing page\'s lock history.',
+          'SNAP HELD: the matcher measured a new offset, but the engine refused to jump to it mid-song — its drift cap treats a big jump away from the offset loaded at song start as a likely false match. The badge\'s own offset is the one the room is actually firing on; the held number is just what was measured, not necessarily what\'s on disk — check the Saved row for that. Sync state\'s Shape row spells the same disagreement out in full ("measured +7750 → engine held at +4903 by the drift cap"). Nothing is shown there while the two agree.',
         ],
         table: [
           ['[ / ]', 'Nudge the LedFX trigger buffer −50 / +50 ms live.'],
