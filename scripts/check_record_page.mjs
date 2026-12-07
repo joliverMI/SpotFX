@@ -248,6 +248,12 @@ const W = await bundle(
     'no songs says what that means rather than printing an empty list');
   ok(W.lengthWord(null) === 'length unknown' && W.bytesWord(undefined) === '—',
     'an unknown length and an unknown size each say so');
+  ok(W.lengthWord(119.5) === '2 min',
+    `a fractional remainder that rounds up to a minute carries into it (${W.lengthWord(119.5)})`);
+  ok(W.lengthWord(59.6) === '1 min',
+    `a fractional remainder that rounds up to 60 s carries into a minute (${W.lengthWord(59.6)})`);
+  ok(W.lengthWord(3599.6) === '1 h 0 min',
+    `a fractional remainder that rounds up to an hour carries into it (${W.lengthWord(3599.6)})`);
   ok(W.bytesWord(21_474_836_480) === '20 GB',
     'the budget he set comes back as the number he set — the server counts in 1024³ and so does this');
 }

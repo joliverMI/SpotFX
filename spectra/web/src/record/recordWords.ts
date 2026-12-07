@@ -57,9 +57,10 @@ export function clockWord(seconds: number | null | undefined): string {
 /** A length in words rather than a clock — for a list row. */
 export function lengthWord(seconds: number | null | undefined): string {
   if (typeof seconds !== 'number' || !isFinite(seconds) || seconds <= 0) return 'length unknown';
-  if (seconds < 60) return `${Math.round(seconds)} s`;
-  const m = Math.floor(seconds / 60);
-  const s = Math.round(seconds % 60);
+  const whole = Math.round(seconds);
+  if (whole < 60) return `${whole} s`;
+  const m = Math.floor(whole / 60);
+  const s = whole % 60;
   if (m < 60) return s ? `${m} min ${s} s` : `${m} min`;
   const h = Math.floor(m / 60);
   return `${h} h ${m % 60} min`;
