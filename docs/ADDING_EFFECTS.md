@@ -21,11 +21,24 @@ The work splits around a **manual tuning gate**:
 Scenes must NOT be seeded before the gate — the setter bakes shape/reactivity
 presets, and pre-gate values would fossilize untuned guesses.
 
-## Phase 1 — LedFX effect (`/home/javi/ledfx-src`)
+## Phase 1 — the effect module (this repo's `fx/effects/`)
 
-New file `ledfx/effects/<type>.py`, class `<Name>2d(Twod, GradientEffect)`
-with `NAME` / `CATEGORY = "Matrix"`. Effects are auto-discovered by the
-registry's module scan — there is no registration table.
+New file `fx/effects/<type>.py`. For a Matrix effect (the crystal), class
+`<Name>2d(Twod, GradientEffect)` with `NAME` / `CATEGORY = "Matrix"`; for a
+1-D strip effect, `<Name>(GradientEffect)` (or `AudioReactiveEffect` as
+well, when it should hear the music) with `CATEGORY = "Atmospheric"` or
+`"Classic"`. Effects are auto-discovered by the registry's module scan
+(`fx/device_model.py`'s `importlib.import_module(f"fx.effects.{module}")`)
+— there is no registration table.
+
+**Write it HERE, not in `/home/javi/ledfx-src`.** That path is the upstream
+fork checkout and this doc used to point Phase 1 at it; every effect since
+`pulse` (then `fish`, `sauron`, `word_shapes`, `twinkle`, `retro_chase`)
+exists only in this repo's `fx/`, which is where the live render pipeline
+actually reads from. A 1-D effect additionally must either join the strip
+phase layer or be named in `fx.device_model.STRIP_PHASE_EXCEPTIONS` with its
+reason — `tests/test_strip_phase.py` holds that, so there is no way to add
+one without deciding whether the music show drives it.
 
 **Classify it in the skill manifest in the same change.** The moment the
 module exists in this repo as `fx/effects/<name>.py` (vendored into SPECTRA's
@@ -102,7 +115,19 @@ LedFX crossfades handle the switch.
     third-color param), `note`.
   - `effects.<type>.defaults`: mirror the LedFX schema for now — replaced by
     tuned values in Phase 3.
-  - Add the type to `morph.supported_effects`.
+  - Add the type to `morph.supported_effects` — UNLESS the effect is
+    deliberately out of the music show (the holiday looks are: see
+    `STRIP_PHASE_EXCEPTIONS` above).
+  - **A `"motion": true` param's `min`/`max` IS the house motion scale, not
+    just a UI range.** House lighting writes a fixture's `motion` hook into
+    that param by mapping 0..1 linearly across the registered range
+    (`spectra/services/house.py::_apply_motion`: `lo + motion * (hi - lo)`),
+    so the range decides what his EXISTING house modes do to the effect the
+    moment it goes on a hooked fixture — the holiday strip's own Standard
+    hook is motion 0.8, i.e. 80% of whatever max you register. Pick the
+    range so his hook lands on the look you tuned for, and assert that
+    arithmetic in the effect's test; widening a max later silently speeds up
+    the live room.
 - **Shape sub-field aliases** — generic Shape morphs speak in shared
   sub-fields (`edges`, `twist`, `blob_size`, `radius_scale`, `swirl`…). If
   the effect's raw name differs, extend

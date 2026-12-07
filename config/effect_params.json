@@ -6719,6 +6719,313 @@
         "speed": 1.0,
         "gradient_roll": 0
       }
+    },
+    "twinkle": {
+      "params": {
+        "clump_size": {
+          "label": "Clump Size",
+          "type": "numeric",
+          "smooth": true,
+          "min": 1,
+          "max": 32,
+          "default": 3.0,
+          "aspect": "shape",
+          "help_topic": "holiday-clump-gap",
+          "note": "Consecutive LEDs that act as ONE bulb (the Admiral, 2026-12-06: \"clump = 3 consecutive LEDs\"). 1 on the holiday strip, whose LEDs are already 101.6 mm apart; 3 on a dense 60/m strip. FREE in light - measured 0.193 to 0.199 mean luminance across clump 1..12 on a 560-px strip, because grouping changes which LEDs SHARE a state and never switches one off. Authored per fixture on the scene entry (a per-virtual entry overrides the per-category one)."
+        },
+        "gap_size": {
+          "label": "Gap Size",
+          "type": "numeric",
+          "smooth": true,
+          "min": 0,
+          "max": 32,
+          "default": 6.0,
+          "aspect": "shape",
+          "help_topic": "holiday-clump-gap",
+          "note": "LEDs left dark between one bulb and the next (the Admiral, 2026-12-06: \"gap = 6 LEDs, so a dense strip reads like a string of lights\"). 0 on the holiday strip. COSTS LIGHT in proportion - only clump/(clump+gap) of the strip can ever light, so clump 3 / gap 6 measured 0.0666 mean luminance against 0.1962 at gap 0. Measured bulb pitch on a 60/m strip: gap 6 = 150 mm, gap 3 = 100 mm (the string's own pitch is 101.6 mm)."
+        },
+        "rate": {
+          "motion": true,
+          "label": "Twinkle Rate",
+          "type": "numeric",
+          "smooth": true,
+          "min": 0,
+          "max": 0.45,
+          "default": 0.36,
+          "help_topic": "holiday-twinkle",
+          "note": "Fades per second for an average bulb. HOUSE LIGHTING MAPS A FIXTURE'S motion HOOK LINEARLY INTO THIS RANGE (spectra/services/house.py::_apply_motion, lo + motion * (hi - lo)), so min/max here IS the motion scale, not a free choice: the holiday strip's Standard hook is motion 0.8, which lands on 0.36. Widening the max speeds his whole string up without anyone editing a scene."
+        },
+        "density": {
+          "label": "Twinkle Density",
+          "type": "numeric",
+          "smooth": true,
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "help_topic": "holiday-twinkle",
+          "note": "Share of its cycles a bulb lights at all - FastLED's per-fade gate, so a bulb either lights for a whole fade or sits it out."
+        },
+        "rate_spread": {
+          "label": "Rate Spread",
+          "type": "numeric",
+          "smooth": true,
+          "min": 0,
+          "max": 1,
+          "default": 1.0,
+          "help_topic": "holiday-twinkle",
+          "note": "1 = FastLED's 1.0x-2.9x per-bulb spread; 0 = every bulb at the same rate (which reads mechanical)."
+        },
+        "incandescent": {
+          "label": "Incandescent Fade",
+          "type": "numeric",
+          "smooth": true,
+          "min": 0,
+          "max": 1,
+          "default": 1.0,
+          "help_topic": "holiday-twinkle",
+          "note": "How far a dying bulb cools toward amber (FastLED's coolLikeIncandescent, scaled up - see fx/effects/holiday_bulbs.py). 0 = the palette colour, untouched."
+        },
+        "color_jitter": {
+          "label": "Color Spread",
+          "type": "numeric",
+          "smooth": true,
+          "min": 0,
+          "max": 1,
+          "aspect": "color",
+          "default": 1.0,
+          "help_topic": "holiday-twinkle",
+          "note": "How widely bulbs draw from the colour set's gradient; 0 = every bulb its first colour."
+        },
+        "gradient": {
+          "label": "Gradient",
+          "type": "gradient",
+          "smooth": true,
+          "aspect": "color",
+          "note": "The colour set writes this; each bulb draws one colour from it per fade and holds it."
+        },
+        "background_color": {
+          "label": "BG Color",
+          "type": "color",
+          "smooth": true,
+          "aspect": "bg_color"
+        },
+        "background_brightness": {
+          "label": "BG Brightness",
+          "type": "numeric",
+          "smooth": true,
+          "min": 0,
+          "max": 1,
+          "aspect": "brightness",
+          "default": 1.0,
+          "help_topic": "holiday-clump-gap",
+          "note": "The field behind the bulbs, which fills the gaps. At or under 0.07 it stays below the 20/255 visible threshold and the gaps still read as gaps (the Admiral's own call, 2026-12-06); his holiday colour sets carry 0.8 for all of Strips, which fills them."
+        },
+        "background_mode": {
+          "label": "BG Mode",
+          "type": "enum",
+          "smooth": false,
+          "options": [
+            "additive",
+            "overwrite"
+          ],
+          "note": "overwrite is TwinkleFox's own rule and what both holiday colour sets already carry: the field shows wherever a bulb is dark."
+        },
+        "brightness": {
+          "label": "Effect Brightness",
+          "type": "numeric",
+          "smooth": true,
+          "min": 0,
+          "max": 1,
+          "aspect": "brightness",
+          "aspect_scale": 1.0,
+          "default": 1.0
+        }
+      },
+      "defaults": {
+        "clump_size": 3.0,
+        "gap_size": 6.0,
+        "rate": 0.36,
+        "density": 0.55,
+        "rate_spread": 1.0,
+        "incandescent": 1.0,
+        "color_jitter": 1.0,
+        "brightness": 1.0
+      }
+    },
+    "retro_chase": {
+      "params": {
+        "clump_size": {
+          "label": "Clump Size",
+          "type": "numeric",
+          "smooth": true,
+          "min": 1,
+          "max": 32,
+          "default": 3.0,
+          "aspect": "shape",
+          "help_topic": "holiday-clump-gap",
+          "note": "Consecutive LEDs that act as ONE bulb (the Admiral, 2026-12-06: \"clump = 3 consecutive LEDs\"). 1 on the holiday strip, whose LEDs are already 101.6 mm apart; 3 on a dense 60/m strip. FREE in light - measured 0.193 to 0.199 mean luminance across clump 1..12 on a 560-px strip, because grouping changes which LEDs SHARE a state and never switches one off. Authored per fixture on the scene entry (a per-virtual entry overrides the per-category one)."
+        },
+        "gap_size": {
+          "label": "Gap Size",
+          "type": "numeric",
+          "smooth": true,
+          "min": 0,
+          "max": 32,
+          "default": 6.0,
+          "aspect": "shape",
+          "help_topic": "holiday-clump-gap",
+          "note": "LEDs left dark between one bulb and the next (the Admiral, 2026-12-06: \"gap = 6 LEDs, so a dense strip reads like a string of lights\"). 0 on the holiday strip. COSTS LIGHT in proportion - only clump/(clump+gap) of the strip can ever light, so clump 3 / gap 6 measured 0.0666 mean luminance against 0.1962 at gap 0. Measured bulb pitch on a 60/m strip: gap 6 = 150 mm, gap 3 = 100 mm (the string's own pitch is 101.6 mm)."
+        },
+        "step_hz": {
+          "motion": true,
+          "label": "Step Rate",
+          "type": "numeric",
+          "smooth": true,
+          "min": 0,
+          "max": 2.5,
+          "default": 2.0,
+          "help_topic": "holiday-retro-chase",
+          "note": "Steps per second; the lit set jumps one whole bulb per step and never moves between steps. Slow on purpose - his \"it stutters across in blocks, slowly\". HOUSE LIGHTING MAPS A FIXTURE'S motion HOOK LINEARLY INTO THIS RANGE (spectra/services/house.py::_apply_motion, lo + motion * (hi - lo)), so min/max here IS the motion scale, not a free choice: the holiday strip's Standard hook is motion 0.8, which lands on exactly 2.0. Widening the max speeds his whole string up without anyone editing a scene."
+        },
+        "channels": {
+          "label": "Channels",
+          "type": "numeric",
+          "smooth": true,
+          "min": 2,
+          "max": 8,
+          "default": 4.0,
+          "aspect": "shape",
+          "help_topic": "holiday-retro-chase",
+          "note": "Interleaved channels, as a real multifunction string is wired: one bulb in every this many is lit. ALSO the brightness lever - measured mean luminance on the string at step 2.0/tail 90 ms: channels 2 = 0.428, 4 = 0.233, 6 = 0.168 (his other strips sit at 0.082-0.130)."
+        },
+        "groups_lit": {
+          "label": "Channels Lit",
+          "type": "numeric",
+          "smooth": true,
+          "min": 1,
+          "max": 4,
+          "default": 1.0,
+          "aspect": "shape",
+          "help_topic": "holiday-retro-chase"
+        },
+        "color_repeat": {
+          "label": "Color Repeat",
+          "type": "numeric",
+          "smooth": true,
+          "min": 1,
+          "max": 8,
+          "default": 5.0,
+          "aspect": "color",
+          "help_topic": "holiday-retro-chase",
+          "note": "Bulbs before the COLOUR SET's gradient repeats. A multi-colour retro string is simply a multi-colour colour set (his own \"set by the color set, no?\"); 1 = every bulb the same colour."
+        },
+        "rise_ms": {
+          "label": "Warm-up",
+          "type": "numeric",
+          "smooth": true,
+          "min": 1,
+          "max": 300,
+          "default": 10.0,
+          "help_topic": "holiday-retro-chase",
+          "note": "Filament warm-up in ms; near-instant, which is what makes a step read as a step."
+        },
+        "decay_ms": {
+          "label": "Tail",
+          "type": "numeric",
+          "smooth": true,
+          "min": 5,
+          "max": 600,
+          "default": 90.0,
+          "help_topic": "holiday-retro-chase",
+          "note": "The incandescent switch-off tail, in ms. It is an exponential approach to the dull glow, so a bulb stays VISIBLE for about 3.9x this - 90 ms is seen for 354 ms. Keep 3.9 x decay_ms under 1000/step_hz or the tail reaches the next step and the stutter reads as a slide (at 2 steps/s that is 128 ms; 150 ms already bridges)."
+        },
+        "floor": {
+          "label": "Dull Glow",
+          "type": "numeric",
+          "smooth": true,
+          "min": 0,
+          "max": 0.4,
+          "default": 0.06,
+          "aspect": "brightness",
+          "help_topic": "holiday-retro-chase",
+          "note": "What an unlit bulb keeps between steps, as real filaments do. 0.06 sits just under the 20/255 visible threshold, so it warms the string without counting as lit; 0 is true black between steps."
+        },
+        "incandescent": {
+          "label": "Incandescent Fade",
+          "type": "numeric",
+          "smooth": true,
+          "min": 0,
+          "max": 1,
+          "default": 1.0,
+          "help_topic": "holiday-retro-chase",
+          "note": "How far a bulb cools toward amber as it dies."
+        },
+        "reverse": {
+          "label": "Reverse",
+          "type": "toggle",
+          "smooth": false,
+          "aspect": "shape",
+          "default": false,
+          "note": "Chase the other way along the strip. Continuous: it changes which way the step counter walks, not the pixel order, so flipping it mid-run never jumps."
+        },
+        "gradient": {
+          "label": "Gradient",
+          "type": "gradient",
+          "smooth": true,
+          "aspect": "color",
+          "note": "The colour set writes this; each bulb's colour is sampled from it and then FIXED - the chase changes which bulbs are lit, never what colour they are."
+        },
+        "background_color": {
+          "label": "BG Color",
+          "type": "color",
+          "smooth": true,
+          "aspect": "bg_color"
+        },
+        "background_brightness": {
+          "label": "BG Brightness",
+          "type": "numeric",
+          "smooth": true,
+          "min": 0,
+          "max": 1,
+          "aspect": "brightness",
+          "default": 1.0,
+          "help_topic": "holiday-clump-gap",
+          "note": "The field behind the bulbs, which fills the gaps - see the twinkle's own note; at or under 0.07 the gaps still read as gaps."
+        },
+        "background_mode": {
+          "label": "BG Mode",
+          "type": "enum",
+          "smooth": false,
+          "options": [
+            "additive",
+            "overwrite"
+          ]
+        },
+        "brightness": {
+          "label": "Effect Brightness",
+          "type": "numeric",
+          "smooth": true,
+          "min": 0,
+          "max": 1,
+          "aspect": "brightness",
+          "aspect_scale": 1.0,
+          "default": 1.0
+        }
+      },
+      "defaults": {
+        "clump_size": 3.0,
+        "gap_size": 6.0,
+        "step_hz": 2.0,
+        "channels": 4.0,
+        "groups_lit": 1.0,
+        "color_repeat": 5.0,
+        "rise_ms": 10.0,
+        "decay_ms": 90.0,
+        "floor": 0.06,
+        "incandescent": 1.0,
+        "reverse": false,
+        "brightness": 1.0
+      }
     }
   }
 }
