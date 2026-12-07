@@ -1,6 +1,6 @@
 /** ONE UPLOADED CLIP AND ITS JOB (wave 2, §2.2 item 4 and §5.4).
  *
- * The four steps with the one it is on, then either the confidence
+ * The three steps with the one it is on, then either the confidence
  * sentence and the downloads, or the stated reason it could not be
  * synced. Three things this component holds on purpose:
  *
