@@ -455,6 +455,14 @@ NEW_SET = "linear-gradient(90deg, #ff2000 0%, #ffa000 100%)"
 
 
 def _pinned8(module):
+    # radial's case: "unchanged since his last intentional STAR change"
+    # (#512/#513/#549), not "before the look" — see STAR_REF's own comment.
+    if module == "radial":
+        try:
+            return H.load_pinned(module, f"{module}_prelook8", None,
+                                 ref=H.STAR_REF)
+        except RuntimeError as exc:
+            pytest.skip(str(exc))
     try:
         return H.load_pinned(module, f"{module}_prelook8",
                              H.STEP8_LACKS[module], ref=H.STEP8_REF)

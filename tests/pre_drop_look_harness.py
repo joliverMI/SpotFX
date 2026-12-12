@@ -37,8 +37,14 @@ ROWS, COLS = 37, 72
 PRE_REF = "34ce2b14f319a5c4af6a6b8d1bbf5e7f10dcdda0"
 # ... and just before step 7's: orbits.py and blackhole.py without theirs
 STEP7_REF = "29778cf327f50268408b433fc4f8067ea9afacae"
-# ... and just before step 8's: fish.py, radial.py and sauron.py without theirs
+# ... and just before step 8's: fish.py and sauron.py without theirs
 STEP8_REF = "ed8b20087520d2b78ddd8f4c0248d946b9ecb09c"
+# radial's own case diverged from the rest of step 8: #512, #513 and #549
+# (his star-improve and star-spin-smooth sessions, 2026-11-12/18) rewrote
+# its rotation after the look landed, so STEP8_REF's radial is stale.
+# STAR_REF is master's own radial (#549) — the claim for this case is now
+# "unchanged since his last intentional STAR change", not "before the look".
+STAR_REF = "520f0b7a1c5637f6544ed700391dbf79ea4e0a0d"
 # ... and just before step 9's: the strips and their shared layer without
 # theirs
 STEP9_REF = "619172e88fe16fb38aa5a1b809d846d191b1584b"
@@ -58,11 +64,14 @@ def crystal_real_mask() -> Optional[np.ndarray]:
     return np.array(mask, dtype=bool)
 
 
-def load_pinned(module: str, name: str, must_lack: str,
+def load_pinned(module: str, name: str, must_lack: Optional[str],
                 ref: str = PRE_REF) -> str:
     """fx/effects/<module>.py at `ref`, registered as `name` (the effect
     registry keys effects by module), so a rig can attach it beside today's.
-    Raises RuntimeError when git cannot give it."""
+    Raises RuntimeError when git cannot give it. `must_lack=None` skips the
+    "pinned before the look" check — for a ref that's meant to already have
+    it, such as STAR_REF (a "still matches his last intentional change"
+    claim, not a "before the look" one)."""
     if name in sys.modules:
         return name
     try:
@@ -71,7 +80,7 @@ def load_pinned(module: str, name: str, must_lack: str,
             capture_output=True, text=True, check=True, timeout=60).stdout
     except Exception as exc:                              # noqa: BLE001
         raise RuntimeError(f"cannot read {ref} out of git: {exc}") from exc
-    if must_lack in src:
+    if must_lack is not None and must_lack in src:
         raise RuntimeError(f"the pinned {module}.py already has {must_lack!r}")
     path = Path(tempfile.mkdtemp()) / f"{name}.py"
     path.write_text(src)
@@ -200,8 +209,9 @@ STEP8_CFG = {
                "drift_speed": 0.6875, "flames": 0.5, "snap_hold": 0.4125,
                "snap_threshold": 0.525},
 }
-STEP8_LACKS = {"fish": "PRE_DROP_DART", "radial": "PRE_DROP_OUTLINE",
-               "sauron": "PRE_DROP_GLARE"}
+# radial is pinned at STAR_REF instead (see above), which already has
+# PRE_DROP_OUTLINE, so it carries no must_lack entry here.
+STEP8_LACKS = {"fish": "PRE_DROP_DART", "sauron": "PRE_DROP_GLARE"}
 
 
 def _fireworks_info(eff) -> dict:
