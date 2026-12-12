@@ -1102,8 +1102,11 @@ async def run(app_url: str, artifact_url: str) -> int:
                   const cards = [...document.querySelectorAll('.settings-console > .card')]
                     .map((c) => (c.querySelector('.card-title') || {}).textContent || '');
                   const rows = [...document.querySelectorAll('.settings-room-card .settings-row')];
+                  const titleEl = document.querySelector('.settings-page-title');
+                  const titleClone = titleEl ? titleEl.cloneNode(true) : null;
+                  if (titleClone) titleClone.querySelectorAll('.help-link').forEach((h) => h.remove());
                   return JSON.stringify({
-                    title: (document.querySelector('.settings-page-title') || {}).textContent || null,
+                    title: titleClone ? titleClone.textContent : null,
                     cards,
                     roomRows: rows.length,
                     roomRowLabels: rows.map((r) => (r.querySelector('.settings-row-label') || {}).textContent || ''),
@@ -1116,6 +1119,12 @@ async def run(app_url: str, artifact_url: str) -> int:
                     sonicIndex: cards.findIndex((t) => t.includes('Sonic')),
                   });
                 })()'''))
+                # Known, accepted departure: PR #517 (PWA install, 2026-11-14)
+                # put a HelpLink "?" inside .settings-page-title, so its raw
+                # textContent now ends in "?" rather than "Settings". Per the
+                # Admiral, 2026-12-12 (option A over moving the "?" into the
+                # install card): the page stays as-is and this gate reads the
+                # title's own text with .help-link stripped out first.
                 ok((st["title"] or "").strip().endswith("Settings"),
                    f"the page has the mockup's own '⚙ Settings' title (got {st['title']!r})")
                 ok(st["sonicIndex"] > 0,

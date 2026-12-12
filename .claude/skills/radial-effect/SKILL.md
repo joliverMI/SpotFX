@@ -227,6 +227,16 @@ want it to go through 0". Five things not visible cold:
   1.0 (`STAR_SPIN_EASE_IN_S`, written by `scripts/star_improve_scene_data.
   py`). No quiet floor on STAR by his word ("it can slow to a stop during
   quiet music"): `base_rotation` stays 0 and his.
+- **A Radial2d pinned before #512 has no `_frame_adv`.** `tests/
+  star_harness.py`'s `StarRoom.step` writes `eff._frame_adv` unconditionally
+  to turn Star; a module pinned out of git from before #512 (such as
+  `tests/pre_drop_look_harness.py`'s old `STEP8_REF` case for radial)
+  lacks the attribute and raises `AttributeError` before any frame is
+  compared — not a real regression, just a harness that outgrew an old
+  pin. The step guards with `hasattr(eff, "_frame_adv")`; a case that
+  needs a genuinely pre-#512 radial pin should also carry its own ref (see
+  `pre_drop_look_harness.STAR_REF`, master's own radial post-#549) rather
+  than reuse a sibling effect's "before the look" ref.
 - **`_star_wave_step` (draw)**: with `star_wave` on, `self.star` is
   overridden per frame from `_star_wave_u` between `star_wave_lo` and `_hi`
   (STAR: **-0.2 .. +0.4**, through flat = 0 every cycle), period

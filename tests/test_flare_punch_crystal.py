@@ -50,8 +50,13 @@ from strip_phase_harness import FPS, DT, Room, run, scene_for  # noqa: E402
 
 # the commit this phase was built on: the "before" of every byte-identity
 # claim below (pinned, never a moving ref — see AGENTS.md's fish camera
-# note on why an instrument's reference must not move out from under it)
-BASELINE_REF = "0b4bdd683aa58353c47a4fc4dfd92f08a9585d1c"
+# note on why an instrument's reference must not move out from under it).
+# Moved from 0b4bdd68 to d903874d (#430, "cap Black Hole's max_blobs to
+# infalling particles only (option D)", his own decision, bh-infall plan
+# 2026-10-17): today's untold charge->lull->drop cycle differs from the
+# old pin in 705/810 frames but is byte-identical to #430 and every commit
+# after it, so the old pin was stale, not a regression.
+BASELINE_REF = "d903874dc737738718297550d84d1b497baeca84"
 
 CRYSTAL = ("blackhole", "squiggles", "pulse")
 COLS, ROWS = 72, 37
