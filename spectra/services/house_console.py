@@ -951,7 +951,9 @@ OPERATIONS: dict[str, SonicOperation] = {
                 "state (listening, processing, responding).",
         instructions="level is a percent of the pixels' full colour "
                     "(1-200); a WLED's master brightness on top is Home "
-                    "Assistant's. Give colour, level, or both.",
+                    "Assistant's. Give colour, level, or both. handed_off "
+                    "(the solid red when a request is passed to River) is "
+                    "a fixed look and is not one of these states.",
         input_schema={"type": "object",
                       "properties": {"state": {"type": "string", "enum": list(VOICE_STATES)},
                                      "color": {"type": "string"},

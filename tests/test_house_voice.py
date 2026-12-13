@@ -11,6 +11,11 @@ house_voice.py + show_output's voice overlay), on the REAL output layers
      on idle
   4. a stuck overlay expires; one whose mode stopped is let go
   5. the call never waits: synchronous, and it never touches the network
+  6. handed_off (2026-12-13): a fixed solid red, timed by Spectra itself —
+     1s hold then a 0.3s fade, processing/responding/idle ignored while
+     it shows, listening cuts in at once, a second call restarts the
+     hold, idle immediately before/after still gives the full second,
+     and it lets go like the others if the mode stops mid-hold
 """
 from __future__ import annotations
 
@@ -264,6 +269,131 @@ def test_heartbeat_reports_the_borrow_additively(voice):
     hb = house.heartbeat()
     assert hb["tv_strip_borrowed_by_voice"] is None
     assert hb["voice_borrow"] is None
+
+
+# ═══ handed_off (2026-12-13): a fixed red, timed by Spectra itself ════════
+
+def test_handed_off_paints_solid_red_then_lets_go_after_its_1s_hold(voice):
+    res = voice.v.set_voice("handed_off")
+    assert res["status"] == "painted"
+    assert res["color"] == "#ff0000" and res["level"] == 100.0
+    assert res["fixtures"] == list(VOICE)
+    for did in VOICE:
+        assert _state(did) == ("steady", (255.0, 0.0, 0.0), 1.0)
+    voice.clock.now += voice.v.HANDED_OFF_HOLD_S - 0.1
+    assert voice.v.expire() is None, "not yet due"
+    for did in VOICE:
+        assert _state(did)[:2] == ("steady", (255.0, 0.0, 0.0)), "still red"
+    voice.clock.now += 0.2
+    res = voice.v.expire()
+    assert res["status"] == "released"
+    assert voice.v.status()["state"] == "idle"
+    assert voice.so.overlay_snapshot() == {}
+
+
+def test_handed_off_is_not_in_the_editable_voice_looks(voice):
+    lib = voice.store.load_library()
+    assert "handed_off" not in lib.settings.voice_looks
+    assert set(lib.settings.voice_looks) == {"listening", "processing", "responding"}
+
+
+def test_processing_responding_and_idle_are_ignored_while_red_is_showing(voice):
+    voice.v.set_voice("handed_off")
+    for other in ("processing", "responding", "idle"):
+        res = voice.v.set_voice(other)
+        assert res["status"] == "skipped"
+        assert "handed_off" in res["reason"]
+        assert voice.v.status()["state"] == "handed_off", f"not replayed by {other}"
+        for did in VOICE:
+            assert _state(did)[:2] == ("steady", (255.0, 0.0, 0.0)), \
+                f"{other} must not repaint or shorten the red"
+    # Letting go afterwards goes to idle — none of the ignored calls queued.
+    voice.clock.now += voice.v.HANDED_OFF_HOLD_S
+    res = voice.v.expire()
+    assert res["status"] == "released"
+    assert _state("crystal")[0] == "show"
+
+
+def test_listening_cuts_into_handed_off_at_once_and_disarms_its_hold(voice):
+    voice.v.set_voice("handed_off")
+    voice.clock.now += 0.5
+    res = voice.v.set_voice("listening")
+    assert res["status"] == "painted" and res["color"] == "#0000ff"
+    for did in VOICE:
+        assert _state(did)[:2] == ("steady", (0.0, 0.0, 255.0))
+    # Advance well past where the red's own hold would have fired — its
+    # timer must do nothing to the state that replaced it.
+    voice.clock.now += voice.v.HANDED_OFF_HOLD_S
+    assert voice.v.expire() is None
+    assert voice.v.status()["state"] == "listening"
+    for did in VOICE:
+        assert _state(did)[:2] == ("steady", (0.0, 0.0, 255.0))
+
+
+def test_a_second_handed_off_restarts_the_hold(voice):
+    voice.v.set_voice("handed_off")
+    voice.clock.now += voice.v.HANDED_OFF_HOLD_S - 0.3
+    assert voice.v.expire() is None
+    voice.v.set_voice("handed_off")  # restarts the second
+    voice.clock.now += voice.v.HANDED_OFF_HOLD_S - 0.3
+    assert voice.v.expire() is None, "the restart bought it another full hold"
+    voice.clock.now += 0.5
+    res = voice.v.expire()
+    assert res["status"] == "released"
+
+
+def test_idle_immediately_before_handed_off_still_gives_the_full_second(voice):
+    res = voice.v.set_voice("idle")
+    assert res["status"] == "unchanged"
+    res = voice.v.set_voice("handed_off")
+    assert res["status"] == "painted"
+    voice.clock.now += voice.v.HANDED_OFF_HOLD_S - 0.1
+    assert voice.v.expire() is None
+    for did in VOICE:
+        assert _state(did)[:2] == ("steady", (255.0, 0.0, 0.0))
+
+
+def test_idle_immediately_after_handed_off_still_gives_the_full_second(voice):
+    voice.v.set_voice("handed_off")
+    res = voice.v.set_voice("idle")
+    assert res["status"] == "skipped", "ignored, not replayed later"
+    voice.clock.now += voice.v.HANDED_OFF_HOLD_S - 0.1
+    assert voice.v.expire() is None
+    for did in VOICE:
+        assert _state(did)[:2] == ("steady", (255.0, 0.0, 0.0))
+    voice.clock.now += 0.2
+    assert voice.v.expire()["status"] == "released"
+
+
+def test_handed_off_lets_go_like_the_others_when_the_mode_stops_mid_hold(voice):
+    voice.v.set_voice("handed_off")
+    voice.store.state().mode_id = None
+    res = voice.v.expire()
+    assert res["status"] == "expired"
+    assert _state("crystal")[0] == "show"
+
+
+def test_handed_off_is_skipped_with_no_mode_and_leaves_no_timer(voice):
+    voice.store.state().mode_id = None
+    res = voice.v.set_voice("handed_off")
+    assert res["status"] == "skipped" and "no house mode" in res["reason"]
+    assert voice.so.overlay_snapshot() == {}
+    assert voice.v._handed_off_timer is None
+    voice.clock.now += voice.v.HANDED_OFF_HOLD_S + 1
+    assert voice.v.expire() is None
+
+
+def test_handed_off_can_borrow_a_tv_strip_lent_to_hyperhdr(voice):
+    _lend_to_hyperion(voice, media=True)
+    res = voice.v.set_voice("handed_off")
+    assert "tv-backlight" in res["fixtures"]
+    assert res["borrowed_tv_strip"] == "tv-backlight"
+    assert _state("tv-backlight") == ("steady", (255.0, 0.0, 0.0), 0.6)
+    voice.clock.now += voice.v.HANDED_OFF_HOLD_S
+    res = voice.v.expire()
+    assert res["status"] == "released"
+    assert voice.v.borrowed_device() is None
+    assert device_output.is_withheld("tv-backlight")
 
 
 def test_no_borrow_when_the_lend_reason_is_not_hyperhdr(voice):

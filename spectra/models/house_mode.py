@@ -261,6 +261,14 @@ class HouseMode(BaseModel):
 #: Serenity's states (assist_satellite): idle is "put the look back".
 VOICE_STATES = ("listening", "processing", "responding")
 VOICE_IDLE = "idle"
+#: Her voice request handed off to River in place of a spoken line (the
+#: Admiral, 2026-12-13) — a fourth state, deliberately NOT in VOICE_STATES:
+#: its red is a fixed look house_voice.py paints directly, never one of
+#: HouseSettings.voice_looks's entries. Keeping it out of voice_looks (and
+#: so out of VOICE_STATES, which HouseSettings._states validates against)
+#: is what keeps house_modes.json loadable under a rollback to the code
+#: that predates this state — see HouseSettings's own docstring below.
+VOICE_HANDED_OFF = "handed_off"
 
 #: A media source Home Assistant reports (the Roku, the Switch, the Blu-ray
 #: player — or any other word it sends; the word is kept as given).
@@ -357,9 +365,17 @@ class HouseSettings(BaseModel):
 
     tv_strips        the fixture(s) lent to Hyperion while TV Music is off or
                      a media source is on (his TV backlight)
-    voice_fixtures   where Serenity's listening/processing/responding colours
-                     show (Home Assistant used the crystal and both sconces)
-    voice_looks      one colour + level per voice state
+    voice_fixtures   where Serenity's listening/processing/responding/
+                     handed_off colours show (Home Assistant used the
+                     crystal and both sconces)
+    voice_looks      one colour + level per voice state — listening,
+                     processing and responding ONLY. handed_off's red is a
+                     fixed look (spectra/services/house_voice.py's
+                     HANDED_OFF_COLOR/HANDED_OFF_LEVEL), never a key here:
+                     ROLLBACK SAFETY — `_states` below rejects any key
+                     outside VOICE_STATES, exactly so a file this code
+                     saves still loads under the code that predates
+                     handed_off. Adding handed_off here would break that.
     RETIRED 2026-10-12: own_brightness / owned_brightness. A WLED's master
                      brightness is Home Assistant's (or the fixture's own
                      page's) — Spectra never writes it (house_fixtures.py,

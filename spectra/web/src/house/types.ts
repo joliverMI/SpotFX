@@ -194,6 +194,10 @@ export interface SeamFixtures {
   handed_back?: { at_ms: number; device: string; set: { on: boolean }; outcome: string; detail: string }[];
 }
 
+/** `state` is `'idle'`, one of the three editable voice_looks states
+ * (listening/processing/responding), or `'handed_off'` — a fixed solid red
+ * (2026-12-13) Spectra times itself: it starts to let go ~1s after the
+ * call and is gone by the next status read. */
 export interface SeamVoice {
   state: string; since_ms: number | null; fixtures: string[];
   skipped: { fixture: string; reason: string }[];

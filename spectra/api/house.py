@@ -46,7 +46,9 @@ and ACTED ON only while a mode drives the room):
   POST                             "paused" | "idle" | "stopped"} — drives
                                    the TV mode and lends the TV strip
   POST   /api/house/voice          {"state": "listening" | "processing" |
-                                   "responding" | "idle"} — never waits
+                                   "responding" | "handed_off" | "idle"} —
+                                   never waits; handed_off (solid red, 1s,
+                                   no end call needed) is Spectra-timed
   POST   /api/house/recheck        {"fixtures": [...]} — "the mains are on"
   PUT    /api/house/mains          {"fixtures": [...], "on": false|true} —
   POST                             phase 3: mains off = no stream, no search

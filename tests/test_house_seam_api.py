@@ -111,6 +111,8 @@ def test_tv_music_media_voice_and_recheck(client):
                        json={"source": "roku", "state": "ff"}).status_code == 422
     r = client.post("/api/house/voice", json={"state": "listening"})
     assert r.status_code == 200 and r.json()["status"] == "skipped"
+    r = client.post("/api/house/voice", json={"state": "handed_off"})
+    assert r.status_code == 200 and r.json()["status"] == "skipped"
     assert client.post("/api/house/voice", json={"state": "x"}).status_code == 422
     r = client.post("/api/house/recheck", json={"fixtures": ["sconce-kitchen-left"]})
     assert r.status_code == 200 and r.json()["status"] == "skipped"
@@ -169,8 +171,43 @@ def test_settings_round_trip_and_refuse_nonsense(client):
         assert "Home Assistant" in r.text
     assert client.put("/api/house/settings",
                       json={"voice_looks": {"singing": {"color": "#000000"}}}).status_code == 422
+    # handed_off's red is fixed, never a voice_looks key — a PUT naming it
+    # is refused exactly like any other unknown state, which is what keeps
+    # a file this code saves loadable by code from before handed_off
+    # existed (ROLLBACK SAFETY, 2026-12-13).
+    assert client.put("/api/house/settings",
+                      json={"voice_looks": {"handed_off": {"color": "#ff0000"}}}
+                      ).status_code == 422
+    assert "handed_off" not in client.get("/api/house/settings").json()["settings"]["voice_looks"]
     # the modes in the same file are untouched by a settings edit
     assert client.get("/api/house/modes").status_code == 200
+
+
+def test_a_settings_save_still_loads_under_todays_master(client, tmp_path):
+    """ROLLBACK SAFETY (2026-12-13): HouseSettings._states on TODAY's
+    master rejects any voice_looks key outside its three-state
+    VOICE_STATES tuple. Since handed_off's code never writes it there
+    (house_voice.py's red is a fixed constant, not a voice_looks entry),
+    an ordinary settings save — PUT /api/house/settings — produces a file
+    that still parses under that unchanged validator, proving a rollback
+    to pre-handed_off code can still load his house_modes.json."""
+    import json
+
+    from spectra import config as scfg
+
+    r = client.put("/api/house/settings", json={
+        "voice_looks": {"listening": {"color": "#112233"}}})
+    assert r.status_code == 200, r.text
+    raw = json.loads(scfg.HOUSE_MODES_FILE.read_text())
+    saved_keys = set(raw["settings"]["voice_looks"])
+    assert saved_keys == {"listening", "processing", "responding"}, (
+        "handed_off must never land in the saved voice_looks block")
+
+    # The exact validator a rollback would run: today's three-state tuple,
+    # unchanged by this feature.
+    todays_voice_states = ("listening", "processing", "responding")
+    bad = [k for k in saved_keys if k not in todays_voice_states]
+    assert not bad, f"a rollback would refuse to load {bad!r}"
 
 
 # ═══ phase 3: mains and the energy settings ══════════════════════════════════
