@@ -272,6 +272,25 @@ worth knowing cold:
       back under them, `updated_ms` deliberately untouched so the running
       engine spends no glide).
 
+13. **`handed_off` IS A FOURTH VOICE STATE, FIXED AND SPECTRA-TIMED
+    (2026-12-13)** — `house_voice.py`'s solid red in place of River's
+    spoken "Passing along to River". It is deliberately NOT in
+    `VOICE_STATES`/`DEFAULT_VOICE_LOOKS`/`HouseSettings.voice_looks`
+    (`spectra/models/house_mode.py`): those three stay the rollback-safety
+    boundary `HouseSettings._states` enforces (an unknown `voice_looks` key
+    is refused outright), so `handed_off`'s colour
+    (`house_voice.HANDED_OFF_COLOR`/`HANDED_OFF_LEVEL`) lives as a plain
+    constant instead — never user-editable, never saved into the library.
+    Home Assistant sends no end call: `set_voice("handed_off")` starts an
+    `asyncio` loop timer (`HANDED_OFF_HOLD_S`, 1 s) that fades it out over
+    `HANDED_OFF_FADE_S` (0.3 s); `expire()`'s matching check is the
+    backstop when no loop is running (every ordinary test) or the timer is
+    lost. While the red shows, `processing`/`responding`/`idle` are a
+    no-op skip — never repainted, never shortened, never replayed once it
+    lets go; `listening` cuts in at once and cancels the timer; a second
+    `handed_off` restarts it. See `docs/agents/house-lighting.md`'s
+    matching bullet and `docs/HOUSE_HA_SEAM.md`'s Voice (R8) section.
+
 ## Sonic reach
 
 `spectra/services/house_console.py`, domain `"house"`. Inside a mode:

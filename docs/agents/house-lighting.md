@@ -143,6 +143,19 @@ split). Six things:
   independent of `VOICE_MAX_S`'s 120 s) — releasing the strip never ends
   the rest of the voice overlay. Level is `VOICE_BORROW_LEVEL` (60%) while
   `house.media_active()`, else the state's own look level.
+- **`handed_off` (2026-12-13) IS A FOURTH VOICE STATE SPECTRA TIMES
+  ITSELF** — the red in place of River's spoken "Passing along to River".
+  Deliberately NOT in `VOICE_STATES`/`DEFAULT_VOICE_LOOKS`/`voice_looks`:
+  its colour (`house_voice.HANDED_OFF_COLOR`/`HANDED_OFF_LEVEL`) is fixed
+  code, never a key `HouseSettings._states` would have to accept — that is
+  what keeps `house_modes.json` loadable by pre-handed_off code after a
+  rollback. HA sends no end call; `set_voice` starts an `asyncio` loop
+  timer (`HANDED_OFF_HOLD_S`, 1 s) that fades the red out over
+  `HANDED_OFF_FADE_S` (0.3 s) — `expire()`'s own `HANDED_OFF_HOLD_S` check
+  is the backstop when no loop is running (every test) or the timer is
+  lost. While the red shows, `processing`/`responding`/`idle` are a no-op
+  skip (never repainted, never replayed after); `listening` cuts in at
+  once, cancelling the timer; a second `handed_off` restarts it.
 - **A RESTART KEEPS THE LAST PICTURE** while a mode drives the room: the
   shutdown decides `hold_on_shutdown()` BEFORE `go_dark()` and tears down
   with `live.deactivate(hold_last_frame=True)` (no WLED release, VENDOR #45);

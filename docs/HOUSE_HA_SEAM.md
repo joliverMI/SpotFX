@@ -60,7 +60,7 @@ Standard in the middle of the night.
 | `GET` / `POST /house/media-lighting` *(2026-11-30)* | `{"on": true \| false, "source": "ha"}` | `status`: applied / recorded / unchanged; `media_lighting`: `{"on", "reported", "since_ms", "source"}` | R18 |
 | `PUT /house/fixture/{id}` | `{"state": "on" \| "off"}` and/or `{"lent_to": "hyperion" \| null}` | `status`: recorded / unchanged; `override`, `applied`, `acting` | R6, R9 |
 | `GET /house/fixtures` | — | every override, what was applied, rechecks | — |
-| `POST /house/voice` | `{"state": "listening" \| "processing" \| "responding" \| "idle"}` | `status`: painted / cleared / skipped / unchanged | R8 |
+| `POST /house/voice` | `{"state": "listening" \| "processing" \| "responding" \| "handed_off" \| "idle"}` | `status`: painted / cleared / skipped / unchanged / released | R8 |
 | `POST /house/recheck` | `{"fixtures": ["sconce-kitchen-left", "sconce-kitchen-right"]}` | `status`: rechecking / skipped / nothing_to_recheck | R16 |
 | `PUT /house/mains` *(phase 3)* | `{"fixtures": ["sconce-kitchen-left", "sconce-kitchen-right"], "on": false \| true}` | `status`: recorded / unchanged; `mains_off`; with `on: true` also the recheck's answer | R16 |
 | `GET` / `PUT /house/settings` | partial settings object | the settings | — |
@@ -267,11 +267,21 @@ streams.
   (`settings.voice_fixtures`) in HA's own colours — listening `#0000ff`,
   processing `#26a269`, responding `#613583`, all at 100% — and `idle` fades
   back over 1 s to what each fixture should show now.
+- **`handed_off` (2026-12-13, the Admiral — in place of River's spoken
+  "Passing along to River")**: a fixed solid red (`#ff0000`, 100%; never one
+  of the editable `voice_looks` colours above) on the same fixtures, the
+  same skip rules and the same borrowed-TV-strip path. **Send no end call**
+  — Spectra times it: the red starts to let go 1 s after this call and
+  fades out over 0.3 s on its own. While it is showing, `processing`/
+  `responding`/`idle` are ignored outright (no repaint, no shortened hold,
+  no replay once it lets go); `listening` cuts in at once (a real new
+  utterance), and a second `handed_off` restarts the second.
 - **Never waits**: the route does no I/O. Call it with a short timeout
   (e.g. 2 s) and `continue_on_error`; a missed call is a missed colour.
 - Skipped per fixture when the Light Show holds it, it is lent or off, or the
   room is on standby; skipped entirely with no mode. A colour nobody cleared
-  lets go after 120 s.
+  lets go after 120 s (`handed_off`'s own 1 s hold above is separate and
+  much sooner).
 - **The one exception to "lent is skipped"** (2026-11-15,
   fm/spectra-voice-indicators, voice-tuning-plan §7/§9.3 2.2): a TV strip
   lent to Hyperion/HyperHDR — never one lent to an explicit scene/override —
@@ -340,6 +350,11 @@ levels, and held Hue areas stay held. The sconces' own realtime timeout is
                  "processing": {"color": "#26a269", "level": 100},
                  "responding": {"color": "#613583", "level": 100}}}
 ```
+
+`voice_looks` holds only these three — `handed_off`'s red is a fixed look,
+never a key here. An unknown key is refused outright, deliberately: that is
+what keeps `house_modes.json` loadable by code from before `handed_off`
+existed, if his room is ever rolled back to it.
 
 A partial `PUT` keeps everything it does not name (one voice state's colour
 can be changed alone). `enabled` is the cutover switch; `hue_excluded_lights`

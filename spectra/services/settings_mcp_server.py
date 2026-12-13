@@ -1160,7 +1160,9 @@ async def set_house_energy(key: _HouseEnergyKeyEnum, value: Any = None,
 @mcp.tool()
 async def set_house_voice_look(state: _VoiceStateEnum, color: Optional[str] = None,
                                level: Optional[float] = None) -> dict:
-    """Change Serenity's colour and/or level for one voice state."""
+    """Change Serenity's colour and/or level for one voice state. handed_off
+    (the solid red when a request is passed to River) is a fixed look, not
+    one of these states, and is not editable here."""
     return await _call("set_house_voice_look", state=state, color=color, level=level)
 
 
