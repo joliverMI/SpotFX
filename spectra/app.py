@@ -409,6 +409,13 @@ async def _standalone_lifespan(app):
     from spectra.services import show_output
     light_show_task = asyncio.create_task(
         show_output.run_supervised(), name="spectra-light-show-output")
+    # THE LIGHT SHOW's crash lease (HOUS-261, spectra/services/
+    # show_lease.py): past expires_at with no renew, runs End show on its
+    # own. Gives a lease that survived a restart one fresh window before
+    # its own first tick.
+    from spectra.services import show_lease
+    light_show_lease_task = asyncio.create_task(
+        show_lease.run_supervised(), name="spectra-light-show-lease")
     # HOUSE LIGHTING's resting layer (spectra/services/house.py) — inert
     # unless SPECTRA holds the room AND a mode is set.
     from spectra.services import house
@@ -462,7 +469,7 @@ async def _standalone_lifespan(app):
                 activation_recheck_task, dark_fixture_task,
                 known_buffer_poll_task, known_buffer_sse_task,
                 player_clock_task, speaker_clock_task,
-                light_show_task, house_task, house_fixtures_task,
+                light_show_task, light_show_lease_task, house_task, house_fixtures_task,
                 media_lighting_pull_task,
                 clock_push_task, tv_auto_open_task, lyric_reading_task)
     for task in all_tasks:

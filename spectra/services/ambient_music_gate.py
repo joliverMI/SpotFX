@@ -581,9 +581,22 @@ async def reconcile(is_playing: Optional[bool], *, wait: bool = True,
     _note_deferral(None)
     desired = _desired_hold(controls.ambient_enabled, controls.ambient_on_music_pause,
                             is_playing, _held)
+    if desired and _lease_standby_active():
+        # HOUS-261's crash lease, standby option: held off in what's
+        # RENDERED only — `controls.ambient_enabled` on disk is untouched,
+        # so the toggle applies again the instant the lease ends.
+        desired = False
     return await _apply(controls, desired, effective_ambient_color(controls),
                         frozenset(controls.ambient_hue_group_ids), wait=wait,
                         snap=snap)
+
+
+def _lease_standby_active() -> bool:
+    try:
+        from spectra.services import show_lease
+        return show_lease.standby_active()
+    except Exception:                                    # noqa: BLE001
+        return False
 
 
 def _note_deferral(mode_name: Optional[str]) -> None:

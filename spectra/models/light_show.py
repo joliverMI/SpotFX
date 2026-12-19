@@ -165,6 +165,23 @@ class SettingBaseline(BaseModel):
     since_ms: int = Field(default_factory=now_ms)
 
 
+class Lease(BaseModel):
+    """A crash lease on the Light Show's look (HOUS-261, Captain DJ's
+    answer, 2026-12-19): the one external caller — Lights Out, a party
+    game run from House's own program — allowed to hold the room at a
+    time, so a crash mid-game does not leave its look up forever
+    (spectra/services/show_lease.py is the binding statement). `standby`
+    asks the house-lighting layer and ambient to hold off IN WHAT SPECTRA
+    RENDERS while this lease lives — never written to their own stores."""
+    model_config = ConfigDict(extra="ignore")
+    lease_id: str = Field(default_factory=_id)
+    owner: str
+    lease_s: float
+    standby: bool = False
+    expires_at: int                   # epoch ms
+    created_ms: int = Field(default_factory=now_ms)
+
+
 class ShowArm(BaseModel):
     """A set (or one action) waiting for its trigger
     (spectra/services/show_arms.py is the binding statement)."""
@@ -208,6 +225,13 @@ class LightShowState(BaseModel):
     #: the Show Playlist that is following (or last followed), if any
     #: (spectra/services/show_playlists.py) — one at a time
     playlist_run: Optional["PlaylistRun"] = None
+    #: the crash lease (HOUS-261), if one is live — one at a time
+    #: (spectra/services/show_lease.py)
+    lease: Optional[Lease] = None
+    #: how/when the last lease ended — "lease lapsed (<owner>)" | "End
+    #: show" | "released", for a late renew/fire on a dead lease_id to
+    #: name the reason instead of just "no such lease"
+    last_lease_ended: Optional[dict[str, Any]] = None
 
 
 # ── Show Sequences (the Admiral, 2026-10-09: "a sequence of pre-armed sets")
