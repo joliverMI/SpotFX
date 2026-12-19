@@ -738,17 +738,31 @@ async def set_enabled(enabled: bool) -> dict:
 
 SWITCHED_OFF = ("house lighting is switched off — Home Assistant's mode is "
                 "recorded, nothing is applied")
+#: HOUS-261's crash lease, standby option — a LEASE-SCOPED render-time
+#: override, never written to HouseSettings.enabled or disk. Reads exactly
+#: like the cutover switch being off (motion restored, Hue released) so
+#: every caller downstream of `gate()` needs no change, and reverts the
+#: instant the lease ends by any path.
+STANDBY_LEASE_HOLD = ("a Light Show lease is holding standby — the house "
+                      "mode stays set underneath, unapplied")
 
 
 def gate() -> tuple[Optional[str], Optional[str]]:
-    """(kind, reason): ("off", why) while the cutover switch is off,
-    ("refused", why) when the layer must do nothing at all, ("standby",
-    why) when a preview/camera/night run holds the room, (None, None) when
-    it may act. A mode must also be set — checked by the callers, which
-    need the mode anyway. "off" is its own kind (not "refused") because the
-    room may still be SPECTRA's: switching off hands the look back —
-    motion restored, Hue released to the room toggle — where a refusal
-    (the room not ours) cannot write anything."""
+    """(kind, reason): ("off", why) while the cutover switch is off OR a
+    Light Show lease is holding standby, ("refused", why) when the layer
+    must do nothing at all, ("standby", why) when a preview/camera/night
+    run holds the room, (None, None) when it may act. A mode must also be
+    set — checked by the callers, which need the mode anyway. "off" is its
+    own kind (not "refused") because the room may still be SPECTRA's:
+    switching off (or a lease's standby) hands the look back — motion
+    restored, Hue released to the room toggle — where a refusal (the room
+    not ours) cannot write anything."""
+    try:
+        from spectra.services import show_lease
+        if show_lease.standby_active():
+            return "off", STANDBY_LEASE_HOLD
+    except Exception:                                    # noqa: BLE001
+        pass
     if not house_enabled():
         return "off", SWITCHED_OFF
     try:

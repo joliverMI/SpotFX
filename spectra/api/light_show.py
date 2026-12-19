@@ -30,7 +30,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from spectra.models.light_show import ActionSet, ShowAction
-from spectra.services import show_actions, show_output, show_refs, show_store
+from spectra.services import (show_actions, show_lease, show_output,
+                              show_refs, show_store)
 
 router = APIRouter(prefix="/api/light-show", tags=["spectra-light-show"])
 
@@ -48,6 +49,10 @@ class SetBody(BaseModel):
 class FireBody(BaseModel):
     actions: list[ShowAction]
     name: str = "Quick action"
+    #: HOUS-261's crash lease: not live -> 410 and nothing runs. Omitted,
+    #: fire is byte-for-byte today's behaviour (unchanged for every other
+    #: caller).
+    lease_id: Optional[str] = None
 
 
 async def _broadcast() -> None:
@@ -90,7 +95,7 @@ async def get_targets():
 @router.get("/status")
 async def get_status():
     return {**show_actions.status(), **{"output": show_output.status()},
-            "brief": brief()}
+            "brief": brief(), **show_lease.status()}
 
 
 def _set_payload(s: ActionSet, sets: Optional[list[ActionSet]] = None,
@@ -189,6 +194,11 @@ async def preview_set(set_id: str):
 async def fire_actions(body: FireBody):
     if not body.actions:
         return JSONResponse(status_code=400, content={"detail": "no steps"})
+    if body.lease_id is not None:
+        reason = show_lease.live_check(body.lease_id)
+        if reason is not None:
+            return JSONResponse(status_code=410, content={
+                "detail": f"the lease is not live: {reason}", "reason": reason})
     if (blocked := _gate_or_none()) is not None:
         return blocked
     run = await show_actions.fire(body.actions, name=body.name, source="button")
@@ -231,9 +241,70 @@ async def end_flare_block(block_id: str):
 
 @router.post("/end")
 async def end_show(fade_ms: int = show_output.DEFAULT_RELEASE_FADE_MS):
+    # His End show always wins: it ends any live lease too (HOUS-261),
+    # reason "End show" — cleared BEFORE the restore runs so a lease_id
+    # pointed at the room mid-restore reads 410, not a stale success.
+    show_lease.clear("End show")
     result = await show_actions.end_show(fade_ms=fade_ms)
     await _broadcast()
     return result
+
+
+# ── HOUS-261: the crash lease ───────────────────────────────────────────────
+# spectra/services/show_lease.py is the binding statement.
+#
+#   POST   /api/light-show/lease              start/renew-by-reacquire
+#   POST   /api/light-show/lease/{id}/renew   push expires_at out
+#   DELETE /api/light-show/lease/{id}         end it (default: + End show)
+#   GET    /api/light-show/lease              the live lease + last_ended
+
+class LeaseBody(BaseModel):
+    owner: str
+    lease_s: float = 15.0
+    standby: bool = False
+
+
+@router.post("/lease")
+async def post_lease(body: LeaseBody):
+    try:
+        lease = show_lease.start(body.owner, body.lease_s, body.standby)
+    except show_lease.LeaseConflict as exc:
+        return JSONResponse(status_code=409, content={
+            "reason": str(exc), "held_by": exc.held_by})
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+    return {"lease_id": lease.lease_id, "owner": lease.owner,
+            "lease_s": lease.lease_s, "standby": lease.standby,
+            "expires_at": lease.expires_at}
+
+
+@router.post("/lease/{lease_id}/renew")
+async def post_renew_lease(lease_id: str):
+    try:
+        expires_at = show_lease.renew(lease_id)
+    except show_lease.LeaseGone as exc:
+        return JSONResponse(status_code=410, content={"reason": str(exc)})
+    return {"expires_at": expires_at}
+
+
+@router.delete("/lease/{lease_id}")
+async def delete_lease(lease_id: str, end_show: bool = True):
+    live = show_lease.get()
+    if live is None or live.lease_id != lease_id:
+        return JSONResponse(status_code=404, content={"detail": "no such lease"})
+    if not end_show:
+        show_lease.clear("released")
+        await _broadcast()
+        return {"lease": "released"}
+    show_lease.clear("End show")
+    result = await show_actions.end_show()
+    await _broadcast()
+    return {**result, "lease": "ended"}
+
+
+@router.get("/lease")
+async def get_lease():
+    return show_lease.status()
 
 
 # ── PHASE 2: arms and the High/Low Triggers ────────────────────────────────

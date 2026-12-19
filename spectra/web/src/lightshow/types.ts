@@ -142,6 +142,30 @@ export interface ShowStatus {
     refusal: string | null;
   };
   brief: ShowBrief;
+  /** HOUS-261's crash lease, if one is live right now. */
+  lease: ShowLease | null;
+  /** How/when the last lease ended ("lease lapsed (<owner>)" | "End show"
+   * | "released"), if any has ever ended. */
+  last_ended: ShowLeaseEnded | null;
+}
+
+/** HOUS-261's crash lease (spectra/services/show_lease.py): the one
+ * external owner (Lights Out) allowed to hold the room at a time, so a
+ * crash mid-game does not leave its look up forever. */
+export interface ShowLease {
+  lease_id: string;
+  owner: string;
+  lease_s: number;
+  standby: boolean;
+  expires_at: number;
+  expires_in_ms: number;
+}
+
+export interface ShowLeaseEnded {
+  reason: string;
+  at: number;
+  lease_id: string;
+  owner: string;
 }
 
 export interface EndShowReport {

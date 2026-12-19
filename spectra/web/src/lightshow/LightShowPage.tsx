@@ -602,8 +602,11 @@ export function ShowNowPanel({ status, onRelease, onEndLevel, onEndHold }: {
   const { holds, levels } = status.output;
   const pulseMods = status.output.pulse_mods ?? [];
   const flareBlocks = status.output.flare_blocks ?? [];
+  const lease = status.lease;
+  const lastEnded = status.last_ended;
   if (!holds.length && !levels.length && !status.baselines.length && !status.room_effect
-      && !status.running_sets.length && !pulseMods.length && !flareBlocks.length) {
+      && !status.running_sets.length && !pulseMods.length && !flareBlocks.length
+      && !lease && !lastEnded) {
     return null;
   }
   const ends = (until: string, remaining: number | null) =>
@@ -613,6 +616,17 @@ export function ShowNowPanel({ status, onRelease, onEndLevel, onEndHold }: {
       <strong>Right now</strong> <HelpLink topic="show-device-states" />
       {status.output.suspended && <span className="muted"> — output paused while the room is held</span>}
       <ul>
+        {lease && (
+          <li>
+            Crash lease held by <b>{lease.owner}</b> · standby {lease.standby ? 'on' : 'off'}
+            {` · ${Math.max(0, Math.ceil(lease.expires_in_ms / 1000))}s left`}
+          </li>
+        )}
+        {!lease && lastEnded && (
+          <li className="muted">
+            Last lease ended: {lastEnded.reason} · {new Date(lastEnded.at).toLocaleTimeString()}
+          </li>
+        )}
         {holds.map((h) => (
           <li key={h.device}>
             {h.name}: <b>{h.state}</b>
