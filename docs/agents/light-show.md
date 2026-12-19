@@ -577,3 +577,36 @@ a full entity id verbatim with NO fetch, or resolves a bare name against
 the live list, fuzzy-matched). Tests (mocked HA, no live calls, ever):
 `tests/test_ha_client.py`, `tests/test_show_ha_actions.py`.
 
+## THE CRASH LEASE (HOUS-261 — House's Lights Out party game, Captain DJ's
+answer 2026-12-19: `/home/infinitary/house-dj/from-dj/HOUS-261-1.md`)
+
+An external caller (House's "Lights Out", on Serenity's own port 8050)
+drives the room through the Light Show's ordinary `/fire` and `/end`
+calls; the lease closes the one gap that design left — a crash mid-game
+leaving the look up with nobody to press End show. `spectra/services/
+show_lease.py` is the binding statement; `spectra/api/light_show.py`'s
+`POST/DELETE /api/light-show/lease`, `POST /lease/{id}/renew`,
+`GET /lease` and the optional `lease_id` on `POST /fire` are the wire. One
+lease at a time, stored on `LightShowState.lease` right beside the holds
+and baselines it guards, so it persists across a restart exactly as they
+do — `show_lease.apply_boot_window()` (called once, at the top of the
+lapse watcher's own `run_supervised()`, i.e. once per process start) gives
+a lease that survived a restart ONE fresh window, `max(stored deadline,
+boot + its own lease_s)`, before the SAME `show_actions.end_show()` a
+press of End show runs, runs on its own if nobody renews it.
+
+**`standby`** is NOT a setting written anywhere — it is a lease-scoped
+RENDER-TIME override, read by `house.gate()` and `ambient_music_gate.
+reconcile()` (`show_lease.standby_active()`), that holds the house-
+lighting layer and ambient off in what Spectra renders while the lease
+lives, without touching `HouseSettings.enabled`, `RoomControlState.
+ambient_enabled`, or his chosen mode on disk. The lease ending by any
+path (a lapse, End show, `DELETE .../lease/{id}`) simply stops that read
+being true, so a crash under standby leaves nothing saved that needs
+putting back. Lights Out is expected to omit the `house_lighting_off`/
+`ambient` fire-steps when it asks for standby — those two still exist and
+still WRITE, for every other caller.
+
+Tests (headless, no live host, no real Hue/HA, ever): `tests/
+test_light_show_lease.py`.
+
