@@ -108,11 +108,14 @@ def start(owner: str, lease_s: float, standby: bool = False) -> Lease:
 def renew(lease_id: str) -> int:
     """Push the live lease's `expires_at` out by its own `lease_s`.
     Returns the new `expires_at`. Raises `LeaseGone` naming why when
-    `lease_id` is not the live lease."""
-    st = show_store.state()
-    lease = st.lease
-    if lease is None or lease.lease_id != lease_id:
-        raise LeaseGone(_gone_reason(lease_id))
+    `lease_id` is not the live, unexpired lease — the same `live_check()`
+    a `/fire` call goes through, so a renew landing in the ~1s window
+    after expiry but before the lapse watcher's next tick is refused like
+    a fire would be, rather than resurrecting a lease already dead."""
+    reason = live_check(lease_id)
+    if reason is not None:
+        raise LeaseGone(reason)
+    lease = show_store.state().lease
     lease.expires_at = now_ms() + int(lease.lease_s * 1000)
     show_store.save_state()
     return lease.expires_at

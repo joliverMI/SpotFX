@@ -607,6 +607,19 @@ putting back. Lights Out is expected to omit the `house_lighting_off`/
 `ambient` fire-steps when it asks for standby — those two still exist and
 still WRITE, for every other caller.
 
+`renew()` refuses (410) through the SAME `live_check()` a lease_id'd
+`/fire` does, rather than its own separate `lease_id` match — a renew
+landing in the ~1s window after `expires_at` but before the lapse
+watcher's next tick sees the lease as already gone, same as a fire would,
+instead of silently resurrecting it.
+
+`GET /status` folds in `show_lease.status()` (`lease` + `last_ended`), and
+the Light Show page's "Right now" card (`ShowNowPanel`,
+`spectra/web/src/lightshow/LightShowPage.tsx`) reads it off the status
+poll already running there — no new poll, no new control, read-only: the
+owner, standby on/off, seconds left while live, and the last lease's
+ending reason/time once it is not.
+
 Tests (headless, no live host, no real Hue/HA, ever): `tests/
 test_light_show_lease.py`.
 

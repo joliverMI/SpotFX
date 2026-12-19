@@ -3853,13 +3853,14 @@ export const HELP_SECTIONS: HelpSection[] = [
       {
         id: 'light-show-page',
         title: 'The Light Show page (Build view)',
-        keywords: 'build view editor sets list fire now preview save',
+        keywords: 'build view editor sets list fire now preview save crash lease lights out',
         body: [
           'Left: your sets. Right: the chosen set\'s steps, in order — drag order with ↑ ↓, switch a step off with its tick box without deleting it, and add steps from "+ Add a step". Every step\'s form comes from the server\'s own catalogue, so a new kind of action appears here by itself.',
           '▶ Fire now saves the set if it has unsaved changes and runs it immediately. Underneath, a report lists EVERY step with what happened — applied, skipped, refused or failed, each with its reason — so a set that only partly ran tells you which step did not.',
           'Preview changes shows what each step would change against the room as it is right now, and writes nothing.',
           '⧉ Duplicate (save your edits first) makes an independent copy with every step, named "<name> copy" (uniqued if that\'s taken too), saved right after the original in your list and opened for editing — editing the copy never changes the original.',
           'The Light Show never takes or releases the room. When SPECTRA does not own the lights, or a preview, a camera run or a night run is holding the room, a banner says so and a fire is refused with that reason — nothing half-runs.',
+          'An outside program (like House\'s Lights Out party game) can hold a time-boxed crash lease on the room instead of controlling it directly — the "Right now" card shows who holds it, whether it is asking standby to hold house lighting and ambient off, and how many seconds are left, plus how the last one ended. If its renews stop (it crashes), the lease runs out on its own and the room is put back exactly as End show would — you never need to press anything.',
         ],
       },
       {

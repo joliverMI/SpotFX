@@ -88,6 +88,21 @@ def test_renew_an_unknown_lease_id_says_no_such_lease():
         show_lease.renew("never-existed")
 
 
+def test_renew_an_expired_but_not_yet_lapsed_lease_refuses(monkeypatch):
+    """The lapse watcher ticks about once a second; a renew landing in
+    that window must see the same dead lease a `/fire` would
+    (`live_check`), not resurrect it by skipping the expiry check."""
+    t = {"now": 1_000_000}
+    monkeypatch.setattr(show_lease, "now_ms", lambda: t["now"])
+    lease = show_lease.start("lights-out", 15)
+    t["now"] += 20_000
+    with pytest.raises(show_lease.LeaseGone, match="lapsed"):
+        show_lease.renew(lease.lease_id)
+    # the failed renew must not itself clear it — only the watcher's own
+    # tick does, same as a refused /fire leaves it for the watcher to reap
+    assert show_lease.get() is not None
+
+
 # ── /fire with lease_id ─────────────────────────────────────────────────────
 
 def test_fire_with_a_dead_lease_refuses_and_runs_nothing(gate_open):
