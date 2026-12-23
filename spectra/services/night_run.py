@@ -1038,8 +1038,9 @@ class StartGate:
     everything a real start needs so it does not resolve any of it twice."""
     ok: bool
     #: The machine word `NightRun.refusal` carries — "not_owned",
-    #: "no_declared_queue", "already_running", "will_not_fit", or a
-    #: calibration declaration's own kind (`night_calibration`).
+    #: "no_declared_queue", "declaration_stale", "declaration_spent",
+    #: "already_running", "will_not_fit", or a calibration declaration's
+    #: own kind (`night_calibration`).
     refusal: str = ""
     #: `mapping_refusals`' own sentence for that condition, verbatim.
     detail: str = ""

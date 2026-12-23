@@ -211,8 +211,10 @@ House's own request HOUS-292-1.
 
 Spec: `tests/test_night_order_expiry.py` (the window math across the three
 cases — evening, small hours, the 05:30-12:00 gap — `declaration_window`,
-the gate's placement proven by AST, both refusal sentences, and
-`GET /night-run/queue`'s new field) and `tests/test_night_order_expiry_e2e.py`
+the gate's placement proven behaviorally by patching `declaration_window`
+and showing `start()`/`would_start()` defer to its answer rather than any
+private copy, both refusal sentences, and `GET /night-run/queue`'s new
+field) and `tests/test_night_order_expiry_e2e.py`
 (a stale declaration declining through a real `start()` with no
 `window_open` sent at all; a spent order refusing a second run in the same
 window after a real one completed; `not_owned`/`no_instrument` leaving the
