@@ -304,7 +304,12 @@ touching anything on this path. Eight things:
   by its own `running` check) and the window (already closed) are never
   double-handled; stamped with its own sentence
   (`mapping_refusals.night_crashed_mid_run_no_take` — no give-back,
-  because this kind of night never took the room).
+  because this kind of night never took the room). **The stamp lands IN
+  PLACE, never appended to the end** (`stamp_crashed_night`): this scan can
+  stamp an OLDER row than the self-take path ever does, and `last_night()`
+  reads the store's own last entry — moving the stamped row would let an
+  old crash jump past every properly-ended night newer than it and read as
+  the latest the instant a cold start stamps it.
 - **THE ANNOUNCEMENT IS BOTH ENDS, TIMESTAMPED AND SILENT** (Order 22 for
   a sleeping house): durable records plus `take`/`self_take` on
   `status_brief()` and `fixtures_export()`, never a sound and never a push.
