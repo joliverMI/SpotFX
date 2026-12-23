@@ -353,6 +353,26 @@ levels, and held Hue areas stay held. The sconces' own realtime timeout is
 2.5 s; `scripts/set_wled_realtime_timeout.py --apply` raises it to 50 s
 (an operator step on the fixtures, not run by Spectra).
 
+### Night run — the quiet redarken (HOUS-319-1)
+
+A night that runs on a room Spectra already holds the ordinary way now
+measures with the engine quietly darkened, never released, and hands the
+room back live driving whatever house mode is current when the night ends.
+`GET /api/night-run/would-start` carries a new preflight field,
+`will_redarken_room`, and the night record carries a new `redarken` block
+(darkened/restored, both timestamped). Home Assistant does not need to read
+either — they exist for a person reading the preflight or the record, same
+as the existing `will_take_room`/`take` fields.
+
+### Night run — River's window_close answer
+
+A `202` answer to River's `window_close` ping is now recorded on the night
+record as `sent` (she accepted the close and runs it on her side), with a
+detail sentence that no longer claims his bedtime baseline or away
+automations may still be held. Any other non-`200` answer still records as
+`failed` with that same sentence. Home Assistant does not read this field
+either.
+
 ## Settings (`GET/PUT /house/settings`)
 
 ```json
