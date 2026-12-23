@@ -133,14 +133,15 @@ def _engine_live() -> bool:
     carried as `False` (never checked, never a fault) rather than refusing
     a calibration over a condition this function could not itself confirm —
     the same "we could not check" discipline `lever_selftest`'s own
-    UNPROVABLE/UNPROVEN verdicts stand on."""
-    try:
-        from spectra.services import engine
-        return not bool(engine.status().get("dark", True))
-    except Exception:                                      # noqa: BLE001
-        logger.debug("calibration run: could not read engine.status()",
-                     exc_info=True)
-        return False
+    UNPROVABLE/UNPROVEN verdicts stand on.
+
+    DELEGATES TO `engine.is_live_now()` (HOUS-319-1) — the same question, now
+    a public predicate on the module that owns `status()`, so a second
+    caller (`night_held_dark.py`, darkening a room SPECTRA already holds for
+    exactly this reason) does not have to reach into a private function
+    named for this module's own gate."""
+    from spectra.services import engine
+    return engine.is_live_now()
 
 
 def _lever_scope(cal: Calibration) -> "lever_selftest.Scope | None":

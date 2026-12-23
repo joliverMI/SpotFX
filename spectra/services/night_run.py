@@ -130,7 +130,8 @@ from typing import Any, Optional
 from spectra import config as scfg
 from spectra.services import (capture_queue, capture_runs,
                               mapping_refusals, night_calibration,
-                              night_take, night_window, take_scope)
+                              night_held_dark, night_take, night_window,
+                              take_scope)
 
 logger = logging.getLogger(__name__)
 
@@ -458,6 +459,13 @@ class NightRun:
     #: `status_brief()` publishes the small version of this for River's HA
     #: sensors to render into a morning he can read.
     take: dict = field(default_factory=dict)
+    #: WHETHER THIS NIGHT REDARKENED A ROOM SPECTRA ALREADY HELD, AND WHEN
+    #: IT WAS RESTORED (HOUS-319-1) — `spectra/services/night_held_dark.py`
+    #: is the binding statement. NEVER a take and never a release: SPECTRA
+    #: owns the room before, during and after. Empty on every night that
+    #: self-took a released room (`take` above, not this), and on every
+    #: night that ran on an already-dark held room.
+    redarken: dict = field(default_factory=dict)
     #: THE WINDOW River was asked to open for this night, and how it closed
     #: — `pretake_ping.WindowResult.as_dict()` plus the close's own record.
     #: Empty on every host with no River configured, which is the whole
@@ -485,7 +493,8 @@ class NightRun:
                 "queue": dict(self.queue), "exit": dict(self.exit_report),
                 "abort": dict(self.abort),
                 "calibration": dict(self.calibration),
-                "take": dict(self.take), "window": dict(self.window)}
+                "take": dict(self.take), "redarken": dict(self.redarken),
+                "window": dict(self.window)}
 
 
 def load_nights(path=None) -> list[dict]:
@@ -1061,6 +1070,13 @@ class StartGate:
     #: a room SPECTRA already holds, which takes nothing and gives nothing
     #: back. Reported on the preflight so the house knows what a yes means.
     take_required: bool = False
+    #: THE ROOM IS ALREADY HELD AND THE ENGINE IS LIVE, so this night would
+    #: REDARKEN it rather than take it — `spectra/services/night_held_dark.py`
+    #: (HOUS-319-1). Never both this and `take_required`: a held room is
+    #: never released, and a released room taken by the self-take has not
+    #: been live to begin with. False on every night that runs on an
+    #: already-dark held room (nothing to redarken) or on a self-taken one.
+    redarken_required: bool = False
 
 
 async def evaluate_start(*, now: Optional[float] = None) -> StartGate:
@@ -1095,6 +1111,21 @@ async def evaluate_start(*, now: Optional[float] = None) -> StartGate:
             return StartGate(False, "not_owned",
                              mapping_refusals.night_not_owned(owner))
         take_required = True
+    # THE OTHER HALF OF THE SAME BOUNDARY (HOUS-319-1): SPECTRA already
+    # holds this room — the ordinary way, no self-take involved — and if
+    # the engine is LIVE on it, a night here would refuse at
+    # `calibration_runs._engine_live()` every time, regardless of music.
+    # This never takes the room (it is already SPECTRA's) and never
+    # releases it (it stays SPECTRA's throughout and after) — it only
+    # decides whether the darken happens in `start()`. False when the
+    # engine is already dark (a self-taken night reaching this branch
+    # never does — it took the EARLY return above — and nothing else
+    # leaves a held room's engine dark outside a night), so a redarken is
+    # never attempted on a room with nothing to redarken.
+    redarken_required = False
+    if not take_required and spectra_owns():
+        from spectra.services import engine as engine_mod
+        redarken_required = engine_mod.is_live_now()
     if running():
         return StartGate(False, "already_running",
                          mapping_refusals.night_already_running(
@@ -1193,7 +1224,8 @@ async def evaluate_start(*, now: Optional[float] = None) -> StartGate:
         return StartGate(False, "no_instrument",
                          mapping_refusals.night_no_instrument(view),
                          declaration=dict(declaration),
-                         take_required=take_required)
+                         take_required=take_required,
+                         redarken_required=redarken_required)
 
     # PRICED BEFORE ANYTHING IS HELD, against the hard planned end. A queue
     # that cannot finish before his morning routine (and the blinds opening
@@ -1206,10 +1238,12 @@ async def evaluate_start(*, now: Optional[float] = None) -> StartGate:
                              price["total_seconds"], price["window_seconds"],
                              PLANNED_END_LABEL),
                          price=price, declaration=dict(declaration),
-                         take_required=take_required)
+                         take_required=take_required,
+                         redarken_required=redarken_required)
     return StartGate(True, items=items, price=price,
                      declaration=dict(declaration), target=target,
-                     resolved=resolved, take_required=take_required)
+                     resolved=resolved, take_required=take_required,
+                     redarken_required=redarken_required)
 
 
 async def would_start() -> dict:
@@ -1248,6 +1282,15 @@ async def would_start() -> dict:
         # whose they are. River's side shows it; nothing branches on it,
         # because `would_start` is still the whole answer.
         out["will_take_room"] = gate.take_required
+        # WHAT A YES MEANS FOR A ROOM SPECTRA ALREADY HOLDS, LIVE
+        # (HOUS-319-1). `true` says this start would put the show on paper
+        # for the capture and resume the house's current mode on the way
+        # out — never a take, never a release. `false` covers both an
+        # already-dark held room (nothing to redarken) and a self-taken
+        # one. Home Assistant does not read this field; it is published for
+        # the same reason `will_take_room` is — a read that does not have
+        # to guess at an env var or an engine state over his shoulder.
+        out["will_redarken_room"] = gate.redarken_required
         return out
     # THE SENTENCE THE START ITSELF WOULD GIVE, not a preflight rewording of
     # it — it comes back from the one gate chain, so there is nothing here
@@ -1283,6 +1326,7 @@ def _window_record(window, closed: Optional[dict] = None) -> dict:
 def _decline(trigger: dict, refusal: str, detail: str,
              price: Optional[dict] = None,
              take: Optional[dict] = None,
+             redarken: Optional[dict] = None,
              window: Optional[dict] = None,
              declaration: Optional[dict] = None) -> NightRun:
     run = NightRun(id=uuid.uuid4().hex[:12], state=STATE_DECLINED,
@@ -1294,6 +1338,11 @@ def _decline(trigger: dict, refusal: str, detail: str,
                    # fact from one that never tried, and at breakfast it is
                    # the more interesting of the two.
                    take=dict(take or {}),
+                   # AND A REDARKEN THAT REFUSED, on the same reasoning —
+                   # HOUS-319-1: a night that tried to put a held room's
+                   # show on paper and could not is worth reading at
+                   # breakfast too.
+                   redarken=dict(redarken or {}),
                    # AND THE WINDOW, on the same reasoning: a night that
                    # asked River for the mains and then declined because
                    # they never came up is a completely different morning
@@ -1356,6 +1405,7 @@ async def start(trigger: dict) -> NightRun:
     # pointing at a night nobody recorded.
     run_id = uuid.uuid4().hex[:12]
     take = night_take.TakeResult()
+    redarken = night_held_dark.RedarkenResult()
     # READ BEFORE THE WINDOW, not just before the take. The fixture wait
     # below can spend real seconds, and a stop arriving inside it has no
     # night to stop yet — so the mark has to be taken ahead of the FIRST
@@ -1455,6 +1505,43 @@ async def start(trigger: dict) -> NightRun:
                             window=_window_record(window, closed),
                             declaration=declaration)
 
+    if gate.redarken_required:
+        # THE QUIET REDARKEN (HOUS-319-1): the room is already SPECTRA's —
+        # no take, no handover, no ownership write anywhere on this path —
+        # and the engine is live on it, so the night puts the show on
+        # paper before anything measures. Last thing before the run, same
+        # reasoning as the take above: every gate has already passed.
+        redarken = await night_held_dark.darken(run_id)
+        if not redarken.darkened:
+            # THE WINDOW IS OURS TO CLOSE ON EVERY WAY OUT, including this
+            # one — a night that never happened must not leave his away
+            # automations held.
+            closed = await night_window.close_for_run(
+                why=night_window.WHY_ABORTED, run_id=run_id)
+            return _decline(trigger, redarken.refusal, redarken.detail,
+                            price=gate.price, redarken=redarken.as_dict(),
+                            window=_window_record(window, closed),
+                            declaration=declaration)
+        if _stop_mark > stop_mark:
+            # HE GOT UP WHILE WE WERE DARKENING IT. There is no ownership
+            # to hand back, but the show was just put on paper over a room
+            # he is now standing in — straight back to live, recorded as
+            # the stopped night it is.
+            restored = await night_held_dark.restore(
+                why=night_held_dark.WHY_ABORTED, run_id=run_id)
+            closed = await night_window.close_for_run(
+                why=night_window.WHY_ABORTED, run_id=run_id)
+            detail = mapping_refusals.night_stopped_during_the_take(
+                _stop_source)
+            logger.warning("night run: STOPPED DURING THE REDARKEN — the "
+                           "room went straight back to its live show")
+            return _decline(trigger, "stopped_during_take", detail,
+                            price=gate.price,
+                            redarken=night_held_dark.merge_announcement(
+                                redarken.as_dict(), restored.as_dict()),
+                            window=_window_record(window, closed),
+                            declaration=declaration)
+
     entries = await _device_listing()
     run = NightRun(id=run_id, state=STATE_RUNNING,
                    trigger=dict(trigger), started=time.time(),
@@ -1464,6 +1551,7 @@ async def start(trigger: dict) -> NightRun:
                    calibration=(night_calibration.record(target, resolved)
                                 if resolved is not None else {}),
                    take=take.as_dict() if take.took else {},
+                   redarken=redarken.as_dict() if redarken.darkened else {},
                    window=window.as_dict())
     current = run
     save_night(run)
@@ -1693,6 +1781,31 @@ async def give_room_back(run: NightRun, why: str) -> dict:
     return result.as_dict()
 
 
+async def restore_held_room(run: NightRun, why: str) -> dict:
+    """PUT A REDARKENED HELD ROOM BACK ON ITS LIVE SHOW IF THIS NIGHT
+    DARKENED IT — HOUS-319-1's own half of `give_room_back`, idempotent,
+    gated on `night_held_dark`'s own durable snapshot and never on this
+    record.
+
+    IT COSTS A NIGHT THAT NEVER REDARKENED EXACTLY NOTHING — same reason
+    `give_room_back` costs a night that never took anything nothing: the
+    holding check is a file stat.
+
+    UNLIKE `give_room_back`, this never captures the live instruments
+    first: a redarken never tears the stack down to a `None` host (nothing
+    is released), and `restore()` itself leaves a freshly-reactivated live
+    stack standing, which is exactly what the exit report should read —
+    the room as it is now, driving the house's current mode, not a stale
+    handle to the paper show that just ended."""
+    if not night_held_dark.holding():
+        return {}
+    result = await night_held_dark.restore(why=why, run_id=run.id)
+    if result.restored or result.announce:
+        run.redarken = night_held_dark.merge_announcement(
+            run.redarken, result.as_dict())
+    return result.as_dict()
+
+
 async def close_night_window(run: NightRun, why: str) -> dict:
     """CLOSE THE WINDOW IF THIS NIGHT OPENED ONE — the one call every exit
     path makes, idempotent, gated on `night_window`'s own durable marker and
@@ -1731,6 +1844,11 @@ async def _finish(run: NightRun) -> None:
     # THE ROOM FIRST. A no-op — and a free one — on every night that did
     # not take it.
     await give_room_back(run, night_take.WHY_FINISHED)
+    # AND A REDARKENED HELD ROOM, same order, same reasoning — HOUS-319-1.
+    # Mutually exclusive with the give-back above in practice (a night
+    # either took a released room or redarkened a held one, never both),
+    # and a free no-op on every night that did neither.
+    await restore_held_room(run, night_held_dark.WHY_FINISHED)
     # THEN THE WINDOW, and the order is the semantics exactly as it is
     # above: River restores his bedtime baseline into a room SPECTRA has
     # already let go of, and drops the hold on his away automations. A
@@ -1827,7 +1945,8 @@ async def build_exit(run: NightRun):
 
 # ── the crash ──────────────────────────────────────────────────────────────
 
-def stamp_crashed_night(run_id: str, detail: str, give_back=None) -> dict:
+def stamp_crashed_night(run_id: str, detail: str, give_back=None,
+                        redarken=None) -> dict:
     """RE-POST A TERMINAL STATE FOR A NIGHT NOBODY CLOSED — the paperwork
     half of `night_take.recover_orphaned_take`, kept here because this
     module owns the record's shape and its store.
@@ -1887,11 +2006,17 @@ def stamp_crashed_night(run_id: str, detail: str, give_back=None) -> dict:
         result = give_back.as_dict() if hasattr(give_back, "as_dict") \
             else dict(give_back)
         take = night_take.merge_announcement(take, result)
+    redarkened = dict(target.get("redarken") or {})
+    if redarken is not None:
+        result = redarken.as_dict() if hasattr(redarken, "as_dict") \
+            else dict(redarken)
+        redarkened = night_held_dark.merge_announcement(redarkened, result)
     target["state"] = STATE_FAILED
     target["refusal"] = "crashed"
     target["detail"] = detail
     target["ended"] = time.time()
     target["take"] = take
+    target["redarken"] = redarkened
     # IN PLACE, NOT APPENDED. `last_night()` reads `nights[-1]` — moving the
     # stamped row to the end would let an OLDER night that crashed before
     # this fix, and still reads `running`, jump past every properly-ended
@@ -1965,9 +2090,19 @@ async def recover_orphaned_night() -> dict:
     releases the room first, so the resume sees a released room and takes
     its own unchanged early return.
 
-    A no-op with nothing on disk, which is every ordinary start."""
+    A no-op with nothing on disk, which is every ordinary start.
+
+    AND A REDARKENED HELD ROOM, INDEPENDENTLY OF THE TAKE (HOUS-319-1) —
+    called here too, ahead of `resume_own_room()`, for this module's own
+    bookkeeping reason (its own docstring: this is paperwork only, since
+    ownership was never touched and the resume a few lines later in
+    `app.py` brings the show back regardless of whether this call ran
+    first). A night on an already-held room never wrote a take snapshot,
+    so this is gated on its own marker and never on the take's."""
     result = await night_take.recover_orphaned_take()
     out = result.as_dict()
+    out["redarken"] = (await night_held_dark.recover_orphaned_redarken()
+                       ).as_dict()
     # AND THE WINDOW, INDEPENDENTLY OF THE TAKE. A window can be open with
     # no take behind it at all — a night on a room SPECTRA already held
     # still asks River for the mains — so this is gated on its own marker
@@ -2073,11 +2208,19 @@ async def abort(trigger: dict, *, grace_s: float = ABORT_GRACE_S,
     # `night_take`'s snapshot), and idempotent against the run task's own
     # `_finish`, which reaches the same call moments later.
     give_back: dict = {}
+    redarken_restored: dict = {}
     window_closed: dict = {}
     if run is not None:
         give_back = await give_room_back(
             run, night_take.WHY_MORNING if by_morning
             else night_take.WHY_ABORTED)
+        # AND A REDARKENED HELD ROOM, same ordering, same reasoning
+        # (HOUS-319-1) — it is never his again as "driving the house's
+        # current mode" until this lands, not merely until the hold
+        # reverts. No-op on every night that did not redarken anything.
+        redarken_restored = await restore_held_room(
+            run, night_held_dark.WHY_MORNING if by_morning
+            else night_held_dark.WHY_ABORTED)
         # AND THE WINDOW, straight after the room — his away automations
         # come off hold on the same "within seconds" promise the dark room
         # is on, rather than waiting for the run task to finish closing
@@ -2096,6 +2239,8 @@ async def abort(trigger: dict, *, grace_s: float = ABORT_GRACE_S,
                      "run_landed_itself": landed,
                      "hold_reverted_here": bool(reverted.get("reverted")),
                      "gave_room_back": bool(give_back.get("given_back")),
+                     "redarken_restored": bool(
+                         redarken_restored.get("restored")),
                      "closed_window": bool(window_closed)}
         save_night(run)
 
@@ -2106,6 +2251,10 @@ async def abort(trigger: dict, *, grace_s: float = ABORT_GRACE_S,
             # question that reply has to answer.
             "gave_room_back": bool(give_back.get("given_back")),
             "room_owner": give_back.get("given_back_to", ""),
+            # WHETHER A REDARKENED HELD ROOM WENT BACK TO ITS LIVE SHOW, for
+            # the same reason (HOUS-319-1) — never both this and
+            # `gave_room_back` true on the same night.
+            "redarken_restored": bool(redarken_restored.get("restored")),
             # WHETHER HIS AWAY AUTOMATIONS CAME OFF HOLD, in the reply, for
             # the same reason the room owner is: the house acts on this
             # response rather than waiting for its next poll.
