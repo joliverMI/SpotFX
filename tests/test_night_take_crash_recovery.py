@@ -506,6 +506,53 @@ def test_an_ended_night_is_never_restamped_by_the_stray_scan(
     assert night["refusal"] != "crashed"
 
 
+# ── 6. A SELF-TAKEN NIGHT WHOSE OWN SNAPSHOT WILL NOT PARSE ────────────────
+
+def test_an_unparseable_snapshot_still_stamps_the_real_running_night(
+        tmp_path, monkeypatch):
+    """THE GAP BETWEEN `give_back` AND THE STORED RECORD. An unreadable
+    snapshot carries no run id for `stamp_crashed_night` to match on, so a
+    blank id used to match nothing: the room went back here but the
+    self-taken night's own stored record stayed at `running`, for the
+    stray scan to pick up moments later and mislabel with the sibling
+    sentence for a night that never took anything — false, since this one
+    did. Built with the real stored `running` row `_plant_orphan` leaves
+    behind, its snapshot corrupted afterward exactly like section 3's
+    `will_not_parse` test, but with the stored night present this time."""
+    from fx import light_ownership as lo
+    from spectra import config as scfg
+    from spectra.services import night_run, night_take
+
+    monkeypatch.setattr(lo, "OWNERSHIP_FILE", tmp_path / "ownership.json")
+    calls: list = []
+    _offline_release(monkeypatch, calls)
+    run_id = _plant_orphan(tmp_path, monkeypatch)
+    Path(scfg.NIGHT_TAKE_FILE).write_text("{this is not json")
+    assert night_take.load_snapshot() is None, "the fixture is not corrupt"
+
+    out = _run(night_run.recover_orphaned_night())
+
+    assert out["run_id"] == ""
+    assert calls, "an unreadable snapshot kept his room"
+    assert lo.load().owner == lo.RELEASED
+    assert out["stray"] == [], (
+        "the stray scan still caught the self-taken night's own record — "
+        "the fallback in stamp_crashed_night never matched it")
+
+    nights = [n for n in night_run.load_nights() if n["run_id"] == run_id]
+    assert len(nights) == 1, "the fallback left a duplicate stored row"
+    night = nights[0]
+    assert night["state"] == night_run.STATE_FAILED
+    assert night["refusal"] == "crashed"
+    assert "given straight back" in night["detail"], night["detail"]
+    assert "took no room" not in night["detail"], (
+        "the no-take sentence landed on a night that did take the room")
+
+    brief = night_run.status_brief()
+    assert brief["active"] is False
+    assert brief["state"] == night_run.STATE_FAILED
+
+
 def _free_port() -> int:
     import socket
     with socket.socket() as s:
