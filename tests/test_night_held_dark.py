@@ -242,6 +242,14 @@ def test_a_held_room_with_the_engine_live_now_runs_past_the_gate(
     assert run.redarken["restored"] is True
     assert run.take == {}, "this was never a take"
 
+    brief = night_run.status_brief()
+    assert brief["redarken"]["redarkened"] is True
+    assert brief["redarken"]["darkened_at"] > 0
+    assert brief["redarken"]["restored"] is True
+    assert brief["redarken"]["restored_at"] >= brief["redarken"]["darkened_at"]
+    assert brief["redarken"]["verified"] is True
+    assert brief["redarken"]["holding"] is False
+
 
 def test_the_preflight_says_the_held_room_would_redarken(monkeypatch):
     _redarken_through(monkeypatch)

@@ -741,6 +741,7 @@ def status_brief() -> dict:
                 "started": None, "ended": None, "ended_by_morning": False,
                 "declared": declared(), "calibration": {},
                 "take": _take_brief({}),
+                "redarken": _redarken_brief({}),
                 "self_take": self_take_brief(),
                 "planned_end": planned_end_at(),
                 "planned_end_label": PLANNED_END_LABEL}
@@ -764,9 +765,27 @@ def status_brief() -> dict:
             # sound and no push anywhere on this path, because an announce
             # at 01:12 would wake him and defeat the night.
             "take": _take_brief(night),
+            "redarken": _redarken_brief(night),
             "self_take": self_take_brief(),
             "planned_end": night.get("planned_end") or planned_end_at(),
             "planned_end_label": PLANNED_END_LABEL}
+
+
+def _redarken_brief(night: dict) -> dict:
+    """THE DARKEN AND THE RESTORE, both ends, timestamped — `_take_brief`'s
+    own mirror for HOUS-319-1's redarken, on the same polled surface River's
+    HA sensors read. Empty-shaped on every night that never redarkened a
+    held room (an ordinary self-take, or one that ran on an already-dark
+    held room)."""
+    redarken = dict(night.get("redarken") or {})
+    return {"redarkened": bool(redarken.get("redarkened")),
+            "darkened_at": redarken.get("darkened_at") or None,
+            "restored": bool(redarken.get("restored")),
+            "restored_at": redarken.get("restored_at") or None,
+            "why": redarken.get("why") or "",
+            "verified": bool(redarken.get("verified")),
+            "holding": night_held_dark.holding(),
+            "detail": redarken.get("detail") or ""}
 
 
 def _take_brief(night: dict) -> dict:
