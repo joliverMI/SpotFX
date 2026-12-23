@@ -371,6 +371,81 @@ revert the last lit frame actually landed. Any future instrument
 labelling frames by phase around an in-flight write needs the same
 treatment, or it will report a race as a defect.
 
+### THE QUIET REDARKEN — a room we already hold, live, measured dark (HOUS-319-1)
+
+A room SPECTRA holds the ORDINARY way — through a handover, the executor
+live, a house mode driving — passed the ownership gate every night and then
+refused at `calibration_runs._engine_live()`, regardless of music: a
+calibration must not run underneath a moving show, and an ordinary handover
+leaves the engine live on exactly the room a night is about to measure.
+`night_take.give_back()` is no help here — it releases the room, the wrong
+direction entirely for one that was never released. **`spectra/services/
+night_held_dark.py`'s module docstring is the binding statement.**
+
+- **NEVER A TAKE.** The ownership record reads SPECTRA before, during and
+  after a redarken — no `fx.light_ownership` write anywhere in this module,
+  only (via `handover.resume_own_room()`) a read. `SPECTRA_NIGHT_SELF_TAKE`
+  and `SPECTRA_HANDOVER_ARMED` keep their existing meaning, read nowhere in
+  this file; his take-back button keeps working during and after a
+  redarkened night. There is no arming lever of its own — unlike the
+  self-take (a capability a sleeping house never had), this is a fix to a
+  capability the night already had every right to use.
+- **TWO CALLS, THE SAME TWO THE QUIET TAKE MAKES.** `handover.SpectraSide().
+  deactivate()` (`engine.go_dark()` then `live.deactivate()`), then
+  `handover.SpectraSide(quiet=True).activate()` — a FRESH `FxHost.start(
+  blackout=True)` load of the same config: every virtual's first frame is
+  zeros, never a fade or the stored effect on the way. `engine.go_live()` is
+  never called, so the show runs on paper exactly as it does under a
+  self-taken night's quiet take.
+- **RESTORE IS `handover.resume_own_room()`** — the SAME function an
+  ordinary cold start calls when the record already says SPECTRA owns. It
+  mints its grant outright (no transition: she already owns) and loads from
+  the STORED config, which `house.py`'s own background tick keeps current
+  against whatever mode Home Assistant has moved to — so a night that
+  darkened under one mode and ends after HA moved to another comes back
+  driving the NEW one, not a frozen copy of the old.
+- **THE SNAPSHOT (`config.NIGHT_REDARKEN_FILE`) AND CRASH RECOVERY ARE
+  MOSTLY FREE.** Written before the engine goes dark, same restart-survival
+  shape as `NIGHT_TAKE_FILE`. Because ownership is never touched, a crashed
+  process has nothing of its own to tear down and the record still reads
+  SPECTRA — so `night_held_dark.recover_orphaned_redarken()` (called from
+  `night_run.recover_orphaned_night()`, same spot `night_take`'s own
+  recovery runs, ahead of `resume_own_room()`) is bookkeeping ONLY: stamp
+  the orphaned night FAILED-BY-CRASH, drop the snapshot. The room itself
+  comes back live through the cold start's own, pre-existing call to
+  `resume_own_room()` a few lines later — the identical call an ordinary
+  restart with no redarken in flight makes.
+- **NO RIVER.** A held room was never released, so no pre-take ping, no
+  released ping, no new field on her surface — `night_window.py`'s own
+  window (the sconce mains) opens and closes around a redarkened night
+  exactly as it does around any other, independently, on its own marker.
+- **THE RECORD AND THE PREFLIGHT.** `NightRun.redarken` is the night's own
+  record of this, parallel to (and never alongside) `.take`.
+  `StartGate.redarken_required` is the gate chain's own answer, carried on
+  `GET /api/night-run/would-start` as `will_redarken_room` — Home Assistant
+  does not read it today, same as `will_take_room`; it is published for a
+  person reading the preflight rather than an engine state over his
+  shoulder. `_decline`'s `redarken=` param and `stamp_crashed_night`'s
+  `redarken=` param carry a refused or crashed attempt onto the record too,
+  same reasoning as `take`.
+- **EVERY WAY OUT RESTORES BEFORE THE WINDOW CLOSES, SAME ORDER AS THE
+  TAKE'S GIVE-BACK.** `night_run.restore_held_room()` is `give_room_back()`'s
+  sibling — idempotent, gated on `night_held_dark.holding()`'s own snapshot,
+  a free no-op on a night that never redarkened — called from `_finish()`
+  (right after `give_room_back`) and from `abort()` (right after
+  `give_room_back`, before the window closes), so a touched house or his
+  morning routine mid-capture gets the show back within the same "seconds"
+  promise the self-take's give-back keeps. UNLIKE `give_room_back`, it never
+  captures live instruments first — nothing was released, so `restore()`
+  leaves a freshly-reactivated live stack standing for the exit report to
+  read fresh.
+- **THE LIGHT-LEVEL PROOF.** `tests/test_night_held_dark.py` extends
+  `tests/test_quiet_take_dark.py`'s own cold-start/subprocess rig with the
+  one scenario that file does not cover: an ordinary BRIGHT load, torn down,
+  then a fresh `blackout=True` load started immediately after — exactly
+  `darken()`'s own two calls — asserting zero non-black frames from the
+  instant the quiet load starts.
+
 ### THE FOUR BOUNDARY PINGS — River is told at each edge of SPECTRA holding
 the room, and at each edge of THE WINDOW it runs inside
 
@@ -394,9 +469,15 @@ Six things:
   "released" | "window_open" | "window_close", room_id, at_ms}` — ONE
   endpoint, ONE bearer, ONE wire shape, the `event` word the only field
   that differs, which is why this is one module and not four — and **SUCCESS IS HTTP 200, her word, never "any 2xx"** —
-  answering `{captured, elapsed_s, result}`. **One exception (2026-10-04): a RELEASE answered
-  202** — her async accept — is told too (`RELEASE_ACCEPTED_STATUS`); the
-  pre-take stays 200-only, because there she must already have captured. Her `captured`/`elapsed_s` are
+  answering `{captured, elapsed_s, result}`. **Two exceptions, both her own
+  async accept, both `STATUS_202_IS_ACCEPTED`**: a RELEASE answered 202
+  (2026-10-04, `RELEASE_ACCEPTED_STATUS`) is told `sent`, and a WINDOW_CLOSE
+  answered 202 (HOUS-319-1, 2026-12-23 — her endpoint has run the close on a
+  background thread and answered it 202 since 2026-09-14) is told `sent` the
+  same way; before that fix every close read `failed` with "his bedtime
+  baseline may not have been restored" even when it had. `pre_take` and
+  `window_open` stay 200-only, because there SPECTRA is about to act (take
+  the room / wait on the sconces) on the strength of her answer. Her `captured`/`elapsed_s` are
   SURFACED on the take's own record rather than reduced to a boolean: a 200
   saying `captured: false` is still `sent` (inventing a verdict she has not
   defined would be renegotiating her contract) and is still LOUD, in the
