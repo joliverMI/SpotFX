@@ -343,3 +343,45 @@ def test_recheck_never_searches_for_a_fixture_whose_mains_are_off(fake_live, mon
         assert entry.not_searched is None
 
     _run(main())
+
+
+# ── HOUS-310-1 fix 2: no relocate/re-init while a hold is active ───────────
+
+def test_recheck_defers_relocate_and_reinit_while_a_hold_is_active(
+        fake_live, monkeypatch):
+    """A night, capture run or camera/colour preview holds the room: the 30s
+    recheck must not relocate or re-initialize a driver over the top of
+    its own choreography. The PROBE still runs (it only reads the fixture
+    back), and the moment the hold clears the very next recheck retries the
+    driver's own init on its own — no second call needed.
+
+    FAILS ON c931c38: `recheck()` there runs `device_relocation.reconcile`
+    and `_retry_driver_init` unconditionally, so `dark.init_calls` is 1
+    after the FIRST recheck, held room or not."""
+    from spectra.services import show_output
+
+    dark = _FakeDevice("dining-table", "Dining Table", "x.invalid",
+                       destination=None, wled=_FakeWled(unreachable=True))
+    _room(fake_live, dark)
+    ar.record_from_live(
+        ar.SOURCE_TAKE_BACK, {},
+        {"dining-table": "could not confirm live state: "
+                         "ValueError('WLED None: Failed to connect')"})
+    hold = ["a night run is in progress"]
+    monkeypatch.setattr(show_output, "standdown_reason", lambda: hold[0])
+
+    async def main():
+        out = await ar.recheck(probe_timeout_s=0.2)
+        assert out is not None
+        assert dark.init_calls == 0, "the driver was re-inited mid-hold"
+        assert dark.activate_calls == 0
+        # THE PROBE STILL RAN — a read, not a write, so it is unaffected.
+        assert dark.wled.calls == 1
+
+        hold[0] = None                           # the hold ends
+        out2 = await ar.recheck(probe_timeout_s=0.2)
+        assert out2 is not None
+        assert dark.init_calls == 1, (
+            "the hold cleared but recheck never retried the driver")
+
+    _run(main())

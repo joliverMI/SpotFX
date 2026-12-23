@@ -1336,3 +1336,83 @@ def test_the_duplicate_warning_logs_once_not_every_tick(seam, monkeypatch, caplo
     warnings = [r for r in caplog.records
                 if "sconce-kitchen-left-1 is a duplicate of" in r.getMessage()]
     assert len(warnings) == 1
+
+
+# ═══ 12. HOUS-310-1 fix 2: recheck defers while a hold is active ═══════════
+
+def test_mains_on_defers_the_recheck_while_a_hold_is_active_then_runs_it(
+        seam, monkeypatch):
+    """A night, capture run or camera/colour preview holds the room: the
+    relocate/re-init must not start over the top of its own choreography.
+    The mains fact is still recorded; only the search is held back. Once
+    the hold ends, the deferred recheck runs on its own — no second call
+    from Home Assistant needed.
+
+    FAILS ON c931c38: `recheck()` there starts `_recheck_one` (relocate +
+    re-init) unconditionally, so `seam.hf._rt.recheck_tasks` is non-empty
+    immediately, hold or not."""
+    from spectra.services import show_output
+
+    hold = ["a night run is in progress"]
+    monkeypatch.setattr(show_output, "standdown_reason", lambda: hold[0])
+
+    async def scenario():
+        seam.set_mode()
+        await _settle(seam.hf)
+        seam.posts.clear()
+        seam.relocated.clear()
+        seam.reinited.clear()
+
+        res = seam.hf.set_mains(["sconce-kitchen-left"], True)
+        assert res["recheck"]["status"] == "deferred"
+        assert res["recheck"]["reason"] == hold[0]
+        assert res["recheck"]["fixtures"] == ["sconce-kitchen-left"]
+        # NOTHING STARTED — no recheck task, no relocate, no re-init.
+        assert seam.hf._rt.recheck_tasks == {}
+        assert seam.relocated == [] and seam.reinited == []
+        assert seam.hf._rt.deferred_recheck == {"sconce-kitchen-left"}
+        watcher = seam.hf._rt.deferred_watcher_task
+        assert watcher is not None
+
+        # The hold stays up for a few of the watcher's own polls — still
+        # nothing starts.
+        for _ in range(3):
+            await asyncio.sleep(0)
+        assert seam.hf._rt.recheck_tasks == {}
+        assert seam.relocated == []
+
+        # THE HOLD ENDS. The sconce "moved" — its driver needs re-init too.
+        seam.state["sconce-kitchen-left"].update({"on": True, "bri": 128})
+        seam.reach["after"] = 0
+        hold[0] = None
+
+        await watcher
+        while seam.hf._rt.recheck_tasks:
+            await asyncio.gather(*list(seam.hf._rt.recheck_tasks.values()),
+                                 return_exceptions=True)
+        await _settle(seam.hf)
+
+    _run(scenario())
+    assert "sconce-kitchen-left" in seam.relocated, (
+        "the hold cleared but the deferred recheck never ran")
+    assert seam.hf.status()["rechecks"]["sconce-kitchen-left"]["state"] == "found"
+    assert seam.hf._rt.deferred_recheck == set()
+    assert ("sconce-kitchen-left", {"on": True}) in seam.posts
+
+
+def test_a_plain_recheck_also_defers_while_a_hold_is_active(seam, monkeypatch):
+    """`POST /house/recheck` reaches the same gate as mains-on — both call
+    `house_fixtures.recheck()`, so there is exactly one place this can be
+    gotten wrong."""
+    from spectra.services import show_output
+    monkeypatch.setattr(show_output, "standdown_reason",
+                        lambda: "a camera run is measuring the room")
+
+    async def scenario():
+        seam.set_mode()
+        await _settle(seam.hf)
+        res = seam.hf.recheck(["porch-rail"])
+        assert res["status"] == "deferred"
+        assert res["fixtures"] == ["porch-rail"]
+        assert seam.hf._rt.recheck_tasks == {}
+    _run(scenario())

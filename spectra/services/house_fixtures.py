@@ -360,6 +360,11 @@ class _Runtime:
     #: `_log_duplicate_ignored`. A duplicate device never stops being one
     #: tick to tick, so without this the warning would re-fire every pass.
     duplicate_logged: set = field(default_factory=set)
+    #: HOUS-310-1 fix 2: device ids a recheck was asked for while a night,
+    #: capture or camera preview held the room — relocate/re-init deferred
+    #: until the hold ends, never dropped.
+    deferred_recheck: set = field(default_factory=set)
+    deferred_watcher_task: Optional[asyncio.Task] = None
 
 
 _rt = _Runtime()
@@ -374,6 +379,8 @@ def reset() -> None:
         task.cancel()
     if _rt.handback_task is not None:
         _rt.handback_task.cancel()
+    if _rt.deferred_watcher_task is not None:
+        _rt.deferred_watcher_task.cancel()
     _rt = _Runtime()
     deps = Deps()
 
@@ -1340,7 +1347,20 @@ def recheck(fixtures: list[str]) -> dict:
     SPECTRA to hold the room with its stack up (the recheck re-inits a
     driver); it does NOT need a mode — it only does sooner what the
     activation report's own 30 s recheck already does. The mode's power is
-    re-applied only while a mode drives the room; brightness never is."""
+    re-applied only while a mode drives the room; brightness never is.
+
+    DEFERRED, NEVER DROPPED, while a night, capture run or camera/colour
+    preview holds the room (HOUS-310-1 fix 2): relocating a fixture and
+    re-initializing its driver mid-hold would be a second writer reaching
+    for the same device a run or a preview is actively driving, over the
+    top of its own choreography. `show_output.standdown_reason()` is the
+    one predicate `house.gate()`'s own "standby" kind already reads, so
+    this can never disagree with what the house itself is doing right now.
+    The mains fact above is still recorded and `_clear_mains_off` still
+    runs regardless — only the relocate/re-init is deferred — and a
+    watcher re-asks the hold every `RECHECK_EVERY_S` and runs the real
+    recheck the moment it clears, so a sconce that genuinely moved is still
+    found, just not mid-hold."""
     from spectra.services import show_output
     refusal = show_output.ownership_refusal()
     host = deps.host()
@@ -1353,6 +1373,19 @@ def recheck(fixtures: list[str]) -> dict:
     if refusal or host is None:
         return {"status": "skipped",
                 "reason": refusal or "SPECTRA's live light stack is not up"}
+    hold = show_output.standdown_reason()
+    if hold:
+        resolved, unknown = [], []
+        for name in names:
+            dev, why = resolve_fixture(name)
+            if dev is None:
+                unknown.append({"fixture": name, "reason": why})
+            else:
+                resolved.append(dev["id"])
+        _defer_recheck(resolved)
+        return {"status": "deferred", "reason": hold, "fixtures": resolved,
+                "unknown": unknown,
+                "deferred": sorted(_rt.deferred_recheck)}
     scope = set(_in_scope_devices(host))
     started, unknown, outside = [], [], []
     deadline = deps.clock() + RECHECK_WINDOW_S
@@ -1376,6 +1409,38 @@ def recheck(fixtures: list[str]) -> dict:
     return {"status": "rechecking" if started else "nothing_to_recheck",
             "fixtures": started, "unknown": unknown, "outside_take": outside,
             "window_s": RECHECK_WINDOW_S}
+
+
+def _defer_recheck(ids: list[str]) -> None:
+    """Queue these device ids for a recheck once the hold ends, and make
+    sure exactly one watcher is waiting for that — `recheck()`'s own gate,
+    kept here so a second deferral while one is already pending only adds
+    to the same set rather than starting a second watcher racing it."""
+    if not ids:
+        return
+    _rt.deferred_recheck.update(ids)
+    if _rt.deferred_watcher_task is None or _rt.deferred_watcher_task.done():
+        _rt.deferred_watcher_task = asyncio.get_running_loop().create_task(
+            _run_deferred_when_clear(), name="house-recheck-deferred")
+
+
+async def _run_deferred_when_clear() -> None:
+    """Re-ask the hold every `RECHECK_EVERY_S` and run the real recheck on
+    every fixture queued so far the moment it clears — never while it still
+    holds, and never dropping a fixture queued while this was already
+    waiting."""
+    from spectra.services import show_output
+    try:
+        while _rt.deferred_recheck:
+            if show_output.standdown_reason() is None:
+                pending = sorted(_rt.deferred_recheck)
+                _rt.deferred_recheck.clear()
+                recheck(pending)
+                return
+            await deps.sleep(RECHECK_EVERY_S)
+    finally:
+        if _rt.deferred_watcher_task is asyncio.current_task():
+            _rt.deferred_watcher_task = None
 
 
 async def _recheck_one(did: str) -> None:

@@ -349,7 +349,17 @@ async def recheck(probe_timeout_s: float = RECHECK_PROBE_TIMEOUT_S,
     that confirm as recovered, stamp the others' last_checked, and (when
     `retry_init`) retry the driver's own initialization for a device that
     never resolved. Serialized (one recheck at a time). Returns the
-    (possibly updated) report, or None when there is nothing to recheck."""
+    (possibly updated) report, or None when there is nothing to recheck.
+
+    THE RELOCATE/RE-INIT HALF IS HELD BACK while a night, capture run or
+    camera/colour preview holds the room (HOUS-310-1 fix 2, the same
+    predicate `house_fixtures.recheck`'s own deferral reads): re-finding a
+    fixture and rebuilding its driver mid-hold is a second writer reaching
+    for a device a run's own choreography is actively driving. The PROBE
+    below is unaffected — it only reads the fixture back, which a run does
+    not own — so a device already resolved keeps being asked every pass;
+    only a device that would need relocating or re-initializing waits for
+    the hold to clear, same as the sconce-mains recheck's own deferral."""
     from spectra.services import device_relocation
     from spectra.services.live_host import live
     async with _recheck_lock:
@@ -368,7 +378,15 @@ async def recheck(probe_timeout_s: float = RECHECK_PROBE_TIMEOUT_S,
                     if d.device_id not in unpowered]
         if not dark_ids:
             return report
+        hold = None
         if retry_init and live.host is not None:
+            from spectra.services import show_output
+            hold = show_output.standdown_reason()
+            if hold is not None:
+                logger.debug("activation report: relocate/re-init deferred "
+                            "for %d still-dark device(s) — %s",
+                            len(dark_ids), hold)
+        if retry_init and live.host is not None and hold is None:
             for device_id in dark_ids:
                 entry = report.skipped[device_id]
                 device = live.host.devices.get(device_id)
