@@ -1196,11 +1196,16 @@ readings taken before that, so the sequence was already doomed by the
 stream lag above). Two independent fixes:
 
 - **`calibration_runs._engine_live()`** (a lazy `from spectra.services
-  import engine; engine.status()["dark"]` read, the same local-import
-  convention every other caller of that module already follows — see the
-  room_controls import-time trap elsewhere in this file for why nothing
-  built at import time may touch a singleton-adjacent module eagerly) is
-  now checked at the top of `_run_declared` — the ONE body `run_calibration`
+  import engine` import, the same local-import convention every other
+  caller of that module already follows — see the room_controls
+  import-time trap elsewhere in this file for why nothing built at import
+  time may touch a singleton-adjacent module eagerly) delegates to the
+  public `engine.is_live_now()` predicate (`not status()["dark"]`, carried
+  as `False`, never a fault, when the status call itself cannot answer) —
+  exposed public since HOUS-319-1 gave it a second caller,
+  `night_held_dark.py` (`docs/agents/night-run-and-capture-client.md`'s
+  "THE QUIET REDARKEN" section). It is now checked at the top of
+  `_run_declared` — the ONE body `run_calibration`
   and `run_amendment` share — right after the "nothing declared" check and
   before pricing/parsing the queue. A status call that cannot answer is
   `False` (not live), never a refusal on a check that could not be
