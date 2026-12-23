@@ -645,6 +645,11 @@ def set_mains(fixtures: list[str], on: bool, *, source: str = "ha") -> dict:
                 if task is not None:
                     task.cancel()
                 _rt.rechecks.pop(did, None)
+                # A FIXTURE READING MAINS OFF IS NEVER WORTH RECHECKING.
+                # Dropped here so a hold that cleared after this mains-off
+                # can't have its watcher turn around and re-record the
+                # fixture as on again (HOUS-310-1 fix 2, round 2).
+                _rt.deferred_recheck.discard(did)
         kick()
     out = {"status": "recorded" if changed else ("unchanged" if ids else "invalid"),
            "on": bool(on), "fixtures": ids, "changed": changed,
@@ -1435,7 +1440,14 @@ async def _run_deferred_when_clear() -> None:
             if show_output.standdown_reason() is None:
                 pending = sorted(_rt.deferred_recheck)
                 _rt.deferred_recheck.clear()
-                recheck(pending)
+                # BACKSTOP against a mains-off this watcher's own wake-up
+                # raced: `set_mains(off)` already drops an id the moment it
+                # happens, but a fixture reading mains off right now is
+                # never worth rechecking regardless of how it got there.
+                mains_off = house_store.state().mains_off
+                pending = [did for did in pending if did not in mains_off]
+                if pending:
+                    recheck(pending)
                 return
             await deps.sleep(RECHECK_EVERY_S)
     finally:
@@ -1444,6 +1456,16 @@ async def _run_deferred_when_clear() -> None:
 
 
 async def _recheck_one(did: str) -> None:
+    """One fixture's own recheck loop, started before any hold if the room
+    was free at the time (`recheck()` only gates the START). THE HOLD IS
+    RE-ASKED EVERY PASS, right here, not only at the start: a night's own
+    window often powers the mains that trigger this just before
+    `night_run.current` exists, so a recheck can begin a beat before a hold
+    does and would otherwise keep relocating/re-initializing underneath a
+    capture already under way. A hold caught mid-loop hands this fixture to
+    the deferred-recheck watcher (HOUS-310-1 fix 2, round 2) instead of
+    taking one more relocate/re-init pass."""
+    from spectra.services import show_output
     attempts = 0
     t0 = deps.clock()
     try:
@@ -1454,6 +1476,12 @@ async def _recheck_one(did: str) -> None:
                 _rt.rechecks[did] = {"state": "gone", "since_ms": now_ms(),
                                      "attempts": attempts,
                                      "reason": "the fixture left the live stack"}
+                return
+            hold = show_output.standdown_reason()
+            if hold:
+                _rt.rechecks[did] = {"state": "deferred", "since_ms": now_ms(),
+                                     "attempts": attempts, "reason": hold}
+                _defer_recheck([did])
                 return
             attempts += 1
             moved = False
