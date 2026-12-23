@@ -620,6 +620,34 @@ def test_a_non_200_is_failed_on_both_window_events(monkeypatch, code):
         assert str(code) in answer.detail
 
 
+def test_window_close_202_reads_sent_open_still_reads_failed():
+    """HOUS-319-1: River's endpoint (river-pretake/pretake-endpoint.py) has
+    answered a window_close with 202 {"accepted": true, "note": "window_close
+    running in background"} since 2026-09-14 — the close runs on a
+    background thread on her side. Before this it was recorded `failed` with
+    "his bedtime baseline may not have been restored and his away
+    automations may still be held" even on a night her automations came back
+    on promptly. window_open keeps 200 only — an async accept there does not
+    say whether the sconce wait it is about to depend on will ever land."""
+    close = pretake_ping.read_answer(
+        202, {"accepted": True, "note": "window_close running in background"},
+        pretake_ping.EVENT_WINDOW_CLOSE)
+    assert close.status == pretake_ping.STATUS_SENT
+    assert "may still be held" not in close.detail
+    assert "202" in close.detail
+
+    still_failed = pretake_ping.read_answer(
+        202, {"accepted": True}, pretake_ping.EVENT_WINDOW_OPEN)
+    assert still_failed.status == pretake_ping.STATUS_FAILED
+
+
+def test_window_close_500_still_reads_failed():
+    answer = pretake_ping.read_answer(500, RIVER_OK,
+                                      pretake_ping.EVENT_WINDOW_CLOSE)
+    assert answer.status == pretake_ping.STATUS_FAILED
+    assert "may still be held" in answer.detail
+
+
 def test_a_200_that_did_nothing_is_sent_and_still_says_so():
     """Her contract names 200 as success and enumerates the failures, so
     inventing a fourth verdict would be renegotiating it. The STATUS follows
