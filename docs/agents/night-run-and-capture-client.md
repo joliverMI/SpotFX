@@ -293,7 +293,18 @@ touching anything on this path. Eight things:
   inventing a state word for a frozen contract is how a seam breaks
   quietly — the room goes back, the terminal state is re-posted and the
   give-back announced. A night already stamped by a proper ending is never
-  restamped.
+  restamped. **LAST, it also stamps EVERY stored night still reading
+  `running` (HOUS-310-1, `night_run._stamp_stray_running_nights`)** — not
+  only the self-taken one above. A night that ran on a room SPECTRA
+  ALREADY held writes no take snapshot at all, so before this fix its
+  crashed record sat at `running` forever and `status_brief()` kept saying
+  `active` true past the crash, with River's re-dark and Home Assistant's
+  night record never seeing it end. Run after the take and window
+  recovery, so the self-taken night (already stamped, so already excluded
+  by its own `running` check) and the window (already closed) are never
+  double-handled; stamped with its own sentence
+  (`mapping_refusals.night_crashed_mid_run_no_take` — no give-back,
+  because this kind of night never took the room).
 - **THE ANNOUNCEMENT IS BOTH ENDS, TIMESTAMPED AND SILENT** (Order 22 for
   a sleeping house): durable records plus `take`/`self_take` on
   `status_brief()` and `fixtures_export()`, never a sound and never a push.
