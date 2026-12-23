@@ -1844,13 +1844,29 @@ def stamp_crashed_night(run_id: str, detail: str, give_back=None) -> dict:
     IT ONLY EVER STAMPS A RECORD STILL READING `running`. A night that was
     ended properly and then crashed something else has already said what it
     was; overwriting that with "crashed" would replace a true ending with a
-    guess."""
+    guess.
+
+    AN UNREADABLE RUN ID FALLS BACK TO THE SOLE RUNNING ROW. A take snapshot
+    that will not parse still proves a night held the room (`give_back`'s own
+    reason), but carries no run id to match on — and a blank id matching
+    nothing here left that night's own stored record stuck at `running` for
+    the stray scan to pick up later with the wrong, no-take sentence. Only
+    one night is ever running at cold start (the stray scan sweeps every
+    other one the moment it runs), so when exactly one row still reads
+    `running` and the caller has no id of its own, that row IS the orphan;
+    two or more, or none, is genuinely ambiguous and is left for the stray
+    scan instead of guessing."""
     nights = load_nights()
     target = None
-    for row in reversed(nights):
-        if run_id and row.get("run_id") == run_id:
-            target = row
-            break
+    if run_id:
+        for row in reversed(nights):
+            if row.get("run_id") == run_id:
+                target = row
+                break
+    else:
+        running = [row for row in nights if row.get("state") == STATE_RUNNING]
+        if len(running) == 1:
+            target = running[0]
     if target is None:
         # The snapshot names a run this store has never heard of, or names
         # nothing at all — a crash between the snapshot write and the
@@ -1865,6 +1881,7 @@ def stamp_crashed_night(run_id: str, detail: str, give_back=None) -> dict:
         logger.warning("night run: orphaned night %s already reads %r — "
                        "left alone", run_id, target.get("state"))
         return dict(target)
+    target_run_id = str(target.get("run_id") or "")
     take = dict(target.get("take") or {})
     if give_back is not None:
         result = give_back.as_dict() if hasattr(give_back, "as_dict") \
@@ -1875,11 +1892,11 @@ def stamp_crashed_night(run_id: str, detail: str, give_back=None) -> dict:
     target["detail"] = detail
     target["ended"] = time.time()
     target["take"] = take
-    kept = [n for n in nights if n.get("run_id") != run_id] + [target]
+    kept = [n for n in nights if n.get("run_id") != target_run_id] + [target]
     _atomic_write(_runs_path(), {"nights": kept[-MAX_STORED_NIGHTS:]})
     _disk_cache.update({"key": None, "night": None})
     logger.critical("night run %s: stamped FAILED (crashed) and re-posted — "
-                    "%s", run_id, detail)
+                    "%s", target_run_id or run_id, detail)
     return dict(target)
 
 
