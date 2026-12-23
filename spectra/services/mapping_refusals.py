@@ -1314,6 +1314,36 @@ NIGHT_FOREIGN_QUEUE_RUNNING = (
     "touched.")
 
 
+def night_declaration_stale(label: str, window_end_label: str) -> str:
+    """THE DECLARATION OUTLIVED ITS NIGHT (HOUS-292-1). A queue he declared
+    covers only the FIRST sleep window after he declared it — this one has
+    already passed it (`night_run.declaration_window`'s own math says so,
+    before the instrument gate is even asked), so running it on a LATER
+    night would run a queue he may no longer want, on an order he never
+    renewed. Re-declaring is the deliberate way to run another night."""
+    return (f"The night run declined: the declared queue "
+            f"({label or 'untitled'!r}) was for the sleep window that ended "
+            f"at {window_end_label} — that window has passed, so the "
+            f"declaration is stale. Nothing was measured and nothing about "
+            f"the room was touched. Declare it again when you want it to "
+            f"run.")
+
+
+def night_declaration_spent(label: str) -> str:
+    """THE DECLARATION ALREADY HAD ITS TRY THIS WINDOW (HOUS-292-1). Inside
+    the one window it covers, a declared order is spent once a night runs
+    on it, or declines for a reason other than `not_owned` or
+    `no_instrument` — both of which leave it unspent, since neither is a
+    fact about the ORDER. A spent order does not get a second run in the
+    same window; re-declaring covers the next one."""
+    return (f"The night run declined: the declared queue "
+            f"({label or 'untitled'!r}) already had its try this sleep "
+            f"window — it ran, or declined for a reason that was not about "
+            f"the room being unowned or the camera being absent. Nothing "
+            f"was measured and nothing about the room was touched. Declare "
+            f"it again if you want another try.")
+
+
 def night_ended_by_morning() -> str:
     """AN ORDINARY ENDING, and the one place in this file where saying so
     plainly is the whole job.

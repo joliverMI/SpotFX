@@ -28,10 +28,11 @@ already:
   DESIGNED outcome — and his house sat lit while he slept. The preflight is
   a PURE READ (open, like every other read here; no writes, no state, no
   room touched) answering the exact three gates a start applies: owned?
-  declared-and-parses? prices inside the 05:30 bound? — plus the two
-  already-running gates. `{"would_start": true, ...}` or `{"would_start":
-  false, "reason": <the start's OWN sentence>, "code": <not_owned |
-  no_declared_queue | already_running | will_not_fit, or a calibration
+  declared-and-parses? STILL WITHIN ITS WINDOW AND UNSPENT? prices inside
+  the 05:30 bound? — plus the two already-running gates. `{"would_start":
+  true, ...}` or `{"would_start": false, "reason": <the start's OWN
+  sentence>, "code": <not_owned | no_declared_queue | declaration_stale |
+  declaration_spent | already_running | will_not_fit, or a calibration
   declaration's own refusal kind>}`, and the planned end / priced seconds /
   window ride along because the pricing already computed them.
   **`night_run.evaluate_start` IS THE ONE GATE CHAIN — `start()` calls it
@@ -158,6 +159,69 @@ record rather than a copy, the honest yes, and byte-identical stores across
 ten calls),
 `tests/test_night_exit.py` (RED-WHEN-LYING against the real headless
 pipeline and real `fx.utils.WLED` transport), `tests/test_night_power.py`.
+`tests/test_night_order_expiry.py` (the window math and the gate's
+placement) and `tests/test_night_order_expiry_e2e.py` (the real
+`start()`/`would_start()` proof below, and the owned-room flow) cover the
+expiry.
+
+### A DECLARED ORDER COVERS ONE SLEEP WINDOW, AND IS SPENT ONCE (HOUS-292-1)
+
+`declared_at` used to be stored and never read: the order on file could be
+weeks old and still run on tonight's push. The Admiral approved DJ's fix on
+House's own request HOUS-292-1.
+
+- **ONE WINDOW, FIRST USE.** A "sleep window" is house-local **noon on day
+  D to `PLANNED_END` (05:30) on day D+1** — the SAME clock
+  `night_run.planned_end_at` anchors to, via `night_run._window_bounds`. A
+  declaration made at time t covers the window CONTAINING t, or, between
+  05:30 and noon, the window starting that same noon (so a 10am
+  re-declaration can never be read as covering the night that just ended).
+  Once `now` is past that window's end the declaration is **stale**
+  (`declaration_stale`).
+- **SPENT IS A FACT ABOUT THE ATTEMPT, NOT THE CAMERA OR THE ROOM.** Inside
+  the one window it covers, a declaration is spent the moment a night RUNS
+  on it, or declines for any reason OTHER than `not_owned` or
+  `no_instrument` — recorded on the declaration itself as
+  `spent_by: {run_id, reason}` (`night_run._mark_spent`, a raw-dict mutate
+  of that one field — never through `save_declaration`, which stamps a
+  fresh `declared_at` and would make a spent order read as freshly
+  declared). `not_owned`/`no_instrument` are exempt
+  (`night_run.SPEND_EXEMPT_REFUSALS`) because neither is a fact about the
+  ORDER: fix the ownership or plug in the camera and the SAME declaration
+  still runs, in the SAME window. A spent declaration declines
+  `declaration_spent`.
+- **CHECKED RIGHT AFTER "A QUEUE IS DECLARED", BEFORE THE INSTRUMENT
+  GATE** — House's own ask, so a camera-missing host still answers
+  `declaration_stale` for an order that has outlived its window rather than
+  `no_instrument` (which would be true too, but is not why it declines).
+  Lives ONLY in `night_run.evaluate_start` (`night_run.declaration_window`
+  is the read both the gate and `GET /night-run/queue` call), exactly like
+  every other gate in the chain — `start()`/`would_start()` apply it,
+  neither computes its own copy.
+- **RE-DECLARING IS THE DELIBERATE RESET.** `PUT /api/night-run/queue`
+  always stamps a fresh `declared_at` and drops any `spent_by`, so a
+  re-declaration is never stale and never spent, whatever the order it
+  replaced was.
+- **`GET /api/night-run/queue` NOW CARRIES `window`** — `{window_start,
+  window_end, stale, spent, spent_by}` from `night_run.declaration_window`,
+  or `null` with nothing declared. Cheap (the declaration is already
+  loaded for the response), and the exact function `evaluate_start` itself
+  asks, so the two can never disagree about whether tonight's order is
+  good.
+
+Spec: `tests/test_night_order_expiry.py` (the window math across the three
+cases — evening, small hours, the 05:30-12:00 gap — `declaration_window`,
+the gate's placement proven behaviorally by patching `declaration_window`
+and showing `start()`/`would_start()` defer to its answer rather than any
+private copy, both refusal sentences, and `GET /night-run/queue`'s new
+field) and `tests/test_night_order_expiry_e2e.py`
+(a stale declaration declining through a real `start()` with no
+`window_open` sent at all; a spent order refusing a second run in the same
+window after a real one completed; `not_owned`/`no_instrument` leaving the
+declaration unspent, proven positively by a second try in the same window
+succeeding; and the owned-room night end to end — window open, one item
+measured, the exit report, window close, with neither `pre_take` nor
+`released` ever on the wire).
 
 ### THE SELF-TAKING NIGHT — armed, it takes a RELEASED room and comes up DARK
 

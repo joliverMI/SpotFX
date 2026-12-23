@@ -297,6 +297,117 @@ def clear_declaration(path=None) -> bool:
     return True
 
 
+# ── the sleep window a declaration covers, and whether it is used up ───────
+#
+# A declared order covers only the FIRST sleep window after it was
+# declared (HOUS-292-1, the Admiral's approval on request HOUS-292-1). A
+# "window" is house-local time from `SLEEP_WINDOW_START_HOUR` (noon) on day
+# D to `PLANNED_END` on day D+1 — the SAME house clock `planned_end_at`
+# already anchors to, so the two can never disagree about what day it is.
+# A declaration made at time t covers the window that CONTAINS t, or, if t
+# falls between `PLANNED_END` and noon (the small gap his morning leaves
+# before a declaration for TONIGHT would make sense), the window starting
+# that same noon — so a 10am re-declaration is never read as covering the
+# night that just ended.
+#
+# WHY NOON: nothing about his house changes at noon, which is exactly why
+# it is a safe boundary — a declaration made at any hour of his working day
+# names the window that starts that evening, and a declaration made in the
+# small hours names the window that is already open rather than one that
+# starts twelve hours later.
+
+SLEEP_WINDOW_START_HOUR = 12
+SLEEP_WINDOW_START_MINUTE = 0
+
+
+def _house_dt_label(ts: float) -> str:
+    """A timestamp, read in house time — for the one sentence
+    (`night_declaration_stale`) that must name WHICH window passed rather
+    than only repeating `PLANNED_END_LABEL`'s bare "05:30", which says
+    nothing about a window that may be months stale."""
+    tz = ZoneInfo(HOUSE_TZ)
+    local = datetime.fromtimestamp(ts, tz)
+    return local.strftime("%Y-%m-%d %H:%M house time")
+
+
+def _window_bounds(declared_at: float) -> tuple[float, float]:
+    """The one sleep window `declared_at` covers, as `(start, end)` epoch
+    timestamps — house-local noon on day D to `PLANNED_END` on day D+1.
+
+    `PLANNED_END_HOUR:PLANNED_END_MINUTE` is the dividing line between
+    "this is still last night's small hours" and "this is today's day":
+    a timestamp at or after it belongs to the window starting THAT day's
+    noon; one before it belongs to the window that started the PREVIOUS
+    day's noon. `planned_end_at` draws the same line for the same reason —
+    this is that function's own boundary, read backwards."""
+    tz = ZoneInfo(HOUSE_TZ)
+    local = datetime.fromtimestamp(declared_at, tz)
+    cutoff = local.replace(hour=PLANNED_END_HOUR, minute=PLANNED_END_MINUTE,
+                           second=0, microsecond=0)
+    start_date = local.date() if local >= cutoff \
+        else local.date() - timedelta(days=1)
+    start = datetime(start_date.year, start_date.month, start_date.day,
+                     SLEEP_WINDOW_START_HOUR, SLEEP_WINDOW_START_MINUTE,
+                     tzinfo=tz)
+    end_date = start_date + timedelta(days=1)
+    end = datetime(end_date.year, end_date.month, end_date.day,
+                   PLANNED_END_HOUR, PLANNED_END_MINUTE, tzinfo=tz)
+    return start.timestamp(), end.timestamp()
+
+
+#: Decline reasons a declaration's SPEND never counts against — neither is
+#: a fact about the ORDER, so a later try in the same window must still be
+#: able to run it. Kept as one tuple so `evaluate_start`, `_decline` and the
+#: tests that prove them all read the same list.
+SPEND_EXEMPT_REFUSALS = ("not_owned", "no_instrument")
+
+#: Decline reasons that are ABOUT THE DECLARATION'S OWN STALENESS/SPEND
+#: state rather than about this attempt — re-marking either as spent would
+#: be a no-op on a record that is already closed out, and reading one as
+#: itself "spent" would be circular.
+_STALENESS_REFUSALS = ("declaration_stale", "declaration_spent")
+
+
+def declaration_window(declaration: dict, *, now: Optional[float] = None) -> dict:
+    """What `declaration` covers, and whether it is still good for a run —
+    published on `GET /night-run/queue` and consulted by `evaluate_start`'s
+    own gate, through this one function, so the two can never disagree.
+
+    `stale` is `declared_at > 0` is true and `now` is past the window's own
+    end. `spent` is whatever `spent_by` the declaration itself carries —
+    written by `_mark_spent`, through the declaration's OWN persistence,
+    never through `save_declaration` (which would reset `declared_at` and
+    make a spent order read as freshly declared)."""
+    declared_at = float(declaration.get("declared_at") or 0.0)
+    now = now if now is not None else time.time()
+    if not declared_at:
+        return {"window_start": 0.0, "window_end": 0.0, "stale": False,
+               "spent": False, "spent_by": {}}
+    start, end = _window_bounds(declared_at)
+    spent_by = dict(declaration.get("spent_by") or {})
+    return {"window_start": start, "window_end": end,
+            "stale": now > end, "spent": bool(spent_by),
+            "spent_by": spent_by}
+
+
+def _mark_spent(run_id: str, reason: str, path=None) -> None:
+    """Record, ON THE DECLARATION ITSELF, that this attempt spent it — the
+    raw dict's `spent_by` field only, mutated in place and nothing else
+    touched (AGENTS.md's own rule: a write path must never silently
+    re-shape the rest of what it did not mean to change). Never raises: a
+    night that could not record its own spend must still be allowed to have
+    run."""
+    p = _queue_path(path)
+    try:
+        with open(p, "r", encoding="utf-8") as fh:
+            body = json.load(fh)
+    except Exception:                                      # noqa: BLE001
+        logger.exception("night run: could not mark the declaration spent")
+        return
+    body["spent_by"] = {"run_id": run_id, "reason": reason}
+    _atomic_write(p, body)
+
+
 # ── the record ─────────────────────────────────────────────────────────────
 
 @dataclass
@@ -927,8 +1038,9 @@ class StartGate:
     everything a real start needs so it does not resolve any of it twice."""
     ok: bool
     #: The machine word `NightRun.refusal` carries — "not_owned",
-    #: "no_declared_queue", "already_running", "will_not_fit", or a
-    #: calibration declaration's own kind (`night_calibration`).
+    #: "no_declared_queue", "declaration_stale", "declaration_spent",
+    #: "already_running", "will_not_fit", or a calibration declaration's
+    #: own kind (`night_calibration`).
     refusal: str = ""
     #: `mapping_refusals`' own sentence for that condition, verbatim.
     detail: str = ""
@@ -999,6 +1111,28 @@ async def evaluate_start(*, now: Optional[float] = None) -> StartGate:
     if declaration is None:
         return StartGate(False, "no_declared_queue",
                          mapping_refusals.NO_DECLARED_NIGHT_QUEUE)
+
+    # STALE OR SPENT, RIGHT HERE — before the instrument gate, before
+    # calibration resolution, before anything is priced (HOUS-292-1). "A
+    # queue is declared" is the cheapest fact this gate chain can ask, and
+    # it is the one House asked this check to sit beside: a camera-missing
+    # host must answer `declaration_stale` for an order that has outlived
+    # its window EVEN THOUGH it would also fail the instrument gate a few
+    # lines down, because staleness is a fact about the ORDER and the
+    # instrument gate is a fact about tonight's camera — conflating them
+    # would have a fixed camera make a stale order look newly viable.
+    window = declaration_window(declaration, now=now)
+    if window["stale"]:
+        return StartGate(False, "declaration_stale",
+                         mapping_refusals.night_declaration_stale(
+                             declaration.get("label") or "",
+                             _house_dt_label(window["window_end"])),
+                         declaration=dict(declaration))
+    if window["spent"]:
+        return StartGate(False, "declaration_spent",
+                         mapping_refusals.night_declaration_spent(
+                             declaration.get("label") or ""),
+                         declaration=dict(declaration))
 
     # A CALIBRATION, OR A PLAIN LIST. Resolved through
     # `night_calibration`, which reaches the calibration's own declaration
@@ -1149,7 +1283,8 @@ def _window_record(window, closed: Optional[dict] = None) -> dict:
 def _decline(trigger: dict, refusal: str, detail: str,
              price: Optional[dict] = None,
              take: Optional[dict] = None,
-             window: Optional[dict] = None) -> NightRun:
+             window: Optional[dict] = None,
+             declaration: Optional[dict] = None) -> NightRun:
     run = NightRun(id=uuid.uuid4().hex[:12], state=STATE_DECLINED,
                    trigger=dict(trigger), started=time.time(),
                    ended=time.time(), detail=detail, refusal=refusal,
@@ -1166,6 +1301,19 @@ def _decline(trigger: dict, refusal: str, detail: str,
                    window=dict(window or {}))
     save_night(run)
     logger.warning("night run: DECLINED (%s) — %s", refusal, detail)
+    # THE DECLARATION'S OWN SPEND (HOUS-292-1). Inside the one window it
+    # covers, a declared order is spent once a night declines for a reason
+    # other than `not_owned` or `no_instrument` — neither of which is a
+    # fact about the ORDER, so a later try in the same window must still be
+    # able to run it. `declaration_stale`/`declaration_spent` are excluded
+    # too: marking either spent again would be a no-op on a record that is
+    # already closed out. A decline with no declaration to mark (the
+    # ownership and already-running gates, which return before one is even
+    # loaded) is a no-op here for the same reason `_mark_spent` has nothing
+    # to write.
+    if declaration and refusal not in SPEND_EXEMPT_REFUSALS \
+            and refusal not in _STALENESS_REFUSALS:
+        _mark_spent(run.id, refusal)
     return run
 
 
@@ -1186,7 +1334,8 @@ async def start(trigger: dict) -> NightRun:
         # A DECLINE IS A RECORD. `_decline` is the only thing on this path
         # that writes anything, which is exactly what keeps the preflight a
         # pure read while sharing every gate with this one.
-        return _decline(trigger, gate.refusal, gate.detail, price=gate.price)
+        return _decline(trigger, gate.refusal, gate.detail, price=gate.price,
+                        declaration=gate.declaration)
     declaration, items = gate.declaration, gate.items
     price, target, resolved = gate.price, gate.target, gate.resolved
 
@@ -1253,7 +1402,8 @@ async def start(trigger: dict) -> NightRun:
                         mapping_refusals.night_sconces_did_not_come_up(
                             window.fixtures, window.ping.detail),
                         price=gate.price,
-                        window=_window_record(window, closed))
+                        window=_window_record(window, closed),
+                        declaration=declaration)
     if _stop_mark > stop_mark:
         # HE GOT UP WHILE WE WERE WAITING FOR HIS SCONCES. Nothing has been
         # taken, so this costs him nothing but the window — which goes
@@ -1266,7 +1416,8 @@ async def start(trigger: dict) -> NightRun:
                        "nothing was taken")
         return _decline(trigger, "stopped_during_take", detail,
                         price=gate.price,
-                        window=_window_record(window, closed))
+                        window=_window_record(window, closed),
+                        declaration=declaration)
 
     if gate.take_required:
         take = await night_take.take_room(run_id, scope=scope)
@@ -1278,7 +1429,8 @@ async def start(trigger: dict) -> NightRun:
                 why=night_window.WHY_ABORTED, run_id=run_id)
             return _decline(trigger, take.refusal, take.detail,
                             price=gate.price, take=take.as_dict(),
-                            window=_window_record(window, closed))
+                            window=_window_record(window, closed),
+                            declaration=declaration)
         if _stop_mark > stop_mark:
             # HE GOT UP WHILE WE WERE TAKING IT. The stop arrived with no
             # night to stop and `capture_queue.stop()` had nothing to say
@@ -1300,7 +1452,8 @@ async def start(trigger: dict) -> NightRun:
                             price=gate.price,
                             take=night_take.merge_announcement(
                                 take.as_dict(), back.as_dict()),
-                            window=_window_record(window, closed))
+                            window=_window_record(window, closed),
+                            declaration=declaration)
 
     entries = await _device_listing()
     run = NightRun(id=run_id, state=STATE_RUNNING,
@@ -1314,6 +1467,10 @@ async def start(trigger: dict) -> NightRun:
                    window=window.as_dict())
     current = run
     save_night(run)
+    # THE DECLARATION IS SPENT THE MOMENT A NIGHT RUNS ON IT (HOUS-292-1) —
+    # before the queue itself starts, because "ran" is this run existing,
+    # not it finishing: a night that crashes mid-queue still had its try.
+    _mark_spent(run.id, "started")
     logger.warning("night run %s: starting %d declared item(s) over %d "
                    "fixture(s), priced at %.0fs of a %.0fs window to %s",
                    run.id, len(items), len(run.fixtures),

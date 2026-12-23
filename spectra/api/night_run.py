@@ -208,8 +208,15 @@ async def fixtures():
 @router.get("/queue")
 async def get_queue():
     declaration = night_run.load_declaration()
+    # THE WINDOW IT COVERS, AND WHETHER IT IS STILL GOOD — cheap (one file
+    # read, already loaded) and the same function `evaluate_start`'s own
+    # gate asks, so this can never show a declaration as fresh that a start
+    # would answer `declaration_stale`/`declaration_spent` for.
+    window = (night_run.declaration_window(declaration)
+             if declaration is not None else None)
     return {"declared": declaration is not None,
             "queue": declaration,
+            "window": window,
             "night": night_run.status_brief()}
 
 
