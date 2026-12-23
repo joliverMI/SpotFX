@@ -1892,7 +1892,14 @@ def stamp_crashed_night(run_id: str, detail: str, give_back=None) -> dict:
     target["detail"] = detail
     target["ended"] = time.time()
     target["take"] = take
-    kept = [n for n in nights if n.get("run_id") != target_run_id] + [target]
+    # IN PLACE, NOT APPENDED. `last_night()` reads `nights[-1]` — moving the
+    # stamped row to the end would let an OLDER night that crashed before
+    # this fix, and still reads `running`, jump past every properly-ended
+    # night newer than it and read as the latest ending the moment this
+    # lands. Any other row sharing this run_id (a store that somehow holds
+    # a duplicate) is dropped rather than kept twice.
+    kept = [target if row is target else row for row in nights
+            if row is target or row.get("run_id") != target_run_id]
     _atomic_write(_runs_path(), {"nights": kept[-MAX_STORED_NIGHTS:]})
     _disk_cache.update({"key": None, "night": None})
     logger.critical("night run %s: stamped FAILED (crashed) and re-posted — "

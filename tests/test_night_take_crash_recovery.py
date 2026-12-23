@@ -506,6 +506,63 @@ def test_an_ended_night_is_never_restamped_by_the_stray_scan(
     assert night["refusal"] != "crashed"
 
 
+def test_a_stray_stamp_leaves_an_older_row_in_its_place(tmp_path, monkeypatch):
+    """HOUSE'S READ OF THE STORE ORDER. `stamp_crashed_night` used to write
+    `kept = [rows without it] + [target]`, moving the stamped row to the
+    END of the store regardless of where it started — harmless for the
+    take path (its target is always the newest night) but wrong for the
+    stray scan, which can stamp an OLDER row. `last_night()` reads
+    `nights[-1]`, so an old night that crashed before this fix and still
+    reads `running` would jump past every properly-ended night newer than
+    it and read as the latest the instant a cold start stamps it. Built
+    with an older `running` row saved BEFORE a newer, already-ended one;
+    after recovery, `last_night()` must still be the newer night, and the
+    older row must read failed/crashed IN PLACE."""
+    from spectra import config as scfg
+    from spectra.services import night_run, night_take, night_window
+
+    storage = tmp_path / "storage"
+    storage.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(scfg, "NIGHT_RUNS_FILE", storage / "night_runs.json")
+    monkeypatch.setattr(scfg, "NIGHT_TAKE_FILE", storage / "night_take.json")
+    monkeypatch.setattr(scfg, "NIGHT_WINDOW_FILE",
+                        storage / "night_window.json")
+    assert night_take.holding() is False
+    assert night_window.holding() is False
+
+    older = night_run.NightRun(
+        id="older-crashed", state=night_run.STATE_RUNNING,
+        trigger={"event": "sleep-window-start"},
+        started=time.time() - 86400 - 1800, label="nightly")
+    night_run.save_night(older)
+    newer = night_run.NightRun(
+        id="newer-ended", state=night_run.STATE_ENDED_BY_MORNING,
+        trigger={"event": "morning-routine"}, started=time.time() - 3600,
+        ended=time.time() - 10, detail="ended normally")
+    night_run.save_night(newer)
+    night_run.current = None
+
+    out = asyncio.run(night_run.recover_orphaned_night())
+
+    stray_ids = [n.get("run_id") for n in out["stray"]]
+    assert "older-crashed" in stray_ids, out
+
+    nights = night_run.load_nights()
+    assert [n["run_id"] for n in nights] == ["older-crashed", "newer-ended"], (
+        "the stamped row moved out of its place in the store")
+    assert nights[-1]["run_id"] == "newer-ended"
+    assert nights[-1]["state"] == night_run.STATE_ENDED_BY_MORNING
+    assert nights[0]["run_id"] == "older-crashed"
+    assert nights[0]["state"] == night_run.STATE_FAILED
+    assert nights[0]["refusal"] == "crashed"
+
+    # last_night() must still answer with the NEWER, properly-ended night —
+    # not the one this cold start just stamped.
+    assert night_run.last_night()["run_id"] == "newer-ended"
+    brief = night_run.status_brief()
+    assert brief["run_id"] == "newer-ended"
+
+
 # ── 6. A SELF-TAKEN NIGHT WHOSE OWN SNAPSHOT WILL NOT PARSE ────────────────
 
 def test_an_unparseable_snapshot_still_stamps_the_real_running_night(
