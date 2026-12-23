@@ -250,25 +250,75 @@ def test_mark_spent_mutates_only_its_own_field(monkeypatch):
                                  "reason": "will_not_fit"}
 
 
-# ── THE ORDER OF OPERATIONS: GATE PLACEMENT, PROVEN BY AST ─────────────────
+# ── THE ORDER OF OPERATIONS: GATE PLACEMENT, PROVEN BEHAVIORALLY ───────────
 
-def test_evaluate_start_is_the_only_place_the_new_gate_lives():
+def test_a_patched_stale_answer_overrides_an_actually_fresh_declaration(
+        monkeypatch):
     """`start()` and `would_start()` must not grow a private copy of the
-    staleness/spend gate, exactly as `tests/test_night_would_start.py`
-    already proves for every older gate — read here rather than editing
-    that file, so a master-vs-branch test diff stays limited to what this
-    change actually added."""
-    import ast
-    tree = ast.parse(open(night_run.__file__, "r", encoding="utf-8").read())
-    fns = {n.name: n for n in tree.body
-          if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-          and n.name in ("start", "would_start", "evaluate_start")}
-    assert "declaration_window(" in ast.unparse(fns["evaluate_start"])
-    for name in ("start", "would_start"):
-        body = ast.unparse(fns[name])
-        assert "declaration_window(" not in body, (
-            f"{name} applies 'declaration_window(' itself — the staleness "
-            f"gate must live only in evaluate_start")
+    staleness/spend gate — patch `declaration_window` (the one shared
+    function, exactly as `_fits` above patches `price_items`) on a
+    declaration that is genuinely fresh, and both paths still decline as
+    stale: the only thing either one consults is this function's own
+    answer, never a private re-derivation that would have gotten this one
+    right."""
+    _owner(lo.SPECTRA)
+    night_run.save_declaration("nightly", ITEMS)
+
+    def fake_window(declaration, *, now=None):
+        return {"stale": True, "spent": False, "window_start": time.time(),
+                "window_end": time.time(), "spent_by": {}}
+
+    monkeypatch.setattr(night_run, "declaration_window", fake_window)
+    preflight = _run(night_run.would_start())
+    run = _run(night_run.start(EVENT))
+    assert preflight["would_start"] is False
+    assert preflight["code"] == "declaration_stale" == run.refusal
+
+
+def test_a_patched_spent_answer_overrides_an_actually_unspent_declaration(
+        monkeypatch):
+    """Same proof, for `spent`: a declaration never marked spent still
+    declines as spent once the shared function says so."""
+    _owner(lo.SPECTRA)
+    night_run.save_declaration("nightly", ITEMS)
+
+    def fake_window(declaration, *, now=None):
+        return {"stale": False, "spent": True, "window_start": time.time(),
+                "window_end": time.time(),
+                "spent_by": {"run_id": "abc123", "reason": "will_not_fit"}}
+
+    monkeypatch.setattr(night_run, "declaration_window", fake_window)
+    preflight = _run(night_run.would_start())
+    run = _run(night_run.start(EVENT))
+    assert preflight["would_start"] is False
+    assert preflight["code"] == "declaration_spent" == run.refusal
+
+
+def test_a_patched_fresh_answer_overrides_an_actually_stale_declaration(
+        monkeypatch):
+    """The other direction: a declaration that IS genuinely stale by its
+    own real `declared_at` still runs PAST the stale/spent gate once the
+    shared function is patched to say it is fine — proving the gate's
+    yes/no is entirely `declaration_window`'s to give, never something
+    `start`/`would_start` would get right on their own. With no camera
+    configured, the next real gate (the instrument check) is what actually
+    declines it here, never `declaration_stale`."""
+    _owner(lo.SPECTRA)
+    night_run.save_declaration("nightly", ITEMS)
+    _set_declared_at(_local(2020, 1, 1, 21, 0))
+    assert night_run.declaration_window(
+        night_run.load_declaration())["stale"] is True
+
+    def fake_window(declaration, *, now=None):
+        return {"stale": False, "spent": False, "window_start": time.time(),
+                "window_end": time.time(), "spent_by": {}}
+
+    monkeypatch.setattr(night_run, "declaration_window", fake_window)
+    preflight = _run(night_run.would_start())
+    run = _run(night_run.start(EVENT))
+    assert preflight["code"] not in ("declaration_stale", "declaration_spent")
+    assert run.refusal not in ("declaration_stale", "declaration_spent")
+    assert preflight["code"] == "no_instrument" == run.refusal
 
 
 # ── mapping_refusals' OWN SENTENCES ─────────────────────────────────────────
