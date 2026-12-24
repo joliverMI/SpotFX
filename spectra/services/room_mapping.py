@@ -113,7 +113,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
 from spectra.models.room_map import CaptureContext, PixelRange, RoomMap
@@ -990,6 +990,24 @@ async def fixture_readings(plan, chains: dict, deps: RunDeps):
     return await fixture_brightness.read_all(devices), devices
 
 
+def _note_firmware_brightness(plan, chains: dict) -> None:
+    """Give each emitter the plan's readings for the fixtures it lights.
+
+    By LIT virtual first: a copy carrier mapped through one fixture's own
+    strip lights that fixture alone, while the carrier's chain names every
+    fixture it copies to."""
+    levels = {b["device_id"]: b["value"] for b in plan.brightness}
+
+    def noted(e: Emitter) -> Emitter:
+        devices = [d for v in e.virtual_ids
+                   for d in chains.get(v) or chains.get(e.carrier_id) or []]
+        return replace(e, firmware_brightness={
+            str(d["id"]): levels[str(d["id"])] for d in devices
+            if str(d.get("id")) in levels})
+
+    plan.emitters = [noted(e) for e in plan.emitters]
+
+
 @dataclass
 class CaptureActivation:
     """What this run did to the room's `active` flags, and what it therefore
@@ -1499,7 +1517,9 @@ async def run_mapping(room: RoomMap, deps: RunDeps, *,
             "device_id": b["device_id"], "state": b["state"],
             "value": b["value"], "reason": b["reason"]})
             for b in (getattr(plan, "brightness", None) or [])]
-        _, fixtures = await fixture_readings(plan, await _chains(deps), deps)
+        chains = await _chains(deps)
+        _, fixtures = await fixture_readings(plan, chains, deps)
+        _note_firmware_brightness(plan, chains)
         async with fixture_brightness.measured_as_is(fixtures, readings) as as_is:
             await _capture_all(room, plan, scope, deps, result,
                                dark_settle, lit_settle,
@@ -1869,7 +1889,11 @@ async def _map_one(room: RoomMap, program: "MappingProgram",
         exposure_locked=sess.lock.exposure_locked,
         white_balance_locked=sess.lock.white_balance_locked,
         exposure_mode=sess.lock.exposure_mode,
-        white_balance_mode=sess.lock.white_balance_mode)
+        white_balance_mode=sess.lock.white_balance_mode,
+        level_sent=LIT_BRIGHTNESS,
+        firmware_brightness=emitter.firmware_brightness,
+        exposure_time=getattr(sess.lock, "exposure_time", None),
+        white_balance=getattr(sess.lock, "white_balance", None))
     footprint = light_field.footprint_from_frames(
         emitter_id=emitter.emitter_id, virtual_ids=lit_vids,
         dark_frames=dark_grids, lit_frames=lit_grids,

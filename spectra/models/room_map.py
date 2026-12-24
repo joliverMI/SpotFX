@@ -28,7 +28,9 @@ WHAT IS STORED, per emitter (spectra/services/light_field.py derives it):
                  this fixture lands in this room", the free input for the
                  later brightness-balancing idea.
   capture_ctx    pose id, exposure/white-balance lock state, timestamps,
-                 and the honesty flags (saturation, frame counts). A
+                 the honesty flags (saturation, frame counts), and the
+                 settings behind the numbers: level sent, firmware
+                 brightness, pinned exposure and white balance. A
                  footprint is comparable ONLY to others carrying the same
                  pose id and a locked exposure; this is what lets a reader
                  tell.
@@ -146,6 +148,20 @@ class CaptureContext(BaseModel):
     frame_width: int = 0
     frame_height: int = 0
     notes: str = ""
+    # The fields below are None/empty on a record taken before they existed
+    # and wherever the value could not be had. A reader must treat that as
+    # unknown, never as a default level.
+
+    #: The effect brightness the lit step wrote, 0..1.
+    level_sent: Optional[float] = None
+    #: Device id -> the fixture's own master brightness (WLED, 0-255), one
+    #: entry per fixture behind the lit virtual. None for a fixture with no
+    #: such setting or one that did not answer. Read at the start of the run.
+    firmware_brightness: dict[str, Optional[int]] = Field(default_factory=dict)
+    #: The camera's read-back, in 100-microsecond units.
+    exposure_time: Optional[float] = None
+    #: The camera's read-back, in Kelvin.
+    white_balance: Optional[float] = None
 
 
 class PixelRange(BaseModel):
@@ -180,6 +196,9 @@ class EmitterFootprint(BaseModel):
     grid: list[float] = Field(default_factory=list)
     axis_profile: list[float] = Field(default_factory=list)
     weight: float = 0.0
+    #: Mean red, green and blue of the light this emitter added. None while
+    #: the camera sends grey frames, which carry no colour to average.
+    rgb_mean: Optional[tuple[float, float, float]] = None
     capture: CaptureContext = Field(default_factory=CaptureContext)
     #: TRUE when this emitter RAN and the camera saw nothing from that pose
     #: — a footprint-less record, kept deliberately. Before it existed such
