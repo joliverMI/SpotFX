@@ -1103,11 +1103,12 @@ async def main():
     # night_power.owned()'s own restore calls this for every fixture it
     # is about to power back off — simulate that one call directly,
     # against a device actually in the redarken's own in-scope set.
-    # `is_withheld()` reads False for every device while the output layer
-    # is suspended (`fx/device_output.py`'s own rule: "a capture must see
-    # every fixture it drives") — this redarken IS suspended throughout,
-    # so the membership check against the raw `withheld()` record, not
-    # `is_withheld()`, is what proves the mark landed mid-redarken.
+    # `is_withheld()` reads False for an IN-SCOPE device while the output
+    # layer is suspended for it (`fx/device_output.py`'s own rule: "a
+    # capture must see every fixture it drives") — "north" is in scope
+    # and this redarken IS suspended throughout, so the membership check
+    # against the raw `withheld()` record, not `is_withheld()`, is what
+    # proves the mark landed mid-redarken.
     acted = await night_held_dark.quiesce_in_scope_device_before_power_off(
         "north")
 

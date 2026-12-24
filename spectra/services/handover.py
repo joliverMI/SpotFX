@@ -623,21 +623,14 @@ class SpectraSide:
         verification has run."""
         return self._last_outcome
 
-    async def deactivate(self, *, hold_last_frame: bool = False) -> None:
-        """`hold_last_frame` threads straight to `live.deactivate()`'s own
-        param of the same name (HOUS-319-1): a caller that is about to
-        reactivate the SAME config moments later — the quiet redarken's own
-        darken/restore, never an ordinary release or rollback — passes
-        `True` so no WLED is told `{"live": false}` and no Hue stream stops
-        in between, exactly like `spectra/app.py`'s own planned-restart
-        shutdown. The default keeps every existing caller byte-identical."""
+    async def deactivate(self) -> None:
         from fx import facade
         from spectra.services import engine
         from spectra.services.live_host import live
 
         engine.go_dark()
         facade.set_host(None)
-        await live.deactivate(hold_last_frame=hold_last_frame)
+        await live.deactivate()
         # A torn-down stack keeps no opinion about lights it no longer
         # drives (the report self-gates on live.active too — belt and braces).
         activation_report.clear()

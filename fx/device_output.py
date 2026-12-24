@@ -61,9 +61,12 @@ for a strip nobody can see and keeps the network busy for it. `set_withheld`
 names such devices; `Device.update_pixels` asks `is_withheld()` and skips the
 flush entirely — no transport write, no DeviceUpdateEvent. The show keeps
 rendering the virtual (a sibling fixture on it is untouched), so picking the
-fixture back up lands in step. Suspension applies here too: while a preview,
-camera run or night run holds the room nothing is withheld, because a capture
-must see every fixture it drives. Idle cost: one truthiness check.
+fixture back up lands in step. Suspension applies here too, scoped exactly
+like above: an in-scope device is never withheld while a preview, camera run
+or night run holds it, because a capture must see every fixture it drives —
+but an out-of-scope device's own withheld state is untouched by someone
+else's capture, so a lent or switched-off fixture outside the scope stays
+withheld for the whole run. Idle cost: one truthiness check.
 
 SEND ON CHANGE (house lighting phase 3, `fx/VENDOR.md` #48). A fixture
 held Steady, Frozen or Dark — or showing a picture that simply is not moving
@@ -375,9 +378,13 @@ def withheld() -> dict[str, str]:
 def is_withheld(device_id: str) -> bool:
     """Does this device get NO frame right now? Runs on render threads: one
     truthiness check when nothing is withheld (the shipped state). False
-    while suspended — a capture must see every fixture it drives."""
+    while THIS device is suspended for a capture — a capture must see
+    every fixture it drives — but a scoped suspension (a held room's own
+    redarken) leaves an out-of-scope device's own withheld state alone, so
+    a lent or mode-off fixture outside the capture's scope keeps getting
+    no frame at all, exactly as if nothing were suspended."""
     w = _withheld
-    if not w or _suspended:
+    if not w or _device_suspended(device_id):
         return False
     return device_id in w
 
@@ -408,10 +415,16 @@ def set_send_on_change(keepalive_s: Optional[float]) -> Optional[float]:
     return _keepalive_s
 
 
-def send_on_change_s() -> Optional[float]:
+def send_on_change_s(device_id: Optional[str] = None) -> Optional[float]:
     """The keep-alive in force for a render thread right now, or None to
-    send every frame (off, or the layer is suspended for a capture)."""
-    if _keepalive_s is None or _suspended:
+    send every frame (off, or `device_id` is suspended for a capture — a
+    scoped suspension leaves an out-of-scope device's own cadence alone).
+    With no `device_id` (status surfaces, and callers that predate
+    per-device scoping) this reads the whole-room suspension flag."""
+    if _keepalive_s is None:
+        return None
+    suspended = _suspended if device_id is None else _device_suspended(device_id)
+    if suspended:
         return None
     return _keepalive_s
 
