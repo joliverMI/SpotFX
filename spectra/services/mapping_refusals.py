@@ -392,6 +392,11 @@ def stale_frame_pipeline(host: str = "") -> str:
             f"silence, not a measurement.")
 
 
+def lever_untested_on_connection() -> str:
+    return ("The exposure self-test has not run on this camera connection; "
+            "the next calibration-grade run tests it.")
+
+
 def lever_not_connected(verdict: dict) -> str:
     """THE SETTING IS NOT THE LIGHT — the sentence for a camera that took
     its exposure control and did nothing with it.

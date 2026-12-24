@@ -240,12 +240,14 @@ def note_session(session: Any, *, event: str = "seen", path=None,
     row["last_event"] = event
     row["sessions"] = int(previous.get("sessions") or 0) + (
         1 if event == "hello" else 0)
-    # A VERDICT SURVIVES A HELLO THAT DOES NOT CARRY ONE. A fresh session
+    # A MEASURED VERDICT SURVIVES A SESSION THAT HAS NONE. A fresh session
     # has earned nothing yet (the cache is the session object, deliberately),
     # but "the last thing this camera proved about its own lever" is exactly
     # what a morning reader wants — kept with its own stamp so it is never
     # mistaken for this connection's.
-    if not row["lever"] and previous.get("lever"):
+    unmeasured = (not row["lever"] or row["lever"].get("verdict")
+                  == mapping_refusals.LEVER_UNPROVEN)
+    if unmeasured and previous.get("lever"):
         row["lever"] = dict(previous["lever"])
         row["lever_seen_ms"] = previous.get("lever_seen_ms")
     elif row["lever"]:

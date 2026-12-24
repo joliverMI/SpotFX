@@ -226,3 +226,48 @@ def test_hello_without_the_new_fields_is_unchanged():
     asyncio.run(sess.handle({"type": "hello", "lock": LOCKED}))
     assert "pipe_drained" not in sess.hello
     assert "delivered_fps" not in sess.hello
+
+
+# ── 5. a restarted camera program is not held to its old self-test ────────
+
+def test_a_restarted_camera_program_is_not_refused_by_the_old_self_test():
+    """DJ's open item selftest-verdict-survives-reconnect: after the camera
+    program restarts, the exposure self-test's old refusal must not refuse a
+    run. The night run's gate reads `session_view()` BEFORE any self-test can
+    run, so an old refusal carried there is never re-tested."""
+    from spectra.services import (capture_health, capture_runs, lever_selftest,
+                                  mapping_refusals, night_run)
+
+    hello = {"type": "hello", "client": lever_selftest.NATIVE_CLIENT,
+             "host": "capture-pi", "lock": LOCKED}
+
+    async def send(_msg):
+        pass
+
+    async def scenario():
+        first = await ms.open_session(send)
+        await first.handle(hello)
+        first.lever_verdict = lever_selftest.Verdict(
+            verdict=mapping_refusals.LEVER_NO_RESPONSE,
+            reason="the measured light did not move")
+        capture_health.note_session(first, event="lever")
+        assert not night_run._can_measure(capture_runs.session_view())
+        await ms.close_session(first)
+
+        second = await ms.open_session(send)
+        try:
+            await second.handle(hello)
+            view = capture_runs.session_view()
+            assert view["unable"] == ""
+            assert view["host"]["state"] == capture_health.STATE_PRESENT
+            assert night_run._can_measure(view)
+            assert view["lever"]["verdict"] == mapping_refusals.LEVER_UNPROVEN
+        finally:
+            await ms.close_session(second)
+
+    asyncio.run(scenario())
+
+    # WHAT THE CAMERA LAST MEASURED is still there for a morning reader once
+    # the machine is gone: an untested connection does not overwrite it.
+    last = capture_health.health(None)["client"]
+    assert last["lever"]["verdict"] == mapping_refusals.LEVER_NO_RESPONSE
