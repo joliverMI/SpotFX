@@ -343,17 +343,16 @@ SUCCESS_STATUS = 200
 #: must have CAPTURED before SPECTRA moves anything, which an async accept
 #: does not say.
 #:
-#: WINDOW_CLOSE TAKES 202 TOO (HOUS-319-1, 2026-12-23): her endpoint
-#: (Homelab Voice's river-pretake/pretake-endpoint.py) has answered a
-#: window_close with "202 {"accepted": true, "note": "window_close running
-#: in background"}" since 2026-09-14 — the close runs on a background
-#: thread on her side, same as a release's restore. Before this, every
-#: close read `failed` with "his bedtime baseline may not have been
-#: restored and his away automations may still be held" even on a night
-#: her three automations came back on promptly (2026-12-23's rehearsal:
-#: 17:11:35). window_open keeps 200 only, same reasoning as the pre-take:
-#: there SPECTRA is about to wait on the sconces and must know whether she
-#: even tried, which an async accept does not say.
+#: WINDOW_CLOSE TAKES 202 TOO (HOUS-319-1, 2026-12-23): her endpoint has
+#: answered a window_close with "202 {"accepted": true, "note":
+#: "window_close running in background"}" since 2026-09-14 — the close
+#: runs on a background thread on her side, same as a release's restore.
+#: Before this, every close read `failed` with "his bedtime baseline may
+#: not have been restored and his away automations may still be held" even
+#: on a night her three automations came back on promptly. window_open
+#: keeps 200 only, same reasoning as the pre-take: there SPECTRA is about
+#: to wait on the sconces and must know whether she even tried, which an
+#: async accept does not say.
 RELEASE_ACCEPTED_STATUS = 202
 #: Events whose 202 is her own accepted-background-work answer rather than
 #: a `not_told` failure — see the two notes above. A tuple, not a per-event

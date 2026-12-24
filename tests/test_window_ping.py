@@ -621,10 +621,10 @@ def test_a_non_200_is_failed_on_both_window_events(monkeypatch, code):
 
 
 def test_window_close_202_reads_sent_open_still_reads_failed():
-    """HOUS-319-1: River's endpoint (river-pretake/pretake-endpoint.py) has
-    answered a window_close with 202 {"accepted": true, "note": "window_close
-    running in background"} since 2026-09-14 — the close runs on a
-    background thread on her side. Before this it was recorded `failed` with
+    """HOUS-319-1: River's endpoint has answered a window_close with 202
+    {"accepted": true, "note": "window_close running in background"} since
+    2026-09-14 — the close runs on a background thread on her side. Before
+    this it was recorded `failed` with
     "his bedtime baseline may not have been restored and his away
     automations may still be held" even on a night her automations came back
     on promptly. window_open keeps 200 only — an async accept there does not
