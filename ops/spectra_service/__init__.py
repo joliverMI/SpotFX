@@ -1,6 +1,6 @@
 """The Spectra service.
 
-A javi-owned systemd user unit listening on 127.0.0.1:8740 that performs
+A javi-owned systemd user unit listening on 127.0.0.1:8742 that performs
 Spectra/SpotFX operations for the `infinitary` account, so the crew never
 holds a Home Assistant token, an SSH key or the Anthropic key.
 

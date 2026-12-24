@@ -24,10 +24,14 @@ here (AGENTS.md: "merging a PR does not deploy it").
 
 ## Shape
 
-A systemd **user** unit of javi's, on `127.0.0.1:8740` (8737 is the House
-service; 8740 is a port the house's wall does not close, which is why the
-`infinitary` account can reach it while the wall keeps the rest shut). One
-address, `POST /v1`. Three things must hold before a request is read:
+A systemd **user** unit of javi's, on `127.0.0.1:8742` (8737 is the House
+service; 8740 was the original choice but is taken on Serenity by another
+project's container, `soundscape-web`, on the host network, so the service
+could not bind it at install; 8742 is a port the house's wall does not close
+either, which is why the `infinitary` account can reach it while the wall
+keeps the rest shut — check `/usr/local/sbin/infinitary-wall` before ever
+picking a different port here). One address, `POST /v1`. Three things must
+hold before a request is read:
 
 1. the kernel says the other end is `infinitary` or `javi` — the uid out of
    `/proc/net/tcp` (`peer.py`), so the crew holds no key at all;
@@ -105,6 +109,17 @@ switch governs every **change** and nothing that only reads. A crew that
 cannot read the journal cannot tell a switch that is off from a service that
 is broken, which is precisely the state phase 1 leaves behind. The
 reasoning is also written at `verbs.handle`, where someone will look for it.
+
+### Reaching SPECTRA's API
+
+`spectra_url` (`config.py`) is `http://127.0.0.1:8010/spectra`, not
+`:8010` bare: SPECTRA's standalone process (`spectra/app.py`'s
+`_standalone`) mounts its whole FastAPI app under `/spectra`, the same path
+spot-effects' reverse proxy uses on port 8000, so the real endpoints are
+`:8010/spectra/api/liveness`, `:8010/spectra/api/ownership`, and so on —
+never `:8010/api/...`, which 404s. `health`, `ownership` and `liveness`
+all build their path by appending `/api/...` to `spectra_url`, so this one
+config value is the only place that prefix needs to live.
 
 ## The menu
 

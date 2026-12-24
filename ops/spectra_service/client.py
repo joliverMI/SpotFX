@@ -21,7 +21,7 @@ import sys
 import urllib.error
 import urllib.request
 
-ADDRESS = "http://127.0.0.1:8740/v1"
+ADDRESS = "http://127.0.0.1:8742/v1"
 CODES = {"done": 0, "refused": 1, "waiting": 1, "off": 1, "failed": 2}
 
 

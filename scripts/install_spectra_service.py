@@ -38,7 +38,7 @@ UNIT_HOME = "~/.config/systemd/user"
 CONFIG_HOME = "~/.config/spectra-service"
 
 STARTING_CONFIG = {
-    "port": 8740,
+    "port": 8742,
     "users": ["infinitary", "javi"],
     "owner": "javi",
     "owner_user_id": "PUT HIS HOME ASSISTANT USER ID HERE",

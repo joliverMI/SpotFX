@@ -100,7 +100,7 @@ def test_the_predicate_itself_still_catches_the_real_shapes():
                   "sk-ant-api03-" + "b" * 40,
                   "A" * 20 + "b" * 20 + "9" * 5):
         assert redact.looks_like_key(value), value
-    for value in ("60f7d440", "http://127.0.0.1:8740/v1", "input_boolean.spectra_crew_access",
+    for value in ("60f7d440", "http://127.0.0.1:8742/v1", "input_boolean.spectra_crew_access",
                   "docs/agents/spectra-service.md", "/home/javi/SpotFX"):
         assert not redact.looks_like_key(value), value
 
