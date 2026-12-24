@@ -86,11 +86,12 @@ def _no_waiting(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _reset_night_held_dark():
-    """Option 3's own in-process bookkeeping (`_active`) and the output
-    layer's suspension/flush-tracking state are process-wide globals too —
-    reset between tests exactly like the engine above."""
+    """Option 3's own in-process bookkeeping (`_active`, `_redarken_run_id`)
+    and the output layer's suspension/flush-tracking state are process-wide
+    globals too — reset between tests exactly like the engine above."""
     yield
     night_held_dark._active = None
+    night_held_dark._redarken_run_id = None
     from fx import device_output
     device_output.suspend(False)
     device_output.clear_flush_tracking()
@@ -238,6 +239,12 @@ def test_the_darken_threads_the_nights_scope_through(monkeypatch):
 
     _run(night_held_dark.restore(why=night_held_dark.WHY_FINISHED,
                                  run_id="run-scope-test"))
+    # HOUS-319-10 item 1c: an EMPTY scope, not `None` — the redarken's
+    # window stays open (so a stray whole-room hold cannot land in the gap
+    # before this night's own terminal state is stamped) until something
+    # calls `mark_night_terminal()`, which this test never does.
+    assert night_held_dark.suspended_device_scope() == frozenset()
+    night_held_dark.mark_night_terminal("run-scope-test")
     assert night_held_dark.suspended_device_scope() is None
 
 
@@ -1211,3 +1218,359 @@ def test_night_power_calls_the_quiesce_hook_before_the_power_off_write():
     power_off_index = len(kinds) - 1 - kinds[::-1].index("power")
     assert kinds.index("quiesce") < power_off_index, (
         f"the quiesce hook must run BEFORE the power-off write: {calls}")
+
+
+# ── 5. HOUS-319-10: THE SCOPED HOLD MUST NOT WIDEN TO THE WHOLE ROOM ───────
+#
+# House's review of PR 583 at c246d5fb: `show_output.tick()` — not
+# `darken()`/`restore()`'s own direct `device_output.suspend()` calls —
+# decides what the output layer actually does on every supervisor pass,
+# and until this fix it fell back to the WHOLE-ROOM hold (every device
+# suspended, `is_withheld()` short-circuited False for everyone, raw
+# frames pass straight through) at three moments: during the night's own
+# capture (`capture_runs.current_run()` ranked above the redarken),
+# during `darken()`'s own black-frame wait (`_active` not set yet), and
+# after `restore()` before the night's own terminal state lands
+# (`night_run.current` still non-terminal). These tests drive
+# `show_output.tick()` itself, across all three windows plus a plain
+# capture, against a REAL `FxHost` — the shape `test_option3_never_
+# touches_an_out_of_scope_fixture` above does NOT: it never ticks the
+# supervisor and never holds `capture_runs`' own lock, so it cannot see
+# this bug at all.
+
+def _scope_leak_config(config_dir: Path) -> None:
+    """`north` is the night's in-scope carrier; `south_off` and
+    `south_dim` are out-of-scope fixtures the house layer has already put
+    somewhere else entirely — withheld (a mode-off fixture) and dimmed to
+    a base level under 1 — before the night ever starts."""
+    config_dir.mkdir(parents=True, exist_ok=True)
+
+    def effect():
+        return {"type": "singleColor",
+                "config": {"color": "#ffffff", "brightness": 1.0,
+                           "background_brightness": 1.0}}
+
+    def device(did, pixels):
+        return {"id": did, "type": "dummy",
+                "config": {"name": did, "pixel_count": pixels}}
+
+    def virtual(vid):
+        eff = effect()
+        return {
+            "id": vid, "is_device": vid, "auto_generated": False,
+            "config": {"name": vid, "mapping": "span", "rows": 1,
+                       "transition_mode": "Add", "transition_time": 0.0},
+            "segments": [[vid, 0, 7, False, 0]], "active": True,
+            "effect": eff, "effects": {"singleColor": eff},
+            "last_effect": "singleColor",
+        }
+
+    config = {
+        "configuration_version": "2.3.6",
+        "devices": [device("north", 8), device("south_off", 8),
+                   device("south_dim", 8)],
+        "virtuals": [virtual("north"), virtual("south_off"),
+                    virtual("south_dim")],
+        "audio": {}, "scenes": {}, "user_presets": {},
+    }
+    (config_dir / "config.json").write_text(json.dumps(config))
+
+
+_SCOPE_LEAK_DRIVER = _CONDITION_DRIVER_PREAMBLE.replace(
+    'FRAMES = {"north": [], "south": []}',
+    'FRAMES = {"north": [], "south_off": [], "south_dim": []}') + r'''
+async def main():
+    headless.silence_audio()
+    from spectra.services import (engine, night_held_dark, take_scope,
+                                  night_run, show_output, capture_runs)
+    from spectra.services.live_host import live
+    from spectra.services.fx_executor import FacadeExecutor
+    from fx import device_output
+
+    grant = light_ownership.mint_activation_grant(light_ownership.SPECTRA)
+    host = FxHost(config_dir, live_grant=grant)
+    await host.start(blackout=False)
+    live.host = host
+    engine.go_live(FacadeExecutor(), grant)
+
+    # THE HOUSE LAYER'S OWN TREATMENT, PUSHED BEFORE THE NIGHT STARTS —
+    # exactly what house.py's own supervisor would already have in force:
+    # south_off withheld (a mode-off fixture), south_dim at a base level
+    # under 1 (the house mode's own resting dim).
+    device_output.set_withheld({"south_off": "house mode has it off"})
+    show_output.set_base({"south_dim": 0.4}, {})
+    await asyncio.sleep(0.1)
+    # DISCARD EVERY FRAME RENDERED BEFORE THE BASE LEVEL TOOK EFFECT — the
+    # render loop started with `host.start()`, ahead of the `set_base()`
+    # call above, so the frame log already holds some full-brightness
+    # history that has nothing to do with this test's own "before" window.
+    FRAMES["south_off"].clear(); FRAMES["south_dim"].clear(); FRAMES["north"].clear()
+
+    ticking = True
+    async def supervisor():
+        while ticking:
+            show_output.tick()
+            await asyncio.sleep(0.02)
+    sup_task = asyncio.create_task(supervisor())
+
+    async def snap():
+        await asyncio.sleep(0.15)
+        return {"off_frames": len(FRAMES["south_off"]),
+                "dim_peak": max(FRAMES["south_dim"], default=None)}
+
+    before = await snap()
+    FRAMES["south_off"].clear(); FRAMES["south_dim"].clear(); FRAMES["north"].clear()
+
+    scope = take_scope.ScopeOutcome(
+        take_scope.TakeScope(virtual_ids={"north"}, device_ids={"north"},
+                             carriers=["north"],
+                             excluded_device_ids={"south_off", "south_dim"}),
+        reason="declared items name only the north carrier")
+
+    # (b) DURING darken()'s OWN BLACK-FRAME WAIT: the supervisor keeps
+    # ticking concurrently while darken() awaits _await_black() inside it.
+    darkened = await night_held_dark.darken("driver-leak-test", scope=scope)
+    during_darken = await snap()
+
+    # (a) DURING THE NIGHT'S OWN CAPTURE: hold capture_runs' own lock,
+    # exactly as capture_queue.run_queue/calibration_runs do.
+    async with capture_runs._run_lock:
+        capture_runs._begin("map", "driver", "room", "room")
+        during_capture = await snap()
+
+    restored = await night_held_dark.restore(
+        why=night_held_dark.WHY_FINISHED, run_id="driver-leak-test")
+
+    # (c) AFTER restore(), BEFORE THE NIGHT'S OWN TERMINAL STATE: fake a
+    # still-running NightRun exactly as night_run.start() leaves one
+    # until _finish()/abort() stamps it done.
+    from dataclasses import dataclass
+    @dataclass
+    class _FakeRun:
+        id: str
+        state: str
+    night_run.current = _FakeRun(id="driver-leak-test", state=night_run.STATE_RUNNING)
+    during_gap = await snap()
+    night_held_dark.mark_night_terminal("driver-leak-test")
+    night_run.current = None
+    after_terminal = await snap()
+
+    ticking = False
+    await sup_task
+
+    result = {
+        "darkened": darkened.darkened, "restored": restored.restored,
+        "before": before, "during_darken": during_darken,
+        "during_capture": during_capture, "during_gap": during_gap,
+        "after_terminal": after_terminal,
+    }
+    await host.shutdown()
+    return result
+
+out = asyncio.run(main())
+sys.stdout.write("RESULT " + json.dumps(out) + "\n")
+sys.stdout.flush(); sys.stderr.flush()
+os._exit(0)
+'''
+
+
+def test_the_scoped_hold_never_widens_to_the_whole_room_across_a_night(
+        tmp_path):
+    """HOUS-319-10 item 1/2: an out-of-scope withheld fixture gets NO
+    frame, and an out-of-scope dimmed fixture's flushed peak never jumps
+    off its own base level, at every one of the three moments the review
+    named: during `darken()`'s own black-frame wait (1b), during the
+    night's own capture holding `capture_runs._run_lock` (1a), and in the
+    gap after `restore()` before the night's own terminal state lands
+    (1c) — all driven through the REAL `show_output.tick()`, which is what
+    actually decides the output layer's suspension on every pass, not
+    `darken()`/`restore()`'s own direct calls alone.
+
+    FAILS ON c246d5fb: before HOUS-319-10's fix, each of those three
+    windows reads `night_held_dark`'s own narrow scope as inapplicable
+    (ranked below a camera run, or unset before `_active` lands, or
+    expired the instant `restore()` clears the snapshot) and falls back
+    to the whole-room hold, under which `south_off` gets frames again and
+    `south_dim`'s level scaling is skipped entirely (raw, un-scaled
+    frames)."""
+    _scope_leak_config(tmp_path / "fx")
+    script = _SCOPE_LEAK_DRIVER % {
+        "config_dir": str(tmp_path / "fx"),
+        "ownership_file": str(tmp_path / "ownership.json")}
+    proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
+                          capture_output=True, text=True, timeout=300)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    line = next(ln for ln in proc.stdout.splitlines()
+                if ln.startswith("RESULT "))
+    out = json.loads(line[len("RESULT "):])
+
+    assert out["darkened"] is True, out
+    assert out["restored"] is True, out
+
+    base_peak = out["before"]["dim_peak"]
+    assert base_peak is not None and base_peak < 255.0, (
+        f"south_dim's base level was not actually below full: {out}")
+
+    for window in ("during_darken", "during_capture", "during_gap"):
+        w = out[window]
+        assert w["off_frames"] == 0, (
+            f"south_off (withheld, out of scope) received frames during "
+            f"{window} — the whole-room hold leaked in: {out}")
+        assert w["dim_peak"] == pytest.approx(base_peak, abs=1.0), (
+            f"south_dim (out of scope, dimmed) jumped off its own base "
+            f"level during {window} — a raw, un-suspended frame got "
+            f"through: {out}")
+
+    after = out["after_terminal"]
+    assert after["off_frames"] == 0, (
+        f"south_off received frames after the night's terminal state "
+        f"landed: {out}")
+    assert after["dim_peak"] == pytest.approx(base_peak, abs=1.0), out
+
+
+def test_redarken_never_touches_a_lent_fixtures_record(monkeypatch):
+    """HOUS-319-10 item 2, the lent-strip setup: `house_fixtures.
+    lend_reasons()` is house_fixtures' own fact, never written or read by
+    `night_held_dark` at all — a fixture lent before a redarkened night
+    stays lent, unchanged, all the way through, with no live stack and no
+    capture needed to show it (this is a fact about which modules this
+    file ever imports, not something that depends on a tick racing a
+    capture the way the frame-level checks above do)."""
+    from spectra.models.house_mode import FixtureOverride
+    from spectra.services import house_fixtures, house_store
+
+    _owner(lo.SPECTRA)
+    _live_engine()
+
+    st = house_store.state()
+    st.fixtures["south-lent-dev"] = FixtureOverride(lent_to="hyperion-test")
+    house_store.save_state()
+    before = house_fixtures.lend_reasons()
+    assert before.get("south-lent-dev") == "lent to hyperion-test", before
+
+    scope = take_scope.ScopeOutcome(
+        take_scope.TakeScope(virtual_ids={"north"}, device_ids={"north-dev"},
+                             carriers=["north"],
+                             excluded_device_ids={"south-lent-dev"}),
+        reason="declared items name only the north carrier")
+    _run(night_held_dark.darken("run-lend-test", scope=scope))
+    during = house_fixtures.lend_reasons()
+    assert during.get("south-lent-dev") == "lent to hyperion-test", during
+
+    _run(night_held_dark.restore(why=night_held_dark.WHY_FINISHED,
+                                 run_id="run-lend-test"))
+    after = house_fixtures.lend_reasons()
+    assert after.get("south-lent-dev") == "lent to hyperion-test", after
+
+
+# ── 6. HOUS-319-10 item 3: condition 7's stream stop must stick ───────────
+
+class _RequestLogWled:
+    """A fake `.wled` helper that logs every call into a SHARED list, so a
+    test can read the real ORDER `release_realtime()` and a power-off
+    write land in, the same shape a live WLED request log would show."""
+    def __init__(self, log: list) -> None:
+        self._log = log
+
+    async def release_realtime(self) -> None:
+        self._log.append(("release_realtime",))
+
+    async def set_power_state(self, on: bool) -> None:
+        self._log.append(("power", on))
+
+
+def test_quiesce_stops_the_stream_before_any_further_frame_reaches_it(
+        tmp_path):
+    """HOUS-319-10 item 3: `quiesce_in_scope_device_before_power_off()`
+    marking a device withheld was not enough on its own — the device was
+    STILL in the redarken's own suspended scope, so `is_withheld()` kept
+    reading False for it and the very next render frame re-entered its
+    realtime path, undoing the `release_realtime()` call. This drives a
+    REAL `FxHost` with a real render loop and checks, at the TRANSPORT
+    (`DummyDevice.flush()`'s own frame log): no frame reaches the device
+    after `quiesce...()` returns, ever again this night, and the fake
+    WLED request log shows `release_realtime` landing before the power-off
+    write. FAILS ON c246d5fb: north keeps receiving frames after the
+    quiesce call there, because `is_withheld("north")` still read False."""
+    _two_fixture_config(tmp_path / "fx")
+    script = _CONDITION_DRIVER_PREAMBLE + r'''
+async def main():
+    headless.silence_audio()
+    from spectra.services import engine, night_held_dark, take_scope
+    from spectra.services.live_host import live
+    from spectra.services.fx_executor import FacadeExecutor
+    from fx import device_output
+
+    grant = light_ownership.mint_activation_grant(light_ownership.SPECTRA)
+    host = FxHost(config_dir, live_grant=grant)
+    await host.start(blackout=False)
+    live.host = host
+    engine.go_live(FacadeExecutor(), grant)
+
+    REQUESTS = []
+
+    class _FakeWled:
+        async def release_realtime(self):
+            REQUESTS.append(("release_realtime",))
+        async def set_power_state(self, on):
+            REQUESTS.append(("power", on))
+
+    host.devices.get("north").wled = _FakeWled()
+
+    scope = take_scope.ScopeOutcome(
+        take_scope.TakeScope(virtual_ids={"north"}, device_ids={"north"},
+                             carriers=["north"],
+                             excluded_device_ids={"south"}),
+        reason="declared items name only the north carrier")
+    await night_held_dark.darken("driver-condition7-transport", scope=scope)
+    await asyncio.sleep(0.2)
+
+    acted = await night_held_dark.quiesce_in_scope_device_before_power_off(
+        "north")
+    FRAMES["north"].clear()
+    await asyncio.sleep(0.3)
+    frames_after_quiesce = len(FRAMES["north"])
+
+    # THE POWER-OFF WRITE ITSELF, simulated directly (night_power.py's own
+    # unit test already proves the WIRING calls the quiesce hook first;
+    # this proves the STREAM actually stays stopped once it does).
+    await host.devices.get("north").wled.set_power_state(False)
+
+    await night_held_dark.restore(why=night_held_dark.WHY_FINISHED,
+                                  run_id="driver-condition7-transport")
+    frames_after_restore = len(FRAMES["north"])
+
+    result = {"acted": acted, "requests": REQUESTS,
+              "frames_after_quiesce": frames_after_quiesce,
+              "frames_after_restore": frames_after_restore}
+    await host.shutdown()
+    return result
+
+out = asyncio.run(main())
+sys.stdout.write("RESULT " + json.dumps(out) + "\n")
+sys.stdout.flush(); sys.stderr.flush()
+os._exit(0)
+'''
+    script = script % {"config_dir": str(tmp_path / "fx"),
+                       "ownership_file": str(tmp_path / "ownership.json")}
+    proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
+                          capture_output=True, text=True, timeout=300)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    line = next(ln for ln in proc.stdout.splitlines()
+                if ln.startswith("RESULT "))
+    out = json.loads(line[len("RESULT "):])
+
+    assert out["acted"] is True, out
+    assert out["frames_after_quiesce"] == 0, (
+        f"a frame reached the device after it was quiesced, ahead of its "
+        f"power-off — this is the re-entry condition 7 was built to "
+        f"prevent: {out}")
+    assert out["frames_after_restore"] == 0, (
+        f"the quiesced device received a frame after restore() — it must "
+        f"stay withheld until the house layer's own mode-off withholding "
+        f"takes it over: {out}")
+
+    kinds = [r[0] for r in out["requests"]]
+    assert kinds == ["release_realtime", "power"], (
+        f"release_realtime must land strictly before the power-off "
+        f"write: {out['requests']}")
