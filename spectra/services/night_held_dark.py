@@ -287,14 +287,80 @@ class _ActiveRedarken:
 
 _active: Optional[_ActiveRedarken] = None
 
+#: HOUS-319-10 item 1 — set at the SAME moment `_active` is (before
+#: `darken()`'s own first `device_output.suspend()` call and its await), and
+#: NOT cleared by `restore()`: it survives the gap between the room going
+#: back and this night's own terminal state landing (`mark_night_terminal()`
+#: below), so a camera run or a stray `night_run` standdown reached DURING
+#: that gap — or during the night's own capture, or during `darken()`'s
+#: black-frame wait — still defers to THIS redarken's own scope rather than
+#: falling back to a whole-room hold. `None` whenever no redarken is open
+#: for any run right now (the ordinary case).
+_redarken_run_id: Optional[str] = None
+
+
+def is_redarken_window_active() -> bool:
+    """True from the moment `darken()` first suspends the output layer
+    until this night's own terminal state lands — spanning the active hold
+    AND the gap after `restore()` before `_finish()`/`abort()` stamps the
+    night done. `show_output._standdown_source()` reads this BEFORE it
+    checks for a camera run or a plain night run (HOUS-319-10 item 1): the
+    night's own capture always takes `capture_runs._run_lock` too, so
+    without this a redarkened night's OWN capture reads as some unrelated
+    "camera run holding the room for some other purpose" and gets the
+    whole-room hold that reasoning was never meant to cover here, and the
+    post-restore gap reads as a plain, un-narrowed "night run"."""
+    return _active is not None or _redarken_run_id is not None
+
 
 def suspended_device_scope() -> Optional[frozenset]:
     """The in-scope device ids the current redarken's output suspension is
-    narrowed to, or `None` while not holding, or when the night's own
-    scope could not be resolved (the whole-room fallback, unchanged
-    behaviour — every device suspends, exactly as before this parameter
-    existed). Read by `show_output.py`'s supervisor tick every pass."""
-    return _active.device_ids if _active is not None else None
+    narrowed to, minus any condition-7 stream-stopped device (HOUS-319-10
+    item 3 — that one must get NO frame at all, not the raw-passthrough a
+    merely-suspended in-scope device gets); `None` while not holding and no
+    redarken window is open, or when the night's own scope could not be
+    resolved (the whole-room fallback, unchanged behaviour — every device
+    suspends, exactly as before this parameter existed); an EMPTY
+    `frozenset` during the post-`restore()` gap (HOUS-319-10 item 1c) — no
+    device needs suspending at all once the effects are back, so every
+    in-scope device goes straight to the house layer's own treatment with
+    no further tick of raw frames. Read by `show_output.py`'s supervisor
+    tick every pass."""
+    if _active is not None:
+        if _active.device_ids is None:
+            return None
+        return frozenset(_active.device_ids - _active.stream_stopped)
+    if _redarken_run_id is not None:
+        return frozenset()
+    return None
+
+
+def suspended_virtual_scope() -> Optional[frozenset]:
+    """The virtual-id twin of `suspended_device_scope()`, for
+    `fx.pulse_modulation`'s own suspension (HOUS-319-10's minor point) —
+    same three cases, same reasoning, keyed on virtual ids because Pulse's
+    floor/ceiling modulation is per-virtual, not per-device."""
+    if _active is not None:
+        return _active.virtual_ids
+    if _redarken_run_id is not None:
+        return frozenset()
+    return None
+
+
+def mark_night_terminal(run_id: str) -> None:
+    """Close THIS night's redarken window (HOUS-319-10 item 1) — called
+    once the night that may have redarkened reaches its own terminal state:
+    `night_run._finish()` and `night_run.abort()` both call this right
+    after they stamp and save that state, and the early "stopped while
+    redarkening" decline in `night_run.start()` calls it right after its
+    own direct `restore()` (that path never creates a `NightRun` at all, so
+    no later terminal-state stamp would ever reach here otherwise). A no-op
+    for a `run_id` that does not match the open window — defensive; only
+    one night's redarken is ever open at a time, but a stale call must
+    never close the WRONG one."""
+    global _redarken_run_id
+    if _redarken_run_id == run_id:
+        _redarken_run_id = None
 
 
 def _host():
@@ -404,7 +470,20 @@ async def quiesce_in_scope_device_before_power_off(device_id: str) -> bool:
     the house layer's own mode-off withholding (`house_fixtures.py`) takes
     it over, once it resumes ticking un-suspended, with no window in
     between where the restored live effect could reach a fixture the mode
-    means to keep off."""
+    means to keep off.
+
+    HOUS-319-10 item 3 — marking a device withheld is not enough on its
+    own while it is STILL in the redarken's suspended scope: `is_withheld()`
+    reads False for any device `_device_suspended()` says yes to ("a
+    capture must see every fixture it drives"), so without also EXCLUDING
+    this one device from that scope, the very next render frame would
+    re-enter it over the still-registered-suspended path, re-triggering the
+    WLED's own realtime mode the `release_realtime()` call above just
+    asked it to drop. So this also re-applies the output suspension at
+    once, narrowed by `suspended_device_scope()`'s own now-updated view
+    (which already excludes `stream_stopped`) — closing the gap from this
+    call's own return, not from whenever the next supervisor tick happens
+    to land."""
     if _active is None:
         return False
     device_ids = _active.device_ids
@@ -423,6 +502,8 @@ async def quiesce_in_scope_device_before_power_off(device_id: str) -> bool:
         current[device_id] = "night-mode-off"
         device_output.set_withheld(current)
         _active.stream_stopped.add(device_id)
+        if device_output.suspended():
+            device_output.suspend(True, scope=suspended_device_scope())
     except Exception:                                   # noqa: BLE001
         logger.exception("night redarken: could not quiesce %s's stream "
                          "before its power-off", device_id)
@@ -519,8 +600,18 @@ async def darken(run_id: str, *, scope=None) -> RedarkenResult:
     in-memory black-effect swap on the in-scope virtuals only, an
     output-suspension scope narrowed to the in-scope devices, and a wait
     for every in-scope device's own confirmed-zero frame before this
-    returns."""
-    global _active
+    returns.
+
+    `_active` (and `_redarken_run_id`) are set BEFORE the first
+    `device_output.suspend()` call and its own await (HOUS-319-10 item 1b),
+    not after `_await_black()` returns: a concurrent supervisor tick during
+    that wait reads `suspended_device_scope()` through `_active`, and a
+    `None` there (no `_active` yet) is read as the documented whole-room
+    fallback — which wrongly widens the hold for the whole black-frame wait
+    if this is set any later. Cleared again on any failure in this same
+    try, so a darken that refuses never leaves a stale window open for
+    nothing to ever close."""
+    global _active, _redarken_run_id
 
     virtual_ids, device_ids = _resolve_ids(scope)
     scope_record = scope.as_dict() if scope is not None else {}
@@ -533,6 +624,9 @@ async def darken(run_id: str, *, scope=None) -> RedarkenResult:
         targets = _target_virtual_ids(host, virtual_ids)
         if host is not None:
             snapshots = _black_out(host, targets)
+        _active = _ActiveRedarken(run_id=run_id, virtual_ids=virtual_ids,
+                                  device_ids=device_ids, snapshots=snapshots)
+        _redarken_run_id = run_id
         from fx import device_output
         device_output.suspend(True, scope=device_ids)
         if host is None:
@@ -553,6 +647,8 @@ async def darken(run_id: str, *, scope=None) -> RedarkenResult:
                 f"flushed frame to confirm black (after {BLACK_FRAME_TIMEOUT_S:.0f}s)")
     except Exception as exc:                            # noqa: BLE001
         logger.exception("night redarken: could not darken the held room")
+        _active = None
+        _redarken_run_id = None
         await _rollback(host, snapshots, device_ids)
         clear_snapshot()
         return RedarkenResult(
@@ -560,8 +656,6 @@ async def darken(run_id: str, *, scope=None) -> RedarkenResult:
             detail=mapping_refusals.night_redarken_failed(exc))
     darkened_at = time.time()
     detail = mapping_refusals.night_redarkened_the_room()
-    _active = _ActiveRedarken(run_id=run_id, virtual_ids=virtual_ids,
-                              device_ids=device_ids, snapshots=snapshots)
     result = RedarkenResult(darkened=True, darkened_at=darkened_at,
                             detail=detail, scope=scope_record,
                             blacked_out=[vid for vid, _t, _c in snapshots])
@@ -720,8 +814,12 @@ async def recover_orphaned_redarken(*, stamp=None) -> RecoveryResult:
     self-take, nothing here would be WRONG if the order were reversed (no
     ownership transfer, nothing re-lit by this call). A no-op with nothing
     on disk, which is every ordinary start."""
-    global _active
+    global _active, _redarken_run_id
     _active = None
+    # A fresh process starts with `_redarken_run_id` at its own default
+    # (`None`) regardless — this is only defensive belt-and-braces, never
+    # load-bearing: nothing survives a crash to make it anything else.
+    _redarken_run_id = None
     if not holding():
         return RecoveryResult()
     snapshot = load_snapshot() or {}

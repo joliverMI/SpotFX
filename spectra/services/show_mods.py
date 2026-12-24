@@ -259,9 +259,25 @@ def _mark_started() -> None:
 
 def tick() -> None:
     """End timed holds whose time has come; prune finished fades; follow the
-    output layer's suspension."""
+    output layer's suspension.
+
+    HOUS-319-10's minor point: `show_output.tick()` already calls this
+    AFTER its own scoped `pulse_modulation.suspend()` call, so without
+    reading the SAME scope here, this call would immediately overwrite it
+    with an unscoped one on every single supervisor pass — the fix would
+    never actually take. Scoped exactly the same way, so an out-of-scope
+    Pulse effect keeps its own floor/ceiling during a held room's redarken
+    whether this runs through `show_output.tick()` or on its own (as the
+    tests that call it directly still do)."""
     from fx import device_output
-    pulse_modulation.suspend(device_output.suspended())
+    scope = None
+    if device_output.suspended():
+        try:
+            from spectra.services import show_output
+            scope = show_output._redarken_suspend_virtual_scope()
+        except Exception:                                # noqa: BLE001
+            scope = None
+    pulse_modulation.suspend(device_output.suspended(), scope=scope)
     st = show_store.state()
     t = now_ms()
     for m in list(st.pulse_mods):

@@ -1552,6 +1552,12 @@ async def start(trigger: dict) -> NightRun:
             # the stopped night it is.
             restored = await night_held_dark.restore(
                 why=night_held_dark.WHY_ABORTED, run_id=run_id)
+            # NO `NightRun` IS EVER CREATED ON THIS PATH — it declines
+            # before line ~1569's `NightRun(...)` below even runs — so
+            # `_finish()`'s/`abort()`'s own terminal-stamp hooks never fire
+            # to close this redarken's window (HOUS-319-10 item 1). This is
+            # the one call site that must close it directly.
+            night_held_dark.mark_night_terminal(run_id)
             closed = await night_window.close_for_run(
                 why=night_window.WHY_ABORTED, run_id=run_id)
             detail = mapping_refusals.night_stopped_during_the_redarken(
@@ -1886,6 +1892,14 @@ async def _finish(run: NightRun) -> None:
     # read of every fixture: the house restores its own envelope off this
     # state, and it must not queue behind our paperwork.
     save_night(run)
+    # CLOSE THIS NIGHT'S REDARKEN WINDOW, right after the terminal state is
+    # stamped and saved (HOUS-319-10 item 1) — a no-op for a night that
+    # never redarkened. Covers every way `_work()`'s own try/except/finally
+    # can have already set `run.state` (STATE_FAILED above, STATE_REFUSED
+    # in `_run_calibration`, or STATE_COMPLETE a moment ago): `_finish()`
+    # runs on every one of those paths, always after the state its own
+    # exit can already carry is final.
+    night_held_dark.mark_night_terminal(run.id)
     try:
         report = (await build_exit(run)).as_dict()
         report["witness"] = witness_summary(run)
@@ -2323,6 +2337,14 @@ async def abort(trigger: dict, *, grace_s: float = ABORT_GRACE_S,
                          redarken_restored.get("restored")),
                      "closed_window": bool(window_closed)}
         save_night(run)
+        # CLOSE THIS NIGHT'S REDARKEN WINDOW here too (HOUS-319-10 item 1)
+        # — the morning/stop path stamps its own terminal state directly,
+        # racing `_work()`'s own `_finish()` (only one of the two ever
+        # wins the `run.state == STATE_RUNNING` check, on either side), so
+        # whichever one actually lands the terminal stamp is the one that
+        # must close the window; `_finish()`'s own call is a no-op here if
+        # this one already won.
+        night_held_dark.mark_night_terminal(run.id)
 
     return {"aborted": was_running, "state": end_state,
             # WHETHER THE ROOM WENT BACK, IN THE REPLY. The house restores

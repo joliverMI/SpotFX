@@ -147,17 +147,36 @@ def _standdown_source() -> Optional[str]:
             return "preview"
     except Exception:                                    # noqa: BLE001
         pass
+    # HOUS-319-10 item 1: checked BEFORE a camera run or a plain night run,
+    # not after — a redarkened night's OWN capture takes
+    # `capture_runs._run_lock` too (its camera run IS this night), and the
+    # gap after `restore()` before this night's own terminal state lands
+    # would otherwise read as a plain, un-narrowed "night run". Both of
+    # those used to rank above this check and silently widen the hold back
+    # to the whole room at exactly the three moments
+    # `night_held_dark.is_redarken_window_active()` exists to cover — see
+    # that function's own docstring for why its narrower scope must win
+    # here. A preview or a colour preview still outranks it (checked
+    # above): nothing here says what a preview or a colour-set preview
+    # happening to land mid-redarken is actually measuring, so those keep
+    # the documented whole-room fallback unchanged.
+    try:
+        from spectra.services import night_held_dark
+        # `holding()` alone covers the instant the snapshot lands (item 3,
+        # `save_snapshot()` runs before `_active` even exists) and the gap
+        # right after a crash before `recover_orphaned_redarken()` runs;
+        # `is_redarken_window_active()` alone covers the post-`restore()`
+        # gap, where the snapshot is already gone. Either one is reason
+        # enough to defer to this redarken's own scope.
+        if night_held_dark.holding() or night_held_dark.is_redarken_window_active():
+            return "night_held_dark"
+    except Exception:                                    # noqa: BLE001
+        pass
     try:
         from spectra.services import capture_runs
         run = capture_runs.current_run()
         if run is not None:
             return "camera_run"
-    except Exception:                                    # noqa: BLE001
-        pass
-    try:
-        from spectra.services import night_held_dark
-        if night_held_dark.holding():
-            return "night_held_dark"
     except Exception:                                    # noqa: BLE001
         pass
     try:
@@ -236,21 +255,45 @@ def suspension_reason() -> Optional[str]:
 def _redarken_suspend_scope() -> Optional[frozenset[str]]:
     """HOUS-319-1 (option 3): while a held room's own redarken is THE
     reason the output layer stands down, narrow suspension to its in-scope
-    devices — every other reason (a preview, a camera run holding the room
-    for some other purpose, an engine not yet live) keeps the original
-    whole-room suspension, because nothing here says which devices a
-    camera run or a preview are actually measuring. Built from
-    `_standdown_source()`'s own priority chain, so a preview or camera run
-    that starts WHILE a held room's redarken is also in progress still
-    gets the whole-room suspension it needs, instead of the redarken's
-    narrower one. `None` whenever `night_held_dark` is not THE operative
-    reason, or its own scope could not be resolved (the documented
-    whole-room fallback)."""
+    devices — every OTHER reason (a preview, an engine not yet live) keeps
+    the original whole-room suspension, because nothing here says which
+    devices a preview is actually measuring. Built from
+    `_standdown_source()`'s own priority chain, so a preview that starts
+    WHILE a held room's redarken is also in progress still gets the
+    whole-room suspension it needs, instead of the redarken's narrower one.
+
+    HOUS-319-10 item 1: this ranks ABOVE a plain camera run or night run in
+    `_standdown_source()` (`night_held_dark.is_redarken_window_active()`'s
+    own docstring has the full reasoning) — NOT "every other reason keeps
+    the whole-room suspension" as an earlier revision of this docstring
+    claimed for a camera run specifically. A redarkened night's own
+    capture always takes `capture_runs._run_lock` itself, so on this path
+    the camera run IS the night: there is no OTHER camera run it could be,
+    for `_standdown_source()` to defer to instead. `None` whenever
+    `night_held_dark` is not THE operative reason, or its own scope could
+    not be resolved (the documented whole-room fallback)."""
     try:
         if _standdown_source() != "night_held_dark":
             return None
         from spectra.services import night_held_dark
         return night_held_dark.suspended_device_scope()
+    except Exception:                                    # noqa: BLE001
+        return None
+
+
+def _redarken_suspend_virtual_scope() -> Optional[frozenset[str]]:
+    """The virtual-id twin of `_redarken_suspend_scope()`, for
+    `fx.pulse_modulation`'s own suspension (HOUS-319-10's minor point): an
+    out-of-scope Pulse effect must keep its own floor/ceiling for the whole
+    night, same as every other out-of-scope device keeps its own level and
+    state — Pulse modulation is keyed on virtual ids, not device ids,
+    which is the only reason this is not simply `_redarken_suspend_scope()`
+    reused."""
+    try:
+        if _standdown_source() != "night_held_dark":
+            return None
+        from spectra.services import night_held_dark
+        return night_held_dark.suspended_virtual_scope()
     except Exception:                                    # noqa: BLE001
         return None
 
@@ -780,7 +823,9 @@ def tick() -> None:
     device_output.suspend(reason is not None,
                           scope=_redarken_suspend_scope() if reason else None)
     from fx import pulse_modulation
-    pulse_modulation.suspend(device_output.suspended())
+    pulse_modulation.suspend(
+        device_output.suspended(),
+        scope=_redarken_suspend_virtual_scope() if reason else None)
     try:
         from spectra.services import show_arms
         show_arms.tick()
