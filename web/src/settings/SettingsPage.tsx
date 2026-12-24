@@ -75,8 +75,6 @@ export default function SettingsPage() {
         spotipy_redirect_uri: str('spotipy_redirect_uri'),
         lastfm_api_key: str('lastfm_api_key'),
         lastfm_username: str('lastfm_username'),
-        ledfx_host: str('ledfx_host'),
-        ledfx_port: num('ledfx_port'),
         shape_scale_overall: num('shape_scale_overall', 1),
         shape_scale_total: num('shape_scale_total', 1),
         shape_scale_bass: num('shape_scale_bass', 1),
@@ -273,21 +271,6 @@ export default function SettingsPage() {
           <input type="text" placeholder="Your Last.fm username" value={str('lastfm_username')} style={{ width: '100%' }}
             onChange={(e) => set('lastfm_username', e.target.value)} />
         </Field>
-      </div>
-
-      <div className="card">
-        <div className="card-title">LedFX</div>
-        <Field label="Host (e.g. http://localhost)">
-          <input type="text" value={str('ledfx_host')} style={{ width: '100%' }}
-            onChange={(e) => set('ledfx_host', e.target.value)} />
-        </Field>
-        <Field label="Port">
-          <input type="number" value={num('ledfx_port')}
-            onChange={(e) => set('ledfx_port', parseInt(e.target.value) || 0)} />
-        </Field>
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-          LedFX base URL: {String(settings?.ledfx_base_url ?? '')}
-        </div>
       </div>
 
       <div className="card">

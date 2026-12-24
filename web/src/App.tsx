@@ -2,33 +2,21 @@ import { useEffect } from 'react';
 import { Routes, Route, useLocation } from 'react-router-dom';
 import NavBar from './components/NavBar';
 import TopBar from './components/TopBar';
-import WorldStrip from './components/WorldStrip';
 import { ToastProvider } from './components/Toast';
-import BuilderPage from './builder/BuilderPage';
-import EventListPage from './components/EventList/EventListPage';
-import EventEditorPage from './components/EventEditor/EventEditorPage';
 import NowPlayingPage from './nowplaying/NowPlayingPage';
 import DebugPage from './debug/DebugPage';
 import DevicesPage from './devices/DevicesPage';
 import ColorSetsPage from './colorsets/ColorSetsPage';
-import ScenesPage from './scenes/ScenesPage';
-import SetlistsPage from './setlists/SetlistsPage';
 import SettingsPage from './settings/SettingsPage';
-import TriggerlessPage from './triggerless/TriggerlessPage';
 import TimingVizPage from './timingviz/TimingVizPage';
 import HelpPage from './help/HelpPage';
 
 const PAGE_TITLES: [string, string][] = [
-  ['/event', 'Events'],
-  ['/builder', 'Profile Builder'],
   ['/now', 'Now Playing'],
   ['/debug', 'Debug'],
   ['/devices', 'Devices'],
   ['/color-sets', 'Color Sets'],
-  ['/scenes', 'Scenes'],
-  ['/setlists', 'Set Lists'],
   ['/settings', 'Settings'],
-  ['/triggerless', 'Triggerless'],
   ['/timing', 'Timing'],
   ['/help', 'Help'],
 ];
@@ -38,7 +26,7 @@ function usePageTitle() {
   const { pathname } = useLocation();
   useEffect(() => {
     const hit = PAGE_TITLES.find(([prefix]) => pathname.startsWith(prefix));
-    document.title = `SpotFX — ${hit?.[1] ?? 'Events'}`;
+    document.title = `SpotFX — ${hit?.[1] ?? 'Now Playing'}`;
   }, [pathname]);
 }
 
@@ -49,20 +37,20 @@ export default function App() {
       <ToastProvider>
       <NavBar />
       <TopBar />
-      <WorldStrip />
       <main>
         <Routes>
-          <Route path="/" element={<EventListPage />} />
-          <Route path="/event/:id" element={<EventEditorPage />} />
-          <Route path="/builder" element={<BuilderPage />} />
+          {/* Now Playing is the home page: the authoring pages this app
+              opened on (Events, the Event editor, Profile Builder, Scenes,
+              Set Lists, Triggerless) were SPECTRA's job long before this
+              cleanup, and went with the old world (the Admiral,
+              2026-12-24). Their APIs stay — SPECTRA reads them; see
+              data/legacy-cleanup/inventory.md. */}
+          <Route path="/" element={<NowPlayingPage />} />
           <Route path="/now" element={<NowPlayingPage />} />
           <Route path="/debug" element={<DebugPage />} />
           <Route path="/devices" element={<DevicesPage />} />
           <Route path="/color-sets" element={<ColorSetsPage />} />
-          <Route path="/scenes" element={<ScenesPage />} />
-          <Route path="/setlists" element={<SetlistsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/triggerless" element={<TriggerlessPage />} />
           <Route path="/timing" element={<TimingVizPage />} />
           <Route path="/help" element={<HelpPage />} />
         </Routes>

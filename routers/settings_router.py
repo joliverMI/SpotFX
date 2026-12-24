@@ -48,8 +48,6 @@ class SettingsPatch(BaseModel):
     builder_future_buffer_s: Optional[int] = None
     audio_input_device: Optional[str] = None
     spotify_device_name: Optional[str] = None
-    ledfx_host: Optional[str] = None
-    ledfx_port: Optional[int] = None
     audio_analysis_max_songs: Optional[int] = None
     shape_average_window_ms: Optional[int] = None
     shape_scale_overall: Optional[float] = None
@@ -98,9 +96,6 @@ async def get_settings():
         "builder_future_buffer_s": settings.builder_future_buffer_s,
         "audio_input_device": settings.audio_input_device,
         "spotify_device_name": settings.spotify_device_name,
-        "ledfx_host": settings.ledfx_host,
-        "ledfx_port": settings.ledfx_port,
-        "ledfx_base_url": settings.ledfx_url,
         "poll_interval_playing_ms": settings.poll_interval_playing_ms,
         "poll_interval_paused_ms": settings.poll_interval_paused_ms,
         "poll_interval_idle_ms": settings.poll_interval_idle_ms,

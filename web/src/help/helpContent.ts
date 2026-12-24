@@ -52,19 +52,11 @@ export const HELP_SECTIONS: HelpSection[] = [
       'SpotFX turns Spotify playback into music-synced lighting. It analyzes each track (beats, onsets, sections, energy) and fires lighting events on LedFX/Hue devices at exactly the right moments.',
     entries: [
       {
-        id: 'concept-worlds',
-        title: 'Two worlds: SPECTRA vs legacy spot-effects',
-        keywords: 'spectra legacy v2 marker strip banner purple amber which world',
-        body: [
-          'SpotFX currently runs two lighting worlds side by side. The colored strip under the top bar tells you which one a page belongs to: a purple ◆ SPECTRA strip marks the SceneV2 world (Scenes page — device-aware scenes, the sequencer, curve profiles), an amber ■ LEGACY SPOT-EFFECTS strip marks the classic world (Events list/editor and the Profile Builder). Pages with no strip (Devices, Color Sets, Settings…) are shared infrastructure used by both.',
-        ],
-      },
-      {
         id: 'concept-events',
         title: 'Events',
         keywords: 'composite sequence parallel random scene morph',
         body: [
-          'An event is a reusable lighting action — a single effect, a sequence of steps, a beat-synced sequence, a morph, or a scene. Events are built on the Events page as a nested tree (sequence / parallel / random groups containing actions), similar to Home Assistant automations.',
+          'An event is a reusable lighting action — a single effect, a sequence of steps, a beat-synced sequence, a morph, or a scene — stored as a nested tree (sequence / parallel / random groups containing actions). The page that AUTHORED them is gone (SPECTRA owns all authoring now — the Admiral, 2026-12-24); the stored events are still here and still readable, and SPECTRA\'s own Test Bed names them beside a song\'s triggers.',
         ],
       },
       {
@@ -72,7 +64,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         title: 'Triggers & profiles',
         keywords: 'song profile timestamp intensity',
         body: [
-          'A trigger fires an event at a specific timestamp in a specific song, with an intensity (0–1). The set of triggers for a song is its profile. The Profile Builder is where you place and tune triggers on a timeline.',
+          'A trigger fires an event at a specific timestamp in a specific song, with an intensity (0–1). The set of triggers for a song is its profile. Placing and tuning them is SPECTRA\'s Test Bed now; the Profile Builder page this app used to carry is gone.',
         ],
       },
       {
@@ -88,7 +80,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         title: 'Labels & color sets',
         keywords: 'tag tags palette colors filter',
         body: [
-          'Events and color sets carry lowercase labels (e.g. "chorus", "quiet"). Label filters pick which color sets an event may draw from — see Filter syntax below. Color sets are named palettes managed on the Color Sets page.',
+          'Events and color sets carry lowercase labels (e.g. "chorus", "quiet"). Label filters pick which color sets an event may draw from — see Filter syntax below. Color sets are named palettes managed on the Color Sets page, which is still here.',
         ],
       },
       {
@@ -142,14 +134,14 @@ export const HELP_SECTIONS: HelpSection[] = [
     title: 'Search & Filter Syntax',
     keywords: 'find query special characters',
     intro:
-      'Search boxes across the app (Events, Color Sets, Set Lists, Devices, song pickers…) do live, case-insensitive substring matching over the listed fields — type any part of a name. Label-filter fields have extra syntax:',
+      'Search boxes across the app (Color Sets, Devices, song pickers…) do live, case-insensitive substring matching over the listed fields — type any part of a name. Label-filter fields have extra syntax:',
     entries: [
       {
         id: 'filter-labels',
         title: 'Label filter syntax',
         keywords: 'exclude not minus comma separator negative',
         body: [
-          'Used wherever you filter by labels — e.g. the trigger dialog\'s color-set filter and Triggerless event slots.',
+          'Used wherever you filter by labels — e.g. Triggerless event slots.',
         ],
         table: [
           ['chorus, big', 'Comma-separated labels: ALL listed labels must match.'],
@@ -163,361 +155,12 @@ export const HELP_SECTIONS: HelpSection[] = [
         title: 'What each search box matches',
         body: ['Each page\'s search box matches these fields (case-insensitive, any substring):'],
         table: [
-          ['Events', 'Event name or any label. Type chips (Single / Sequence / Beat Seq / Morphs / Scenes / Devices) narrow further.'],
           ['Color Sets', 'Set name or any label.'],
-          ['Set Lists', 'Name or Spotify context URI.'],
           ['Devices', 'Category name; the import dialog filters by virtual id.'],
-          ['Song pickers', 'Track title or artist (Builder, Triggerless).'],
+          ['Song pickers', 'Track title or artist.'],
           ['Comma lists', 'Label and genre inputs are comma-separated; whitespace is trimmed.'],
         ],
         kbd: false,
-      },
-    ],
-  },
-
-  /* ── Profile Builder ─────────────────────────────────────────── */
-  {
-    id: 'builder',
-    title: 'Profile Builder',
-    keywords: 'timeline canvas triggers place edit',
-    intro:
-      'Build a song\'s lighting profile on a zoomable timeline. Arm an event on a palette key, then place triggers with the mouse; circles show intensity, triangles show timing.',
-    subsections: [
-      {
-        id: 'builder-palettes',
-        title: 'Palettes & arming',
-        entries: [
-          {
-            id: 'builder-palette-keys',
-            title: 'Keyboard palettes',
-            keywords: 'arm hotkey bank assign keys',
-            body: [
-              'A palette maps keyboard keys to events. Activate a palette, press a key to arm its event (Escape or clicking the key tile disarms; re-pressing the key keeps it armed), then right-click the timeline to place it. With the trigger dialog open, pressing a palette key assigns that event directly.',
-            ],
-            table: [
-              ['1–0, Q–P, A–L, Z–M', 'Arm that key\'s event from the active palette (36 keys); re-pressing keeps it armed.'],
-              ['Esc', 'Disarm the blend brush, then the armed key (after clearing any selection).'],
-            ],
-            kbd: true,
-          },
-          {
-            id: 'builder-palette-card',
-            title: 'Palette card gestures',
-            keywords: 'edit long press double click activate',
-            table: [
-              ['Click palette', 'Activate / deactivate the palette.'],
-              ['Long-press / double-click palette', 'Open the palette editor.'],
-              ['Click a key tile', 'Arm/disarm that key (or select it in edit mode).'],
-            ],
-            kbd: false,
-          },
-        ],
-      },
-      {
-        id: 'builder-placing',
-        title: 'Placing & editing triggers',
-        entries: [
-          {
-            id: 'builder-mouse',
-            title: 'Canvas mouse actions',
-            keywords: 'right click place drag move delete create circle triangle',
-            table: [
-              ['Right-click empty canvas', 'Place the armed event — time snaps to the nearest bass onset, intensity starts at the section\'s energy.'],
-              ['Hold right button', 'Keep holding after placing to slide the intensity live until you release.'],
-              ['Right-click a trigger', 'Reassign that trigger to the armed event — or, with the blend brush armed ([ / ]), paint/clear its Override Blend.'],
-              ['Drag a circle ↕', 'Change intensity — snaps to the previous trigger\'s value and to 0.5. With a multi-selection, all selected circles shift together.'],
-              ['Drag a triangle ↔', 'Move the trigger in time (20 ms grid, snaps to librosa markers by row).'],
-              ['Drag off the canvas', 'Delete the trigger (pull it more than ~24 px out).'],
-              ['Double-click', 'Edit the trigger under the cursor, or create a new one on empty canvas.'],
-              ['Click circle / empty canvas', 'Select a trigger / clear the selection.'],
-            ],
-            kbd: false,
-          },
-          {
-            id: 'builder-selection-keys',
-            title: 'Selection & intensity keys',
-            keywords: 'arrow nudge undo redo select all ripple enter numeric',
-            table: [
-              ['Ctrl+A', 'Select all triggers.'],
-              ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo.'],
-              ['Left / Right', 'Select the previous / next trigger (Shift extends the selection).'],
-              ['Up / Down', 'Nudge selected intensity ±0.01 (Shift = ±0.1).'],
-              ['. then digits', 'Type an exact intensity: ".9" → 0.90, ".09" → 0.09.'],
-              ['Enter', 'Copy the previous trigger\'s intensity, then advance — fast ripple editing.'],
-              ['Esc', 'Clear the selection.'],
-            ],
-            kbd: true,
-          },
-          {
-            id: 'builder-trigger-dialog',
-            title: 'Trigger edit dialog',
-            keywords: 'double click edit timestamp event labels intensity open new tab reference palette assign blend color group override drop scene group',
-            body: [
-              'Double-click a trigger (or empty canvas) to open it: timestamp (m:ss.t), event (recently used float to the top), filter labels, intensity, the Colors picker (scene-group color override — see below), and the Override Blend toggle.',
-              'When the picked event is the fixed Drop, a Drop 🎯 picker appears: choose a Scene Group the drop falls back to for this trigger instead of the global drop group (see "Charge / Lull / Drop events").',
-              'The ↗ next to the event picker opens the chosen event\'s editor in a new tab, so the trigger you\'re editing stays put.',
-            ],
-          },
-          {
-            id: 'override-blend',
-            title: 'Override Blend',
-            keywords: 'blend ramp stretch scale slow fast transition next trigger no action paint brush bracket',
-            body: [
-              'A trigger with Override Blend on rescales its event\'s ramps and delays — proportionally — so the last ramp completes exactly at the next enabled trigger (or at song end when none follows). An event that would ramp 200 ms then 300 ms, fired 5 s before the next trigger, ramps 2 s then 3 s instead; if the next trigger comes sooner than the natural timing, ramps compress to fit.',
-              'Beat-timed steps stay on their beats — only their ramps scale — so completion is exact only for ms-timed events. The event\'s fire offset (latency trim) is never scaled.',
-              'Use the built-in "No Action" event on a trigger to end a blend span without changing the lights.',
-              'On both timelines the blended span is tinted in the event\'s color from the blend trigger to the trigger that ends it.',
-            ],
-            table: [
-              ['[', 'Arm the blend brush — right-click triggers to turn Override Blend ON. Re-press or Esc disarms.'],
-              [']', 'Arm the eraser — right-click triggers to turn Override Blend OFF.'],
-            ],
-            kbd: true,
-          },
-          {
-            id: 'trigger-color-override',
-            title: 'Scene-group color override',
-            keywords: 'color group override trigger scene group palette designate colors picker',
-            body: [
-              'The Colors picker in the trigger dialog overrides which Color Group a Scene Group pulls its colors from — for that one trigger. While the trigger\'s fire resolves "Scene Group\'s Color Group" (the default on Set Color actions), the picked group is used instead of the group\'s designated one.',
-              'Blank (the default) changes nothing — the group\'s normal colors apply. If the picked Color Group was deleted, the fire falls back to the normal choice instead of failing. The override lives on the trigger, so the same Scene Group can be blue at one trigger and gold at the next.',
-            ],
-          },
-        ],
-      },
-      {
-        id: 'builder-navigation',
-        title: 'Navigation & view',
-        entries: [
-          {
-            id: 'builder-pan-zoom',
-            title: 'Pan, zoom & follow',
-            keywords: 'middle drag scroll window playhead resume auto touch tablet phone finger swipe',
-            body: [
-              'In Live mode, follow resumes automatically (zoomed to the sticky window size) when the page opens, when Live mode turns on, and when the song changes; within one song your pan/zoom choice sticks. In song-search mode there is no playhead, so the view stays where you leave it.',
-            ],
-            table: [
-              ['Middle-drag', 'Pan the zoom window (drag right → window moves right). Panning switches follow off.'],
-              ['Single-finger drag (touch)', 'On empty canvas, pans the zoom window the same way a horizontal drag does; a mostly-vertical drag instead scrolls the page. Switches follow off, same as middle-drag. Dragging a marker still drags the marker.'],
-              ['` (backtick)', 'Toggle follow mode (auto-scroll with playback) vs. manual zoom. Turning follow off freezes the current view in place; use Full Song to zoom out.'],
-              ['Ctrl+F', 'Also toggles follow mode.'],
-              ['Full-song bar', 'Drag the zoom region\'s center to pan — this switches follow off. Drag its edges to resize; in follow mode edge drags adjust the window size and look-ahead instead.'],
-            ],
-            kbd: false,
-          },
-          {
-            id: 'builder-timeline-bar',
-            title: 'Full-song timeline bar',
-            keywords: 'overview marker minimap',
-            table: [
-              ['Drag a marker', 'Move that trigger in time; drag well above/below the bar to delete it.'],
-              ['Click a marker', 'Edit the trigger.'],
-              ['Double-click empty bar', 'Create a trigger there.'],
-              ['Right-click', 'Place the armed event (on a marker: reassign it). With the blend brush armed ([ / ]), a marker right-click paints/clears Override Blend instead.'],
-            ],
-            kbd: false,
-          },
-          {
-            id: 'builder-shape-controls',
-            title: 'Waveform & layer controls',
-            keywords: 'bands bass mid high total scale lightning intensity background source',
-            table: [
-              ['Click a band button', 'Toggle that frequency band\'s fill (Total / Bass / Mid / High).'],
-              ['Right-click a band button', 'Toggle its rolling-average line.'],
-              ['Long-press + drag ↕ a band button', 'Adjust that band\'s vertical scale (snaps back to 1.0).'],
-              ['⚡ click', 'Toggle the intensity background layer.'],
-              ['⚡ scroll wheel', 'Cycle intensity-background sources.'],
-              ['⚡ hold', 'Open the source chooser.'],
-            ],
-            kbd: false,
-          },
-          {
-            id: 'builder-misc',
-            title: 'Other builder controls',
-            keywords: 'shift all offset resize canvas height live capture import setlist mode manual verify calibrating badge',
-            table: [
-              ['Shift all', 'Preview sliding every trigger by an offset, then apply. Double-click the slider to reset to 0.'],
-              ['Offset badge ✎ / ✕', 'Write the shape offset by hand (saved as user-verified) or clear it back to unverified so auto-calibration relearns.'],
-              ['🎯 auto-calibrating…', 'Shown in the Audio Shape header while xcorr auto-calibration is targeting this song\'s (still unverified) offset.'],
-              ['⣀ handle below canvas', 'Drag to resize the canvas height.'],
-              ['Modes', 'Song search picks any profile; Live mode follows Spotify playback; Auto Wait pauses placement until playback reaches the window.'],
-            ],
-            kbd: false,
-          },
-        ],
-      },
-    ],
-  },
-
-  /* ── Events & Event Editor ───────────────────────────────────── */
-  {
-    id: 'events',
-    title: 'Events & Event Editor',
-    keywords: 'composite tree node actions morph scene sequence',
-    intro:
-      'The Events page lists every lighting event; the editor builds an event as a nested tree of groups and actions (Home-Assistant style).',
-    entries: [
-      {
-        id: 'events-list',
-        title: 'Events page',
-        keywords: 'chips fire test lock fixed ai exposed',
-        body: [
-          'Search matches name or labels; type chips narrow by kind. Row icons: 🔒 built-in (body read-only — settings still editable), 🌳 composite tree, ⚡ energy level, AI = exposed to AI trigger generation. ▶ test-fires the event immediately.',
-          'Create buttons: + Random / + Sequence / + Parallel / + Intensity start a new composite event with that root group; + Scene Group starts a group of Scene Updates (see "Scene Groups"). The Scenes chip includes Scene Groups.',
-          '⤵ Import Scene converts a LedFX scene into a starter Morph Set event: pick the scene from the dropdown and the importer back-solves its live per-virtual state into editable morph lanes, then opens the new event.',
-        ],
-      },
-      {
-        id: 'events-editor',
-        title: 'Editing an event',
-        keywords: 'undo redo save fire duplicate preview drag reorder weight scope highlight flash glow green reference open link new tab',
-        body: [
-          'Edits are drafts — Save writes to the server; ▶ Fire is disabled while dirty because firing uses the stored event. ▶ Preview (between Duplicate and Delete) fires the CURRENT DRAFT as-is, without saving — it works on new and dirty events. Drag cards to reorder; every action can be copied and pasted into any track of any event (cross-tab too).',
-          'Every level of the tree has its own ▶ preview between its ⧉ and ✕ buttons: an action card fires just that action; a Parallel lane fires immediately (offset ignored); a Sequence step fires with its delay skipped and no group revert; a Random option is force-picked (energy gate ignored); an Intensity Chooser lane is force-picked (threshold ignored); a morph/scene lane rolls one of its alternatives; a Scene Group member fires that member scene. Nothing is saved — previews use the live draft.',
-          'The block you just added, edited, moved or pasted glows green and fades over 5 s, so you can spot where the change landed in a big tree.',
-          'Cards that reference something else — an event_ref or a set_color — show a ↗ button that opens the referenced event or color set/group in a new tab (a new tab so your unsaved draft stays put).',
-          'Group types: Sequence (children in order, ms or beat delays), Parallel (all at once, per-child offset), Random (weighted pick of one option), Intensity Chooser (the trigger\'s intensity picks one threshold lane — see "Intensity Chooser"). Scopes cascade: a child with no target inherits the nearest group/lane target.',
-          'Sequence steps in ms mode can also wait for scene "updates": set "or N updates" next to the delay and the step fires after N scene-family fires (scene picks, Update/Reset Scene, flares, Scene Morph) OR after the ms delay — whichever comes first. Delay 0 waits on updates alone (a track change releases it). Beats mode and the classic sequence editor don\'t have this. Typical use: Scene Morph +1 → wait "4000 ms or 2 updates" → Scene Morph −1 back.',
-        ],
-        table: [
-          ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo draft edits.'],
-          ['Esc', 'Close the add-action dialog.'],
-          ['Enter', 'In the add-action dialog, picks the action when the search narrows to one.'],
-        ],
-        kbd: true,
-      },
-      {
-        id: 'events-builtin',
-        title: 'Built-in (🔒) events',
-        keywords: 'built-in fixed lock read-only settings color name label energy offset reset charge lull drop update reset scene flare no action',
-        body: [
-          'The 🔒 events — Update Scene, Reset Scene, the three Flares, Charge / Lull / Drop, and No Action — have a body the app defines, so their tracks are read-only and they can\'t be deleted. Their "Event settings" panel is yours, though: name, timeline color, labels, energy level, AI-exposed and fire offset all save like any other event, and the timeline color is what the Builder paints their triggers with.',
-          'Saved settings are stored as an override layer (storage/fixed_event_overrides.json) rather than a copy of the event, so app updates to the built-in behavior still reach you. "↺ Reset settings" in the editor header drops the overrides and restores the stock values; a field you set back to its stock value stops being stored at all.',
-        ],
-      },
-      {
-        id: 'events-actions',
-        title: 'Action types',
-        keywords: 'event_ref ledfx scene ambient transition effect param morph color device settings',
-        table: [
-          ['event_ref', "Fire another event's action pool."],
-          ['morph_step', 'Multi-target aspect changes (brightness / reactivity / blur / color / bg color / effect / shape), absolute or nudge, with ramps. Shape sub-fields cover radial (star, twist, polygon) plus blackhole/orbits/fireworks (swirl, horizon size, field radius, blob size, offsets); "Edge / particle count" is one sub-field that lands on radial\'s polygon edges, orbits\' particle count, or fireworks\' burst size — whichever the running effect has. On radial (no reverse param), Reverse reverses the full perceived motion — it flips the sign of Spin AND of Twist (the twist sign drives the apparent rotation of the scrolling spiral): On = reversed = negative, toggle = negate; magnitudes are preserved and an explicit Twist in the same step wins. Flip stays rotation-only (sign of Spin, On = positive). The Reactivity aspect has a Shape-style per-param menu: add any reactivity param (Spawn Rate, Beat Burst, Accel, Edge Speed, …), set it exactly, bind it to a signal (⚡), or give it its own nudge — per-param entries win over the single spread slider. Nudge amounts are bindable too: ⚡ maps the magnitude to a music signal, 🎲 rolls a fresh random magnitude every fire, and the +/− toggle flips the nudge direction 50/50 per fire (works alongside bounce — see "Value bindings").'],
-          ['morph_color', 'Rotate the showing colors around the hue wheel (180° = complementary). Degrees is bindable: ⚡ maps the rotation to a music signal, 🎲 rolls a fresh random rotation every fire, and the binding\'s +/− toggle randomizes direction (see "Value bindings"). "Morph background" (on by default) includes the BG color in the rotation; off leaves every effect\'s background untouched — FG and accent still rotate.'],
-          ['scene_morph', 'Step the ACTIVE Scene Group forward/backward N scenes and fire the result (normal First/Rest). No-op when no group is active or Force Scene holds a single scene; advance 0 re-fires the current member (Rest lane).'],
-          ['set_color', 'Apply a saved Color Set, or pick one from a Color Group. Instead of a specific card the picker also offers "Scene Group\'s Color Group" (default — pull from whatever Color Group the active Scene Group designates, falling back to the current group) and "Current Color Group" (re-use the last group any Set Color fired from).'],
-          ['ledfx_scene / ledfx_ambient', 'Activate a LedFX scene / ambient behavior.'],
-          ['ledfx_ambient_color', 'Applies the complementary of the current ambient color.'],
-          ['ledfx_global_transition / ledfx_effect_param', 'Set the global transition / a single effect parameter.'],
-          ['device_settings', 'Apply raw device settings.'],
-          ['brightness', 'Set or nudge the per-device Brightness / BG Brightness multipliers that scale the Color Set values. See "Brightness action".'],
-          ['sequence / parallel / random group', 'Containers — run children in order / at once / pick one by weight (random options can be energy-gated and tilted).'],
-          ['intensity_chooser', 'Container — the firing trigger\'s intensity picks exactly one threshold lane; that lane\'s actions fire together. See "Intensity Chooser".'],
-          ['light_mode_chooser', 'Container — the room\'s resolved Dark/Light mode picks exactly one 🌙/☀️ lane, re-checked at fire time. See "Light Mode Chooser".'],
-        ],
-        kbd: false,
-      },
-      {
-        id: 'events-scene-groups',
-        title: 'Scene Groups',
-        keywords: 'scene group rotate cycle bounce wrap weighted random start members force scene morph active color group designate palette',
-        body: [
-          'A Scene Group is an event holding an ordered set of Scene Updates. Firing the group advances its cursor one member and fires that scene with normal First/Rest lanes — a newly rotated-to scene runs First, a repeat runs Rest. The picked member becomes the "last scene", so flares and Update/Reset Scene act on it as usual.',
-          'Modes mirror Color Groups: Cycle steps in order (wrap loops around, bounce reverses at the ends) and never re-lands on the scene already showing; Random (weighted) picks every member randomly by weight — with "exclude current from next" on (the default) it never repeats the scene just shown. The cursor lives in memory and keeps rotating across songs (unlike Color Group cursors, which reset per track).',
-          'Cycle mode\'s "random start" checkbox randomizes where the cycle begins: whenever the group is freshly called (it wasn\'t the active scene group), the first pick is a random member and cycling continues from there, instead of resuming the persisted cursor.',
-          'The group that fired last (or is held by Force Scene) is the ACTIVE group — Scene Morph actions step it. Picking a plain Scene Update directly clears the active group. Members that were deleted or are no longer Scene Updates are skipped automatically.',
-          'A Scene Group can also designate a Color Group (the "color group" picker in its editor). Set Color actions left on "Scene Group\'s Color Group" (the default for new ones) pull from that group while this Scene Group is active — so switching Scene Groups re-themes the room\'s palette without editing any events. When no group is active, or the active one designates nothing, those actions fall back to the current (last-fired) Color Group.',
-          'Dark/Light: the "mode 🌗" select is the group\'s default display mode (see "Dark / Light mode" under Settings), and the 🌙/☀️ group pickers swap in a different Color Group while the resolved mode is Dark or Light — so a group can carry a dimmer palette for dark evenings and a fuller one for light.',
-          'Ramp: the group\'s "Ramp" override (Event settings) forces one transition speed on every member scene fire; a member scene\'s own override still wins. Bindable ⚡/🎲 — see "Ramp overrides".',
-        ],
-      },
-      {
-        id: 'charge-lull-drop',
-        title: 'Charge / Lull / Drop events',
-        keywords: 'charge lull drop phase buildup build payoff snap fixed built-in ramp rockets horizon implode explode spin-up',
-        body: [
-          'Three fixed built-in events (🔒 Charge, Lull, Drop) drive a build→hold→payoff choreography on the phase-capable effects — Blackhole, Orbits, Radial, Fireworks, Squiggles, Dancer and Eye. Fire Charge on a buildup, Lull at the peak hush, Drop at the impact: every SpotFX device currently running one of those effects plays its own version of the arc. Devices on other effects are untouched.',
-          'Per effect — Blackhole: charge forces inward infall while the event horizon swells until it swallows the whole panel black (the halo ring sweeps ahead of the dark, brightening and thickening as it grows); lull holds the black; drop pinches the horizon to a point, explodes a burst of blobs from the center and eases the horizon back. Orbits: charge grows the population to 10 blobs then sheds down to a single one; lull sends that blob slowly spiraling into the center, shrinking; drop is a big 3× explosion — triple the configured population erupts from the center, two thirds blast fully off the panel as ballistic ejecta while the boost decays (~2.4 s), and the remaining third settles into orbit. Radial: charge spins the pattern up in its set direction; lull implodes it to a held center point (same warp as the transition implode); drop blooms it back out. Fireworks: charge raises the launch rate while shrinking the bursts; lull goes near-dark except for 3 slow rockets crossing from the edges past the center, dimming with comet trails; drop explodes each rocket into a giant firework in its own color.',
-          'Squiggles: charge makes the silhouette walls solid — chains bounce back inward instead of exiting — while the population climbs; lull eases new chains to a stop, then thins the survivors out one at a time into small sparks (head-on meetings spark less and less often as the lull goes on, and their color slides toward the color set\'s darkest stop), ending fully dark well before the drop; drop erupts a fan of chains from the center and everything returns to normal. Dancer: the arc is part of the dancing — charge intensifies the moves themselves, lull sinks the dancers into a coiled deep-squat setup, and the drop is a spectacular payoff stunt per dancer: a huge star jump, a leap landing in the splits (ballet/tango/salsa/tai chi), or a low breakdance freeze-spin (hip hop/kpop/robot/floss), with impact flames on the landing. Eye: charge reverses the flames — they stream in from outside and are absorbed while the iris swells ~30% and the pupil shrinks to half; lull sends the gaze back to center and both eyelids close together from above and below, drawn upside down (meeting just above the iris\'s center rather than over it, a little fast at first, slowing, pausing just as they overlap, then shutting to a lash line); drop snaps the lids open the same way round with a huge flame explosion.',
-          'The 1D strips play the same arc: Blackhole Strip\'s growing horizon sweeps a brightening white halo flash through the sample ring then swallows the strip black (phosphor dot lull, sweep-back + blob eruption on the drop); Orbits Strip swells to 10 blobs, sheds to one that falls to the strip middle, then bursts back with each re-added blob\'s implosion fragments; Fireworks Strip ramps its launches, goes dark behind two slow rockets crossing from the strip ends, and explodes each into layered giant pairs. One Charge/Lull/Drop fire drives every phase-capable device — matrices and strips — together.',
-          'The build is ramp-driven: Charge maxes exactly at the end of its ramp (Settings → phase_charge_ramp_ms, default 4000; lull 2500, drop 400). Better: give the Charge/Lull trigger Override Blend — the phase ramp then stretches to exactly the gap to the NEXT trigger, so the charge peaks the instant the lull fires and the lull finishes coiling the instant the drop hits. All migrated Charge/Lull triggers (and triggerless-generated ones) have it on; Drop never blends — it stays a snap. A Drop resets the effect back to normal by itself, so repeated Drops always re-fire.',
-          'Nothing can stay stuck mid-arc: every effect carries an orphan watchdog — a charge or lull whose payoff never arrives (lost write, skipped track, no drop trigger) quietly releases itself ~12 s after its build completed (60 s absolute cap), each effect via its gentlest exit: the blackhole pinches out without the burst, orbits ease back to their ring, radial blooms back open, the rockets burn out, squiggle walls reopen, the dancers rise from the crouch, the eye\'s lid slides back open without the explosion. SpotFX also clears any un-dropped charge/lull on track change, and stale phase values can never ride along on ordinary color/param writes.',
-          'Drop also resolves a fallback Scene Group (settings → drop_scene_group_id; blank = the group named "Drop"). If the current scene — the one that charged and lulled — is already a member, the drop transitions cleanly: the group becomes the active one (cursor on that scene) and the room repaints from the group\'s designated Color Group, with no scene switch. If it isn\'t a member, a weighted-random member fires instead — the scene switch IS the payoff. Per-trigger override: the Drop 🎯 picker in the Builder trigger dialog swaps in a different scene group for that fire.',
-          'Scene Updates gained three matching pinned lanes — Charge, Lull and Drop (older scenes: "+ Add Charge / Lull / Drop lanes" in the editor). Each phase event also re-runs its lane of the last Scene Update, so a scene can layer its own extras on top of the hard-coded choreography: reactivity tweaks, color changes, spawn-rate or direction morphs. Empty lanes are skipped.',
-          'Testing: the "▶ Charge → Lull → Drop cycle" button (in a Scene Update\'s lane editor, and on the fixed events\' own pages) fires the whole arc automatically, spaced by the configured ramps — it acts on the ACTIVE scene\'s lanes, so fire the scene first if you want its extras included. For frame-by-frame tuning of one effect\'s look, open the effect in the LedFX UI: `phase` and `phase progress` are advanced params there — pick a phase and drag the progress slider by hand (the drop payoff still auto-completes ~½ s after it pinches).',
-        ],
-        kbd: false,
-      },
-      {
-        id: 'random-energy',
-        title: 'Random options: energy gate & tilt',
-        keywords: 'random group weight energy floor ceiling scale tilt intensity eligible',
-        body: [
-          'Each option of a Random group can be gated and scaled by the firing trigger\'s energy (its intensity, 0–1; machine-generated triggers default to section energy). "energy ≥" sets a floor and "≤" a ceiling — outside that window the option is never picked. If every option is gated out, the group fires nothing.',
-          'Within the window, "tilt" bends the option\'s weight with energy: 0 is flat, +1 ramps from 0× weight at the floor to 2× at the ceiling (favors high energy), −1 is the inverse (favors low energy). An empty floor/ceiling counts as 0/1 for the tilt ramp.',
-          'Manual ▶ test fires carry no energy, so gates and tilt are skipped — every option stays pickable.',
-        ],
-        table: [
-          ['energy ≥ 0.6', 'Option only fires in sections with energy 0.6 or higher.'],
-          ['≤ 0.3', 'Option only fires in quiet sections (energy 0.3 or lower).'],
-          ['tilt +1', 'Weight grows with energy across the window (0× → 2×).'],
-          ['tilt −1', 'Weight shrinks as energy rises (2× → 0×).'],
-        ],
-        kbd: false,
-      },
-      {
-        id: 'intensity-chooser',
-        title: 'Intensity Chooser',
-        keywords: 'intensity chooser threshold lane dot slider default deterministic energy level pick scale',
-        body: [
-          'An Intensity Chooser is a container that fires exactly ONE of its lanes, chosen deterministically by the firing trigger\'s intensity (0–1, after the song\'s intensity scale is applied). Lanes are lower-bound thresholds on a slider: drag the numbered dots to move lane boundaries; everything left of the first dot is the Default lane. The highest dot at or below the intensity wins; two dots on the same value resolve to the higher lane.',
-          'The Default lane also fires when the trigger has no intensity (manual ▶ test fires) and when no dots are defined. Deleting a lane merges its actions into the lane to its left. Lanes hold a full action list (all fire together), plus per-lane target scope and filter labels — same as Parallel lanes. Choosers nest anywhere an action is allowed (depth-capped like other groups).',
-          'Versus Random energy gates: a Random group rolls weighted dice among energy-eligible options; a Chooser is a deterministic switch — same intensity, same lane, every time.',
-          'The Ramp row (parent/override) forces one ramp on everything the chosen lane fires — through event refs, scene groups and scene lanes. Bind it ⚡ to trigger intensity (0 → slow, 1 → fast) or 🎲 to randomize per fire; see "Ramp overrides".',
-          'Test at ⚡: the row under the threshold strip previews the whole chooser at any intensity you dial in — the engine fires the lane that value would pick (raw 0–1, no song scaling; the → label shows which lane before you fire). Each lane also keeps its own ▶ to fire it directly.',
-        ],
-      },
-      {
-        id: 'light-mode-chooser',
-        title: 'Light Mode Chooser',
-        keywords: 'dark light mode chooser lane 🌗 moon sun default branch scene group pick display',
-        body: [
-          'A Light Mode Chooser fires exactly ONE of its lanes, chosen by the room\'s resolved Dark/Light mode — the Now Playing 🌗 toggle, then the firing trigger, the active Scene Group, and the current Scene (see "Dark / Light mode" under Settings). Each lane is tagged 🌙 Dark or ☀️ Light; when nothing in the cascade forces a mode, the lane picked as the default (the "When mode is Default" select) runs.',
-          'Lanes hold a full action list plus per-lane target scope and filter labels, exactly like Intensity Chooser lanes — so an event can, say, fire one Scene Group by day and a dimmer one after dark. Add one from any "+ Add action" dialog, or create a whole event around one with "+ Light Mode" on the Events page.',
-          'The lane is re-checked at fire time (not locked at plan time), so flipping the TopBar 🌗 applies from the very next trigger. Note the color levels below Set Color (Color Group / Color Set cards) can\'t influence the pick — the chooser resolves before any colors are chosen.',
-          'Each lane\'s ▶ previews that lane directly, ignoring the current mode.',
-          'The Ramp row (parent/override) works exactly like the Intensity Chooser\'s — see "Ramp overrides".',
-        ],
-      },
-      {
-        id: 'brightness-action',
-        title: 'Brightness action',
-        keywords: 'brightness bg background multiplier dim keep change nudge scale random intensity color set group 🔆',
-        body: [
-          'The 🔆 Brightness action dims (or restores) devices without touching the authored look: each targeted device carries two multipliers — Brightness and BG Brightness — that scale whatever the Color Set / Color Group pipeline writes (final value = set value × multiplier). Both run 0–1 and default to 1 (= the set as authored). Firing applies the result immediately to the device\'s current effect AND to every later Set Color, until the multipliers reset to 1 on track change.',
-          'Each parameter independently keeps, changes, or nudges its multiplier. Keep leaves it alone; change sets it to a value — a fixed number, or ⚡/🎲 bound (e.g. trigger intensity → 0.3–1.0 so quiet triggers dim the room); nudge adds a delta per fire, with a bindable amount, an intensity scale (0 = ignore the beat, 1 = full), a ± random-sign flip, a bounce option that reflects off the range ends, and optional lo/hi limits inside 0–1.',
-          'Targeting works like Morph targets: pick devices/categories, or leave it on parent to inherit the nearest group/lane Target (empty = all devices). Ramp blank = the global smooth ramp; 0 = instant. A Color Set entry that doesn\'t define a brightness value keeps following the effect\'s own level — the multiplier only scales values the color pipeline actually writes (plus the immediate apply on fire). In a revert-enabled sequence, the revert restores both the visible params and the multipliers.',
-        ],
-      },
-      {
-        id: 'ramp-override',
-        title: 'Ramp overrides (scenes / groups / choosers)',
-        keywords: 'ramp override parent transition speed ms scene group chooser intensity trigger random cascade force',
-        body: [
-          'Scene Updates, Scene Groups, and both chooser types (Intensity / Light Mode) carry an optional Ramp with a parent/override toggle — the same idiom as Target. On parent (the default) the level adds nothing: every action keeps its own authored ramp, or inherits an override from further up. On override, the ramp you set is FORCED on everything that fire runs — through event references, scene group members, scene lanes, Set Color entry ramps and per-target morph ramps — so one number controls how fast the whole scene change lands.',
-          'The deepest override wins: a scene\'s own Ramp beats its Scene Group\'s, which beats the chooser\'s. So the Intensity Scene chooser can set a room-wide default while one group or scene opts into its own speed.',
-          'The value is bindable like any ramp: ⚡ maps it to a music signal — most usefully trigger intensity, e.g. 0 → 1500 ms and 1 → 250 ms so hard hits snap and quiet passages glide (the Intensity Scene event ships with exactly that) — and 🎲 rolls a fresh ramp every fire. Manual ▶ fires carry no intensity, so an intensity-bound ramp uses its fallback (or the mid value).',
-          'Two paths deliberately ignore an inherited override: beat-timed sequences (their ramps are compressed to fit the beat grid — that choreography stays authoritative) and the atomic scene-override fast path (bypassed while an override is active, so the ramp actually applies via normal dispatch).',
-        ],
-      },
-      {
-        id: 'events-bindings',
-        title: 'Value bindings (⚡ / 🎲)',
-        keywords: 'signal rms bass onset section energy trigger intensity threshold map random dice sign plus minus flip',
-        body: [
-          'Any bindable field can swap its fixed value for a live music signal — rms_total, rms_bass, onset_score, section_energy, or trigger_intensity — with a beat averaging window, a mapped range or threshold steps, and a fallback for when the signal is missing.',
-          'The 🎲 button next to ⚡ binds the field to a random roll instead: every fire picks a fresh uniform value in the "random value" range (or, on toggle fields, rolls against the threshold steps — a single ≥ 0.5 step is a 50/50 coin flip). Each 🎲-bound field rolls independently, even within one morph step, and Random is also available in the signal dropdown of any existing binding.',
-          'The +/− toggle on numeric bindings randomly flips the sign of the result: half the fires come out negative — e.g. map intensity to twist 1–4 and get ±1–4, so direction varies while magnitude still tracks the music. The flip happens before the field\'s own clamping, so fields that only accept 0..1 just floor at 0.',
-        ],
       },
     ],
   },
@@ -932,52 +575,6 @@ export const HELP_SECTIONS: HelpSection[] = [
     ],
   },
 
-  /* ── Scenes (SceneV2) ────────────────────────────────────────── */
-  {
-    id: 'scenes-v2',
-    title: 'Scenes',
-    keywords: 'spectra scene v2 device configuration flare choreography wheel rainbow',
-    intro:
-      'The Scenes page (SPECTRA SceneV2) authors full device-aware scenes: each scene states outright what every targeted device shows — effect, params, colors, brightness — per category or per virtual, plus flare response bands and phase choreography. One scene may combine different effects across devices. This is separate from the legacy scene events on the Events page; both exist side by side during the migration.',
-    entries: [
-      {
-        id: 'scenes-v2-devices',
-        title: 'Device entries',
-        keywords: 'all devices everything category virtual effect params override brightness',
-        body: [
-          'Each entry targets All Devices (every imported virtual — no need to enumerate categories), a category (including its sub-categories), or a single virtual, and picks an effect plus number/toggle params to pin (other param types have no pin editor yet). Enabling a param starts it at the effect\'s real default — not 0, not always-on — so you only type when you want something different. Narrower entries override wider ones on shared virtuals: All Devices < category < virtual. Colors either come from the active Color Set at fire time ("Colors from active Color Set") or are fixed on the scene. Unset params/brightness leave the device\'s current values alone.',
-          'The effect list for a category entry covers the category AND its sub-categories (matching what the entry fires on); a category with no curated effects anywhere in its subtree — and any All Devices or virtual entry — offers every effect in the registry.',
-        ],
-      },
-      {
-        id: 'scenes-v2-flare',
-        title: 'Flare response & choreography',
-        keywords: 'intensity band curve gain anchor transition payoff',
-        body: [
-          'Flare bands shape how the scene answers flares by trigger intensity: each band covers an intensity range (bands may not overlap) with a curve and gain. Phase choreography sets the transition length/mode and the anchor fraction — where in the crossfade the visual payoff lands, so the engine can fire early and put the payoff on the beat. Both are stored now and take effect when the SceneV2 engine integration lands.',
-          'A band may also carry agent-authored parameter changes (a per-band param patch). Those are agent-managed — the editor shows a "⚙ includes N parameter changes" chip (hover it to see them) but has no form for them, and saving the scene here always preserves them untouched.',
-        ],
-      },
-      {
-        id: 'scenes-v2-set-filter',
-        title: 'Color Set filter',
-        keywords: 'accept opt out narrow eligible wheel position rainbow',
-        body: [
-          'Filtering works both ways: a Color Set can opt out of ALL scenes (the "opt out" button — global, affects every scene, so it asks for confirmation), and a scene can narrow which of the remaining sets it accepts by unticking "Accept every Color Set" and checking specific sets. A set\'s wheel dot shows its computed color-wheel position (the saturation- and value-weighted circular mean of its gradient hues); sets whose hues span more than 180° are 🌈 rainbow and have no single position.',
-          'The filter is per-set only: Color Set GROUPS never appear in it and cannot be accepted — to accept a group\'s palette, check its member sets. Older scenes whose filter referenced a group are migrated automatically on load to the group\'s member sets.',
-        ],
-      },
-      {
-        id: 'scenes-v2-test-fire',
-        title: 'Test Fire (dry run)',
-        keywords: 'compile preview writes simulate dry',
-        body: [
-          '▶ Test Fire saves the scene, compiles it to the per-virtual LedFX writes it would send, and shows them below the editor — nothing is sent to the devices. Use it to check which virtuals a scene resolves to and what config each would receive.',
-        ],
-      },
-    ],
-  },
-
   /* ── Scene Sequencer (SPECTRA) ───────────────────────────────── */
   {
     id: 'sequencer',
@@ -1084,85 +681,6 @@ export const HELP_SECTIONS: HelpSection[] = [
         keywords: 'decode round-trip verify apply crystal-mapper',
         body: [
           'scripts/bootstrap_shape_map.py decodes an already-hand-mapped virtual\'s live gap/LED segments back into shape v1 text — pole holes and interleaved strip order included — so you don\'t re-author an existing device. --verify recompiles the text and asserts the regenerated segments equal the live ones exactly, then dry-runs it through LedFX; --apply pushes the map (idempotent when in sync).',
-        ],
-      },
-    ],
-  },
-
-  /* ── Set Lists ───────────────────────────────────────────────── */
-  {
-    id: 'setlists',
-    title: 'Set Lists',
-    keywords: 'playlist spotify context slots',
-    intro:
-      'A Set List tracks a Spotify playlist (by context URI) and customizes behavior while it plays. It used to also give each song an alternate trigger list ("slot") editable in the Builder — that per-song slot feature is retired for now (data untouched, picker hidden); every Set List just plays the song\'s Default triggers.',
-    entries: [
-      {
-        id: 'setlists-behavior',
-        title: 'Per-list behavior',
-        keywords: 'auto activate analyzed genre blending notes discovered',
-        table: [
-          ['Auto-activate', 'Turn the engine on when this playlist starts.'],
-          ['Force Analyzed', 'Use analyzed triggers for songs without profiles while this list plays.'],
-          ['Genre blending', 'Override the global genre-blending setting for this list.'],
-          ['Recently observed', 'Playlists SpotFX has seen you play — click one to start tracking it.'],
-        ],
-        kbd: false,
-      },
-      {
-        id: 'setlists-xcorr',
-        title: 'Timing (xcorr) options',
-        keywords: 'per-play cut buffer drift offset mixed dj',
-        body: [
-          'Per-play xcorr re-aligns each song against its stored audio shape while the list plays — useful for DJ-mixed playlists where songs start mid-track or cut early. Disable it for non-mixed playlists where you\'ve already dialed in good per-song offsets; the stored offset is then used as-is.',
-          'Cut buffer: the xcorr search range is base + max(0, captured − polled duration) + buffer — the buffer absorbs small inaccuracies in the duration delta.',
-          'The drift warning box lists songs whose stored offset keeps disagreeing with recent playback (anti-correlation count); recapturing those songs usually fixes it.',
-        ],
-      },
-    ],
-  },
-
-  /* ── Triggerless ─────────────────────────────────────────────── */
-  {
-    id: 'triggerless',
-    title: 'Triggerless (Training Profiles)',
-    keywords: 'analyzed auto genre training knn embedded',
-    intro:
-      'Genre-keyed profiles that drive lighting for songs with no hand-built triggers. Simple mode fires scenes/flares on intervals; Analyzed mode places events on librosa features (drops, lulls, charges, quiet sections, flares).',
-    entries: [
-      {
-        id: 'triggerless-slots',
-        title: 'Event slots',
-        keywords: 'drop lull charge quiet scene fill flare beat start scene update burst',
-        body: [
-          'Each slot maps a musical moment to an event; blank slots are skipped. Examples: Drop fires at the bass re-entry after a gap; Lull at the peak before an energy drop; Charge during buildups; Scene Fill at energy upticks/downbeats; Flare tiers at harmonic moments of low/mid/high energy. Flare Scene is a fourth tier above Flare High: assign a scene-update event and it fires on the most extreme flare moments (onset/snare bursts) with wide spacing — leave it blank to disable. Label filters support the same "-exclude" syntax as everywhere else.',
-          'The Charge / Lull / Drop slots now default to the fixed phase events (see "Charge / Lull / Drop events" under Events) — the effect choreography plus the active scene\'s phase lanes replace per-genre scene picking. All stock genre profiles were repointed 2026-08-07; cached analyzed triggers regenerate automatically on each song\'s next play (the training-profile hash changed).',
-        ],
-      },
-      {
-        id: 'triggerless-current-match',
-        title: 'Current-song highlight',
-        keywords: 'active match highlight current song profile genre default dinner party badge',
-        body: [
-          'The profile list highlights which profile the engine resolved for the CURRENT song, using the engine\'s own resolution order: Dinner Party mode → genre overlap → the default profile. A solid ACTIVE badge means the song is actually playing on synthetic triggerless triggers right now; a subtle MATCH badge means the song has its own triggers, but this is the profile that would take over if it didn\'t (or if Dinner Party is toggled on). Hover the badge for the match reason; the line above the list names the song it applies to. Refreshes every ~15 s.',
-        ],
-      },
-      {
-        id: 'triggerless-training',
-        title: 'Training',
-        keywords: 'train cancel f1 score tune parameters placement intensity snap onset',
-        body: [
-          'Click Train to open the training dialog: run immediately, or schedule it. A progress banner shows the phase (scene → flare → placement); holding Cancel (500 ms) aborts. Results show the F1 score baseline → tuned, a per-category breakdown (precision/recall/weight, plus intensity error where scored), and the best parameters found — improvements apply automatically.',
-          'The placement phase tunes bass-onset snapping (drops, scenes, and flares snap to the nearest bass onset, matching how Builder right-click placement snaps), the Flare Scene threshold, and intensity blending. Generated triggers carry an intensity: section energy by default, boosted for drops, capped low for quiet/lull, and optionally blended with the flare\'s own strength.',
-        ],
-      },
-      {
-        id: 'triggerless-schedule',
-        title: 'Scheduling training',
-        keywords: 'schedule later evening queue after time chain history error log',
-        body: [
-          'From the Train dialog, "Schedule at" queues the run for the next occurrence of that time (today if still ahead, otherwise tomorrow — time only, no date). When a run is active or already scheduled, "Queue right after" chains this profile behind it, so several profiles can train back-to-back overnight.',
-          'The pending queue is listed above the editor with a × to remove entries; it is stored on disk and survives restarts. Every run — immediate or scheduled — lands in the tuning history; if a run fails, the error shows on the page and the full log (with traceback) is in storage/tune_runs.log.',
         ],
       },
     ],

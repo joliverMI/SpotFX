@@ -32,15 +32,24 @@ class Settings(BaseSettings):
         return [n.strip() for n in self.spotify_device_name.split(",") if n.strip()]
 
     # ── LedFX ────────────────────────────────────────────────────────────────
-    # Accept either a full base URL (LEDFX_BASE_URL) or separate host/port.
-    # If ledfx_base_url is set directly it takes precedence.
+    # THE SEPARATE LEDFX PROGRAM IS RETIRED (the Admiral, 2026-12-24: "we
+    # don't ever use the old spotfx world or old ledfx, only spectra"), and
+    # `api/ledfx_client.py` can no longer write anywhere — its ownership gate
+    # sheds every call by construction. These values are what remains: the
+    # base URL that inert transport still builds its httpx clients against,
+    # and the one knob the test harness repoints (tests/conftest.py's
+    # `fresh_ledfx_client`) to stand a fake server up in front of it. There is
+    # no user-facing setting for them any more (the Settings page's LedFX
+    # host/port card went with the program), and nothing in SPECTRA reads
+    # them. The `LEDFX_HOST`/`LEDFX_PORT`/`LEDFX_BASE_URL` env vars still
+    # parse so an existing .env does not fail to load.
     ledfx_base_url: str = ""        # e.g. http://127.0.0.1:8888
     ledfx_host: str = "http://localhost"
     ledfx_port: int = 8888
 
     @property
     def ledfx_url(self) -> str:
-        """Resolved LedFX base URL — prefers explicit ledfx_base_url."""
+        """Resolved base URL for the inert legacy transport (above)."""
         if self.ledfx_base_url:
             return self.ledfx_base_url.rstrip("/")
         return f"{self.ledfx_host}:{self.ledfx_port}"
