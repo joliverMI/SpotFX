@@ -36,7 +36,7 @@ from spectra.models.room_map import RoomMap
 from spectra.services import (calibration_runs, calibration_store,
                               capture_runs, engine, light_field,
                               mapping_refusals, mapping_session, night_held_dark,
-                              night_run, room_mapping, take_scope)
+                              night_run, night_window, room_mapping, take_scope)
 from spectra.services.fx_executor import FacadeExecutor
 from tests.test_pose_fingerprint import AXIS, CARRIERS, SPREAD_ROOM, _Session, _deps
 
@@ -526,6 +526,48 @@ def test_stopped_while_redarkening_goes_straight_back_live(monkeypatch):
     assert lo.load().owner == lo.SPECTRA
     assert engine.is_live_now() is True, \
         "a stop mid-redarken left the room dark"
+    assert night_held_dark.holding() is False
+    assert "released again" not in run.detail, (
+        "the room was never released — it stayed SPECTRA's, held and live")
+    assert "taking the room" not in run.detail, (
+        "SPECTRA was never taking the room — it already held it")
+    assert "never released" in run.detail
+    assert "sleep window ended" in run.detail
+    assert "driving" in run.detail
+
+
+def test_stopped_while_the_window_opens_on_a_held_room_never_claims_released(
+        monkeypatch):
+    """HE GOT UP WHILE WE WERE WAITING FOR HIS SCONCES — on a room SPECTRA
+    already holds (`gate.redarken_required`), the exact same stop check
+    `test_a_stop_arriving_while_the_window_opens_is_honoured`
+    (`tests/test_window_ping.py`) drives for a RELEASED, self-taking room.
+    That check runs before `gate.redarken_required` is even branched on, so
+    it must not reuse the take/release sentence here: no take was ever
+    starting and the room never becomes released."""
+    _camera(monkeypatch)
+    cal = _cal(_room())
+    night_run.save_declaration("tonight", calibration_id=cal.id)
+    _owner(lo.SPECTRA)
+    _live_engine()
+
+    import spectra.services.night_run as nr_mod
+    real_open = night_window.open_for_run
+
+    async def open_then_stop(run_id, **kw):
+        nr_mod._stop_mark = time.monotonic()
+        nr_mod._stop_source = "sleep-ended"
+        return await real_open(run_id, **kw)
+
+    monkeypatch.setattr(night_window, "open_for_run", open_then_stop)
+
+    run = _run(_night())
+
+    assert run.state == night_run.STATE_DECLINED
+    assert run.refusal == "stopped_during_take"
+    assert lo.load().owner == lo.SPECTRA
+    assert engine.is_live_now() is True, \
+        "a stop before the redarken even started left the room dark"
     assert night_held_dark.holding() is False
     assert "released again" not in run.detail, (
         "the room was never released — it stayed SPECTRA's, held and live")
