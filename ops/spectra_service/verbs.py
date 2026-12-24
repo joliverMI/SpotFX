@@ -682,6 +682,15 @@ def hold(service, context, request):
                       f"hold {key} back from deploys: {reason}" if what == "deploy"
                       else f"let {key} be deployed again")
     path = os.path.join(service.config["repo"], service.config["held_deploys"])
+    if context.dry:
+        held = held_list(service)
+        if what == "deploy":
+            held[key] = reason
+        elif key not in held:
+            raise Refused(f"{key} is not on the held-deploy list")
+        else:
+            held.pop(key)
+        return {"dry_run": True, "would": {"held_deploys": sorted(held)}}
     # Read, mutate and write his held-deploy list under the same lock every
     # other TAP-level write takes, so two holds landing close together
     # cannot race and silently drop one's change to his own list.
@@ -693,8 +702,6 @@ def hold(service, context, request):
             if key not in held:
                 raise Refused(f"{key} is not on the held-deploy list")
             held.pop(key)
-        if context.dry:
-            return {"dry_run": True, "would": {"held_deploys": sorted(held)}}
         from .records import write_json_whole
         write_json_whole(path, held, mode=0o644)
         service.records.step(context, f"hold {what} {key}", service.system.now(), service.system.now(),

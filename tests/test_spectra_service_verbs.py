@@ -523,6 +523,21 @@ def test_the_held_deploy_list_is_his_tap_only(tmp_path):
     assert held == {"#583": "his call"}
 
 
+def test_a_dry_run_hold_does_not_contend_for_the_lock(tmp_path):
+    """A dry-run preview changes nothing, so it must never be blocked by
+    unrelated in-progress work holding the one-run-at-a-time lock."""
+    system, tap = FakeSystem(), FakeTap()
+    service = build_service(tmp_path, system=system, tap=tap)
+    write_testing(service)
+    with service.only_one():
+        answer = verbs.hold(service, ctx(dry=True),
+                            {"do": "deploy", "pr": "#583", "reason": "his call"})
+    assert answer["dry_run"] is True
+    assert answer["would"]["held_deploys"] == ["#583"]
+    assert tap.asked == []
+    assert not os.path.exists(os.path.join(service.config["repo"], service.config["held_deploys"]))
+
+
 def test_releasing_a_hold_that_is_not_there_is_refused(tmp_path):
     service = build_service(tmp_path, tap=FakeTap())
     with pytest.raises(Refused, match="not on the held-deploy list"):
