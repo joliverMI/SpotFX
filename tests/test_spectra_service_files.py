@@ -84,11 +84,72 @@ def test_a_very_large_file_is_cut_rather_than_read_whole(tmp_path):
     assert shown["truncated"] is True and len(shown["text"]) <= files_view.LIMIT
 
 
+# A glob absolute root (`*.conf`) grants only the matching names directly in
+# its own folder, never a subfolder — the design's own scoping for
+# /home/javi/spotify-stack, which holds a real login credential one level
+# down in spotify-config/.
+
+def _stack(tmp_path):
+    """A fake stand-in for the spotify-stack folder: invented content only,
+    never the real one on this host."""
+    stack = tmp_path / "spotify-stack"
+    (stack / "spotify-config").mkdir(parents=True)
+    (stack / "a.conf").write_text("setting=1\n")
+    (stack / "spotify-config" / "prefs").write_text(
+        'autologin.saved_credentials="{\\"someuser\\":[1,2,3]}"\n')
+    return stack
+
+
+def test_a_glob_root_shows_the_matching_file(tmp_path):
+    stack = _stack(tmp_path)
+    service = build_service(tmp_path, files_absolute=[str(stack / "*.conf")])
+    shown = files_view.show(service, str(stack / "a.conf"))
+    assert "setting=1" in shown["text"]
+
+
+def test_a_glob_root_never_reaches_a_subfolder_or_a_non_matching_name(tmp_path):
+    stack = _stack(tmp_path)
+    service = build_service(tmp_path, files_absolute=[str(stack / "*.conf")])
+    with pytest.raises(Refused):
+        files_view.show(service, str(stack / "spotify-config" / "prefs"))
+    listed = [entry["path"] for entry in files_view.listing(service)["files"]]
+    assert not any("prefs" in name or "spotify-config" in name for name in listed)
+    assert any(name.endswith("a.conf") for name in listed)
+
+
+def test_a_glob_root_is_invisible_to_find_outside_its_pattern(tmp_path):
+    stack = _stack(tmp_path)
+    service = build_service(tmp_path, files_absolute=[str(stack / "*.conf")])
+    hits = files_view.find(service, "someuser")["hits"]
+    assert hits == []
+
+
 # The redactor.
 
 def test_a_named_secret_loses_its_value_whatever_the_value_looks_like():
     assert redact.scrub("SPECTRA_HA_TOKEN=abc") == "SPECTRA_HA_TOKEN=[hidden]"
     assert redact.scrub({"api_key": "abc"}) == {"api_key": "[hidden]"}
+
+
+def test_a_plural_secret_name_still_hides_its_whole_value():
+    """`saved_credentials`, `api_keys`, `passwords` and the like are plural,
+    not singular, and the boundary that used to require a non-letter right
+    after the bare word missed every one of them."""
+    for line in ("saved_credentials=abc", "api_keys=abc", "passwords=abc",
+                "client_secrets=abc", "access_tokens=abc"):
+        assert redact.scrub(line) == line.split("=")[0] + "=[hidden]", line
+
+
+def test_a_plural_secret_name_hides_a_json_ish_blob_with_no_spaces():
+    """A fake stand-in for a prefs-style line: a dotted, plural-suffixed key
+    assigned a quoted, escaped-JSON value with no spaces anywhere in it, so
+    neither the per-word fallback nor the opaque-charset check would ever
+    have caught it — the whole point is that the key-name match fires first
+    and hides the value outright, invented content only."""
+    line = 'autologin.saved_credentials="{\\"someuser\\":[1,2,3]}"'
+    scrubbed = redact.scrub(line)
+    assert scrubbed == "autologin.saved_credentials=[hidden]"
+    assert "someuser" not in scrubbed
 
 
 def test_the_services_own_token_is_hidden_even_when_it_looks_ordinary():

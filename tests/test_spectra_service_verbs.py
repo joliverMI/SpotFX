@@ -311,6 +311,84 @@ def test_a_deploy_leaves_a_run_record_a_rollback_can_use(tmp_path):
     assert system.ran("reset", "--hard", "0001111")
 
 
+# deploy and rollback share restart's gates (report 3.2: "as restart").
+
+def test_a_deploy_touching_spotfx_is_refused_while_spectra_owns_the_room(tmp_path):
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    room_is(system, service, owner="spectra")
+    _deploy_ready(system, service)
+    system.reply(["git", "diff", "--name-only"], Result(0, "services/settings_agent.py\n"))
+    write_testing(service)
+    with pytest.raises(Refused, match="reverse proxy"):
+        verbs.deploy(service, ctx(), {"commit": "abc1234"})
+    assert not system.ran("merge", "--ff-only")
+    assert not system.ran("restart")
+
+
+def test_a_deploy_is_refused_while_a_night_run_is_going(tmp_path):
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    room_is(system, service)
+    _deploy_ready(system, service)
+    path = os.path.join(service.config["repo"], "storage/spectra/night_runs.json")
+    with open(path, "w") as file:
+        json.dump({"nights": [{"run_id": "a", "state": "running"}]}, file)
+    write_testing(service)
+    with pytest.raises(Refused, match="night run"):
+        verbs.deploy(service, ctx(), {"commit": "abc1234"})
+    assert not system.ran("merge", "--ff-only")
+    assert not system.ran("restart")
+
+
+def test_a_rollback_touching_spotfx_is_refused_while_spectra_owns_the_room(tmp_path):
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    room_is(system, service, owner="released")   # so the deploy itself goes through
+    _deploy_ready(system, service)
+    system.reply(["git", "diff", "--name-only"], Result(0, "services/settings_agent.py\n"))
+    write_testing(service)
+    done = verbs.deploy(service, ctx(), {"commit": "abc1234"})
+    assert done["units"] == ["spotfx"]
+    room_is(system, service, owner="spectra")     # now she holds it, for the rollback
+    with pytest.raises(Refused, match="reverse proxy"):
+        verbs.rollback(service, ctx(), {"run": done["run"]})
+    assert not system.ran("reset", "--hard", "0001111")
+
+
+def test_a_rollback_is_refused_while_a_night_run_is_going(tmp_path):
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    room_is(system, service)
+    _deploy_ready(system, service)
+    write_testing(service)
+    done = verbs.deploy(service, ctx(), {"commit": "abc1234"})
+    path = os.path.join(service.config["repo"], "storage/spectra/night_runs.json")
+    with open(path, "w") as file:
+        json.dump({"nights": [{"run_id": "a", "state": "running"}]}, file)
+    with pytest.raises(Refused, match="night run"):
+        verbs.rollback(service, ctx(), {"run": done["run"]})
+    assert not system.ran("reset", "--hard")
+
+
+def test_a_rollback_of_a_frontend_only_deploy_restarts_nothing(tmp_path):
+    """A deploy that restarted nothing records `"units": []`, not a missing
+    key — rolling it back must restart nothing either, not fall through to
+    "restart everything"."""
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    room_is(system, service)
+    _deploy_ready(system, service)
+    system.reply(["git", "diff", "--name-only"], Result(0, "spectra/web/src/app.tsx\n"))
+    write_testing(service)
+    done = verbs.deploy(service, ctx(), {"commit": "abc1234"})
+    assert done["units"] == []
+    answer = verbs.rollback(service, ctx(), {"run": done["run"]})
+    assert answer["units"] == []
+    assert not system.ran("restart")
+    assert system.ran("reset", "--hard", "0001111")
+
+
 # the room.
 
 def test_a_take_names_its_own_deadline(tmp_path):

@@ -117,6 +117,22 @@ def busy_because(service):
     return "; ".join(reasons) or None
 
 
+def require_restart_safe(service, units, verb="restarted"):
+    """The gate `restart`, `deploy` and `rollback` all share: report 3.2
+    gives `deploy` and `rollback` the same gates as `restart`, so the busy
+    refusal and the spotfx-while-Spectra-owns-the-room refusal live here
+    once rather than three times at risk of drifting apart.
+    """
+    busy = busy_because(service)
+    if busy:
+        raise Refused(f"{busy}, so nothing is {verb} until it finishes")
+    if "spotfx" in units and gates.room_owner(service.ownership()) == "spectra":
+        raise Refused(
+            "refused: SPECTRA owns the room, and spot-effects runs the only reverse proxy onto "
+            "/spectra/* — restarting it makes every port-8000 address unreachable and drops the "
+            "live music bridge SPECTRA's engine reads. Ask him to do it, or release the room first.")
+
+
 def logs(service, context, request):
     unit = str(request.get("unit") or "")
     if unit not in conf.READ_UNITS:
@@ -195,16 +211,7 @@ def restart(service, context, request):
     if target not in conf.RESTARTABLE:
         raise Refused(f"restart takes {' or '.join(conf.RESTARTABLE)}"
                       " (there is no restart ledfx: that program is retired)")
-    busy = busy_because(service)
-    if busy:
-        raise Refused(f"{busy}, so nothing is restarted until it finishes")
-    ownership = service.ownership()
-    owner = gates.room_owner(ownership)
-    if target == "spotfx" and owner == "spectra":
-        raise Refused(
-            "refused: SPECTRA owns the room, and spot-effects runs the only reverse proxy onto "
-            "/spectra/* — restarting it makes every port-8000 address unreachable and drops the "
-            "live music bridge SPECTRA's engine reads. Ask him to do it, or release the room first.")
+    require_restart_safe(service, [target])
     service.authorize(context, LIVE, f"restart {target}",
                       f"restart the {target} service")
     return perform_restart(service, context, [target], f"restart {target}",
@@ -252,14 +259,12 @@ def deploy(service, context, request):
     held = held_because(service, commit, request.get("pr"))
     if held:
         raise Refused(f"{commit} is on his held-deploy list — {held}")
-    busy = busy_because(service)
-    if busy:
-        raise Refused(f"{busy}, so nothing is deployed until it finishes")
     before = service.system.run(service.system.git + ["rev-parse", "HEAD"],
                                 cwd=service.config["repo"], timeout=60)
     if not before.ok:
         raise Failed("the live checkout's HEAD cannot be read")
     units = units_for(service, before.out.strip(), commit)
+    require_restart_safe(service, units, "deployed")
     service.authorize(context, LIVE, f"deploy {commit}",
                       f"deploy {commit[:12]} and restart {', '.join(units) or 'nothing'}")
     plan = {"commit": commit, "from": before.out.strip(), "units": units}
@@ -364,26 +369,35 @@ def rollback(service, context, request):
     previous = run.get("previous_head")
     if not previous or not COMMIT.fullmatch(previous):
         raise Refused(f"run {run.get('id')} does not record a previous HEAD to go back to")
-    units = run.get("units") or list(conf.RESTARTABLE)
+    # `run.get("units")` on purpose, not `or`: a frontend-only deploy records
+    # `"units": []` meaning "restarted nothing", and `or` would read that
+    # empty-but-present list the same as a missing key and restart both units.
+    units = run.get("units") if run.get("units") is not None else list(conf.RESTARTABLE)
+    require_restart_safe(service, units, "rolled back")
     service.authorize(context, LIVE, f"rollback {run['id']}",
-                      f"roll back to {previous[:12]} and restart {', '.join(units)}")
+                      f"roll back to {previous[:12]} and restart {', '.join(units) or 'nothing'}")
     if context.dry:
         return {"dry_run": True, "would": {"checkout": previous, "units": units}}
     with service.only_one():
         with service.stepping(context, f"rollback {run['id']}", units=units) as info:
             service.records.announce(context, "BEFORE",
-                                     f"rolling back to {previous[:12]}; {', '.join(units)} restarts")
+                                     f"rolling back to {previous[:12]}; "
+                                     f"{', '.join(units) or 'no unit'} restarts")
             back_out = service.system.run(service.system.git + ["reset", "--hard", previous],
                                           cwd=service.config["repo"], timeout=300)
             if not back_out.ok:
                 raise Failed(f"the checkout would not go back: {service.clean(back_out.err)[:200]}")
             service.records.announce(context, "START", f"rollback to {previous[:12]} has begun")
-            done = service.system.run(service.system.systemctl + ["restart", *units],
-                                      timeout=service.config["restart_wait"])
-            info["code"] = done.code
-            if not done.ok:
-                service.records.announce(context, "END", "rollback FAILED to restart")
-                raise Failed(f"the restart failed: {service.clean(done.err)[:200]}")
+            # As deploy does: a rollback that restarts nothing (the deploy it
+            # undoes was frontend-only) skips the restart call entirely
+            # rather than running `systemctl restart` with no unit named.
+            if units:
+                done = service.system.run(service.system.systemctl + ["restart", *units],
+                                          timeout=service.config["restart_wait"])
+                info["code"] = done.code
+                if not done.ok:
+                    service.records.announce(context, "END", "rollback FAILED to restart")
+                    raise Failed(f"the restart failed: {service.clean(done.err)[:200]}")
             back = health(service, context, {})
             info["healthy"] = back["healthy"]
             service.records.announce(
@@ -668,19 +682,23 @@ def hold(service, context, request):
                       f"hold {key} back from deploys: {reason}" if what == "deploy"
                       else f"let {key} be deployed again")
     path = os.path.join(service.config["repo"], service.config["held_deploys"])
-    held = held_list(service)
-    if what == "deploy":
-        held[key] = reason
-    else:
-        if key not in held:
-            raise Refused(f"{key} is not on the held-deploy list")
-        held.pop(key)
-    if context.dry:
-        return {"dry_run": True, "would": {"held_deploys": sorted(held)}}
-    from .records import write_json_whole
-    write_json_whole(path, held, mode=0o644)
-    service.records.step(context, f"hold {what} {key}", service.system.now(), service.system.now(),
-                         None, held=sorted(held))
+    # Read, mutate and write his held-deploy list under the same lock every
+    # other TAP-level write takes, so two holds landing close together
+    # cannot race and silently drop one's change to his own list.
+    with service.only_one():
+        held = held_list(service)
+        if what == "deploy":
+            held[key] = reason
+        else:
+            if key not in held:
+                raise Refused(f"{key} is not on the held-deploy list")
+            held.pop(key)
+        if context.dry:
+            return {"dry_run": True, "would": {"held_deploys": sorted(held)}}
+        from .records import write_json_whole
+        write_json_whole(path, held, mode=0o644)
+        service.records.step(context, f"hold {what} {key}", service.system.now(), service.system.now(),
+                             None, held=sorted(held))
     return {"held_deploys": held}
 
 

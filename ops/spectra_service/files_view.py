@@ -9,6 +9,7 @@ goes through `redact.scrub` first.
 Nothing here writes.  `show` reads at most `LIMIT` bytes, so a 300 MB file
 cannot be used to make the service eat the machine.
 """
+import fnmatch
 import os
 import re
 
@@ -39,6 +40,46 @@ def closed(path):
     return any(name in lowered for name in conf.FILES_CLOSED)
 
 
+def _is_glob_root(root):
+    return any(char in os.path.basename(root) for char in "*?[")
+
+
+def _in_absolute_root(real, root):
+    """True when `real` is granted by this one absolute-root entry.
+
+    A glob entry (`*.conf`) grants only the names it matches directly inside
+    its own folder — no subfolder, so it cannot be widened into "the whole
+    folder" the way a bare directory prefix can.
+    """
+    if _is_glob_root(root):
+        folder = os.path.realpath(os.path.dirname(root))
+        return (os.path.dirname(real) == folder
+                and fnmatch.fnmatch(os.path.basename(real), os.path.basename(root)))
+    root_real = os.path.realpath(root)
+    return real == root_real or real.startswith(root_real.rstrip("/") + "/")
+
+
+def _absolute_files(root, limit=MAX_LISTED):
+    """Every showable file this one absolute-root entry grants: a directory
+    row's files all the way down, a glob row's matching names in its own
+    folder only."""
+    if _is_glob_root(root):
+        folder, pattern = os.path.dirname(root), os.path.basename(root)
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            return []
+        found = []
+        for name in names:
+            path = os.path.join(folder, name)
+            if fnmatch.fnmatch(name, pattern) and os.path.isfile(path) and not closed(path):
+                found.append(path)
+                if len(found) >= limit:
+                    break
+        return found
+    return walk(root.rstrip("/"), limit)
+
+
 def resolve(repo, name, roots=conf.FILES_ABSOLUTE):
     """The real path this name means, or a refusal.
 
@@ -50,8 +91,7 @@ def resolve(repo, name, roots=conf.FILES_ABSOLUTE):
         raise Refused("name a file or folder")
     if os.path.isabs(name):
         real = os.path.realpath(name)
-        allowed = [os.path.realpath(root) for root in roots]
-        if not any(real == root or real.startswith(root.rstrip("/") + "/") for root in allowed):
+        if not any(_in_absolute_root(real, root) for root in roots):
             raise Refused("that path is not one the service shows")
     else:
         root = os.path.realpath(repo)
@@ -83,19 +123,28 @@ def walk(real, limit=MAX_LISTED):
     return found
 
 
+def _showable_paths(service, under):
+    """Every file `list`/`find` may touch with no `under`, or exactly the
+    files below `under` when it names one."""
+    repo = service.config["repo"]
+    if under:
+        return walk(resolve(repo, under, absolute_roots(service)))
+    paths = [path for name in conf.FILES_ALLOWED
+             for path in walk(os.path.join(repo, name.rstrip("/")))]
+    for root in absolute_roots(service):
+        paths += _absolute_files(root)
+    return paths
+
+
 def listing(service, under=None):
     repo = service.config["repo"]
-    roots = ([resolve(repo, under, absolute_roots(service))] if under
-             else [os.path.join(repo, name.rstrip("/")) for name in conf.FILES_ALLOWED]
-             + [root.rstrip("/") for root in absolute_roots(service)])
     out = []
-    for root in roots:
-        for path in walk(root):
-            try:
-                size = os.path.getsize(path)
-            except OSError:
-                continue
-            out.append({"path": shown_name(repo, path), "bytes": size})
+    for path in _showable_paths(service, under):
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            continue
+        out.append({"path": shown_name(repo, path), "bytes": size})
     return {"files": out[:MAX_LISTED], "count": len(out)}
 
 
@@ -127,21 +176,17 @@ def find(service, words, under=None):
         raise Refused("say what to look for")
     patterns = [re.compile(re.escape(word), re.I) for word in wanted]
     repo = service.config["repo"]
-    roots = ([resolve(repo, under, absolute_roots(service))] if under
-             else [os.path.join(repo, name.rstrip("/")) for name in conf.FILES_ALLOWED]
-             + [root.rstrip("/") for root in absolute_roots(service)])
     hits = []
-    for root in roots:
-        for path in walk(root):
-            try:
-                with open(path, "rb") as file:
-                    text = file.read(LIMIT).decode(errors="replace")
-            except OSError:
-                continue
-            for number, line in enumerate(text.splitlines(), 1):
-                if all(pattern.search(line) for pattern in patterns):
-                    hits.append({"path": shown_name(repo, path), "line": number,
-                                 "text": redact.scrub(line.strip()[:300], [service.token])})
-                    if len(hits) >= MAX_FOUND:
-                        return {"hits": hits, "more": True}
+    for path in _showable_paths(service, under):
+        try:
+            with open(path, "rb") as file:
+                text = file.read(LIMIT).decode(errors="replace")
+        except OSError:
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if all(pattern.search(line) for pattern in patterns):
+                hits.append({"path": shown_name(repo, path), "line": number,
+                             "text": redact.scrub(line.strip()[:300], [service.token])})
+                if len(hits) >= MAX_FOUND:
+                    return {"hits": hits, "more": True}
     return {"hits": hits, "more": False}

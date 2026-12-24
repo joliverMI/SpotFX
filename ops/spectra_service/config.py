@@ -117,11 +117,15 @@ FILES_ALLOWED = (
 
 #: Absolute files `files` may show as well.  `~/.ledfx/config.json` is a
 #: migration source and carries Hue usernames, so it is read through the
-#: redactor like everything else.
+#: redactor like everything else.  A row ending in a glob (`*.conf`) grants
+#: only the matching names directly in that one folder, never a subfolder —
+#: `spotify-stack/` holds `spotify-config/`, with a live, reusable login
+#: credential in it, and the loose `.conf` files are the only part of that
+#: tree this service is meant to show.
 FILES_ABSOLUTE = (
     "/home/javi/fleet-spotfx/data/dj-infinitary-transition/handbook/",
     "/home/javi/.ledfx/config.json",
-    "/home/javi/spotify-stack/",
+    "/home/javi/spotify-stack/*.conf",
 )
 
 #: Never shown, wherever they appear.  The service holds his keys so the
