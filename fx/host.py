@@ -161,7 +161,7 @@ class FxHost:
         later explicit `set_virtual_active` all behave unchanged. `None`
         (every other caller) is byte-identical to before.
 
-        `blackout_scope` (SpotFX deviation #59) is the HELD ROOM'S QUIET
+        `blackout_scope` (SpotFX deviation #112) is the HELD ROOM'S QUIET
         REDARKEN's own narrowing of `blackout` to a subset of virtuals —
         see Virtuals.create_from_config for what it changes and why."""
         live_types = sorted(
@@ -193,11 +193,13 @@ class FxHost:
         """Deactivate every virtual (joins render threads) and device.
 
         `release_realtime=False` HOLDS THE LAST PICTURE (SpotFX #45): every
-        device is marked `_hold_last_frame` first, so a WLED is not sent
-        {"live": false} and keeps its last frame for its own realtime
-        timeout — a planned restart while house lighting drives the room
-        must not blink the house. True (every other caller: release,
-        handover rollback, a failed take) is byte-identical to before.
+        device is marked `_hold_last_frame` first, so neither a WLED (sent
+        {"live": false}) nor a Hue bridge (sent {"action": "stop"}) is told
+        to let go — each keeps its last frame until the restarted stack's
+        own first frame reaches it — a planned restart while house lighting
+        drives the room must not blink the house. True (every other caller:
+        release, handover rollback, a failed take) is byte-identical to
+        before.
         Does NOT cancel unrelated loop tasks — unlike LedFxCore.async_stop,
         which kills every task on the loop and can never run inside SpotFX.
 

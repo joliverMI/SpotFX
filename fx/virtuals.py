@@ -1919,7 +1919,7 @@ class Virtuals:
                            only_active=None, blackout_scope=None):
         """Realize the stored virtuals.
 
-        `blackout_scope` is SpotFX deviation #59 (HOUS-319-1 revision
+        `blackout_scope` is SpotFX deviation #112 (HOUS-319-1 revision
         round 3, item C) and it exists for ONE caller: the HELD ROOM'S
         QUIET REDARKEN (spectra/services/night_held_dark.py). Given a set
         of virtual ids, `blackout` applies ONLY to a virtual IN that set —
@@ -2000,7 +2000,7 @@ class Virtuals:
         #: caller can report what a scoped take held back rather than
         #: leaving it to be inferred from an absence.
         self.held_back = []
-        #: SpotFX deviation #59: the virtuals a scoped blackout left on
+        #: SpotFX deviation #112: the virtuals a scoped blackout left on
         #: their STORED effect (outside `blackout_scope`) instead of
         #: holding back or blacking out.  Empty unless `blackout_scope`
         #: was given.
@@ -2063,7 +2063,7 @@ class Virtuals:
                     self.held_back.append(virtual_cfg["id"])
                 stored_active = False
 
-            # SpotFX deviation #59: under a SCOPED blackout, `blackout`
+            # SpotFX deviation #112: under a SCOPED blackout, `blackout`
             # narrows to just this virtual — everyone else keeps its own
             # stored effect (and activates normally) instead of either
             # blacking out or being held back.

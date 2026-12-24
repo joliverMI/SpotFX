@@ -347,11 +347,12 @@ hands nothing back.
 
 ### Restarts
 
-While a mode drives the room a Spectra restart keeps the last picture: WLEDs
-are not told to let go, the first frame after the restart carries the mode's
-levels, and held Hue areas stay held. The sconces' own realtime timeout is
-2.5 s; `scripts/set_wled_realtime_timeout.py --apply` raises it to 50 s
-(an operator step on the fixtures, not run by Spectra).
+While a mode drives the room a Spectra restart keeps the last picture:
+neither a WLED nor a Hue bulb's entertainment stream is told to let go
+(HOUS-319-3), the first frame after the restart carries the mode's levels,
+and separately held (frozen) Hue areas stay held. The sconces' own realtime
+timeout is 2.5 s; `scripts/set_wled_realtime_timeout.py --apply` raises it
+to 50 s (an operator step on the fixtures, not run by Spectra).
 
 ### Night run — the quiet redarken (HOUS-319-1)
 
