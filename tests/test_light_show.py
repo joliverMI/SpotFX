@@ -221,7 +221,8 @@ def test_redarken_scope_narrows_only_when_it_is_the_sole_reason(monkeypatch):
     original whole-room suspension, because nothing here says which
     devices the preview is reaching."""
     from spectra.services import night_held_dark, preview_pause
-    monkeypatch.setattr(night_held_dark, "holding", lambda: True)
+    monkeypatch.setattr(night_held_dark, "is_redarken_window_active",
+                        lambda: True)
     monkeypatch.setattr(night_held_dark, "suspended_device_scope",
                         lambda: frozenset({"north-dev"}))
     monkeypatch.setattr(preview_pause, "active", lambda: False)
