@@ -1480,7 +1480,11 @@ async def start(trigger: dict) -> NightRun:
         # start it lands in.
         closed = await night_window.close_for_run(
             why=night_window.WHY_ABORTED, run_id=run_id)
-        detail = mapping_refusals.night_stopped_during_the_take(_stop_source)
+        detail = (mapping_refusals.night_stopped_during_the_redarken(
+                      _stop_source)
+                  if gate.redarken_required else
+                  mapping_refusals.night_stopped_during_the_take(
+                      _stop_source))
         logger.warning("night run: STOPPED WHILE THE WINDOW WAS OPENING — "
                        "nothing was taken")
         return _decline(trigger, "stopped_during_take", detail,
