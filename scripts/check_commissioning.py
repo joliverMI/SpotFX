@@ -1068,7 +1068,7 @@ def section_six():
     deps = room_mapping.RunDeps(**{**deps.__dict__, "spectra_owns": lambda: False})
     result = asyncio.run(commissioning.run_commission("tv-mapper", deps))
     check(not result.ok and result.refusal == "ownership" and not room.writes,
-          "spot-effects owning the lights refuses by name: the pattern lamp "
+          "SPECTRA not owning the lights refuses by name: the pattern lamp "
           "is an effect inside THIS process")
 
     virtuals = his_room()
