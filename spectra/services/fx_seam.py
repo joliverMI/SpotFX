@@ -1,26 +1,23 @@
 """SPECTRA's ONE write seam — every live write or read of the lights passes
 through this module (apply_writes / get_virtuals / set_virtual_config),
-nothing else in spectra/ performs LedFX I/O (spectra/services/ledfx_release.py
-is the one documented exception, and only for the post-release cleanup path,
-which must reach LedFX even after ownership has already moved to
-"released" — see that module's own docstring).
+nothing else in spectra/ performs light I/O.
 
 S3: the transport is routed by the LIGHT OWNERSHIP RECORD
 (fx/light_ownership.py), enforced here — in the write path — not by
 convention:
 
-  spot-effects owns   HTTP PUTs to the external LedFX service (the S1
-                      behavior): the owner's Fire button writing through the
-                      one process that drives the devices. Not a second
-                      writer — LedFX is the writer.
   spectra owns        in-process PUTs through fx.facade into the live host
-                      the handover activated. Zero HTTP.
+                      the handover activated. Zero HTTP. The only transport
+                      left: SPECTRA is the only world (the Admiral,
+                      2026-12-24, "only spectra"), so the HTTP PUTs this
+                      module once made to a separate LedFX program while
+                      `spot-effects` owned are gone with that program.
   handing-over        REFUSED. During the switch nobody writes; the API
                       surfaces the error to the owner instead of racing the
                       handover.
   released            REFUSED — the panic handle (fx.light_ownership.
-                      RELEASED). Fires stay refused until the way-back
-                      handover lands.
+                      RELEASED), and the shipped default. Fires stay
+                      refused until the way-back handover lands.
 
 A WRITE NEVER STARTS A HOST (2026-10-06, the deploy that came back with 0 of
 5 virtuals up). `fx.facade.handle` lazily starts a fresh FxHost on the
@@ -36,28 +33,16 @@ HandoverInProgress, because to every caller it is the same thing: the room
 is not ready to take a write yet. Logged once per episode, not per write.
 fx_executor.FacadeExecutor and device_console carry the same check.
 
-Bounded concurrency + a hard per-request deadline carry the write-plane
-lesson (the 2026-08-12 outage was leaked slots parking calls forever).
-
 Tests never call this module (dry_run stops at the compiler).
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Optional
 
-import httpx
-
 from fx import device_model, light_ownership
-from spectra import config
 
 logger = logging.getLogger(__name__)
-
-REQUEST_DEADLINE_S = 10.0
-MAX_IN_FLIGHT = 4
-
-_slots = asyncio.Semaphore(MAX_IN_FLIGHT)
 
 # Liveness blind spot (spectra-room-fault-diagnosis, 2026-08-14): frame
 # freshness alone can't tell "streaming the wrong effect" apart from healthy
@@ -101,21 +86,16 @@ _NO_EFFECT_REFUSAL = "has no active effect"
 
 def _refuses_for_no_effect(resp) -> bool:
     """True only for that one refusal. Deliberately narrow: every other
-    failure is a real error and must still raise exactly as it did before —
-    over HTTP that is `_raise_for_failed_body` below, not `raise_for_status`
-    alone (see its own docstring for why).
+    failure is a real error and must still raise exactly as it did before.
 
-    The two transports carry the SAME body shape
-    ({"status": "failed", "payload": {"type": "error", "reason": ...}}) at
-    DIFFERENT status codes. The in-process facade's `_invalid` (fx/
-    facade.py) answers 400. The real external LedFX server's
-    `invalid_request` (ledfx/api/__init__.py) defaults its `resp_code` to
-    200 "so that snackbar works" — so over HTTP (spot-effects owning) this
-    exact refusal arrives as an ordinary 200 with a failed body, where
-    `resp.raise_for_status()` never raises and the write silently vanished.
-    Both codes are checked here; a 200 additionally requires the body's own
-    `status` to read "failed", so an ordinary successful 200 is never
-    mistaken for this."""
+    The refusal body is {"status": "failed", "payload": {"type": "error",
+    "reason": ...}}; the in-process facade's `_invalid` (fx/facade.py)
+    answers it at 400. A 200 carrying that same failed body is still
+    recognised here — the vendored handler inherits LedFX's own habit of
+    defaulting an `invalid_request` `resp_code` to 200 "so that snackbar
+    works" — and a 200 additionally requires the body's own `status` to
+    read "failed", so an ordinary successful 200 is never mistaken for
+    this."""
     status_code = getattr(resp, "status_code", None)
     if status_code not in (400, 200):
         return False
@@ -131,33 +111,6 @@ def _refuses_for_no_effect(resp) -> bool:
     reason = ((payload.get("reason") if isinstance(payload, dict) else None)
               or body.get("reason") or "")
     return _NO_EFFECT_REFUSAL in str(reason)
-
-
-def _raise_for_failed_body(resp) -> None:
-    """`resp.raise_for_status()` alone is not enough over the HTTP
-    transport: the real external LedFX server defaults EVERY
-    `invalid_request` failure's `resp_code` to 200 "so that snackbar works"
-    (ledfx/api/__init__.py), not just the one refusal
-    `_refuses_for_no_effect` recognizes — e.g. a write addressed to a
-    virtual id LedFX no longer has comes back "Virtual with ID {id} not
-    found" at HTTP 200 too. Without this, that failure would raise_for_status
-    as a no-op and the write would silently vanish exactly like the bug this
-    module exists to end, just for a different reason. Call AFTER
-    `_refuses_for_no_effect` has already ruled out the one recognized
-    exception that calls `_seed_effect` instead of raising."""
-    resp.raise_for_status()
-    if getattr(resp, "status_code", None) != 200:
-        return
-    try:
-        body = resp.json()
-    except Exception:                                    # noqa: BLE001
-        return                                           # not JSON: nothing to check
-    if not isinstance(body, dict) or body.get("status") != "failed":
-        return
-    payload = body.get("payload")
-    reason = ((payload.get("reason") if isinstance(payload, dict) else None)
-              or body.get("reason") or "failed")
-    raise RuntimeError(f"fx seam: LedFX refused the write: {reason}")
 
 
 async def _seed_effect(w: dict) -> None:
@@ -227,8 +180,6 @@ def _require_owner() -> str:
                 "the live stack is still starting — writes are refused until "
                 "it is up")
         return owner
-    if owner == light_ownership.SPOT_EFFECTS:
-        return owner
     if owner == light_ownership.RELEASED:
         raise RoomReleased(
             "room released to Home Assistant — fires are refused until the "
@@ -253,35 +204,22 @@ async def apply_writes(writes: list[dict], *, transition_ms: int = 0,
     services/drop_switch.py; fx/VENDOR.md #63): every write lands instantly
     AND an effect-type switch skips the virtual's own stored crossfade
     (his live matrices carry Add / 0.5 s, which every ordinary scene change
-    still rides) for THIS write only. In-process only — the external LedFX
-    (spot-effects owning) has no such flag, so there a cut lands as an
-    ordinary instant switch over the stored blend, and says so in the log.
+    still rides) for THIS write only.
 
     program (a dict, room_controls.transition_program_request) asks every
     effect-TYPE switch in this fire for a THEMATIC TRANSITION PROGRAM in
     place of the virtual's stored crossfade (fx/effects/transition_
     program.py; transitions-drop plan phase 3). The facade honours it only
     for a registered (outgoing, incoming) pair; every other switch rides
-    exactly the path it would have. In-process only, like the cut. None —
-    every caller that does not name one — is the unchanged path."""
-    owner = _require_owner()
-    if owner == light_ownership.SPECTRA:
-        if program is not None:
-            await _apply_via_facade(writes, 0 if cut else transition_ms,
-                                    cut=cut, program=program)
-        else:
-            await _apply_via_facade(writes, 0 if cut else transition_ms,
-                                    cut=cut)
+    exactly the path it would have. None — every caller that does not name
+    one — is the unchanged path."""
+    _require_owner()
+    if program is not None:
+        await _apply_via_facade(writes, 0 if cut else transition_ms,
+                                cut=cut, program=program)
     else:
-        if program is not None:
-            logger.info("fx seam: a transition program was asked for but "
-                        "the external LedFX owns the lights — it lands over "
-                        "the virtual's stored crossfade")
-        if cut:
-            logger.info("fx seam: a hard cut was asked for but the external "
-                        "LedFX owns the lights — it lands over the virtual's "
-                        "stored crossfade")
-        await _apply_via_http(writes, 0 if cut else transition_ms)
+        await _apply_via_facade(writes, 0 if cut else transition_ms,
+                                cut=cut)
 
 
 async def get_virtuals() -> dict:
@@ -290,17 +228,10 @@ async def get_virtuals() -> dict:
     apply_writes, for callers that need to READ current state rather than
     write an effect (spectra/services/dark_light.py: snapshotting a
     background before locking it, confirming a lock/unlock landed)."""
-    owner = _require_owner()
-    if owner == light_ownership.SPECTRA:
-        from fx import facade
-        resp = await facade.handle("GET", "/api/virtuals")
-        resp.raise_for_status()
-    else:
-        async with httpx.AsyncClient(base_url=config.ledfx_url(),
-                                     timeout=REQUEST_DEADLINE_S) as client:
-            async with _slots:
-                resp = await client.get("/api/virtuals")
-            resp.raise_for_status()
+    _require_owner()
+    from fx import facade
+    resp = await facade.handle("GET", "/api/virtuals")
+    resp.raise_for_status()
     return resp.json().get("virtuals", {})
 
 
@@ -309,19 +240,11 @@ async def set_virtual_config(virtual_id: str, patch: dict) -> None:
     device-level config PATCH, distinct from apply_writes' effect PUT — over
     the transport the ownership record grants. Raises on failure, same
     contract as apply_writes."""
-    owner = _require_owner()
-    if owner == light_ownership.SPECTRA:
-        from fx import facade
-        resp = await facade.handle(
-            "POST", "/api/virtuals", json={"id": virtual_id, "config": patch})
-        resp.raise_for_status()
-    else:
-        async with httpx.AsyncClient(base_url=config.ledfx_url(),
-                                     timeout=REQUEST_DEADLINE_S) as client:
-            async with _slots:
-                resp = await client.post(
-                    "/api/virtuals", json={"id": virtual_id, "config": patch})
-            resp.raise_for_status()
+    _require_owner()
+    from fx import facade
+    resp = await facade.handle(
+        "POST", "/api/virtuals", json={"id": virtual_id, "config": patch})
+    resp.raise_for_status()
 
 
 async def set_virtual_active(virtual_id: str, active: bool,
@@ -346,25 +269,13 @@ async def set_virtual_active(virtual_id: str, active: bool,
     able to bring it up on the next load (an absent `active` beside a stored
     effect loads as active, so it is an explicit false, never a skipped
     write) or it evicts the copy-mapped carrier (fx/facade.py
-    `_virtual_put_active`, fx/VENDOR.md #37). Only meaningful on the facade
-    (spectra-owns) path, which is the only one a sub-device capture ever
-    uses."""
-    owner = _require_owner()
-    if owner == light_ownership.SPECTRA:
-        from fx import facade
-        # `persist` is understood only by the facade handler; the external
-        # LedFX PUT takes just `active`.
-        resp = await facade.handle(
-            "PUT", f"/api/virtuals/{virtual_id}",
-            json={"active": bool(active), "persist": bool(persist)})
-        resp.raise_for_status()
-    else:
-        async with httpx.AsyncClient(base_url=config.ledfx_url(),
-                                     timeout=REQUEST_DEADLINE_S) as client:
-            async with _slots:
-                resp = await client.put(f"/api/virtuals/{virtual_id}",
-                                        json={"active": bool(active)})
-            resp.raise_for_status()
+    `_virtual_put_active`, fx/VENDOR.md #37)."""
+    _require_owner()
+    from fx import facade
+    resp = await facade.handle(
+        "PUT", f"/api/virtuals/{virtual_id}",
+        json={"active": bool(active), "persist": bool(persist)})
+    resp.raise_for_status()
 
 
 async def set_virtual_effect(virtual_id: str, effect_type: str,
@@ -373,20 +284,12 @@ async def set_virtual_effect(virtual_id: str, effect_type: str,
     PUT cannot do (the facade's own effects PUT refuses a virtual with no
     active effect). Same routing and the same raise-on-failure contract;
     also for the mapping run's activation of an idle strip."""
-    owner = _require_owner()
+    _require_owner()
     payload = {"type": effect_type, "config": dict(effect_config or {})}
-    if owner == light_ownership.SPECTRA:
-        from fx import facade
-        resp = await facade.handle(
-            "POST", f"/api/virtuals/{virtual_id}/effects", json=payload)
-        resp.raise_for_status()
-    else:
-        async with httpx.AsyncClient(base_url=config.ledfx_url(),
-                                     timeout=REQUEST_DEADLINE_S) as client:
-            async with _slots:
-                resp = await client.post(
-                    f"/api/virtuals/{virtual_id}/effects", json=payload)
-            resp.raise_for_status()
+    from fx import facade
+    resp = await facade.handle(
+        "POST", f"/api/virtuals/{virtual_id}/effects", json=payload)
+    resp.raise_for_status()
 
 
 def _compose_room_effect(w: dict) -> dict:
@@ -447,22 +350,6 @@ def _body(w: dict, transition_ms: int = 0, cut: bool = False,
         body["transition_blend"] = "hue"
         body["easing"] = "linear"
     return body
-
-
-async def _apply_via_http(writes: list[dict], transition_ms: int = 0) -> None:
-    async with httpx.AsyncClient(base_url=config.ledfx_url(),
-                                 timeout=REQUEST_DEADLINE_S) as client:
-        for w in writes:
-            async with _slots:
-                resp = await client.put(
-                    f"/api/virtuals/{w['virtual_id']}/effects",
-                    json=_body(w, transition_ms))
-            if _refuses_for_no_effect(resp):
-                await _seed_effect(w)
-                continue
-            _raise_for_failed_body(resp)
-    logger.info("fx seam: %d writes applied via %s", len(writes),
-                config.ledfx_url())
 
 
 # Base Effect.CONFIG_SCHEMA fields (fx/effects/__init__.py:359-409) that are

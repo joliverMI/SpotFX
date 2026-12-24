@@ -214,8 +214,7 @@ def _both(monkeypatch, **_kw) -> tuple[dict, night_run.NightRun]:
     return preflight, run
 
 
-@pytest.mark.parametrize("owner", [lo.RELEASED, lo.SPOT_EFFECTS,
-                                   lo.HANDING_OVER])
+@pytest.mark.parametrize("owner", [lo.RELEASED, lo.HANDING_OVER])
 def test_not_owned_says_exactly_what_the_start_would_say(owner, monkeypatch):
     """THE BOUNDARY, asked without touching it. The preflight never takes
     the room, asks for it, or queues behind a handover — it only reports

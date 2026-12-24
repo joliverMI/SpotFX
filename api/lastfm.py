@@ -1,7 +1,7 @@
 """
 SpotFX — Last.fm genre lookup utility.
 
-Shared by spotify_client.py (fallback genres) and ledfx_song_client.py
+Used by spotify_client.py (fallback genres)
 (primary genres when Spotify API is not in use).
 """
 from __future__ import annotations

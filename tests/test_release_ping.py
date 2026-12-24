@@ -102,18 +102,6 @@ def _client(handler):
 RIVER_OK = {"captured": True, "elapsed_s": 0.41, "result": "restored"}
 
 
-def _ledfx_unit_stopped(monkeypatch) -> None:
-    """Verification's cheap path (`tests/test_release.py`'s helper): the
-    external LedFX unit reports not running, so `_verify_released()` never
-    re-reads virtuals over HTTP."""
-    from spectra.services import handover as handover_svc
-
-    async def fake_systemctl(*args):
-        return 0, "inactive"
-
-    monkeypatch.setattr(handover_svc, "_systemctl", fake_systemctl)
-
-
 def _fake_release_steps(monkeypatch, log, *, still_on=None, fade_raises=False):
     """Every step of a release replaced by one that writes its name into a
     shared, ordered log — which is where the ordering assertions actually
@@ -131,14 +119,8 @@ def _fake_release_steps(monkeypatch, log, *, still_on=None, fade_raises=False):
     async def fake_devices():
         log.append("spectra_devices")
 
-    async def fake_ledfx():
-        log.append("ledfx_virtuals")
-        return []
-
     monkeypatch.setattr(release_svc, "_fade_hue_before_release", fake_fade)
     monkeypatch.setattr(release_svc, "_release_spectra_devices", fake_devices)
-    monkeypatch.setattr(release_svc, "_release_ledfx_virtuals", fake_ledfx)
-    _ledfx_unit_stopped(monkeypatch)
 
 
 def _river(monkeypatch, log, handler=None, *, seen=None):
@@ -193,7 +175,7 @@ def test_the_release_announces_itself_right_after_the_hue_fade(monkeypatch):
 
     assert result.record.owner == lo.RELEASED
     assert "ping" in log, "the release was never announced to River"
-    assert log == ["fade", "ping", "spectra_devices", "ledfx_virtuals"], log
+    assert log == ["fade", "ping", "spectra_devices"], log
     assert _fade_index(log) < log.index("ping"), (
         f"River was told the room was released before it was: {log}")
     assert log.index("ping") < log.index("spectra_devices"), (
@@ -216,7 +198,7 @@ def test_the_ordering_instrument_discriminates():
     early = ["ping", "fade", "spectra_devices"]
     with pytest.raises(AssertionError):
         assert _fade_index(early) < early.index("ping")
-    late = ["fade", "spectra_devices", "ledfx_virtuals", "ping"]
+    late = ["fade", "spectra_devices", "ping"]
     with pytest.raises(AssertionError):
         assert late.index("ping") < late.index("spectra_devices")
     good = ["fade", "ping", "spectra_devices"]
@@ -240,7 +222,7 @@ def test_a_fade_that_raised_still_announces_the_release(monkeypatch):
     result = _run(release_svc.release_room("spec: fade failed"))
 
     assert result.record.owner == lo.RELEASED
-    assert log == ["fade", "ping", "spectra_devices", "ledfx_virtuals"], log
+    assert log == ["fade", "ping", "spectra_devices"], log
     assert result.release_ping["status"] == pretake_ping.STATUS_SENT
 
 
@@ -341,7 +323,7 @@ def test_an_unreachable_river_never_raises_and_never_unverifies(monkeypatch,
     assert result.release_ping["http_status"] is None
     assert type(exc).__name__ in result.release_ping["detail"]
     # and the whole rest of the release ran, in order, behind it
-    assert log == ["fade", "ping", "spectra_devices", "ledfx_virtuals"], log
+    assert log == ["fade", "ping", "spectra_devices"], log
 
 
 def test_an_announcement_that_raises_outright_cannot_stop_a_release(
@@ -366,7 +348,7 @@ def test_an_announcement_that_raises_outright_cannot_stop_a_release(
     assert result.record.owner == lo.RELEASED
     assert result.verified is True
     assert result.release_ping == {}
-    assert log == ["fade", "ping", "spectra_devices", "ledfx_virtuals"], log
+    assert log == ["fade", "ping", "spectra_devices"], log
 
 
 def test_after_release_itself_never_raises(monkeypatch):
@@ -437,8 +419,7 @@ def test_an_unconfigured_release_is_byte_identical(monkeypatch, tmp_path):
     lo._save(lo.OwnershipRecord(owner=lo.SPECTRA))
     b = _run(release_svc.release_room("spec: unconfigured, again"))
 
-    assert with_feature == without == ["fade", "spectra_devices",
-                                       "ledfx_virtuals"], with_feature
+    assert with_feature == without == ["fade", "spectra_devices"], with_feature
     assert (a.verified, a.problems, a.record.owner) == \
            (b.verified, b.problems, b.record.owner)
     assert a.verified is True and a.problems == []

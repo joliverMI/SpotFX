@@ -294,12 +294,6 @@ def test_an_unscoped_handover_request_asks_for_no_scope_at_all():
     assert _requested_scope(HandoverRequest(to=lo.SPECTRA)) is None
 
 
-def test_a_handover_to_spot_effects_is_never_scoped():
-    lo, HandoverRequest, _requested_scope = _route_bits()
-    assert _requested_scope(HandoverRequest(
-        to=lo.SPOT_EFFECTS, carrier_ids=["tv-mapper"])) is None
-
-
 def test_a_carrier_scoped_request_resolves_against_the_stored_config(
         monkeypatch):
     lo, HandoverRequest, _requested_scope = _route_bits()
@@ -352,4 +346,4 @@ def test_the_route_refuses_before_the_record_moves_on_an_unplaceable_scope(
     assert resp.status_code == 422
     body = _json.loads(bytes(resp.body))
     assert body["result"] == "refused-scope-unresolved"
-    assert body["record"]["owner"] == lo.SPOT_EFFECTS
+    assert body["record"]["owner"] == lo.RELEASED

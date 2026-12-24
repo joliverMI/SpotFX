@@ -50,8 +50,7 @@ EVENT = {"event": "sleep-window-start", "ts": "2026-09-01T01:00:00Z",
 
 # ── THE BOUNDARY ───────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("owner", [lo.RELEASED, lo.SPOT_EFFECTS,
-                                   lo.HANDING_OVER])
+@pytest.mark.parametrize("owner", [lo.RELEASED, lo.HANDING_OVER])
 def test_a_start_while_we_do_not_hold_the_room_declines_by_name(owner):
     _owner(owner)
     night_run.save_declaration("nightly", ITEMS)

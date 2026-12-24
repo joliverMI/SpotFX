@@ -709,10 +709,9 @@ class Settings(BaseSettings):
     # no preview, no pre-ramp, no scene-override prep. The TriggerEngine
     # object itself, and everything else it does OUTSIDE that loop
     # (load_profile, apply_save, reload_shape_offset, demote_play_best,
-    # reconsider_genre_blend — what auto_offset_service/guest_source/
-    # ledfx_song_client actually call), is untouched: those three
-    # subsystems hold a reference to the engine singleton, not to this
-    # flag. Flip back to True — PATCH /api/settings or the checkbox on the
+    # reconsider_genre_blend — what auto_offset_service and guest_source
+    # actually call), is untouched: those subsystems hold a reference to
+    # the engine singleton, not to this flag. Flip back to True — PATCH /api/settings or the checkbox on the
     # Settings page — to restore legacy firing; checked fresh every tick,
     # no restart needed.
     legacy_trigger_engine_enabled: bool = False
@@ -736,14 +735,9 @@ class Settings(BaseSettings):
     # writers sync upsert-only (services/spectra_trigger_sync_client.py).
     trigger_import_policy: str = "protect"     # "protect" | "replace"
 
-    # ── Last.fm (genre fallback / primary in LedFX mode) ─────────────────────
+    # ── Last.fm (genre fallback) ─────────────────────────────────────────────
     lastfm_api_key: str = ""
     lastfm_username: str = ""
-
-    # ── Song source ───────────────────────────────────────────────────────────
-    # "spotify" — Spotify Web API polling (default)
-    # "ledfx"   — LedFX song_detected WebSocket events (event-driven, faster)
-    song_source: str = "spotify"
 
     # ── Absorb Music (services/absorb.py) ─────────────────────────────────────
     # River's parec offset governor publishes {seq, dropped_total_ms} here.

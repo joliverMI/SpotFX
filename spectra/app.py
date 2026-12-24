@@ -322,9 +322,10 @@ async def _standalone_lifespan(app):
     watchdog_task = asyncio.create_task(
         frame_watchdog.run_supervised(), name="spectra-frame-watchdog")
     # Record-vs-reality reconciler (report gate e3, 2026-08-13 two-writers
-    # incident): while THIS process owns, ledfx.service must be inactive and
-    # no foreign realtime source may hold her WLEDs — the spectra half of
-    # the check; services/spectra_liveness_reconciler.py is the other half.
+    # incident): while THIS process owns, no foreign realtime source may
+    # hold her WLEDs. The second half of the original check — the retired
+    # LedFX program's unit must be inactive — went with that program, and
+    # so did the spot-effects-side reconciler that was its mirror.
     reconciler_task = asyncio.create_task(
         ownership_reconciler.run_supervised(), name="spectra-ownership-reconciler")
     # Ambient's own status-honesty verifier (2026-08-15 overnight defect —

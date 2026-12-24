@@ -191,8 +191,7 @@ def _logging_save(log):
 
 # ── 1. THE UNARMED PATH IS TODAY'S PATH, BYTE FOR BYTE ─────────────────────
 
-@pytest.mark.parametrize("owner", [lo.RELEASED, lo.SPOT_EFFECTS,
-                                   lo.HANDING_OVER])
+@pytest.mark.parametrize("owner", [lo.RELEASED, lo.HANDING_OVER])
 def test_unarmed_a_start_on_a_room_we_do_not_hold_declines_exactly_as_before(
         monkeypatch, owner):
     """THE HEADLINE SAFETY PROPERTY. With the lever absent, the sentence,
@@ -253,25 +252,16 @@ def test_unarmed_nothing_in_night_take_can_be_reached(monkeypatch):
 
 # ── 2. ARMED: WHICH ROOMS MAY BE TAKEN, AND WHICH MAY NOT ──────────────────
 
-@pytest.mark.parametrize("owner", [lo.SPOT_EFFECTS, lo.HANDING_OVER])
-def test_armed_it_still_never_displaces_a_live_writer(monkeypatch, owner):
-    """`released` is the ONLY owner state a take is attempted from. A room
-    held by the older process, or mid-handover, declines exactly as it
-    always did: displacing a live writer while he sleeps is not what he
-    asked for."""
-    _armed(monkeypatch)
-    _owner(owner)
-    night_run.save_declaration("nightly", ITEMS)
-    measuring_session(monkeypatch)
-
-    run = _run(night_run.start(EVENT))
-
-    settled = lo.load().owner
-    assert run.refusal == "not_owned"
-    assert run.detail == mapping_refusals.night_not_owned(settled)
-    assert lo.load().owner == settled
-    assert night_take.load_snapshot() is None
-
+# `released` is the ONLY owner state a take is attempted from. The proof
+# that a room which is NOT free declines lives in
+# `test_the_take_refuses_if_the_room_stopped_being_free_after_the_preflight`
+# below, which drives `night_take.take_room` directly against a record that
+# says SPECTRA owns. It used to also be parametrized over the retired
+# `spot-effects` world here (the Admiral, 2026-12-24: "we don't ever use the
+# old spotfx world or old ledfx, only spectra"); with that world gone,
+# `handing-over` without a handover block falls back to the shipped default,
+# which is now `released` — i.e. a free room — so that parametrization no
+# longer describes a room held by anyone.
 
 def test_armed_a_released_room_is_taken_quietly_and_the_take_is_recorded(
         monkeypatch):
@@ -407,7 +397,7 @@ def test_the_take_refuses_if_the_room_stopped_being_free_after_the_preflight(
     preflight's yes and the start arriving. Checked again at the take, where
     it is a refusal rather than an argument."""
     _armed(monkeypatch)
-    _owner(lo.SPOT_EFFECTS)
+    _owner(lo.SPECTRA)
 
     async def handover(*a, **kw):
         raise AssertionError("the take ran on a room it does not own")
@@ -825,26 +815,33 @@ def test_a_give_back_that_cannot_be_confirmed_is_reported_not_swallowed(
     assert night_take.load_snapshot() is None
 
 
-def test_a_room_taken_back_by_him_is_named_rather_than_released_over(
+def test_a_room_already_let_go_is_named_rather_than_released_over(
         monkeypatch):
-    """He reached for the ownership bar himself mid-night. There is nothing
-    of ours holding his room any more — say so, rather than releasing over
-    the top of whatever has it now."""
+    """He reached for the ownership bar himself mid-night and pressed
+    release. There is nothing of ours holding his room any more — say so,
+    and drop the snapshot, rather than pressing release a second time over
+    whatever state the room is in now.
+
+    (This case used to be written as "a THIRD world now holds the room",
+    which the record can no longer say: SPECTRA is the only world left —
+    the Admiral, 2026-12-24, "we don't ever use the old spotfx world or old
+    ledfx, only spectra". `released` is the remaining way the room stops
+    being ours mid-night, and the gate it exercises — `owner_now !=
+    SPECTRA` — is the same one.)"""
     _owner(lo.RELEASED)
     night_take.save_snapshot(run_id="night-1", owner_before=lo.RELEASED)
-    lo._save(lo.OwnershipRecord(owner=lo.SPOT_EFFECTS))
 
     async def release(reason="x"):
-        raise AssertionError("released over a room somebody else holds")
+        raise AssertionError("released over a room we no longer hold")
 
     result = _run(night_take.give_back(why=night_take.WHY_ABORTED,
                                        run_id="night-1", release=release))
 
     assert result.given_back is False
-    assert result.to == lo.SPOT_EFFECTS
+    assert result.to == lo.RELEASED
     assert "did not need giving back" in result.detail
     assert night_take.load_snapshot() is None
-    assert lo.load().owner == lo.SPOT_EFFECTS
+    assert lo.load().owner == lo.RELEASED
 
 
 # ── 6. THE ANNOUNCEMENT IS SILENT, DURABLE AND ON THE POLLED SURFACE ───────

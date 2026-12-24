@@ -18,19 +18,19 @@
 # The three watchdog lines are Type=notify, WatchdogSec, and TimeoutStartSec.
 # Without them the backend runs exactly as before: $NOTIFY_SOCKET is unset and
 # every sd_notify call in write_plane_watchdog is a no-op. With them, SpotFX
-# pings WATCHDOG=1 every 30 s ONLY while the write-plane liveness predicate
-# holds; a wedged write plane, dead event loop, or dead alarm task stops the
-# pings and systemd restarts SpotFX (journal shows `watchdog timeout`).
-# WatchdogSec=90 tolerates 2 missed 30 s ticks. A LedFX-side outage never
-# stops the pings (breaker-open windows are treated as alive by the predicate).
+# pings WATCHDOG=1 every 30 s; a dead event loop or a dead ping task stops
+# the pings and systemd restarts SpotFX (journal shows `watchdog timeout`).
+# WatchdogSec=90 tolerates 2 missed 30 s ticks.
 
-# ledfx.service is intentionally NOT in Wants= (two-writers incident,
-# 2026-08-13): the ownership handover is the only legitimate starter/stopper
-# of ledfx; Wants= resurrected a deliberately-quiesced LedFX on every
-# spotfx restart while SPECTRA owned. After= is kept for ordering only.
+# There is no ledfx.service dependency of any kind. The separate LedFX
+# program is retired (the Admiral, 2026-12-24: "we don't ever use the old
+# spotfx world or old ledfx, only spectra"); before that it was kept out of
+# Wants= deliberately (two-writers incident, 2026-08-13: Wants= resurrected
+# a deliberately-quiesced LedFX on every spotfx restart while SPECTRA
+# owned), and After= is gone with the unit it ordered against.
 [Unit]
 Description=SpotFX
-After=snapclient.service ledfx.service
+After=snapclient.service
 Wants=snapclient.service
 
 [Service]

@@ -5,7 +5,7 @@ Startup sequence:
   1. Mount the React SPA (web/dist) at /app; / redirects there
   2. Register API routers
   3. Start background tasks:
-       - Song source loop (Spotify polling or LedFX WebSocket, per settings)
+       - Song source loop (Spotify polling)
        - LedFX latency probe loop
        - Trigger engine loop
   4. WebSocket endpoint for real-time browser updates
@@ -159,17 +159,11 @@ async def lifespan(app: FastAPI):
         state.display_mode = _saved["display_mode"]
         state.display_mode_resolved = state.display_mode
 
-    # Select song source based on settings
-    if settings.song_source == "ledfx":
-        from api.ledfx_song_client import polling_loop as _song_polling_loop
-        _song_task_name = "ledfx-song-source"
-        _spotify_polling_active = False
-        logger.info("Song source: LedFX (event-driven)")
-    else:
-        from api.spotify_client import polling_loop as _song_polling_loop
-        _song_task_name = "spotify-poll"
-        _spotify_polling_active = True
-        logger.info("Song source: Spotify API")
+    # Song source: the Spotify Web API. The alternative — song_detected
+    # events off a separate LedFX program's WebSocket — went with that
+    # program (the Admiral, 2026-12-24: "only spectra").
+    from api.spotify_client import polling_loop as _song_polling_loop
+    logger.info("Song source: Spotify API")
 
     # Always-on PCM ring buffer — fills continuously so force-recapture can
     # backfill song-start audio even when URI detection lags.
@@ -221,7 +215,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(jukebox_guest_link.controller.run_supervised(),
                             name="jukebox-guest-link"),
         asyncio.create_task(spotify_auth_age.run_supervised(), name="spotify-auth-age"),
-        asyncio.create_task(_song_polling_loop(_on_state_update), name=_song_task_name),
+        asyncio.create_task(_song_polling_loop(_on_state_update), name="spotify-poll"),
         asyncio.create_task(ledfx_client.latency_loop(), name="ledfx-latency"),
         asyncio.create_task(ledfx_client.poll_virtual_states(), name="ledfx-virtual-poll"),
         # Always created, even with settings.legacy_trigger_engine_enabled
@@ -231,21 +225,13 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(engine.run(), name="trigger-engine"),
         asyncio.create_task(tune_scheduler.worker_loop(), name="tune-scheduler"),
     ]
-    # Write-plane wedge tripwire + systemd watchdog gating (its own task, not
-    # inside latency_loop — monitoring must not die with the monitored).
-    # Dark-compatible: without Type=notify/WatchdogSec in the unit
-    # (deploy/spotfx.service), its sd_notify calls are no-ops.
+    # systemd watchdog gating (its own task, not inside latency_loop —
+    # monitoring must not die with the monitored). Dark-compatible: without
+    # Type=notify/WatchdogSec in the unit (deploy/spotfx.service), its
+    # sd_notify calls are no-ops.
     from services import write_plane_watchdog
     tasks.append(asyncio.create_task(
         write_plane_watchdog.run_supervised(), name="write-plane-watchdog"))
-    # Record-vs-reality reconciler (report gate e3, 2026-08-13 two-writers
-    # incident): while this process owns, SPECTRA's own liveness must not
-    # report her live stack painting — the spot-effects half of the check;
-    # spectra/services/ownership_reconciler.py is the other half.
-    from services import spectra_liveness_reconciler
-    tasks.append(asyncio.create_task(
-        spectra_liveness_reconciler.run_supervised(),
-        name="spectra-liveness-reconciler"))
     # THE WAKE (the Admiral, 2026-12-01): SPECTRA's player clock sees him
     # press play, pause or skip within ~50 ms; this lane long-polls that one
     # loopback read and cuts the Spotify polling loop's wait short, so a
@@ -254,12 +240,9 @@ async def lifespan(app: FastAPI):
     # and no wake-driven request may land within one ordinary playing
     # interval of the previous one. Idle and inert while SPECTRA is down or
     # `player_clock_enabled` is off (the shipped default); see
-    # services/player_wake_client.py's THE FLOOR. Skipped entirely in LedFX
-    # song-source mode: that loop is event-driven and does no Spotify Web
-    # API polling, so there is no wait here for a wake to cut short.
-    if _spotify_polling_active:
-        tasks.append(asyncio.create_task(
-            player_wake_client.run_supervised(), name="player-wake"))
+    # services/player_wake_client.py's THE FLOOR.
+    tasks.append(asyncio.create_task(
+        player_wake_client.run_supervised(), name="player-wake"))
     # Sync-as-a-property-of-writing (2026-08-25): profile_manager.save_profile
     # marks every trigger write, this drain lands the marks in the copy
     # SPECTRA fires from — so a writer nobody remembered to hook still

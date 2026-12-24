@@ -11,20 +11,26 @@ handover time, then trusted forever.
 
 This is the owner-of-record's OWN process periodically asserting the
 ANTI-state instead of its own health, exactly as the report specifies:
-while the record says spectra owns, TWO things must independently hold —
+while the record says spectra owns, this must hold —
 
-  1. ledfx.service is inactive. A resurrected external LedFX (a unit
-     dependency, a stray `systemctl start`, anything outside the handover
-     orchestrator) is the literal shape of tonight's incident.
-  2. none of SPECTRA's own WLED devices report a foreign realtime source.
-     WLED's JSON `json/state` carries "live" (realtime override active) and
-     "lip" (the IP that last sent it) — "live" from an IP that isn't this
-     host is a second writer, whatever renders it.
+  none of SPECTRA's own WLED devices report a foreign realtime source.
+  WLED's JSON `json/state` carries "live" (realtime override active) and
+  "lip" (the IP that last sent it) — "live" from an IP that isn't this
+  host is a second writer, whatever renders it.
 
-Both checks are best-effort and fail toward "not a violation" on their own
-errors (no systemctl, an unreachable WLED) — this module proves a violation,
-it does not assume one from a missing signal (same posture as the S2 bridge
-degrading to neutral rather than alarming on its own absence).
+That check is the one that survives the writer it was written for. The
+incident's own second writer was a separate LedFX program, and this module
+also asserted `ledfx.service is inactive`; that program and its unit
+dependency are gone from the code (the Admiral, 2026-12-24: "we don't ever
+use the old spotfx world or old ledfx, only spectra"), while the WLED probe
+still catches ANY foreign writer — including a reinstalled one — because it
+asks the fixture who is painting it rather than asking systemd who is
+running.
+
+The check is best-effort and fails toward "not a violation" on its own
+errors (an unreachable WLED) — this module proves a violation, it does not
+assume one from a missing signal (same posture as the S2 bridge degrading
+to neutral rather than alarming on its own absence).
 
 Escalation is DESIGNED but OFF by default: SPECTRA_RECONCILER_ESCALATE=1
 arms it (same "gated until the owner's word" discipline as
@@ -66,19 +72,6 @@ class ReconcileResult:
     reasons: list[str] = field(default_factory=list)
 
 
-async def _ledfx_service_active() -> bool:
-    """Is the external LedFX unit up right now? Missing systemctl (a test or
-    non-systemd host) is not a violation signal — it means this check simply
-    cannot run here, not that LedFX is running."""
-    from spectra.services.handover import _systemctl
-    try:
-        rc, out = await _systemctl(
-            "is-active", os.getenv("SPECTRA_LEDFX_UNIT", "ledfx"))
-    except FileNotFoundError:
-        return False
-    return out.strip() == "active"
-
-
 async def _foreign_wled_sources() -> list[str]:
     """SPECTRA's own WLED devices that report a realtime source she didn't
     open (json/state's "live"+"lip"). An unreachable device can't be
@@ -114,8 +107,6 @@ async def check() -> ReconcileResult:
     if record.owner != light_ownership.SPECTRA:
         return ReconcileResult(violated=False)
     reasons: list[str] = []
-    if await _ledfx_service_active():
-        reasons.append("ledfx.service is active while spectra owns the lights")
     foreign = await _foreign_wled_sources()
     if foreign:
         reasons.append("foreign realtime source on WLED(s): " + ", ".join(foreign))

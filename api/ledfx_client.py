@@ -201,35 +201,18 @@ def _facade_enabled() -> bool:
 
 # ── Light ownership gate (SPECTRA S3) ────────────────────────────────────────
 # The never-two-writers rule enforced in THIS write path, not by convention:
-# unless the ownership record says spot-effects owns the lights, every call on
-# the main client is shed (both transports — HTTP and facade). During a
-# handover or SPECTRA ownership the external LedFX service is stopped or
-# surrendered; writing to it, polling it, or RESTARTING it (the watchdog —
-# merge-scout §4d's resurrect trap) would put a second writer on the room.
-# fx.light_ownership.load() never raises and a missing record means
-# spot-effects owns, so this gate is invisible until a handover exists.
+# every call on the main client is shed unless the ownership record grants
+# this process the room — and it never can. `spot-effects` was the world this
+# write plane belonged to, and it is retired (the Admiral, 2026-12-24: "we
+# don't ever use the old spotfx world or old ledfx, only spectra"), so
+# fx/light_ownership.py no longer has a value for it: SPECTRA owns the room
+# or nobody does. Every write, poll and probe below is therefore shed, and
+# this module goes with the rest of the old world's authoring surface.
 
 def _spot_effects_owns() -> bool:
-    from fx import light_ownership
-    return light_ownership.writes_allowed(light_ownership.SPOT_EFFECTS)
-
-
-def _ledfx_restart_veto_reason() -> Optional[str]:
-    """First-class, named veto for the watchdog's ledfx-restart path (report
-    gate e4iii, two-writers incident 2026-08-13): a handover in flight, or
-    SPECTRA owning outright, or a released room must all veto restarting the
-    external LedFX service — starting it puts a second writer on the room.
-    Separate from the general `_spot_effects_owns()` write-plane gate so the
-    CRITICAL log names WHICH condition vetoed, not just "not spot-effects"."""
-    from fx import light_ownership
-    owner = light_ownership.load().owner
-    if owner == light_ownership.HANDING_OVER:
-        return "a handover is in flight"
-    if owner == light_ownership.SPECTRA:
-        return "SPECTRA owns the lights"
-    if owner == light_ownership.RELEASED:
-        return "the room is released — no writer wanted"
-    return None
+    """Permanently False: the world this write plane served no longer owns
+    the room, and no longer can (see the comment above)."""
+    return False
 
 
 async def _facade_request(method: str, path: str, *, label: str, **kwargs):
@@ -336,26 +319,10 @@ _first_failure_at = 0.0           # time.monotonic() of the first failure in the
 _last_recycle = 0.0               # time.monotonic() of the last client recycle
 _pool_timeout_times: deque = deque(maxlen=64)  # monotonic ts of recent PoolTimeouts
 
-# ── LedFX degradation watchdog ────────────────────────────────────────────────
-# LedFX rots over long uptimes: RTT creeps from ~2ms to >100ms, effects stop
-# reacting, audio source flaps — and the only known cure is restarting the ledfx
-# service. SpotFX already probes RTT every latency_loop tick (via a DEDICATED
-# probe client, so RTT reflects true server response, not write-queue time), so
-# watch for a dead probe and restart ledfx automatically. Fires only when LedFX
-# is ALREADY effectively stuck, so the brief restart blackout beats staying
-# frozen indefinitely.
-#
-# Report gate e4iii (two-writers incident 2026-08-13): the trigger used to be
-# "dead probe OR sustained high RTT" — on 2026-08-13 that restarted a healthy,
-# merely-sluggish LedFX (deploy churn spiked RTT past the threshold) and raced
-# a handover's quiesce by 5ms. RTT above the threshold is now logged as
-# sluggish but never counts toward a restart; only a dead probe does.
-_LEDFX_RTT_DEGRADED_MS = 80.0     # RTT above this is logged as sluggish (informational only; normal is ~2-5ms)
-_LEDFX_WATCHDOG_TRIPS = 2         # consecutive dead-probe ticks (~30s each) before restarting
-_LEDFX_RESTART_MIN_INTERVAL_S = 300.0  # never auto-restart ledfx more than once per this
-_probe_failed = False             # set by measure_latency: True if the last (unmuted) probe raised
-_watchdog_degraded_count = 0
-_last_ledfx_restart = 0.0
+# Set by measure_latency: True if the last (unmuted) probe raised. The
+# degradation watchdog that read this used to restart the external LedFX
+# unit; that program is retired and the restart path with it.
+_probe_failed = False
 
 # Rate-limit the failure log so a stall produces one line/sec, not a storm.
 _last_fail_log = 0.0
@@ -1527,111 +1494,6 @@ async def poll_virtual_states() -> None:
         await asyncio.sleep(5)
 
 
-async def _restart_ledfx_service() -> None:
-    """Restart the ledfx systemd user service (watchdog recovery). Then drop
-    SpotFX's httpx clients: a LedFX restart severs our keepalive connections,
-    leaving CLOSE-WAIT sockets that would wedge the pool — rebuild clean."""
-    global _client, _probe_client, _last_ledfx_restart
-    veto = _ledfx_restart_veto_reason()
-    if veto is not None:
-        # Merge-scout §4d's trap: restarting LedFX while the room belongs to
-        # (or is handing to) SPECTRA starts a second writer fighting for the
-        # Hue session and interleaving DDP frames. Re-checked here immediately
-        # before spawning systemctl (report gate e4iii) — defense in depth on
-        # top of the tick-level skip, closing the window as tight as an
-        # in-process check can.
-        logger.critical("LedFX watchdog: REFUSING ledfx restart — %s", veto)
-        return
-    _last_ledfx_restart = time.monotonic()
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "systemctl", "--user", "restart", "ledfx",
-            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
-        )
-        _, err = await asyncio.wait_for(proc.communicate(), timeout=30)
-        if proc.returncode == 0:
-            logger.warning("LedFX watchdog: ledfx service restarted")
-            _record_event("ledfx_restart", "watchdog: sustained high RTT")
-            # The cache still holds pre-restart truth (polls fail while LedFX
-            # is down, so nothing overwrote it) — push it back once LedFX is up.
-            _schedule_reassert("watchdog restart")
-        else:
-            logger.error("LedFX watchdog: ledfx restart failed (rc=%s): %s",
-                         proc.returncode, (err or b"").decode()[:200])
-    except Exception as exc:
-        logger.error("LedFX watchdog: could not restart ledfx: %r", exc)
-    # Drop both pools regardless so the next calls reconnect to the fresh LedFX.
-    old_c, old_p = _client, _probe_client
-    _client = None
-    _probe_client = None
-    for c in (old_c, old_p):
-        if c is not None:
-            try:
-                await c.aclose()
-            except Exception:
-                pass
-    # A LedFX restart loses the in-memory Hue freeze flags, so a device re-engages
-    # its stream and ambient silently breaks. Give LedFX a moment to come up, then
-    # re-assert freeze immediately (don't wait for the next 30s reconcile tick).
-    if state.ambient_mode_enabled:
-        await asyncio.sleep(8)
-        try:
-            await _reconcile_ambient()
-        except Exception as exc:
-            logger.error("Post-restart ambient reconcile error: %r", exc)
-
-
-async def _ledfx_watchdog_tick() -> None:
-    """Restart LedFX when it's been degraded (high RTT or a dead probe) for
-    _LEDFX_WATCHDOG_TRIPS consecutive ticks. Skips while a capture mutes the
-    probe (RTT is stale then), and rate-limits restarts via the cooldown."""
-    global _watchdog_degraded_count
-    if _facade_enabled():
-        return  # no external ledfx service to restart in facade mode
-    veto = _ledfx_restart_veto_reason()
-    if veto is not None:
-        # Ownership surrendered or in flight: LedFX is deliberately stopped
-        # (or being stopped). Degradation is the expected state, not a fault
-        # to heal. First-class, named veto (report gate e4iii) — logged once
-        # per accumulation reset so a handover-in-flight window is visible
-        # without spamming every tick.
-        if _watchdog_degraded_count:
-            logger.warning("LedFX watchdog: clearing degraded count — %s", veto)
-        _watchdog_degraded_count = 0
-        return
-    if _capture_in_progress():
-        return
-    # Report gate e4iii (two-writers incident 2026-08-13): a spurious restart
-    # is itself a writer-lifecycle mutation, and it raced a handover's quiesce
-    # by 5ms on sustained-high-RTT-but-answering LedFX (deploy churn, not a
-    # stuck process). Only a genuinely DEAD probe counts toward the trip now;
-    # high RTT alone is logged as sluggish but never restarts a healthy LedFX.
-    if not _probe_failed:
-        if (state.ledfx_rtt_ms or 0.0) > _LEDFX_RTT_DEGRADED_MS:
-            logger.warning(
-                "LedFX watchdog: sluggish but answering (rtt=%.0fms) — "
-                "not restart material without a dead probe",
-                state.ledfx_rtt_ms or 0.0)
-        _watchdog_degraded_count = 0
-        return
-    _watchdog_degraded_count += 1
-    logger.warning(
-        "LedFX watchdog: degraded tick %d/%d (rtt=%.0fms probe_failed=%s)",
-        _watchdog_degraded_count, _LEDFX_WATCHDOG_TRIPS,
-        state.ledfx_rtt_ms or 0.0, _probe_failed,
-    )
-    if _watchdog_degraded_count < _LEDFX_WATCHDOG_TRIPS:
-        return
-    if (time.monotonic() - _last_ledfx_restart) < _LEDFX_RESTART_MIN_INTERVAL_S:
-        logger.error("LedFX watchdog: degraded but within %ds restart cooldown — holding",
-                     int(_LEDFX_RESTART_MIN_INTERVAL_S))
-        return
-    _watchdog_degraded_count = 0
-    logger.error("LedFX watchdog: degraded for %d ticks — restarting ledfx service",
-                 _LEDFX_WATCHDOG_TRIPS)
-    await _restart_ledfx_service()
-
-
 # Consecutive dead-stream ticks per released Hue device (see the stream-health
 # watchdog at the end of _reconcile_ambient). 2 strikes → heal.
 _ambient_stream_strikes: dict[str, int] = {}
@@ -1742,15 +1604,15 @@ async def _reconcile_ambient() -> None:
 
 
 async def latency_loop() -> None:
-    """Every 30s: re-measure LedFX RTT, run the degradation watchdog, and
-    reconcile ambient state. Watchdog/reconcile errors are swallowed so they
-    can't kill RTT measurement (which trigger timing depends on)."""
+    """Every 30s: re-measure RTT and reconcile ambient state. Reconcile
+    errors are swallowed so they can't kill RTT measurement (which trigger
+    timing depends on).
+
+    The degradation watchdog that used to run here restarted the external
+    LedFX unit when its probe went dead. That program is retired, so there
+    is nothing left to restart."""
     while True:
         await measure_latency()
-        try:
-            await _ledfx_watchdog_tick()
-        except Exception as exc:
-            logger.error("LedFX watchdog error: %r", exc)
         try:
             await _reconcile_ambient()
         except Exception as exc:

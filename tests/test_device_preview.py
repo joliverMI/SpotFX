@@ -4,27 +4,25 @@ report.md + the pause requirement appended to it, 2026-08-15).
 Sections:
   1. Store round-trip + the default-favourites population (room_topology's
      genuinely-driven ground truth, capped, sorted).
-  2. Relay protocol, socket-free: frame throttling, _active_event wanting
-     (or not wanting) an upstream connection under every paused/favourites
-     combination.
+  2. Relay protocol, socket-free: _active_event wanting (or not wanting) an
+     upstream subscription under every paused/favourites combination.
   3. API surface (favorites GET/PUT, status, pause/resume) via TestClient.
-  4. THE KEY PROOF — a real fake-LedFX WebSocket server on an ephemeral
-     loopback port: pause() actually closes the socket (the fake server's
-     own live-connection count drops to zero, not just the relay's local
-     `connected` flag) and frames stop arriving; resume() reopens it and
-     frames resume. This is "prove the feed stopped, not that the display
-     blanked" — the owner's own bar for this feature.
-  5. THE 2026-08-16 CORRECTION — the in-process facade source (his normal
-     S3 operating state, where LedFX is deliberately stopped): ownership-
-     routed source selection (_source_mode), real frames off a genuine
-     fx.headless render thread with no websocket at all, and the SAME
-     genuine-stop pause/auto-pause proofs as section 4 — re-established
-     against this source, not assumed to carry over from it.
+  5. THE 2026-08-16 CORRECTION — the in-process facade source (the only
+     source there is): ownership-routed source selection (_source_mode),
+     real frames off a genuine fx.headless render thread with no websocket
+     at all, and the genuine-stop pause/auto-pause proofs.
+  6. Preview frame delivery — the single-slot mailbox and its sender.
 
-No LedFX I/O against anything but the ephemeral loopback server this file
-starts itself; no audio (fx.headless.silence_audio, via start_headless_host),
-no real spectra.service/ledfx.service ports, and section 5's ownership
-record lives under an isolated tmp path, never this worktree's own
+Sections 4 (a fake-LedFX WebSocket server proving pause really closed the
+relay's upstream socket) and two frame-handling tests in section 2 went with
+the source they proved: the separate LedFX program is retired (the Admiral,
+2026-12-24: "we don't ever use the old spotfx world or old ledfx, only
+spectra"), and section 5 already re-proves genuine-stop against the
+in-process source that replaced it.
+
+No network I/O; no audio (fx.headless.silence_audio, via
+start_headless_host), no real spectra.service ports, and section 5's
+ownership record lives under an isolated tmp path, never this worktree's own
 storage/spectra/ownership.json.
 """
 from __future__ import annotations
@@ -170,48 +168,13 @@ def test_active_event_requires_a_viewer_even_when_unpaused_with_favorites():
     assert relay.paused is False, "viewer-driven auto-pause never touches the sticky pause flag"
 
 
-def test_handle_frame_throttles_per_vis_id_independently():
-    from spectra.services import device_preview as dp
-
-    clock = {"t": 0.0}
-    received = []
-
-    async def on_frame(payload):
-        received.append(payload)
-
-    relay = dp.DevicePreviewRelay(target_fps=10.0, on_frame=on_frame, clock=lambda: clock["t"])
-
-    async def scenario():
-        await relay._handle_frame({"event_type": "visualisation_update", "vis_id": "a",
-                                   "pixels": "x", "shape": [1, 1]})
-        clock["t"] += 0.05   # under the 0.1s min interval at 10fps
-        await relay._handle_frame({"event_type": "visualisation_update", "vis_id": "a",
-                                   "pixels": "y", "shape": [1, 1]})
-        # A different vis_id is not throttled by "a"'s own last-sent clock.
-        await relay._handle_frame({"event_type": "visualisation_update", "vis_id": "b",
-                                   "pixels": "z", "shape": [1, 1]})
-        clock["t"] += 0.1    # now past "a"'s min interval
-        await relay._handle_frame({"event_type": "visualisation_update", "vis_id": "a",
-                                   "pixels": "w", "shape": [1, 1]})
-
-    _run(scenario())
-    assert [r["vis_id"] for r in received] == ["a", "b", "a"]
-    assert relay.frames_received == 4, "every arriving frame counts, even throttled ones"
-    assert relay.frames_relayed == 3
-
-
-def test_handle_frame_ignores_non_visualisation_events():
-    from spectra.services import device_preview as dp
-
-    received = []
-
-    async def on_frame(payload):
-        received.append(payload)
-
-    relay = dp.DevicePreviewRelay(on_frame=on_frame)
-    _run(relay._handle_frame({"event_type": "some_other_event", "vis_id": "a"}))
-    assert received == []
-    assert relay.frames_received == 0
+async def _wait_until(predicate, timeout=3.0, interval=0.02):
+    elapsed = 0.0
+    while not predicate():
+        await asyncio.sleep(interval)
+        elapsed += interval
+        if elapsed >= timeout:
+            raise AssertionError(f"condition not met within {timeout}s")
 
 
 # ── 3. API surface ────────────────────────────────────────────────────────
@@ -276,249 +239,6 @@ def test_ws_connect_and_disconnect_notify_the_relay_of_viewer_changes():
         dp.relay.viewers_changed = orig
 
 
-# ── 4. THE KEY PROOF — pause genuinely drops the upstream socket ─────────
-
-def _fake_ledfx_app():
-    """Stands in for LedFX's own /api/websocket (report §2's protocol):
-    accepts a connection, honours subscribe_event, and streams a frame
-    for every subscribed vis_id at a fast fake source rate — fast enough
-    that the relay's own throttle (not the source) is what's normally
-    limiting, and fast enough that "frames stopped" is easy to observe in
-    a short test window. `state["active_connections"]` is incremented on
-    accept and decremented in `finally` — the thing this test actually
-    needs to prove pause against, since a relay-local flag alone can't
-    tell a real close from a display that merely went dark."""
-    app = FastAPI()
-    state = {"active_connections": 0, "sent": {}}
-
-    @app.websocket("/api/websocket")
-    async def ws(websocket: WebSocket):
-        await websocket.accept()
-        state["active_connections"] += 1
-        subscribed: set[str] = set()
-        send_task = None
-
-        async def sender():
-            while True:
-                await asyncio.sleep(0.01)
-                for vid in list(subscribed):
-                    state["sent"][vid] = state["sent"].get(vid, 0) + 1
-                    await websocket.send_text(json.dumps({
-                        "id": f"device-preview:{vid}", "type": "event",
-                        "event_type": "visualisation_update",
-                        "is_device": False, "vis_id": vid,
-                        "pixels": "AAAA", "shape": [1, 1],
-                    }))
-
-        try:
-            while True:
-                msg = json.loads(await websocket.receive_text())
-                if msg.get("type") == "subscribe_event":
-                    vid = msg["event_filter"]["vis_id"]
-                    subscribed.add(vid)
-                    if send_task is None:
-                        send_task = asyncio.create_task(sender())
-        except WebSocketDisconnect:
-            pass
-        finally:
-            state["active_connections"] -= 1
-            if send_task is not None:
-                send_task.cancel()
-
-    return app, state
-
-
-async def _serve(app, port: int):
-    import uvicorn
-    server = uvicorn.Server(uvicorn.Config(
-        app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
-    task = asyncio.create_task(server.serve())
-    while not server.started:
-        await asyncio.sleep(0.02)
-    return server, task
-
-
-async def _stop(server, task):
-    server.should_exit = True
-    await task
-
-
-async def _wait_until(predicate, timeout=3.0, interval=0.02):
-    elapsed = 0.0
-    while not predicate():
-        await asyncio.sleep(interval)
-        elapsed += interval
-        if elapsed >= timeout:
-            raise AssertionError(f"condition not met within {timeout}s")
-
-
-def test_pause_actually_closes_the_upstream_socket_not_just_the_display():
-    from spectra.services import device_preview as dp
-
-    async def scenario():
-        app, fake_state = _fake_ledfx_app()
-        port = free_port()
-        server, task = await _serve(app, port)
-        try:
-            relay = dp.DevicePreviewRelay(
-                ws_url=f"ws://127.0.0.1:{port}/api/websocket",
-                favorite_ids=["alpha"], target_fps=100.0)
-            relay.start()
-            try:
-                await _wait_until(lambda: relay.connected)
-                assert fake_state["active_connections"] == 1, \
-                    "the fake LedFX server itself sees exactly one live connection"
-                await _wait_until(lambda: relay.frames_relayed >= 3)
-
-                relay.pause()
-                # Prove the SOCKET closed at the server, not merely a local flag.
-                await _wait_until(lambda: fake_state["active_connections"] == 0)
-                assert relay.connected is False
-
-                frozen_received = relay.frames_received
-                frozen_relayed = relay.frames_relayed
-                await asyncio.sleep(0.3)
-                assert relay.frames_received == frozen_received, \
-                    "paused: no new frames arrive at all — the feed itself stopped"
-                assert relay.frames_relayed == frozen_relayed
-                assert fake_state["active_connections"] == 0, \
-                    "still zero live connections at the server while paused"
-
-                relay.resume()
-                await _wait_until(lambda: relay.connected)
-                assert fake_state["active_connections"] == 1, "resume reopens a real connection"
-                await _wait_until(lambda: relay.frames_relayed > frozen_relayed)
-            finally:
-                await relay.stop()
-        finally:
-            await _stop(server, task)
-
-    _run(scenario())
-
-
-def test_last_viewer_leaving_closes_the_upstream_socket_and_a_viewer_returning_reopens_it():
-    """OQ-7's own bar, held to the same standard as the sticky pause proof
-    above: a hidden tab auto-pausing must be a REAL closed upstream
-    connection at the server (the fake LedFX server's own live-connection
-    count dropping to zero), not a local flag or a display that merely
-    stopped rendering. Drives demand purely via has_viewers()/
-    viewers_changed() — never touches paused/resume — proving auto-pause
-    and the sticky pause are genuinely independent mechanisms."""
-    from spectra.services import device_preview as dp
-
-    async def scenario():
-        app, fake_state = _fake_ledfx_app()
-        port = free_port()
-        server, task = await _serve(app, port)
-        try:
-            has_viewer = {"v": True}
-            relay = dp.DevicePreviewRelay(
-                ws_url=f"ws://127.0.0.1:{port}/api/websocket",
-                favorite_ids=["alpha"], target_fps=100.0,
-                has_viewers=lambda: has_viewer["v"])
-            relay.start()
-            try:
-                await _wait_until(lambda: relay.connected)
-                assert fake_state["active_connections"] == 1
-                await _wait_until(lambda: relay.frames_relayed >= 3)
-
-                # Tab hidden — the frontend closes its downstream socket,
-                # the server notices the last viewer left.
-                has_viewer["v"] = False
-                relay.viewers_changed()
-                await _wait_until(lambda: fake_state["active_connections"] == 0)
-                assert relay.connected is False
-                assert relay.paused is False, \
-                    "auto-pause via zero viewers must not flip the sticky pause flag"
-
-                frozen_relayed = relay.frames_relayed
-                await asyncio.sleep(0.3)
-                assert relay.frames_relayed == frozen_relayed, \
-                    "no viewers: no new frames arrive at all — the feed itself stopped"
-                assert fake_state["active_connections"] == 0
-
-                # Tab visible again — reopens without touching pause/resume.
-                has_viewer["v"] = True
-                relay.viewers_changed()
-                await _wait_until(lambda: relay.connected)
-                assert fake_state["active_connections"] == 1, \
-                    "a viewer returning reopens a real connection"
-                await _wait_until(lambda: relay.frames_relayed > frozen_relayed)
-            finally:
-                await relay.stop()
-        finally:
-            await _stop(server, task)
-
-    _run(scenario())
-
-
-def test_status_change_broadcasts_on_every_connect_transition_not_just_explicit_pause_resume():
-    """Regression proof for a real gap caught in a live smoke check
-    (2026-08-15): the connect attempt after resume() is asynchronous, so a
-    status broadcast fired only from the pause()/resume() API handlers can
-    capture `connected: False` moments before the reconnect actually lands
-    — an already-open frontend tab would then sit on "reconnecting…"
-    forever despite the server being fully live again. _set_connected must
-    push on every transition, including ones no explicit pause/resume call
-    ever triggered."""
-    from spectra.services import device_preview as dp
-
-    async def scenario():
-        app, fake_state = _fake_ledfx_app()
-        port = free_port()
-        server, task = await _serve(app, port)
-        try:
-            changes = []
-
-            async def on_status_change():
-                changes.append(True)
-
-            relay = dp.DevicePreviewRelay(
-                ws_url=f"ws://127.0.0.1:{port}/api/websocket",
-                favorite_ids=["alpha"], target_fps=100.0,
-                on_status_change=on_status_change)
-            relay.start()
-            try:
-                # Nobody called pause()/resume() — the plain start-up
-                # connect alone must still push a status change.
-                await _wait_until(lambda: relay.connected)
-                await _wait_until(lambda: len(changes) >= 1)
-                assert changes == [True], "no duplicate push for an unchanged value"
-            finally:
-                await relay.stop()
-        finally:
-            await _stop(server, task)
-
-    _run(scenario())
-
-
-def test_favorites_change_while_connected_forces_a_resubscribe():
-    from spectra.services import device_preview as dp
-
-    async def scenario():
-        app, fake_state = _fake_ledfx_app()
-        port = free_port()
-        server, task = await _serve(app, port)
-        try:
-            relay = dp.DevicePreviewRelay(
-                ws_url=f"ws://127.0.0.1:{port}/api/websocket",
-                favorite_ids=["alpha"], target_fps=100.0)
-            relay.start()
-            try:
-                await _wait_until(lambda: relay.connected)
-                await _wait_until(lambda: "alpha" in fake_state["sent"])
-
-                relay.set_favorites(["beta"])
-                await _wait_until(lambda: "beta" in fake_state["sent"])
-                assert relay.connected, "reconnected under the new favourites, not left dark"
-            finally:
-                await relay.stop()
-        finally:
-            await _stop(server, task)
-
-    _run(scenario())
-
-
 # ── 5. THE 2026-08-16 CORRECTION — the in-process facade source ──────────
 #
 # The relay used to assume LedFX was always the writer. It isn't: whenever
@@ -578,7 +298,8 @@ def test_source_mode_reads_the_ownership_record(tmp_path, _isolated_ownership, _
     from spectra.services import device_preview as dp
     live = _restore_live_host
 
-    assert dp._source_mode() == "ledfx", "missing record — the shipped default is spot-effects owns"
+    assert dp._source_mode() == "none", \
+        "missing record — the shipped default is released: nobody drives the room"
 
     _lo._save(_lo.OwnershipRecord(owner=_lo.SPECTRA))
     assert dp._source_mode() == "none", \
@@ -588,8 +309,9 @@ def test_source_mode_reads_the_ownership_record(tmp_path, _isolated_ownership, _
     assert dp._source_mode() == "facade"
 
     live.host = None
-    _lo._save(_lo.OwnershipRecord(owner=_lo.SPOT_EFFECTS))
-    assert dp._source_mode() == "ledfx"
+    _lo._save(_lo.OwnershipRecord(owner=_lo.RELEASED))
+    assert dp._source_mode() == "none", \
+        "a released room has no writer, so there is nothing to read frames off"
 
 
 def test_facade_relay_receives_real_frames_with_no_websocket(tmp_path, _isolated_ownership, _restore_live_host):
@@ -729,7 +451,7 @@ def test_status_reports_source(tmp_path, _isolated_ownership, _restore_live_host
     from spectra.services import device_preview as dp
 
     relay = dp.DevicePreviewRelay()
-    assert relay.status()["source"] == "ledfx", "default record — spot-effects owns"
+    assert relay.status()["source"] == "none", "default record — released, nobody drives"
 
     _lo._save(_lo.OwnershipRecord(owner=_lo.SPECTRA))
     assert relay.status()["source"] == "none", "spectra owns but her live stack isn't up"

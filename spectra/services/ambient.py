@@ -73,8 +73,8 @@ longer that value — see the constant's own comment and
 docs/SPECTRA_SPEC.md §63 for the 2026-08-16 extension to 3000ms and why
 it's recorded as his stated preference, not a proven one.
 
-Light-state REST calls go over a direct httpx.AsyncClient (same pattern as
-spectra/services/ledfx_release.py), not the live HueDevice's own
+Light-state REST calls go over a direct httpx.AsyncClient, not the live
+HueDevice's own
 `_hue_request` — that vendored helper never checks response.status_code
 (fx/devices/hue.py:175-186 returns response.json() unconditionally), so a
 Hue CLIP v2 4xx error body would silently count as a successful write.

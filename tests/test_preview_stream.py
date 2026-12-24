@@ -2,8 +2,9 @@
 the wire format, real-cells-only frames, the ack window, the rate ladder,
 subscription levels, and the hello that moves a viewer onto it.
 
-Everything here is in-process against fake sockets. The end-to-end proof —
-a real browser through an emulated link, against LedFX — is
+Everything here is in-process against fake sockets (plus one real headless
+render thread for the relay's own fan-out). The end-to-end proof — a real
+browser through an emulated link — is
 scripts/preview_perf/run_preview_perf.py.
 """
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import pathlib
 
 import numpy as np
 from fastapi import FastAPI
@@ -321,33 +323,70 @@ def test_a_still_device_that_changes_is_sent_before_the_next_tick():
 # ── the relay feeds both formats ───────────────────────────────────────────
 
 def test_the_relay_hands_every_source_frame_to_the_stream_and_skips_unread_json():
+    """The relay's fan-out decision, driven through the ONE source it has:
+    the live host's own Event.VIRTUAL_UPDATE. Every source frame reaches
+    `on_source_frame` unthrottled (the protocol-2 stream paces each viewer
+    itself), while the old JSON format is built only when a legacy viewer
+    is actually connected, and then at its own 8 fps."""
+    import fx.headless as _headless
+    from fx import light_ownership as _lo
+    from spectra.services.live_host import live
+
     got, legacy = [], []
 
     async def on_frame(payload):
         legacy.append(payload)
 
-    async def run(wants_legacy: bool):
-        relay = dp.DevicePreviewRelay(
-            favorite_ids=["alpha"], on_frame=on_frame,
-            on_source_frame=lambda vid, px, rows: got.append((vid, np.asarray(px).copy(), rows)),
-            wants_legacy=lambda: wants_legacy)
-        raw = bytes(range(12))
-        for _ in range(3):
-            await relay._handle_frame({
-                "event_type": "visualisation_update", "vis_id": "alpha",
-                "pixels": base64.b64encode(raw).decode(), "shape": [2, 2]})
-        return relay
+    async def run(tmp, wants_legacy: bool):
+        host = await _headless.start_headless_host(
+            str(tmp), device_id="preview-virtual", pixel_count=4, rows=1,
+            initial_effect={"type": "singleColor", "config": {"color": "#ff0000"}})
+        live.host = host
+        _lo._save(_lo.OwnershipRecord(owner=_lo.SPECTRA))
+        try:
+            relay = dp.DevicePreviewRelay(
+                favorite_ids=["preview-virtual"], target_fps=100.0,
+                on_frame=on_frame,
+                on_source_frame=lambda vid, px, rows: got.append(
+                    (vid, np.asarray(px).copy(), rows)),
+                wants_legacy=lambda: wants_legacy)
+            relay.start()
+            try:
+                deadline = asyncio.get_event_loop().time() + 3.0
+                while (len(got) < 3
+                       and asyncio.get_event_loop().time() < deadline):
+                    await asyncio.sleep(0.01)
+            finally:
+                await relay.stop()
+            return relay
+        finally:
+            live.host = None
+            await host.shutdown()
 
-    relay = asyncio.run(run(False))
-    assert len(got) == 3 and legacy == []            # unthrottled; no JSON built
-    vid, pixels, rows = got[0]
-    assert (vid, rows, pixels.shape) == ("alpha", 2, (4, 3))
-    assert pixels.tobytes() == bytes(range(12))
-    assert relay.frames_received == 3
-    got.clear()
-    asyncio.run(run(True))
-    assert len(got) == 3 and len(legacy) == 1        # the old format keeps its 8 fps
-    # LedFX's "uncompressed" shape too: three per-channel lists.
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        old_file, old_host = _lo.OWNERSHIP_FILE, live.host
+        _lo.OWNERSHIP_FILE = pathlib.Path(tmp) / "ownership.json"
+        try:
+            relay = asyncio.run(run(pathlib.Path(tmp) / "fx-a", False))
+            assert len(got) >= 3 and legacy == []     # unthrottled; no JSON built
+            vid, pixels, rows = got[0]
+            assert (vid, rows, pixels.shape[1]) == ("preview-virtual", 1, 3)
+            assert relay.frames_received >= 3
+
+            got.clear()
+            asyncio.run(run(pathlib.Path(tmp) / "fx-b", True))
+            # the old format keeps its own 8 fps while source frames stream on
+            assert len(got) >= 3 and len(legacy) >= 1
+        finally:
+            _lo.OWNERSHIP_FILE, live.host = old_file, old_host
+
+    # The two wire encodings `_decode_ledfx_pixels` accepts: base64 of
+    # interleaved r,g,b (what `_facade_frame_payload` writes) and three
+    # per-channel lists.
+    raw = bytes(range(12))
+    assert dp._decode_ledfx_pixels(
+        base64.b64encode(raw).decode()).tobytes() == raw
     assert dp._decode_ledfx_pixels([[1, 4], [2, 5], [3, 6]]).tolist() == [[1, 2, 3], [4, 5, 6]]
     assert dp._decode_ledfx_pixels(None) is None
 

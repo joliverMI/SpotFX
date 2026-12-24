@@ -1026,3 +1026,26 @@ def ambient_env(tmp_path, monkeypatch, fresh_ledfx_client):
     am._light_cache.clear()
     object.__setattr__(am.settings, "ambient_target_category", LIVE_CATEGORY_ID)
     return am
+
+
+#: A SECOND light-ownership world, for the offline proofs of the generic
+#: two-step handover machinery (fx/light_ownership.py, spectra/services/
+#: handover.py). SPECTRA is the only real world — the one this record used
+#: to arbitrate against, `spot-effects`, is retired with the separate LedFX
+#: program it drove (the Admiral, 2026-12-24: "we don't ever use the old
+#: spotfx world or old ledfx, only spectra") — but the never-two-writers
+#: ordering is the Admiral's architecture decision and its state machine
+#: stays generic over `WORLDS`. A test that must prove quiesce-before-
+#: activate, a lying quiesce, bus exclusivity or a failure landing needs a
+#: from-world to land back on, so it names one here.
+OTHER_WORLD = "other-world"
+
+
+@pytest.fixture()
+def two_worlds(monkeypatch):
+    """Add OTHER_WORLD to fx.light_ownership.WORLDS for one test. Every
+    gate and transition reads WORLDS (or `_settled_owners()`) at call time,
+    so this is enough to make the record accept and arbitrate it."""
+    from fx import light_ownership as lo
+    monkeypatch.setattr(lo, "WORLDS", (lo.SPECTRA, OTHER_WORLD))
+    return OTHER_WORLD

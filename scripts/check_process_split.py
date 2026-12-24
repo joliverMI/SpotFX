@@ -139,10 +139,7 @@ out = subprocess.run(
 check(out.returncode == 0, "importing the spectra app imports clean")
 check(json.loads(out.stdout.splitlines()[-1]) == [],
       "importing the spectra app loads ZERO spot-effects runtime internals "
-      "(top-level api.*/services.*/main — only fx/ and spectra/'s own code; "
-      "the panic release's external-LedFX calls go through "
-      "spectra/services/ledfx_release.py, a direct client, precisely so "
-      "this stays clean)")
+      "(top-level api.*/services.*/main — only fx/ and spectra/'s own code)")
 
 
 # ═════════════════════════════════════════════════════════════════════════════

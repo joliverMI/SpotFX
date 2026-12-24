@@ -20,15 +20,16 @@
  * is the server's own honest state, not a local guess, and swatches only
  * ever render live colour while unpaused, not auto-paused, AND connected.
  *
- * SOURCE IS OWNERSHIP-ROUTED, not always LedFX (2026-08-16 correction):
- * `status.source` names which world is actually driving the lights right
- * now — "facade" (SPECTRA's own in-process render pipeline, his normal S3
- * operating state), "ledfx" (the external LedFX process), or "none"
- * (nobody currently owns the lights). The swatches themselves don't
- * branch on it — PreviewFrame's wire shape is identical either way
- * (api/devicePreviewWs.ts) — but the "reconnecting…" badge's tooltip does,
- * so it never claims to be reconnecting to LedFX when LedFX was never the
- * source.
+ * SOURCE SAYS WHETHER ANYONE IS DRIVING: `status.source` is "facade"
+ * (SPECTRA's own in-process render pipeline — the only source there is)
+ * or "none" (nobody currently owns the lights: a handover in flight, or
+ * released). It used to also be "ledfx", the external LedFX process's own
+ * visualisation feed, read whenever the retired second world owned the
+ * room; that program is gone (the Admiral, 2026-12-24: "we don't ever use
+ * the old spotfx world or old ledfx, only spectra"). The swatches don't
+ * branch on source — PreviewFrame's wire shape is one shape
+ * (api/devicePreviewWs.ts) — but the badge's tooltip does, so it never
+ * claims to be reconnecting to something that isn't driving.
  *
  * HIDDEN-TAB AUTO-PAUSE (OQ-7, decided 2026-08-15): a browser tab going
  * hidden auto-pauses the feed too (api/devicePreviewWs.ts closes its own
@@ -337,14 +338,10 @@ export default function DevicePreviewStrip() {
   const stateTitle = {
     paused: 'Paused — you clicked this. Stays this way until you click again to resume.',
     idle: "Idle — this tab isn't visible, so the connection is closed to conserve resources. It reopens on its own the moment you switch back. Clicking now pauses it manually — it'll stay paused even after you switch back.",
-    live: (status?.source === 'facade'
-      ? "Live — reading SPECTRA's own live render pipeline directly (in-process, no LedFX involved). Click to pause."
-      : "Live — subscribed to LedFX's own visualisation feed. Click to pause."),
+    live: "Live — reading SPECTRA's own live render pipeline directly (in-process). Click to pause.",
     reconnecting: (status?.source === 'none'
       ? "Unavailable — SPECTRA doesn't currently own the lights right now (a handover is in progress, or the room's been released). Picks back up on its own once ownership settles."
-      : status?.source === 'facade'
-        ? 'Reconnecting to the live render pipeline.'
-        : 'Reconnecting to LedFX (never restarts or wakes it).'),
+      : 'Reconnecting to the live render pipeline.'),
   }[state];
   const stateLabel = { paused: 'Paused, click to resume', idle: 'Idle, tab hidden, click to pause',
     live: 'Live, click to pause', reconnecting: 'Reconnecting' }[state];

@@ -1311,9 +1311,9 @@ export const HELP_SECTIONS: HelpSection[] = [
       {
         id: 'settings-lastfm',
         title: 'Song source & Last.fm API key',
-        keywords: 'spotify api credentials ledfx event driven genres lastfm how to target device name multiple comma',
+        keywords: 'spotify api credentials genres lastfm how to target device name multiple comma',
         body: [
-          'Song info comes from the Spotify API (needs client credentials from the Spotify Developer Dashboard) or from LedFX events, in which case genres are sourced from Last.fm.',
+          'Song info comes from the Spotify API (needs client credentials from the Spotify Developer Dashboard). Last.fm is the genre fallback when Spotify has no genres for an artist.',
           'Target Device Name(s) lists the Spotify Connect devices SpotFX reacts to — comma-separate multiple names (e.g. "Serenity, Living Room"). Playback on any listed device counts; anything else shows the Wrong Device badge on Now Playing and triggers stay quiet.',
           'Getting a Last.fm API key: sign in at last.fm/api/account/create, enter any application name and description, leave callback and homepage blank, submit, then copy the API key into the field here. The key is free and rate-limited to 5 requests/second — well within SpotFX\'s usage. Your username is optional; SpotFX only uses it for future scrobbling features.',
         ],

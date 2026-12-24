@@ -9,7 +9,7 @@ The proofs:
      under the step-gated grant, its render thread's frame flushes drive the
      liveness endpoint healthy, the engine swaps to the facade executor, the
      Stage-2 audio hub feeds the hub melbank — and the reverse handover
-     tears it all down and lands back at spot-effects, provably dark;
+     tears it all down and lands back at the other world, provably dark;
   2. the split-brain tripwire and per-virtual staleness turn the liveness
      endpoint 503;
   3. never-two-writers on a room bus that RAISES on a second holder — the
@@ -23,8 +23,14 @@ The proofs:
   6. the armed latch: the handover API refuses unarmed.
   7. the READINESS GATE (order-8): a missing/empty/unusable fx-live config
      REFUSES the handover before the old owner is quiesced — the room stays
-     untouched, the refusal names the seeder command; the reverse direction
-     equally refuses when the LedFX service unit is missing.
+     untouched, and the refusal names the seeder command.
+
+SPECTRA IS THE ONLY REAL WORLD (the Admiral, 2026-12-24: "we don't ever use
+the old spotfx world or old ledfx, only spectra"), so the second world these
+proofs quiesce and land back on is named by the tests themselves — see
+tests/conftest.py's OTHER_WORLD. The machinery is unchanged; what is gone is
+the shipped `spot-effects` side that stopped and started an external LedFX
+unit, and with it the proof that handing BACK refused on a missing unit.
 """
 from __future__ import annotations
 
@@ -40,16 +46,30 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fx import facade, headless, light_ownership as lo
+from tests.conftest import OTHER_WORLD
 
 VID = headless.DEFAULT_VIRTUAL_ID
+
+
+@pytest.fixture(autouse=True)
+def _two_worlds(two_worlds):
+    """Every proof in this file drives the GENERIC two-step machinery, which
+    needs a from-world to quiesce, verify and land back on. SPECTRA is the
+    only real world left (tests/conftest.py's OTHER_WORLD explains why and
+    what this names instead)."""
 
 
 def _run(coro):
     return asyncio.run(coro)
 
 
-def _own_file(tmp_path) -> None:
+def _own_file(tmp_path, owner: str = OTHER_WORLD) -> None:
+    """Point the record at an isolated file AND settle it on a starting
+    owner. The shipped default is `released` (nobody drives the room), but
+    every proof here starts from a world that IS driving — that is the
+    whole subject of a handover."""
     lo.OWNERSHIP_FILE = tmp_path / "ownership.json"
+    lo._save(lo.OwnershipRecord(owner=owner))
 
 
 class FakeAudioSource:
@@ -76,7 +96,7 @@ class FakeAudioSource:
 
 
 class RecordedSide:
-    """A minimal cooperative writer side (the fake spot-effects world)."""
+    """A minimal cooperative writer side (the fake other world)."""
 
     def __init__(self, name):
         self.name = name
@@ -135,14 +155,14 @@ def test_full_handover_cycle_on_the_harness(tmp_path):
         audio_box.append(src)
         return src
 
-    spot = RecordedSide(lo.SPOT_EFFECTS)
+    spot = RecordedSide(OTHER_WORLD)
     spectra_side = SpectraSide(config_dir=str(config_dir),
                                audio_source_factory=audio_factory)
-    sides = {lo.SPOT_EFFECTS: spot, lo.SPECTRA: spectra_side}
+    sides = {OTHER_WORLD: spot, lo.SPECTRA: spectra_side}
 
     async def main():
         try:
-            # Forward: spot-effects → spectra.
+            # Forward: the other world → spectra.
             record = await run_handover(lo.SPECTRA, sides, grace_s=0)
             assert record.owner == lo.SPECTRA
             # verify_quiesced runs twice: once to pass the quiesce gate, once
@@ -178,7 +198,7 @@ def test_full_handover_cycle_on_the_harness(tmp_path):
 
             # Split-brain tripwire: a live stack without ownership is 503.
             rec = lo.load()
-            rec.owner = lo.SPOT_EFFECTS
+            rec.owner = OTHER_WORLD
             lo._save(rec)
             status, body = await _liveness()
             assert status == 503 and body["state"] == "split-brain"
@@ -195,10 +215,10 @@ def test_full_handover_cycle_on_the_harness(tmp_path):
             virtual._paused = False
             assert await live.wait_fresh(timeout_s=5.0)
 
-            # Reverse: spectra → spot-effects. The stack tears down, the
+            # Reverse: spectra → the other world. The stack tears down, the
             # engine goes dark, the old world is restored.
-            record = await run_handover(lo.SPOT_EFFECTS, sides, grace_s=0)
-            assert record.owner == lo.SPOT_EFFECTS
+            record = await run_handover(OTHER_WORLD, sides, grace_s=0)
+            assert record.owner == OTHER_WORLD
             assert engine.executor.mode == "recording"
             assert not live.active and facade._host is None
             assert not src.opened
@@ -302,7 +322,7 @@ class BusSide:
 
 def _bus_sides(bus, **spectra_kw):
     return {
-        lo.SPOT_EFFECTS: BusSide(lo.SPOT_EFFECTS, bus, holds=True),
+        OTHER_WORLD: BusSide(OTHER_WORLD, bus, holds=True),
         lo.SPECTRA: BusSide(lo.SPECTRA, bus, **spectra_kw),
     }
 
@@ -319,10 +339,10 @@ def test_never_two_writers_through_the_full_cycle(tmp_path):
         assert record.owner == lo.SPECTRA
         assert bus.holders == {"hue-dtls": lo.SPECTRA,
                                "ddp-sender": lo.SPECTRA}
-        record = await run_handover(lo.SPOT_EFFECTS, sides, grace_s=0)
-        assert record.owner == lo.SPOT_EFFECTS
-        assert bus.holders == {"hue-dtls": lo.SPOT_EFFECTS,
-                               "ddp-sender": lo.SPOT_EFFECTS}
+        record = await run_handover(OTHER_WORLD, sides, grace_s=0)
+        assert record.owner == OTHER_WORLD
+        assert bus.holders == {"hue-dtls": OTHER_WORLD,
+                               "ddp-sender": OTHER_WORLD}
         # The bus raises on any second holder, and at no instant did more
         # than one world hold ANY room resource.
         assert bus.max_worlds_holding == 1
@@ -355,7 +375,7 @@ def test_hue_handshake_budget_exhausted_lands_old_owner(tmp_path):
     # flush-level reconnect) — modeled as a much larger budget.
     bus = RoomBus(hue_cooldown=99)
     sides = {
-        lo.SPOT_EFFECTS: BusSide(lo.SPOT_EFFECTS, bus, holds=True,
+        OTHER_WORLD: BusSide(OTHER_WORLD, bus, holds=True,
                                  handshake_budget=200),
         lo.SPECTRA: BusSide(lo.SPECTRA, bus, handshake_budget=3),
     }
@@ -363,12 +383,12 @@ def test_hue_handshake_budget_exhausted_lands_old_owner(tmp_path):
     async def main():
         with pytest.raises(HandoverFailed):
             await run_handover(lo.SPECTRA, sides, grace_s=0)
-        # Landed single-owner: record back at spot-effects, the old writer
+        # Landed single-owner: record back at the other world, the old writer
         # re-holds the room, the new one released everything it had.
-        assert lo.load().owner == lo.SPOT_EFFECTS
+        assert lo.load().owner == OTHER_WORLD
         assert lo.load().handover is None
-        assert bus.holders == {"hue-dtls": lo.SPOT_EFFECTS,
-                               "ddp-sender": lo.SPOT_EFFECTS}
+        assert bus.holders == {"hue-dtls": OTHER_WORLD,
+                               "ddp-sender": OTHER_WORLD}
         assert bus.max_worlds_holding == 1
 
     _run(main())
@@ -380,7 +400,7 @@ def test_lying_quiesce_never_starts_second_writer(tmp_path):
     _own_file(tmp_path)
     bus = RoomBus()
     sides = {
-        lo.SPOT_EFFECTS: BusSide(lo.SPOT_EFFECTS, bus, holds=True,
+        OTHER_WORLD: BusSide(OTHER_WORLD, bus, holds=True,
                                  lie_on_quiesce=True),
         lo.SPECTRA: BusSide(lo.SPECTRA, bus),
     }
@@ -390,9 +410,9 @@ def test_lying_quiesce_never_starts_second_writer(tmp_path):
             await run_handover(lo.SPECTRA, sides, grace_s=0)
         # Verification consulted the ROOM, caught the lie, and the new
         # writer never attempted the bus: still exactly one holder.
-        assert lo.load().owner == lo.SPOT_EFFECTS
-        assert bus.holders == {"hue-dtls": lo.SPOT_EFFECTS,
-                               "ddp-sender": lo.SPOT_EFFECTS}
+        assert lo.load().owner == OTHER_WORLD
+        assert bus.holders == {"hue-dtls": OTHER_WORLD,
+                               "ddp-sender": OTHER_WORLD}
         assert bus.max_worlds_holding == 1
 
     _run(main())
@@ -406,7 +426,7 @@ class ResurrectingSide:
     resurrect that bypasses this orchestrator entirely, not a lying
     quiesce call (see test_lying_quiesce_never_starts_second_writer for
     that, different, failure)."""
-    name = lo.SPOT_EFFECTS
+    name = OTHER_WORLD
 
     def __init__(self):
         self.calls = []
@@ -446,15 +466,15 @@ def test_resurrect_before_commit_aborts(tmp_path, caplog):
     _own_file(tmp_path)
     spot = ResurrectingSide()
     spectra_side = RecordedSide(lo.SPECTRA)
-    sides = {lo.SPOT_EFFECTS: spot, lo.SPECTRA: spectra_side}
+    sides = {OTHER_WORLD: spot, lo.SPECTRA: spectra_side}
 
     async def main():
         with pytest.raises(HandoverFailed, match="resurrected"):
             await run_handover(lo.SPECTRA, sides, grace_s=0)
         # Landed back single-owner at the world that's actually still
-        # writing (spot-effects — the resurrect is reality), never
+        # writing (the other world — the resurrect is reality), never
         # committed spectra as sole owner while a second writer paints.
-        assert lo.load().owner == lo.SPOT_EFFECTS
+        assert lo.load().owner == OTHER_WORLD
         assert lo.load().handover is None
         # The new writer's partial activation was released, not left up.
         assert spectra_side.calls[-1] == "deactivate"
@@ -483,8 +503,8 @@ def test_handover_api_refuses_unarmed(tmp_path, monkeypatch):
             await post_handover(HandoverRequest(to=lo.SPECTRA))
         assert exc.value.status_code == 403
         # The record never moved — an unarmed request is inert.
-        assert lo.load().owner == lo.SPOT_EFFECTS
-        assert not lo.OWNERSHIP_FILE.exists()
+        assert lo.load().owner == OTHER_WORLD
+        assert lo.load().handover is None, "the record never entered handing-over"
 
     _run(main())
 
@@ -498,7 +518,7 @@ def test_handover_api_armed_but_already_owner_is_409(tmp_path, monkeypatch):
 
     async def main():
         with pytest.raises(HTTPException) as exc:
-            await post_handover(HandoverRequest(to=lo.SPOT_EFFECTS))
+            await post_handover(HandoverRequest(to=OTHER_WORLD))
         assert exc.value.status_code == 409
 
     _run(main())
@@ -509,8 +529,8 @@ def test_handover_api_armed_but_already_owner_is_409(tmp_path, monkeypatch):
 def _refusal_sides(tmp_path, config_dir):
     from spectra.services.handover import SpectraSide
 
-    spot = RecordedSide(lo.SPOT_EFFECTS)
-    return spot, {lo.SPOT_EFFECTS: spot,
+    spot = RecordedSide(OTHER_WORLD)
+    return spot, {OTHER_WORLD: spot,
                   lo.SPECTRA: SpectraSide(config_dir=str(config_dir),
                                           open_audio=False)}
 
@@ -519,8 +539,8 @@ def _assert_refused_room_untouched(tmp_path, spot, exc):
     # The old owner was never quiesced — not one call reached its side —
     # and the ownership record never moved (the file was never written).
     assert spot.calls == []
-    assert lo.load().owner == lo.SPOT_EFFECTS
-    assert not lo.OWNERSHIP_FILE.exists()
+    assert lo.load().owner == OTHER_WORLD
+    assert lo.load().handover is None, "the record never entered handing-over"
     # The refusal names the missing preparation and the seeder command.
     from spectra.services.handover import FX_LIVE_SEED_COMMAND
     assert FX_LIVE_SEED_COMMAND in str(exc.value)
@@ -607,29 +627,10 @@ def test_handover_api_armed_but_unseeded_is_412(tmp_path, monkeypatch):
         assert body["result"] == "refused-preparation-missing"
         assert "seed_spectra_fx_live" in body["error"]
         # Room untouched: record never moved, never even written.
-        assert lo.load().owner == lo.SPOT_EFFECTS
-        assert not lo.OWNERSHIP_FILE.exists()
+        assert lo.load().owner == OTHER_WORLD
+        assert lo.load().handover is None, "the record never entered handing-over"
 
     _run(main())
-
-
-def test_reverse_handover_refuses_on_missing_ledfx_unit(monkeypatch):
-    from spectra.services import handover as handover_svc
-
-    async def fake_systemctl(*args):
-        assert args == ("cat", "ledfx")
-        return 1, "No files found for ledfx.service."
-
-    monkeypatch.setattr(handover_svc, "_systemctl", fake_systemctl)
-    side = handover_svc.SpotEffectsSide()
-    problems = _run(side.readiness_problems())
-    assert problems and "ledfx" in problems[0]
-
-    async def ok_systemctl(*args):
-        return 0, "# ledfx.service"
-
-    monkeypatch.setattr(handover_svc, "_systemctl", ok_systemctl)
-    assert _run(side.readiness_problems()) == []
 
 
 # ── offline guarantee ────────────────────────────────────────────────────────
@@ -700,37 +701,6 @@ def test_quiet_defaults_to_the_old_byte_identical_call(tmp_path, monkeypatch):
 
     _run(post_handover(HandoverRequest(to=lo.SPECTRA)))
     assert calls["production_sides_called"]
-    assert calls["run_handover"] == {"quiet": False}
-
-
-def test_quiet_is_ignored_for_a_handover_to_spot_effects(tmp_path, monkeypatch):
-    """Spot-effects owns no quiet mode — asking for one there must not read
-    as though it did something."""
-    from spectra.api.ownership import HandoverRequest, post_handover
-    from spectra.services import handover as handover_svc
-
-    _own_file(tmp_path)
-    monkeypatch.setenv("SPECTRA_HANDOVER_ARMED", "1")
-    # OWNER MUST BE SPECTRA FIRST, or "to spot-effects" 409s on "already
-    # owner" before ever reaching production_sides/run_handover.
-    token = lo.begin_handover(lo.SPECTRA).token
-    lo.mark_quiesced(token)
-    lo.commit(token)
-    calls = {}
-
-    def fake_production_sides(**kw):
-        calls["production_sides"] = kw
-        return {}
-
-    async def fake_run_handover(to, sides, **kw):
-        calls["run_handover"] = kw
-        return lo.load()
-
-    monkeypatch.setattr(handover_svc, "production_sides",
-                        fake_production_sides)
-    monkeypatch.setattr(handover_svc, "run_handover", fake_run_handover)
-
-    _run(post_handover(HandoverRequest(to=lo.SPOT_EFFECTS, quiet=True)))
     assert calls["run_handover"] == {"quiet": False}
 
 
@@ -811,7 +781,7 @@ def test_wait_false_answers_immediately_while_the_handover_continues(
         # on its own, without anyone awaiting this response further.
         await asyncio.wait_for(started.wait(), timeout=1.0)
         # still unsettled at this instant — the 202 did not wait for it.
-        assert lo.load().owner == lo.SPOT_EFFECTS
+        assert lo.load().owner == OTHER_WORLD
         release.set()
         for _ in range(200):
             if lo.load().owner == lo.SPECTRA:
@@ -832,7 +802,7 @@ def test_wait_false_still_refuses_409_inline_when_already_owner(
 
     async def main():
         with pytest.raises(HTTPException) as exc:
-            await post_handover(HandoverRequest(to=lo.SPOT_EFFECTS,
+            await post_handover(HandoverRequest(to=OTHER_WORLD,
                                                 wait=False))
         assert exc.value.status_code == 409
 
@@ -860,8 +830,8 @@ def test_wait_false_still_refuses_412_inline_when_unseeded(
         assert body["result"] == "refused-preparation-missing"
         assert "seed_spectra_fx_live" in body["error"]
         # Room untouched, and nothing was scheduled in the background.
-        assert lo.load().owner == lo.SPOT_EFFECTS
-        assert not lo.OWNERSHIP_FILE.exists()
+        assert lo.load().owner == OTHER_WORLD
+        assert lo.load().handover is None, "the record never entered handing-over"
 
     _run(main())
 

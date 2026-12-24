@@ -41,6 +41,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fx import device_model, headless, light_ownership as lo
+from tests.conftest import OTHER_WORLD
 
 _ORIGINAL_OWNERSHIP_FILE = lo.OWNERSHIP_FILE
 
@@ -49,8 +50,16 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-def _own_file(tmp_path) -> None:
+def _own_file(tmp_path, owner: str = OTHER_WORLD) -> None:
+    """Isolated record file, settled on a starting from-world (the shipped
+    default is `released`; see tests/conftest.py's OTHER_WORLD)."""
     lo.OWNERSHIP_FILE = tmp_path / "ownership.json"
+    lo._save(lo.OwnershipRecord(owner=owner))
+
+
+@pytest.fixture(autouse=True)
+def _two_worlds(two_worlds):
+    """These proofs roll a failed activation back to a running from-world."""
 
 
 @pytest.fixture(autouse=True)
@@ -223,7 +232,7 @@ class _AlwaysReadySpotSide:
     """Minimal cooperative from-side — same shape as test_handover.py's
     RecordedSide, kept local so this file doesn't reach across test
     modules."""
-    name = lo.SPOT_EFFECTS
+    name = OTHER_WORLD
 
     async def readiness_problems(self):
         return []
@@ -258,14 +267,14 @@ def test_fresh_handover_failure_names_the_light_in_the_exception(tmp_path, monke
     _set_ground_truth(monkeypatch, tmp_path, categories=_DRIVEN_CATEGORIES)
     config_dir = tmp_path / "fx-live"
     _write_layered_config(str(config_dir), break_radial=True)
-    sides = {lo.SPOT_EFFECTS: _AlwaysReadySpotSide(),
+    sides = {OTHER_WORLD: _AlwaysReadySpotSide(),
              lo.SPECTRA: SpectraSide(config_dir=str(config_dir), open_audio=False)}
 
     async def main():
         try:
             with pytest.raises(HandoverFailed, match="radial-dummy"):
                 await run_handover(lo.SPECTRA, sides, grace_s=0)
-            assert lo.load().owner == lo.SPOT_EFFECTS
+            assert lo.load().owner == OTHER_WORLD
         finally:
             if live.active:
                 await live.deactivate()
@@ -289,7 +298,7 @@ def test_fresh_handover_api_error_payload_names_the_light(tmp_path, monkeypatch)
     config_dir = tmp_path / "fx-live"
     _write_layered_config(str(config_dir), break_radial=True)
     monkeypatch.setenv("SPECTRA_HANDOVER_ARMED", "1")
-    fake_sides = {lo.SPOT_EFFECTS: _AlwaysReadySpotSide(),
+    fake_sides = {OTHER_WORLD: _AlwaysReadySpotSide(),
                  lo.SPECTRA: SpectraSide(config_dir=str(config_dir), open_audio=False)}
     monkeypatch.setattr(handover_svc, "production_sides", lambda: fake_sides)
 

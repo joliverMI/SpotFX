@@ -23,9 +23,8 @@ The ordering exists because of the merge-scout §4d failure modes:
     consults the world's real state, and the ownership record's quiesce
     gate (mark_quiesced) is only passed on that verification.
   - The record enters HANDING_OVER (light_ownership.begin_handover) BEFORE
-    quiesce begins, not after — both worlds' GATED write planes (api/
-    ledfx_client._request, the LedFX-restart watchdog, fx_seam) already
-    deny during the whole handover. That does not cover a resurrect that
+    quiesce begins, not after — the GATED write plane (fx_seam) already
+    denies during the whole handover. That does not cover a resurrect that
     bypasses the gate entirely (a systemd unit dependency, an operator
     command) — closed instead by re-verifying from_side.verify_quiesced()
     immediately before commit (report gate e4i, two-writers incident
@@ -35,10 +34,16 @@ The ordering exists because of the merge-scout §4d failure modes:
 Rollback discipline: on activation failure the to-side is deactivated FIRST
 (releasing any partial DTLS session / DDP sender / audio device), then the
 from-side is restored, then the record lands back at the from-world. If even
-the restore fails, the record STILL lands at the from-world: owner=spot-
-effects re-arms spot-effects' own LedFX-restart watchdog, which is the
-self-heal for a stopped service (api/ledfx_client._ledfx_watchdog_tick is
-ownership-gated to exactly this owner).
+the restore fails, the record STILL lands at the from-world — a settled
+single owner, never a split one.
+
+SPECTRA IS THE ONLY WORLD (the Admiral, 2026-12-24: "we don't ever use the
+old spotfx world or old ledfx, only spectra"). The `spot-effects` side that
+used to stop and start an external LedFX program to hand the room BACK to
+the old stack is gone, with the old program itself; the only handover this
+orchestrator still runs is the way back from `released` (below), so every
+"from-world" passage here now describes that path or a hypothetical future
+second world, not a shipped one.
 
 The production sides live here but nothing calls them until the owner's
 word: the API route (spectra/api/ownership.py) refuses unless the
@@ -106,12 +111,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Protocol
-
-import httpx
 
 from fx import light_ownership
 from fx.host import VENDORED_DEVICE_TYPES
@@ -123,12 +125,12 @@ logger = logging.getLogger(__name__)
 # Merge-scout §4d: "Allow a few seconds' grace for the Hue session to release
 # before the new engine activates Hue-backed virtuals."
 HUE_RELEASE_GRACE_S = 5.0
-SERVICE_VERIFY_TIMEOUT_S = 30.0
 FRESH_VERIFY_TIMEOUT_S = 15.0
 
 # The go-day preparation the readiness gate names in its refusal (the order-8
 # correction: this step was once skipped and the room went dark for minutes).
-FX_LIVE_SEED_COMMAND = ".venv/bin/python scripts/seed_spectra_fx_live.py --apply"
+FX_LIVE_SEED_COMMAND = (
+    ".venv/bin/python scripts/seed_spectra_fx_live.py --source <config.json> --apply")
 
 
 @dataclass
@@ -258,9 +260,10 @@ async def run_handover(
     # a no-op. It is BEFORE `begin_handover` for the same reason it is
     # before quiesce — nothing has moved yet when River reads.
     #
-    # ONLY IN THE TAKE DIRECTION. Handing the room BACK to spot-effects is
-    # a give-back, not a take; there is no pre-take state of ours to
-    # photograph and River's own restore owns that end.
+    # ONLY IN THE TAKE DIRECTION. Handing the room back (to a world that
+    # no longer exists) would be a give-back, not a take; there is no
+    # pre-take state of ours to photograph and River's own restore owns
+    # that end.
     #
     # NEVER FATAL: `before_take` does not raise, and its outcome is reported
     # (the armed API route reads `pretake_ping.last()`), never enforced.
@@ -308,8 +311,7 @@ async def run_handover(
             # a refusal that cannot say why is believed-not-verified in the
             # reporting layer, the same disease this gate exists to cure.
             # Sides that can name what failed (SpectraSide) expose it here;
-            # sides that can't (SpotEffectsSide — a single external service,
-            # nothing to name) fall back to the generic message.
+            # a side that cannot falls back to the generic message.
             detail = getattr(to_side, "verification_detail", lambda: None)()
             message = f"{to_side.name} activation not verified"
             if detail:
@@ -418,78 +420,6 @@ async def run_handover(
 
 # ── Production sides (built and proven on fakes; executed only on the
 #    owner's word through the armed API route) ───────────────────────────────
-
-def _ledfx_unit() -> str:
-    return os.getenv("SPECTRA_LEDFX_UNIT", "ledfx")
-
-
-async def _systemctl(*args: str) -> tuple[int, str]:
-    proc = await asyncio.create_subprocess_exec(
-        "systemctl", "--user", *args,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
-    out, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
-    return proc.returncode, (out or b"").decode().strip()
-
-
-class SpotEffectsSide:
-    """The old stack's outputs = the external LedFX service. Stopping the
-    unit releases the Hue DTLS session and stops DDP sending; spot-effects'
-    own write plane is already shed at the ownership gate the moment the
-    record left `spot-effects`, and its LedFX-restart watchdog is dormant
-    for the same reason (the §4d resurrect trap, closed in ledfx_client)."""
-
-    name = light_ownership.SPOT_EFFECTS
-
-    async def readiness_problems(self) -> list[str]:
-        """Giving the room back requires a startable LedFX unit. A missing
-        unit would only surface AFTER SPECTRA quiesced — minutes of dark
-        room — so it is checked here, before anything stops."""
-        try:
-            rc, out = await _systemctl("cat", _ledfx_unit())
-        except FileNotFoundError:
-            return ["systemctl not available — cannot start the LedFX "
-                    f"service unit '{_ledfx_unit()}' to restore spot-effects"]
-        if rc != 0:
-            return [f"LedFX service unit '{_ledfx_unit()}' not found "
-                    f"(systemctl --user cat rc={rc}) — restoring spot-effects "
-                    "would leave the room dark; install the unit or set "
-                    "SPECTRA_LEDFX_UNIT"]
-        return []
-
-    async def quiesce(self) -> None:
-        rc, out = await _systemctl("stop", _ledfx_unit())
-        if rc != 0:
-            raise RuntimeError(f"systemctl stop {_ledfx_unit()} rc={rc}: {out}")
-
-    async def verify_quiesced(self) -> bool:
-        rc, out = await _systemctl("is-active", _ledfx_unit())
-        return out in ("inactive", "failed")
-
-    async def activate(self) -> None:
-        rc, out = await _systemctl("start", _ledfx_unit())
-        if rc != 0:
-            raise RuntimeError(f"systemctl start {_ledfx_unit()} rc={rc}: {out}")
-        deadline = asyncio.get_event_loop().time() + SERVICE_VERIFY_TIMEOUT_S
-        while asyncio.get_event_loop().time() < deadline:
-            if await self.verify_active():
-                return
-            await asyncio.sleep(1.0)
-        raise RuntimeError(
-            f"{_ledfx_unit()} did not answer /api/info within "
-            f"{SERVICE_VERIFY_TIMEOUT_S:.0f}s of start")
-
-    async def verify_active(self) -> bool:
-        try:
-            async with httpx.AsyncClient(base_url=config.ledfx_url(),
-                                         timeout=3.0) as client:
-                resp = await client.get("/api/info")
-            return resp.status_code == 200
-        except Exception:
-            return False
-
-    async def deactivate(self) -> None:
-        await self.quiesce()
-
 
 class SpectraSide:
     """The new stack: the live device layer + audio hub (live_host) with the
@@ -706,7 +636,9 @@ class SpectraSide:
 
 def production_sides(*, quiet: bool = False,
                      scope: Optional[set] = None) -> dict[str, WriterSide]:
-    """The two real writer sides. `quiet` builds the SPECTRA side in its
+    """The real writer sides — SPECTRA is the only one left (the Admiral,
+    2026-12-24: "only spectra"), so the only handover this still runs is
+    the way back from `released`. `quiet` builds the SPECTRA side in its
     quiet mode — the self-taking night's take, and, since 2026-09-23, the
     same quiet take exposed on `POST /ownership/handover` with
     `{"quiet": true}` (`spectra/api/ownership.py`); every other caller gets
@@ -716,7 +648,6 @@ def production_sides(*, quiet: bool = False,
     (spectra/services/take_scope.py). None — every other caller — is the
     whole room."""
     return {
-        light_ownership.SPOT_EFFECTS: SpotEffectsSide(),
         light_ownership.SPECTRA: SpectraSide(quiet=quiet, scope=scope),
     }
 
