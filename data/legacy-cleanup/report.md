@@ -223,11 +223,25 @@ the live record itself shows — `released` → `quiescing` → `activating` →
   away`, with the precondition NAMED per file (`owned_room`) rather than
   seeded globally — an autouse blanket would have hidden a real refusal
   regression. That commit's message carries the full account.
-* Regressions now: **~120 → 13, and none of the 13 is this branch's.** Nine
-  match a `git archive` baseline of `master` run in the same interpreter
-  (`capture_doctor`, `device_console`, `house_phase4`,
+* **The whole suite, on the final tree: 17 failures, none of them this
+  branch's.** Nine match a `git archive` baseline of `master` run in the
+  same interpreter (`capture_doctor`, `device_console`, `house_phase4`,
   `legacy_trigger_migration`, `predrop_view`, `show_console` ×2,
-  `spectra_engine`, `video_recorder`). The four in `test_shoal_burst.py`
+  `spectra_engine`, `video_recorder`). Four more the full suite surfaced
+  that the targeted runs never covered, each proven pre-existing against
+  that same `master` tree:
+  `test_house_restart_hold::test_after_resume_unfreezes_an_area_nothing_holds`
+  fails IDENTICALLY on `master` run alone (same assertion, same
+  "kept frozen" warning), and the three in
+  `test_crystal_activation_verify` are a storage-isolation leak, not an
+  ownership one — `live_host._restrict_to_genuinely_driven()` intersects
+  the config's declared virtuals with
+  `room_topology.genuinely_driven_virtual_ids()`, which reads the device
+  models and scene store, so once an earlier file has seeded either, the
+  intersection with this test's `chain-*` virtuals is empty and the
+  expected-active set collapses. Running `tests/test_[abc]*.py` reproduces
+  exactly those four on BOTH trees, so the cause predates this branch.
+  The four in `test_shoal_burst.py`
   compare the tree against a `git archive` of the BRANCH'S MERGE-BASE and
   assert the two differ, while `git diff c931c387..HEAD` over
   `transition_cloud.py`, `fish.py`, `orbits.py`, the harness and the test
