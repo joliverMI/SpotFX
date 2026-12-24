@@ -92,11 +92,19 @@ def test_a_hue_stream_lets_go_on_an_ordinary_teardown():
     assert len(dispatched) == 1, "the bridge stop must still go out by default"
 
 
-def test_a_hue_stream_holding_its_last_frame_is_not_told_to_let_go():
+def test_a_hue_stream_always_stops_even_when_hold_last_frame_is_set():
+    """HOUS-319-1 round 4 (items B/E): `HueDevice.deactivate()` never reads
+    `_hold_last_frame` — reverted from revision round 3's own attempt
+    (HOUS-319-3, finding B), which broke VENDOR #9 (an un-stopped bridge
+    session's idle timeout, eaten as a DTLS handshake failure on the next
+    activation) for every PLANNED restart while a mode drives the room.
+    Option 3's own redarken (HOUS-319-5/6/7) never tears the live stack
+    down at all, so it never needed the skip in the first place."""
     dev, dispatched = _bare_hue()
     dev._hold_last_frame = True
     dev.deactivate()
-    assert dispatched == []
+    assert len(dispatched) == 1, (
+        "a Hue stream must always be told to stop, hold_last_frame or not")
 
 
 def _config(config_dir):
