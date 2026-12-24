@@ -691,6 +691,16 @@ def _isolated_night_run(tmp_path, monkeypatch):
     # that makes the NEXT test's start believe a window is already open.
     monkeypatch.setattr(scfg, "NIGHT_WINDOW_FILE",
                         tmp_path / "night_window.json")
+    # THE REDARKEN SNAPSHOT (spectra/services/night_held_dark.py) is the
+    # same class of store and is reached from the same production
+    # surfaces: `show_output.standdown_reason()` (and so `house.gate()`)
+    # reads it on every call now too — so a test driving a redarken, or
+    # one that fails mid-test before its own cleanup runs, would otherwise
+    # write his real storage/spectra/ and leave a marker that makes a
+    # LATER, unrelated test's `standdown_reason()` read "a night run is in
+    # progress".
+    monkeypatch.setattr(scfg, "NIGHT_REDARKEN_FILE",
+                        tmp_path / "night_redarken.json")
     night_run.current = None
     night_run._task = None
     night_run._stop_mark = 0.0

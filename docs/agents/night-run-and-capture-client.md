@@ -390,31 +390,81 @@ night_held_dark.py`'s module docstring is the binding statement.**
   redarkened night. There is no arming lever of its own — unlike the
   self-take (a capability a sleeping house never had), this is a fix to a
   capability the night already had every right to use.
-- **TWO CALLS, THE SAME TWO THE QUIET TAKE MAKES.** `handover.SpectraSide().
-  deactivate()` (`engine.go_dark()` then `live.deactivate()`), then
-  `handover.SpectraSide(quiet=True).activate()` — a FRESH `FxHost.start(
-  blackout=True)` load of the same config: every virtual's first frame is
-  zeros, never a fade or the stored effect on the way. `engine.go_live()` is
-  never called, so the show runs on paper exactly as it does under a
-  self-taken night's quiet take.
+- **TWO CALLS, THE SAME TWO THE QUIET TAKE MAKES — NEITHER BLINKS A
+  FIXTURE.** `handover.SpectraSide().deactivate(hold_last_frame=True)`
+  (`engine.go_dark()` then `live.deactivate(hold_last_frame=True)`), then
+  `handover.SpectraSide(quiet=True, scope=…).activate()` — a FRESH
+  `FxHost.start(blackout=True)` load of the same config: every virtual's
+  first frame is zeros, never a fade or the stored effect on the way.
+  `engine.go_live()` is never called, so the show runs on paper exactly as
+  it does under a self-taken night's quiet take. `hold_last_frame=True`
+  (House's revision-round-2 item 1) is the same request a planned restart
+  makes (`fx/VENDOR.md` #45): without it the bare `deactivate()` this call
+  used to make told every WLED to let go of its realtime stream — a
+  blink to its underlying preset — and dropped every Hue stream, in the
+  gap between the live stack coming down and the quiet stack's first
+  (black) frame landing. A person in the room sees the SAME nothing a
+  self-taken night's quiet take gives: whatever was lit stays lit until
+  the quiet stack's own first frame turns it off, no flash or blink on
+  the way, at night start or when the real stack comes back at the end —
+  proved at the driver level in `tests/test_house_restart_hold.py::
+  test_spectra_side_deactivate_passes_the_hold_down`.
+- **SCOPED LIKE THE SELF-TAKE'S OWN QUIET TAKE (House's revision-round-2
+  item 2).** `night_run.start()` resolves a `take_scope.ScopeOutcome` from
+  the night's declared items before deciding a take or a redarken is
+  needed, and `darken(run_id, scope=…)` threads the SAME object through to
+  the quiet `activate()` unchanged. A fixture outside that scope — a Hue
+  area or virtual a one-item calibration has no reason to touch, or one
+  the house mode holds frozen — is loaded but never activated: never
+  streamed to, never blacked, so it keeps showing exactly what the house
+  mode put on it for the whole night. Before this, a redarken with no
+  scoping brought every config virtual up driving black, a larger
+  footprint than the self-take's own — which item 2 of the original
+  request said this must not exceed. `scope=None` (nothing resolvable)
+  falls back to the whole room, same as the self-take. `RedarkenResult`
+  carries the scope it used (`.scope`), which virtuals came up black
+  (`.blacked_out`) and which it held back entirely (`.held_back`).
+- **THE HOUSE GATE SHUTS THE INSTANT THE SNAPSHOT LANDS, NOT WHEN
+  `night_run.current` DOES (House's revision-round-2 item 3).**
+  `night_run.start()` only sets `night_run.current` AFTER the darken and
+  the device listing; `show_output.standdown_reason()` used to read
+  `night_run.current is None` and stand the house layer DOWN to driving
+  the room, so the gap between the darken landing and `current` being set
+  was a window the house layer could write into the room a redarken had
+  just put on paper. `standdown_reason()` now also reads `night_held_dark.
+  holding()` directly — the same snapshot `darken()` writes BEFORE
+  anything else, including before `night_run.current` exists — so the
+  gate is shut for the whole gap, not just after it
+  (`tests/test_night_held_dark.py::
+  test_the_house_gate_stands_down_from_the_snapshot_alone`).
 - **RESTORE IS `handover.resume_own_room()`** — the SAME function an
   ordinary cold start calls when the record already says SPECTRA owns. It
   mints its grant outright (no transition: she already owns) and loads from
   the STORED config, which `house.py`'s own background tick keeps current
   against whatever mode Home Assistant has moved to — so a night that
   darkened under one mode and ends after HA moved to another comes back
-  driving the NEW one, not a frozen copy of the old.
-- **THE SNAPSHOT (`config.NIGHT_REDARKEN_FILE`) AND CRASH RECOVERY ARE
-  MOSTLY FREE.** Written before the engine goes dark, same restart-survival
-  shape as `NIGHT_TAKE_FILE`. Because ownership is never touched, a crashed
-  process has nothing of its own to tear down and the record still reads
-  SPECTRA — so `night_held_dark.recover_orphaned_redarken()` (called from
-  `night_run.recover_orphaned_night()`, same spot `night_take`'s own
-  recovery runs, ahead of `resume_own_room()`) is bookkeeping ONLY: stamp
-  the orphaned night FAILED-BY-CRASH, drop the snapshot. The room itself
-  comes back live through the cold start's own, pre-existing call to
-  `resume_own_room()` a few lines later — the identical call an ordinary
-  restart with no redarken in flight makes.
+  driving the NEW one, not a frozen copy of the old. Its own teardown
+  (`SpectraSide().deactivate(hold_last_frame=True)`) carries the same
+  no-blink request as the darken, for the identical reason: the gap
+  between the quiet stack coming down and the real one's first frame must
+  not blink either. `tests/test_night_held_dark.py::
+  test_the_stored_config_is_byte_identical_after_a_redarkened_capture`
+  (House's item 6) proves a capture's own write during the window leaves
+  the stored fx config byte-identical to a run with no capture at all, so
+  the house mode that comes back can never read as the quiet stack's own
+  blackout or a capture's substitute.
+- **IDEMPOTENT AND SINGLE-ENTRY (House's revision-round-2 item 5).**
+  `night_run.restore_held_room()` is `give_room_back()`'s sibling, called
+  from both `_finish()` and `abort()` in an order nothing guarantees —
+  which used to mean two racing callers could both read `holding()` True
+  before either had torn anything down, and both run a teardown and a
+  reactivation against the same stack. `restore()` now CLAIMS the
+  snapshot via `clear_snapshot()`'s own boolean return before touching
+  anything: on asyncio's single-threaded loop, with no `await` between the
+  check and the unlink, exactly one of two racing callers can see `True`
+  there, and only that caller proceeds — the loser takes the same no-op
+  path a second call already takes on a night that never redarkened (or
+  was already restored).
 - **NO RIVER.** A held room was never released, so no pre-take ping, no
   released ping, no new field on her surface — `night_window.py`'s own
   window (the sconce mains) opens and closes around a redarkened night
@@ -428,23 +478,37 @@ night_held_dark.py`'s module docstring is the binding statement.**
   shoulder. `_decline`'s `redarken=` param and `stamp_crashed_night`'s
   `redarken=` param carry a refused or crashed attempt onto the record too,
   same reasoning as `take`.
-- **EVERY WAY OUT RESTORES BEFORE THE WINDOW CLOSES, SAME ORDER AS THE
-  TAKE'S GIVE-BACK.** `night_run.restore_held_room()` is `give_room_back()`'s
-  sibling — idempotent, gated on `night_held_dark.holding()`'s own snapshot,
-  a free no-op on a night that never redarkened — called from `_finish()`
-  (right after `give_room_back`) and from `abort()` (right after
-  `give_room_back`, before the window closes), so a touched house or his
-  morning routine mid-capture gets the show back within the same "seconds"
-  promise the self-take's give-back keeps. UNLIKE `give_room_back`, it never
-  captures live instruments first — nothing was released, so `restore()`
-  leaves a freshly-reactivated live stack standing for the exit report to
-  read fresh.
-- **THE LIGHT-LEVEL PROOF.** `tests/test_night_held_dark.py` extends
-  `tests/test_quiet_take_dark.py`'s own cold-start/subprocess rig with the
-  one scenario that file does not cover: an ordinary BRIGHT load, torn down,
+- **CRASH RECOVERY RECORDS ONLY WHAT IT KNOWS, THEN THE OTHER HALF CONFIRMS
+  IT (House's revision-round-2 item 4).** The snapshot
+  (`config.NIGHT_REDARKEN_FILE`) is written before the engine goes dark,
+  same restart-survival shape as `NIGHT_TAKE_FILE`. Because ownership is
+  never touched, a crashed process has nothing of its own to tear down and
+  the record still reads SPECTRA — but `night_held_dark.
+  recover_orphaned_redarken()` (called from `night_run.
+  recover_orphaned_night()`, ahead of `resume_own_room()`) runs BEFORE the
+  room is actually resumed, so it cannot yet know whether that resume will
+  succeed. It stamps the orphaned night FAILED-BY-CRASH with its
+  `redarken` block honestly reading "not yet known"
+  (`restored=False, verified=False`) rather than claiming a resume that
+  has not run, and drops the snapshot. `night_held_dark.
+  confirm_crash_resume()` — called from `spectra/app.py`'s lifespan
+  immediately AFTER `handover.resume_own_room()` has actually run, with
+  its real boolean result — is the other half: it re-stamps the SAME
+  record through `night_run.confirm_crashed_redarken()` (a dedicated
+  update path, not `stamp_crashed_night()`, whose STATE_RUNNING guard
+  would otherwise refuse an update to a record the first stamp already
+  moved to `failed`) with what in fact happened, under the `restored_at`
+  key `GET /api/engine/status`'s own `redarken` block carries.
+- **THE PROOF.** `tests/test_night_held_dark.py` extends `tests/
+  test_quiet_take_dark.py`'s own cold-start/subprocess rig with the
+  scenario that file does not cover: an ordinary BRIGHT load, torn down,
   then a fresh `blackout=True` load started immediately after — exactly
   `darken()`'s own two calls — asserting zero non-black frames from the
-  instant the quiet load starts.
+  instant the quiet load starts. The same file also covers the scope
+  threading, the racing-restores claim, the two-phase crash stamp and its
+  confirmation, and the byte-identical stored config above;
+  `tests/test_house_restart_hold.py` covers the no-blink teardown at the
+  driver level.
 
 ### THE FOUR BOUNDARY PINGS — River is told at each edge of SPECTRA holding
 the room, and at each edge of THE WINDOW it runs inside
