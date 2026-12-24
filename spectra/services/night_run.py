@@ -2070,12 +2070,28 @@ def confirm_crashed_redarken(run_id: str, detail: str, redarken) -> dict:
 
     Matches on `run_id` AND `refusal == "crashed"` rather than reopening the
     guard for every `failed` record, so this can never touch a night that
-    reached `failed` some other way."""
+    reached `failed` some other way.
+
+    TWO FOLLOW-UP FIXES (HOUS-319-4): first, this rebuilds the store with
+    the row kept AT ITS ORIGINAL INDEX rather than moved to the end — the
+    same ordering mistake PR 582's own revised `stamp_crashed_night()`
+    fixes for the crash stamp itself, now matched here so the crash and its
+    later confirmation agree on where the night sits in the list. Second,
+    `detail` (the caller's RESTORE sentence — "SPECTRA never released it —
+    it stays exactly as it was found...") is folded into `redarkened` only,
+    never written over the night's own top-level `detail`: that field
+    keeps the CRASH sentence `stamp_crashed_night()` put there, since the
+    crash — not the restore — is still the reason this night ended. The
+    restore sentence lives in `redarkened["detail"]`, where
+    `night_held_dark.merge_announcement()` already puts it."""
     nights = load_nights()
+    index = None
     target = None
-    for row in reversed(nights):
+    for i in range(len(nights) - 1, -1, -1):
+        row = nights[i]
         if run_id and row.get("run_id") == run_id \
                 and row.get("refusal") == "crashed":
+            index = i
             target = row
             break
     if target is None:
@@ -2086,9 +2102,9 @@ def confirm_crashed_redarken(run_id: str, detail: str, redarken) -> dict:
     result = redarken.as_dict() if hasattr(redarken, "as_dict") \
         else dict(redarken)
     redarkened = night_held_dark.merge_announcement(redarkened, result)
-    target["detail"] = detail
     target["redarken"] = redarkened
-    kept = [n for n in nights if n.get("run_id") != run_id] + [target]
+    kept = list(nights)
+    kept[index] = target
     _atomic_write(_runs_path(), {"nights": kept[-MAX_STORED_NIGHTS:]})
     _disk_cache.update({"key": None, "night": None})
     logger.critical("night run %s: confirmed the crash-recovery resume "
