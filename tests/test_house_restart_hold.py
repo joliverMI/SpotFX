@@ -109,6 +109,35 @@ def test_live_deactivate_passes_the_hold_down():
     assert seen == [False, True]
 
 
+def test_spectra_side_deactivate_passes_the_hold_down(monkeypatch):
+    """HOUS-319-1 revision round 2, item 1 — `handover.SpectraSide.
+    deactivate(hold_last_frame=True)` is the quiet redarken's own request
+    (`night_held_dark.darken`/`restore`) for the SAME no-blink guarantee a
+    planned restart gets; this is the one new link in that chain — the
+    other two (`LiveLights.deactivate` -> `FxHost.shutdown`, and
+    `WLEDDevice`/every other driver reading `_hold_last_frame`) are
+    already proven above and in fx/VENDOR.md #45's own tests."""
+    from spectra.services import handover
+    from spectra.services import live_host as live_host_mod
+    from spectra.services import engine as engine_mod
+
+    seen = []
+
+    class FakeLights:
+        async def deactivate(self, *, hold_last_frame=False):
+            seen.append(hold_last_frame)
+
+    monkeypatch.setattr(live_host_mod, "live", FakeLights())
+    monkeypatch.setattr(engine_mod, "go_dark", lambda: None)
+    from fx import facade
+    monkeypatch.setattr(facade, "set_host", lambda host: None)
+
+    side = handover.SpectraSide()
+    asyncio.run(side.deactivate(hold_last_frame=True))
+    asyncio.run(side.deactivate())
+    assert seen == [True, False]
+
+
 # ── 2. the first frame already carries the mode ────────────────────────────
 
 @pytest.fixture

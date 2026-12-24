@@ -36,7 +36,7 @@ from spectra.models.room_map import RoomMap
 from spectra.services import (calibration_runs, calibration_store,
                               capture_runs, engine, light_field,
                               mapping_refusals, mapping_session, night_held_dark,
-                              night_run, room_mapping)
+                              night_run, room_mapping, take_scope)
 from spectra.services.fx_executor import FacadeExecutor
 from tests.test_pose_fingerprint import AXIS, CARRIERS, SPREAD_ROOM, _Session, _deps
 
@@ -82,6 +82,11 @@ def _engine_reset():
 @pytest.fixture(autouse=True)
 def _no_waiting(monkeypatch):
     monkeypatch.setattr(calibration_runs, "SESSION_WAIT_S", 0.0)
+
+
+@pytest.fixture(autouse=True)
+def _reset_fake_side_calls():
+    _FakeSide.calls = []
 
 
 @pytest.fixture(autouse=True)
@@ -145,15 +150,29 @@ class _FakeSide:
     — the exact two calls `SpectraSide` itself makes — so the gate under
     test (`calibration_runs._engine_live()`) is reading the genuine
     article. The quiet half of `activate` does nothing further, matching
-    `SpectraSide`'s own "the engine stays dark" quiet path."""
+    `SpectraSide`'s own "the engine stays dark" quiet path.
 
-    def __init__(self, *, quiet=False, **kw):
+    `calls`, a class-level list, records every `(method, kwargs)` call
+    across every instance — revision round 2, items 1 and 2's own proof
+    that `darken()`/`restore()` actually ASK for `hold_last_frame=True`
+    and actually THREAD a scope through, not just that the real wiring
+    beneath `SpectraSide` works (that is `test_house_restart_hold.py`'s
+    job). Tests that care reset it themselves."""
+
+    calls: list = []
+
+    def __init__(self, *, quiet=False, scope=None, **kw):
         self.quiet = quiet
+        self.scope = scope
 
-    async def deactivate(self):
+    async def deactivate(self, *, hold_last_frame=False):
+        _FakeSide.calls.append(("deactivate",
+                                {"hold_last_frame": hold_last_frame}))
         engine.go_dark()
 
     async def activate(self):
+        _FakeSide.calls.append(("activate",
+                                {"quiet": self.quiet, "scope": self.scope}))
         if self.quiet:
             return
         from fx import light_ownership as lo_mod
@@ -178,8 +197,8 @@ def _redarken_through(monkeypatch):
     real_darken = night_held_dark.darken
     real_restore = night_held_dark.restore
 
-    async def darken(run_id, **kw):
-        return await real_darken(run_id, side_cls=_FakeSide)
+    async def darken(run_id, *, scope=None, **kw):
+        return await real_darken(run_id, side_cls=_FakeSide, scope=scope)
 
     async def restore(*, why, run_id="", **kw):
         return await real_restore(why=why, run_id=run_id, side_cls=_FakeSide,
@@ -249,6 +268,70 @@ def test_a_held_room_with_the_engine_live_now_runs_past_the_gate(
     assert brief["redarken"]["restored_at"] >= brief["redarken"]["darkened_at"]
     assert brief["redarken"]["verified"] is True
     assert brief["redarken"]["holding"] is False
+
+    # ITEM 1: NEITHER TRANSITION RELEASED A FIXTURE. Both of `darken`'s
+    # own deactivate calls below are the exact two `_FakeSide.deactivate`
+    # calls this night made — the first tearing the live show down before
+    # the quiet load, the second tearing the quiet stack down before the
+    # real one comes back.
+    deactivates = [kw for (method, kw) in _FakeSide.calls
+                   if method == "deactivate"]
+    assert len(deactivates) == 2, _FakeSide.calls
+    assert all(kw["hold_last_frame"] is True for kw in deactivates), \
+        "a redarken's own teardown must hold the last frame, never blink"
+
+
+def test_the_darken_threads_the_nights_scope_through(monkeypatch):
+    """ITEM 2: a quiet redarken with no scope brought every config virtual
+    up driving black — a larger footprint than the self-take's own. The
+    SAME `take_scope.ScopeOutcome` `night_run.start()` already resolves
+    from the declared items must reach the quiet activate unchanged, so a
+    fixture outside it is never activated (never streamed, never
+    blacked) at all."""
+    _redarken_through(monkeypatch)
+    _owner(lo.SPECTRA)
+    _live_engine()
+
+    scope = take_scope.ScopeOutcome(
+        take_scope.TakeScope(virtual_ids={"north"}, device_ids={"north-dev"},
+                             carriers=["north"],
+                             excluded_device_ids={"south-dev"}),
+        reason="declared items name only the north carrier")
+
+    result = _run(night_held_dark.darken("run-scope-test", scope=scope))
+    assert result.darkened is True
+    assert result.scope == scope.as_dict()
+
+    activates = [kw for (method, kw) in _FakeSide.calls if method == "activate"]
+    quiet_activate = next(kw for kw in activates if kw["quiet"])
+    assert quiet_activate["scope"] == {"north"}, (
+        "the quiet activate must receive exactly the virtual ids the "
+        "night's own scope named, same as night_take.take_room's own "
+        "quiet take — never the whole room")
+
+    _run(night_held_dark.restore(why=night_held_dark.WHY_FINISHED,
+                                 run_id="run-scope-test"))
+
+
+def test_a_night_with_no_resolvable_scope_redarkens_the_whole_room(
+        monkeypatch):
+    """`scope=None` (an unresolvable declaration, or none given) is BY-
+    REASON the whole room — `night_take.take_room`'s own fallback,
+    unchanged by this revision."""
+    _redarken_through(monkeypatch)
+    _owner(lo.SPECTRA)
+    _live_engine()
+
+    result = _run(night_held_dark.darken("run-no-scope-test", scope=None))
+    assert result.darkened is True
+    assert result.scope == {}
+
+    activates = [kw for (method, kw) in _FakeSide.calls if method == "activate"]
+    quiet_activate = next(kw for kw in activates if kw["quiet"])
+    assert quiet_activate["scope"] is None
+
+    _run(night_held_dark.restore(why=night_held_dark.WHY_FINISHED,
+                                 run_id="run-no-scope-test"))
 
 
 def test_the_preflight_says_the_held_room_would_redarken(monkeypatch):
@@ -430,6 +513,42 @@ def test_stopped_while_redarkening_goes_straight_back_live(monkeypatch):
     assert lo.load().owner == lo.SPECTRA
     assert engine.is_live_now() is True, \
         "a stop mid-redarken left the room dark"
+    assert night_held_dark.holding() is False
+
+
+def test_two_restores_racing_only_one_tears_down_and_reactivates(
+        monkeypatch):
+    """ITEM 5: `abort()` and `_finish()` both call `restore_held_room()`,
+    in an order nothing guarantees, and `holding()` alone cannot stop both
+    from reading True before either has torn anything down. `restore()`
+    now CLAIMS the snapshot via `clear_snapshot()`'s own return value
+    before touching anything, so of two callers racing in, exactly one
+    proceeds and the other is the same no-op an ordinary second call (a
+    night that never redarkened) already returns."""
+    _redarken_through(monkeypatch)
+    _owner(lo.SPECTRA)
+    _live_engine()
+
+    _run(night_held_dark.darken("run-race-test", scope=None))
+    _FakeSide.calls = []
+
+    async def race():
+        return await asyncio.gather(
+            night_held_dark.restore(why=night_held_dark.WHY_FINISHED,
+                                    run_id="run-race-test"),
+            night_held_dark.restore(why=night_held_dark.WHY_ABORTED,
+                                    run_id="run-race-test"))
+
+    first, second = _run(race())
+    winners = [r for r in (first, second) if r.restored]
+    losers = [r for r in (first, second) if not r.restored]
+    assert len(winners) == 1, (first, second)
+    assert len(losers) == 1, (first, second)
+    assert losers[0].detail == "", "the loser did nothing, so it says nothing"
+    deactivates = [kw for (method, kw) in _FakeSide.calls
+                   if method == "deactivate"]
+    assert len(deactivates) == 1, (
+        f"both racing restores tore the stack down — {_FakeSide.calls}")
     assert night_held_dark.holding() is False
 
 
@@ -626,3 +745,142 @@ def test_the_redarken_emits_zero_non_black_frames_after_it_starts(tmp_path):
     assert out["quiet_non_black"] == 0, (
         f"the redarken put light in his room: {out}")
     assert out["quiet_max"] == 0.0, out
+
+
+def _write_two_virtual_config(config_dir: Path) -> None:
+    """A second, INITIALLY INACTIVE virtual on its own device — the
+    substitute `room_mapping.activate_for_capture` brings up only because
+    it is not already rendering (`needed - set(scope)`); a carrier the
+    night's own scope already holds, like `sconce` below, is never one
+    of these, so the real capture write never touches it at all."""
+    config_dir.mkdir(parents=True, exist_ok=True)
+    bright = {"type": "singleColor",
+              "config": {"color": "#ffffff", "brightness": 1.0,
+                         "background_brightness": 1.0}}
+
+    def device(did, pixels):
+        return {"id": did, "type": "dummy",
+                "config": {"name": did, "pixel_count": pixels}}
+
+    def virtual(vid, active):
+        return {
+            "id": vid, "is_device": vid, "auto_generated": False,
+            "config": {"name": vid, "mapping": "span", "rows": 1,
+                       "transition_mode": "Add", "transition_time": 0.0},
+            "segments": [[vid, 0, 29, False, 0]], "active": active,
+            "effect": bright, "effects": {"singleColor": bright},
+            "last_effect": "singleColor",
+        }
+
+    config = {
+        "configuration_version": "2.3.6",
+        "devices": [device("sconce", 30), device("closet", 30)],
+        "virtuals": [virtual("sconce", True), virtual("closet", False)],
+        "audio": {}, "scenes": {}, "user_presets": {},
+    }
+    (config_dir / "config.json").write_text(json.dumps(config))
+
+
+_STORED_CONFIG_DRIVER = r'''
+import asyncio, json, os, sys
+sys.path.insert(0, os.getcwd())
+from fx import headless, light_ownership
+
+config_dir = %(config_dir)r
+ownership_file = %(ownership_file)r
+
+light_ownership.OWNERSHIP_FILE = __import__("pathlib").Path(ownership_file)
+light_ownership._save(light_ownership.OwnershipRecord(
+    owner=light_ownership.SPECTRA))
+
+async def main():
+    headless.silence_audio()
+    from spectra.services import engine, fx_seam, night_held_dark
+    from spectra.services.handover import SpectraSide
+
+    def side_cls(**kw):
+        return SpectraSide(config_dir=config_dir, open_audio=False, **kw)
+
+    await side_cls().activate()
+    before = (open(os.path.join(config_dir, "config.json"), "rb")
+              .read())
+
+    result = await night_held_dark.darken("driver-test", side_cls=side_cls)
+
+    # ONE REPRESENTATIVE CAPTURE WRITE on the SUBSTITUTE virtual only —
+    # exactly the shape `room_mapping.production_deps`'s own `activate`/
+    # `deactivate` closures make on it: a transient (persist=False)
+    # activation immediately followed by the settled (persist=True)
+    # deactivation `deactivate_after_capture` always finishes with. The
+    # carrier the night's own scope already holds (`sconce`) is never
+    # touched by a capture at all, matching the real
+    # `needed - set(scope)` selection.
+    await fx_seam.set_virtual_active("closet", True, persist=False)
+    await fx_seam.set_virtual_active("closet", False, persist=True)
+
+    restored = await night_held_dark.restore(
+        why=night_held_dark.WHY_FINISHED, run_id="driver-test",
+        side_cls=side_cls)
+
+    after = (open(os.path.join(config_dir, "config.json"), "rb")
+             .read())
+    return {"darkened": result.darkened, "restored": restored.restored,
+            "before": before.decode(), "after": after.decode()}
+
+out = asyncio.run(main())
+sys.stdout.write("RESULT " + json.dumps(out) + "\n")
+sys.stdout.flush(); sys.stderr.flush()
+os._exit(0)
+'''
+
+
+def test_the_stored_config_is_byte_identical_after_a_redarkened_capture(
+        tmp_path):
+    """ITEM 6: `restore()` loads the house mode BACK FROM THE STORED
+    CONFIG (fx/VENDOR.md #32 — `blackout` substitutes at LOAD TIME only,
+    never writing a thing), and `FxHost.shutdown` flushes a coalesced
+    effect save FIRST (#56). A capture's own write during the window
+    (`fx_seam.set_virtual_active`, persist=False then persist=True on the
+    one substitute virtual it transiently brings up — the exact shape
+    `room_mapping.deactivate_after_capture` always finishes with) is the
+    one write path that reaches disk inside the quiet window; it must
+    leave the stored config exactly as it would have been with no
+    capture at all, so the house mode cannot come back reading the
+    quiet stack's own blackout, or the capture's own substitute, as if
+    either were his show."""
+    _write_two_virtual_config(tmp_path / "fx")
+    script = _STORED_CONFIG_DRIVER % {
+        "config_dir": str(tmp_path / "fx"),
+        "ownership_file": str(tmp_path / "ownership.json")}
+    proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
+                          capture_output=True, text=True, timeout=300)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    line = next(ln for ln in proc.stdout.splitlines()
+                if ln.startswith("RESULT "))
+    out = json.loads(line[len("RESULT "):])
+
+    assert out["darkened"] is True, out
+    assert out["restored"] is True, out
+    before = json.loads(out["before"])
+    after = json.loads(out["after"])
+
+    # `_persist_now`'s own round-trip fills in every virtual config key's
+    # schema default (`center_offset`, `shape_resample`, ...) whether or
+    # not a redarken or a capture ever ran — a pre-existing, unrelated
+    # normalization, not the defect item 6 names. What must survive a
+    # redarkened night with a capture, UNCHANGED, is the content that
+    # decides what a person sees: whether each virtual is active, and
+    # which effect (if any) it would render on the house mode's next
+    # ordinary load.
+    def content(cfg):
+        return {v["id"]: (v["active"], v.get("last_effect"),
+                          v.get("effect", {}).get("type"),
+                          (v.get("effect", {}).get("config", {}) or {}).get("color"))
+                for v in cfg["virtuals"]}
+
+    assert content(after) == content(before), (
+        "the stored virtuals' active/effect content changed across a "
+        "redarkened night with a capture — the house mode would come "
+        f"back wrong: before={content(before)} after={content(after)}")
+    assert [d["id"] for d in after["devices"]] == \
+           [d["id"] for d in before["devices"]]

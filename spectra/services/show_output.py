@@ -145,6 +145,12 @@ def standdown_reason() -> Optional[str]:
     except Exception:                                    # noqa: BLE001
         pass
     try:
+        from spectra.services import night_held_dark
+        if night_held_dark.holding():
+            return "a night run is in progress"
+    except Exception:                                    # noqa: BLE001
+        pass
+    try:
         from spectra.services import night_run
         cur = night_run.current
         if cur is not None and cur.state not in night_run.ENDED_STATES:
