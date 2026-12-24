@@ -120,6 +120,14 @@ FILES_ALLOWED = (
     "deploy/", "ops/", ".claude/skills/",
 )
 
+#: The handbook the service shows Infinitary is a PUBLISHED COPY, never the
+#: live source: `scripts/publish_spectra_handbook.py` (javi-run, dry-run by
+#: default) copies a given source folder here after a secrets scan, so what
+#: this service can reach is always something that has already been scanned
+#: and is not quietly updated by whatever is happening in the source folder
+#: at the moment someone asks `files` for it.
+HANDBOOK_DIR = "/home/javi/.local/share/spectra-service/handbook"
+
 #: Absolute files `files` may show as well.  `~/.ledfx/config.json` is a
 #: migration source and carries Hue usernames, so it is read through the
 #: redactor like everything else.  A row ending in a glob (`*.conf`) grants
@@ -128,7 +136,7 @@ FILES_ALLOWED = (
 #: credential in it, and the loose `.conf` files are the only part of that
 #: tree this service is meant to show.
 FILES_ABSOLUTE = (
-    "/home/javi/fleet-spotfx/data/dj-infinitary-transition/handbook/",
+    HANDBOOK_DIR + "/",
     "/home/javi/.ledfx/config.json",
     "/home/javi/spotify-stack/*.conf",
 )

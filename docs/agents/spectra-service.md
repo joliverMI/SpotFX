@@ -230,6 +230,38 @@ A verb that builds its own `subprocess` call, or reads
 `config.FILES_ABSOLUTE` directly, defeats that isolation. Don't; go through
 `System` and `files_view.absolute_roots`.
 
+## The handbook `files` serves
+
+`config.HANDBOOK_DIR` (`~/.local/share/spectra-service/handbook`, one entry
+in `FILES_ABSOLUTE`) is a **published copy**, never the live DJ ->
+Infinitary handbook source folder itself. `files` (`READ`, no gate) can
+list and show whatever is in `HANDBOOK_DIR`; it never reaches the source
+folder, which this repository does not name.
+
+`scripts/publish_spectra_handbook.py` is how a copy gets there — javi-run
+only, dry run by default, `--apply` to actually write:
+
+```
+python3 scripts/publish_spectra_handbook.py <source-folder> --apply
+```
+
+It copies only `.md`/`.txt` files, and only after a secrets scan of each
+one (the same predicates `redact.py` hides values with: a secret-named
+assignment, or a value shaped like a real key — JWT, GitHub/Anthropic/Slack
+token, AWS key id, PEM private-key header, or a long opaque mixed-character
+run). A file that fails the scan is **refused** outright — not copied, not
+redacted — because a handbook page is meant to be read whole; the fix is to
+edit the source, never to publish a partial page. `--apply` replaces
+`HANDBOOK_DIR`'s contents with exactly what this run found, so a page
+removed from the source does not linger in the published copy. Nothing in
+this repository calls this script; nothing here installs, restarts, or
+otherwise treats a merge as a publish (the same "merging is not deploying"
+rule as everywhere else).
+
+`FILES_CLOSED` and `redact.scrub` still apply to everything under
+`HANDBOOK_DIR` exactly as to every other served folder — the publish
+script's scan is an extra gate in front of it, not a replacement for it.
+
 ## Install
 
 The installer is a dry run by default and **never** starts anything, creates
