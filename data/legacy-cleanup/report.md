@@ -158,8 +158,85 @@ is now a hardcoded `False`, so every `_request` sheds at the gate, and the
 address it would have sent to has nothing listening. Its callers are inert in
 the same way.
 
+## 4b. THE SHIPPED DEFAULT OWNER — is it a live behaviour change? (DJ's ask)
+
+Short answer: **no. Nobody's ownership of the room changes on deploy.**
+
+**Required?** Yes. `spot-effects` stops being a valid owner the moment
+`WORLDS` holds SPECTRA alone — a record naming it would be rejected as
+unreadable — so the default constant HAD to become one of the two values
+that remain.
+
+**Which one, and why `released`.** On an absent or corrupt record master fell
+back to `spot-effects`, whose practical meaning was *SPECTRA does not assume
+it owns the room*. `released` keeps that direction exactly. `spectra` would
+reverse it: a corrupt record would have SPECTRA believe it owns the lights
+and start driving them with no take behind it. `released` is also what
+`recover_stale_handover` already lands an abandoned handover on, so the two
+agree.
+
+**What the live room owner is today** — read with `cat`, nothing written.
+The live units run from `/home/javi/SpotFX` (`systemctl --user show spectra
+-p WorkingDirectory`), so the record is
+`/home/javi/SpotFX/storage/spectra/ownership.json`:
+
+```
+"owner": "spectra",  "handover": null,  "updated_at": 1795105273.6   (2026-11-19)
+```
+
+its last history entry being `handover_commit — spectra owns the lights
+(from released) — PARTIAL — 2 light(s) skipped` (the two kitchen sconces,
+unreachable at activation).
+
+**What a restart after deploy sets it to: the same, `spectra`.** `load()`
+reads that file; the shipped default is consulted ONLY when the record is
+missing or unreadable, and this one is present and valid. `spectra` is still
+a member of `WORLDS`, so nothing in this record is rejected by the change.
+
+**The behaviour change, stated exactly.** It is confined to the
+absent-or-corrupt-record case. There, previously, the legacy write plane
+could write and SPECTRA could not; now neither can. Strictly safer — and
+that plane cannot write under any record now anyway (§4).
+
+**One visible string changed**, and it is in code, not papered over in a
+test: `GET /api/liveness` reports `state: "released"` where it reported
+`"dark"` for a room nobody has taken. The key is informational; `healthy` is
+untouched. `tests/test_param_watchdog.py` asserts the new value with that
+reasoning written beside it.
+
+**SPECTRA still takes and holds the room exactly as before.** The take path
+the live record itself shows — `released` → `quiescing` → `activating` →
+`commit` — is the one `tests/test_handover.py`, `test_release.py`,
+`test_release_ping.py`, `test_take_back_partial.py`, `test_pretake_ping.py`,
+`test_spectra_activation_truth.py`, `test_night_self_take.py`,
+`test_take_scope.py` and `test_process_split.py` drive, plus
+`scripts/check_ownership.py` and `scripts/check_process_split.py`. All pass.
+
 ## 5. Verification
 
+* **The full suite is the authority here, and the targeted runs lied.** 20
+  affected files passed while ~110 OTHER tests were broken by the shipped-
+  default change (§4b): everything asking "is someone driving this room"
+  reported dark, and every fire-path test had been riding the retired HTTP
+  transport without once exercising SPECTRA's own facade. Fixed in
+  `test: state the owned-room precondition the old default used to give
+  away`, with the precondition NAMED per file (`owned_room`) rather than
+  seeded globally — an autouse blanket would have hidden a real refusal
+  regression. That commit's message carries the full account.
+* Regressions now: **~120 → 13, and none of the 13 is this branch's.** Nine
+  match a `git archive` baseline of `master` run in the same interpreter
+  (`capture_doctor`, `device_console`, `house_phase4`,
+  `legacy_trigger_migration`, `predrop_view`, `show_console` ×2,
+  `spectra_engine`, `video_recorder`). The four in `test_shoal_burst.py`
+  compare the tree against a `git archive` of the BRANCH'S MERGE-BASE and
+  assert the two differ, while `git diff c931c387..HEAD` over
+  `transition_cloud.py`, `fish.py`, `orbits.py`, the harness and the test
+  itself is empty: it cannot pass on any branch whose merge-base already
+  carries the feature, and in a tree with no `.git` it skips rather than
+  passes, which is why a plain archive baseline does not show it.
+* A real hazard closed on the way past: `fx.light_ownership.OWNERSHIP_FILE`
+  points at the LIVE `storage/spectra/ownership.json`, so any test that did
+  not repoint it was reading his live record. Every test now gets its own.
 * Affected test families green: 20 files covering handover, release,
   release-ping, release-fade, the ownership reconciler, take-back/partial,
   take scope, pretake ping, the night run (all four files), activation truth,
