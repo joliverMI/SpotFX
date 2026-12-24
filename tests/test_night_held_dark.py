@@ -604,12 +604,16 @@ def test_confirm_crash_resume_updates_the_provisional_stamp(monkeypatch):
     night_run.save_night(run)
     _owner(lo.SPECTRA)
 
+    before_confirm = time.time()
     _run(night_run.recover_orphaned_night())
 
     pending = night_run.load_nights()[-1]
     assert pending["redarken"]["restored"] is False
     assert pending["redarken"]["verified"] is False
     pending_detail = pending["redarken"]["detail"]
+    # THE POLLED STATUS SURFACE (`GET /api/engine/status`) reads "not yet
+    # known" as a null timestamp, never a stale zero.
+    assert night_run.status_brief()["redarken"]["restored_at"] is None
 
     _run(night_held_dark.confirm_crash_resume(run_id, True))
 
@@ -626,6 +630,12 @@ def test_confirm_crash_resume_updates_the_provisional_stamp(monkeypatch):
     assert confirmed["detail"] == confirmed["redarken"]["detail"]
     events = [a["event"] for a in confirmed["redarken"]["announce"]]
     assert events == ["restore_pending", "restored"]
+    # THE CONFIRMED RESTORE CARRIES A REAL TIMESTAMP ON THE SAME POLLED
+    # SURFACE — not the self-contradictory `restored: true,
+    # restored_at: null` a mismatched key would leave behind.
+    brief_restored_at = night_run.status_brief()["redarken"]["restored_at"]
+    assert brief_restored_at is not None
+    assert brief_restored_at >= before_confirm
 
 
 def test_confirm_crash_resume_records_an_unverified_resume():
