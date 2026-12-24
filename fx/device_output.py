@@ -45,7 +45,13 @@ SUSPENSION. `suspend(True)` makes `apply()` pass every frame through
 untouched while keeping every target — SPECTRA sets it while a preview,
 capture or night run holds the room, because a fixture the show holds dark
 would otherwise make a mapping run record it as unseen. Lifting it resumes
-exactly where the targets say.
+exactly where the targets say. `suspend(True, scope={...})` (HOUS-319-1,
+option 3 — a night on a room SPECTRA already holds) narrows this to exactly
+those device ids: every OTHER device keeps applying its hold/level/base
+picture for the night, because nothing about it changes — only the in-scope
+devices the redarken is measuring need their raw engine frame (now a black
+effect) to pass through untouched. `scope=None` is the original whole-room
+suspension, byte-identical.
 
 WITHHELD — NO STREAM AT ALL (house lighting phase 2, `fx/VENDOR.md` #44).
 Dark still SENDS black frames: the fixture is driven, just at zero. A fixture
@@ -81,7 +87,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass, field, replace
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
 
 import numpy as np
 
@@ -99,6 +105,21 @@ _lock = threading.Lock()
 _targets: dict[str, "Target"] = {}
 _runtime: dict[str, "_Runtime"] = {}
 _suspended = False
+#: HOUS-319-1 (option 3, "engine stand-down"): `None` suspends every device
+#: (the shipped behaviour, byte-identical) — a frozenset narrows suspension
+#: to exactly those device ids, so a held room's own redarken can pass
+#: in-scope frames through untouched (the house's base/hold picture for
+#: every OTHER device keeps applying) rather than bypassing the whole
+#: output layer for the night.
+_suspended_scope: Optional[frozenset[str]] = None
+#: HOUS-319-1 condition 5: the last frame this layer actually handed back
+#: for a device, named a BLACK frame or not, and when — so a caller (the
+#: redarken's own capture-start guarantee) can confirm a device's stream is
+#: truly driving zeros before measuring, without a network round trip. Set
+#: on every call to `apply()`, suspended or not: the question is "what did
+#: this layer last hand the transport", not "what would it have computed".
+_last_flush_zero: dict[str, bool] = {}
+_last_flush_at: dict[str, float] = {}
 _clock: Callable[[], float] = time.monotonic
 _scale_provider: Optional[Callable[[str], float]] = None
 #: device id -> why it gets no stream ("lent:hyperion", "off"). Replaced
@@ -216,13 +237,33 @@ def set_scale_provider(fn: Optional[Callable[[str], float]]) -> None:
     _scale_provider = fn
 
 
-def suspend(on: bool) -> None:
-    global _suspended
+def suspend(on: bool, *, scope: Optional[Iterable[str]] = None) -> None:
+    """`scope=None` (every existing caller) suspends every device, exactly
+    as before. A held room's own redarken (HOUS-319-1, option 3) passes
+    its in-scope device ids instead, so an out-of-scope device keeps
+    applying its hold/level/base — the whole point being that nothing
+    about it changes for the night. Ignored while `on` is False (lifting
+    suspension clears the scope too, so a stale narrow scope can never
+    outlive the suspension it was pushed for)."""
+    global _suspended, _suspended_scope
     _suspended = bool(on)
+    _suspended_scope = frozenset(scope) if (on and scope is not None) else None
 
 
 def suspended() -> bool:
     return _suspended
+
+
+def suspended_scope() -> Optional[frozenset[str]]:
+    """The narrowed device set suspension currently applies to, or `None`
+    when suspension (if any) is whole-room. Status surfaces only."""
+    return _suspended_scope
+
+
+def _device_suspended(device_id: str) -> bool:
+    if not _suspended:
+        return False
+    return _suspended_scope is None or device_id in _suspended_scope
 
 
 # ── setters (SPECTRA's event loop) ─────────────────────────────────────────
@@ -410,7 +451,44 @@ def _render(state: str, color, frozen, frame: np.ndarray, device_id: str) -> np.
 
 def apply(device_id: str, frame):
     """The per-frame hook. Returns `frame` itself when nothing applies."""
-    if not _targets or _suspended:            # the idle path
+    out = _apply_impl(device_id, frame)
+    try:
+        _last_flush_zero[device_id] = not bool(np.any(out))
+    except Exception:                                    # noqa: BLE001
+        _last_flush_zero[device_id] = False
+    _last_flush_at[device_id] = now()
+    return out
+
+
+def last_flush_zero(device_id: str) -> Optional[bool]:
+    """Whether the last frame this layer handed back for `device_id` was
+    all-zero, or `None` if nothing has flushed through here yet for it.
+    HOUS-319-1's capture-start guarantee: a device is confirmed black only
+    once this reads `True` at a timestamp after the redarken's own black
+    effect was set, never assumed from the write call returning."""
+    return _last_flush_zero.get(device_id)
+
+
+def last_flush_at(device_id: str) -> float:
+    return _last_flush_at.get(device_id, 0.0)
+
+
+def clear_flush_tracking(device_id: Optional[str] = None) -> None:
+    """Forget the last-flush record for one device (or every device). The
+    redarken clears a device's own record the instant it sets that
+    device's virtual black, so a STALE pre-night zero (the fixture was
+    already dark) can never be confused with a post-swap one — though
+    either is an honest "black", and the caller treats them alike."""
+    if device_id is None:
+        _last_flush_zero.clear()
+        _last_flush_at.clear()
+    else:
+        _last_flush_zero.pop(device_id, None)
+        _last_flush_at.pop(device_id, None)
+
+
+def _apply_impl(device_id: str, frame):
+    if not _targets or _device_suspended(device_id):     # the idle path
         return frame
     tg = _targets.get(device_id)
     if tg is None:

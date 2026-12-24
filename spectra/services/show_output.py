@@ -214,6 +214,24 @@ def suspension_reason() -> Optional[str]:
     return reason
 
 
+def _redarken_suspend_scope() -> Optional[frozenset[str]]:
+    """HOUS-319-1 (option 3): while a held room's own redarken is the
+    reason the output layer stands down, narrow suspension to its in-scope
+    devices — every other reason (a preview, a camera run holding the room
+    for some other purpose, an engine not yet live) keeps the original
+    whole-room suspension, because nothing here says which devices a
+    camera run or a preview are actually measuring. `None` whenever
+    `night_held_dark` is not holding, or its own scope could not be
+    resolved (the documented whole-room fallback)."""
+    try:
+        from spectra.services import night_held_dark
+        if not night_held_dark.holding():
+            return None
+        return night_held_dark.suspended_device_scope()
+    except Exception:                                    # noqa: BLE001
+        return None
+
+
 # ── targets ────────────────────────────────────────────────────────────────
 
 def _host():
@@ -730,8 +748,14 @@ def tick() -> None:
     # down applies (a night run's quiet take brings the stack up with the
     # engine on paper — a held Steady must not light a capture's dark step).
     # `suspension_reason()` covers an engine on paper and every stand-down
-    # except a colour preview on its own (see its docstring).
-    device_output.suspend(suspension_reason() is not None)
+    # except a colour preview on its own (see its docstring). HOUS-319-1
+    # (option 3): a held room's own redarken narrows the suspension to its
+    # in-scope devices only — `_redarken_suspend_scope()` reads `None` for
+    # every other stand-down reason and for a redarken with no resolvable
+    # scope (the whole-room fallback), so this is byte-identical there.
+    reason = suspension_reason()
+    device_output.suspend(reason is not None,
+                          scope=_redarken_suspend_scope() if reason else None)
     from fx import pulse_modulation
     pulse_modulation.suspend(device_output.suspended())
     try:
