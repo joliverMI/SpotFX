@@ -244,11 +244,20 @@ class RedarkenResult:
     #: own `blacked_out` field, same meaning, same source
     #: (`live.blacked_out`).
     blacked_out: list = field(default_factory=list)
-    #: Which virtuals the scope held back entirely — never activated, never
-    #: streamed to, so whatever the house mode was showing them stays
-    #: exactly as it was for the whole night. `TakeResult.held_back`'s own
-    #: mirror.
+    #: Which virtuals the scope held back entirely — empty since revision
+    #: round 3, item C (HOUS-319-3): a redarken no longer holds anything
+    #: back at all, so a `scope` resolved before round 3 never leaves a
+    #: fixture unstreamed. Kept (always `[]` now) only so an old record
+    #: read back still has the key.
     held_back: list = field(default_factory=list)
+    #: Which virtuals stayed on their ORDINARY stored effect instead of
+    #: blacking out — every out-of-scope virtual, since round 3, item C:
+    #: this is what keeps an out-of-scope WLED's own realtime timeout from
+    #: lapsing and falling back to a DIFFERENT, uncorrected look for the
+    #: rest of the night. `TakeResult` has no equivalent field — a self-
+    #: taken night's own quiet take has no out-of-scope virtuals to keep
+    #: lit, since the room was already released before it runs.
+    kept_on_stored_effect: list = field(default_factory=list)
     announce: list = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -257,6 +266,7 @@ class RedarkenResult:
                 "scope": dict(self.scope),
                 "blacked_out": list(self.blacked_out),
                 "held_back": list(self.held_back),
+                "kept_on_stored_effect": list(self.kept_on_stored_effect),
                 "announce": list(self.announce)}
 
 
@@ -276,11 +286,25 @@ async def darken(run_id: str, *, side_cls=None, scope=None) -> RedarkenResult:
     with no scope brought every config virtual up driving black, including
     Hue areas a living-room night has no business touching and areas the
     house mode holds frozen — a larger footprint than the self-take's own,
-    which item 2 of the original request said this must not exceed. Scoped
-    exactly like `night_take.take_room`'s own quiet take: every virtual
-    outside scope is loaded but never activated, so its backing devices are
-    never streamed to at all — they keep showing whatever the house mode
-    last put on them, for the whole night, not released and not blacked.
+    which item 2 of the original request said this must not exceed.
+
+    Revision round 3, item C (HOUS-319-3): item 2's own fix held every
+    out-of-scope virtual back entirely, exactly like `night_take.
+    take_room`'s own quiet take — but that take's room was already
+    RELEASED, so an out-of-scope fixture there was not being actively
+    streamed to in the first place. Here the room was LIVE a moment ago:
+    an out-of-scope WLED's own realtime timeout (2.5-50s on the fixtures
+    read for this request) then lapses with nothing refreshing it, and it
+    falls back to ITS OWN stored preset — a second, uncorrected visible
+    change for the rest of a night the house layer spends in standby
+    (item 3), which a self-taken night never causes. So a redarken with a
+    resolvable scope now activates EVERY virtual — `blackout_scope`
+    (fx/virtuals.py deviation #59) narrows the BLACK effect to the
+    in-scope set; everything else keeps its ordinary stored effect and
+    stays streamed to, with a Hue area the house mode holds frozen
+    (handover.SpectraSide.activate) left exactly as held. A redarken with
+    NO resolvable scope keeps round 2's own fallback: every virtual blacks
+    out, same as a self-take, since there is no scope to narrow against.
 
     Revision round 2, item 1: BOTH transitions here (`deactivate()` before
     the quiet load, and `restore()`'s own `deactivate()` before the real one
@@ -302,7 +326,8 @@ async def darken(run_id: str, *, side_cls=None, scope=None) -> RedarkenResult:
     save_snapshot(run_id=run_id)
     try:
         await side_cls().deactivate(hold_last_frame=True)
-        await side_cls(quiet=True, scope=virtual_scope).activate()
+        await side_cls(quiet=True,
+                       blackout_scope=virtual_scope).activate()
     except Exception as exc:                            # noqa: BLE001
         logger.exception("night redarken: could not darken the held room")
         # BEST-EFFORT, NOT A STRANDED ROOM. A darken that fails partway
@@ -328,7 +353,9 @@ async def darken(run_id: str, *, side_cls=None, scope=None) -> RedarkenResult:
                             detail=detail, scope=scope_record,
                             blacked_out=list(getattr(live, "blacked_out",
                                                      [])),
-                            held_back=list(getattr(live, "held_back", [])))
+                            held_back=list(getattr(live, "held_back", [])),
+                            kept_on_stored_effect=list(
+                                getattr(live, "kept_on_stored_effect", [])))
     result.announce.append({"event": "redarkened", "at": darkened_at,
                             "detail": detail})
     logger.warning("night redarken: held room put on paper for night %s",

@@ -1916,8 +1916,33 @@ class Virtuals:
                               "background_brightness": 0.0}
 
     def create_from_config(self, config, pause_all=False, blackout=False,
-                           only_active=None):
+                           only_active=None, blackout_scope=None):
         """Realize the stored virtuals.
+
+        `blackout_scope` is SpotFX deviation #59 (HOUS-319-1 revision
+        round 3, item C) and it exists for ONE caller: the HELD ROOM'S
+        QUIET REDARKEN (spectra/services/night_held_dark.py). Given a set
+        of virtual ids, `blackout` applies ONLY to a virtual IN that set —
+        every virtual OUTSIDE it loads its ORDINARY stored effect and
+        ACTIVATES normally (never held back the way `only_active` holds a
+        virtual back), so its backing devices keep being streamed to for
+        the whole redarkened window. This is deliberately different from
+        `only_active`/blackout's existing combination, which this same
+        caller used before round 3: there, an out-of-scope virtual was
+        "loaded but never activated" — its devices got no frames at all,
+        which is fine for a device that just holds whatever it was last
+        sent, but a WLED's own REALTIME TIMEOUT (2.5-50s on the fixtures
+        read for HOUS-319-3) then lapses with no new frame arriving and the
+        WLED falls back to ITS OWN stored preset/effect — a second,
+        uncorrected visible change, worse than the one the redarken exists
+        to avoid, for the rest of a night the house layer spends in
+        standby (item 3). `blackout_scope` keeps every out-of-scope
+        fixture's realtime stream alive on its ordinary look instead.
+
+        `None` (every other caller, including this same caller's own
+        fallback when a night's scope cannot be resolved) is
+        byte-identical to before this parameter existed: `blackout`, if
+        set, applies to everyone.
 
         `only_active` is SpotFX deviation #36 and it exists for ONE caller:
         a SCOPED TAKE (spectra/services/take_scope.py).  Given a set of
@@ -1975,6 +2000,11 @@ class Virtuals:
         #: caller can report what a scoped take held back rather than
         #: leaving it to be inferred from an absence.
         self.held_back = []
+        #: SpotFX deviation #59: the virtuals a scoped blackout left on
+        #: their STORED effect (outside `blackout_scope`) instead of
+        #: holding back or blacking out.  Empty unless `blackout_scope`
+        #: was given.
+        self.kept_on_stored_effect = []
 
         for virtual_cfg in config:
             _LOGGER.debug("Loading virtual from config: %s", virtual_cfg)
@@ -2033,6 +2063,16 @@ class Virtuals:
                     self.held_back.append(virtual_cfg["id"])
                 stored_active = False
 
+            # SpotFX deviation #59: under a SCOPED blackout, `blackout`
+            # narrows to just this virtual — everyone else keeps its own
+            # stored effect (and activates normally) instead of either
+            # blacking out or being held back.
+            this_blackout = (virtual_cfg["id"] in blackout_scope
+                             if blackout_scope is not None else blackout)
+            if (blackout_scope is not None and not this_blackout
+                    and not held_back and stored_active):
+                self.kept_on_stored_effect.append(virtual_cfg["id"])
+
             if "effect" in virtual_cfg and not new_virtual._devices:
                 self._record_restore_failure(
                     virtual_cfg["id"],
@@ -2046,7 +2086,7 @@ class Virtuals:
                     # is not instantiated at all — a black one takes its
                     # place.  `virtual_cfg` is untouched either way, so the
                     # substitution lives only in this process's memory.
-                    if blackout:
+                    if this_blackout:
                         effect = self._ledfx.effects.create(
                             ledfx=self._ledfx,
                             type=self.BLACKOUT_EFFECT_TYPE,
