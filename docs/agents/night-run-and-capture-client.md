@@ -407,23 +407,47 @@ night_held_dark.py`'s module docstring is the binding statement.**
   self-taken night's quiet take gives: whatever was lit stays lit until
   the quiet stack's own first frame turns it off, no flash or blink on
   the way, at night start or when the real stack comes back at the end —
-  proved at the driver level in `tests/test_house_restart_hold.py::
-  test_spectra_side_deactivate_passes_the_hold_down`.
-- **SCOPED LIKE THE SELF-TAKE'S OWN QUIET TAKE (House's revision-round-2
-  item 2).** `night_run.start()` resolves a `take_scope.ScopeOutcome` from
-  the night's declared items before deciding a take or a redarken is
-  needed, and `darken(run_id, scope=…)` threads the SAME object through to
-  the quiet `activate()` unchanged. A fixture outside that scope — a Hue
-  area or virtual a one-item calibration has no reason to touch, or one
-  the house mode holds frozen — is loaded but never activated: never
-  streamed to, never blacked, so it keeps showing exactly what the house
-  mode put on it for the whole night. Before this, a redarken with no
-  scoping brought every config virtual up driving black, a larger
-  footprint than the self-take's own — which item 2 of the original
-  request said this must not exceed. `scope=None` (nothing resolvable)
-  falls back to the whole room, same as the self-take. `RedarkenResult`
-  carries the scope it used (`.scope`), which virtuals came up black
-  (`.blacked_out`) and which it held back entirely (`.held_back`).
+  proved at the driver level by `tests/test_house_restart_hold.py::
+  test_spectra_side_deactivate_passes_the_hold_down` (the flag reaches the
+  device) PLUS `test_a_wled_holding_its_last_frame_is_not_told_to_let_go`
+  and `test_a_hue_stream_holding_its_last_frame_is_not_told_to_let_go`
+  (each real device honours it — added in round 3, item B, after a fake
+  that only showed the flag arriving had proved nothing about HueDevice
+  itself, which until then ignored it and stopped the bridge stream every
+  time regardless).
+- **SCOPED LIKE THE SELF-TAKE'S OWN QUIET TAKE, AND EVERY OUT-OF-SCOPE
+  FIXTURE STAYS LIT (House's revision-round-2 item 2, then round-3 item
+  C).** `night_run.start()` resolves a `take_scope.ScopeOutcome` from the
+  night's declared items before deciding a take or a redarken is needed,
+  and `darken(run_id, scope=…)` threads the SAME object through to the
+  quiet `activate()` unchanged. Round 2 held a fixture outside that scope
+  — a Hue area or virtual a one-item calibration has no reason to touch,
+  or one the house mode holds frozen — back entirely: loaded but never
+  activated, never streamed to. That was narrower than an unscoped
+  redarken's blackout, but wrong in a different way (HOUS-319-3, finding
+  C): the room was LIVE a moment ago, so an out-of-scope WLED's own
+  realtime timeout (2.5-50s) then lapsed with nothing refreshing it and it
+  fell back to ITS OWN stored preset — a second, uncorrected visible
+  change for the rest of a night the house layer spends in standby, which
+  a self-taken night (already released beforehand) never causes. Round 3
+  fixes this with `blackout_scope` (`fx/virtuals.py` deviation #112,
+  threaded through `FxHost.start`/`handover.SpectraSide.activate`): every
+  virtual now activates — in-scope on black, everything else on its
+  ordinary stored effect, continuously streamed — and a Hue area the house
+  mode holds frozen stays protected the same way an ordinary take protects
+  one (the existing freeze-naming step, now also run for a scoped
+  activation). `scope=None` (nothing resolvable) still falls back to
+  blacking out the whole room, same as the self-take, since there is
+  nothing to narrow against. `RedarkenResult` carries the scope it used
+  (`.scope`), which virtuals came up black (`.blacked_out`) and which
+  stayed on their stored effect (`.kept_on_stored_effect`); `.held_back`
+  is kept on the record shape but always empty since round 3 — a redarken
+  no longer holds anything back outright. Proof:
+  `tests/test_night_held_dark.py::
+  test_an_out_of_scope_fixture_keeps_its_pre_night_content_after_a_darken`,
+  a driver-level case with a real in-scope and a real out-of-scope
+  fixture, which also measures the in-scope teardown-to-first-zero-frame
+  gap against a WLED's shortest realtime timeout (2.5s).
 - **THE HOUSE GATE SHUTS THE INSTANT THE SNAPSHOT LANDS, NOT WHEN
   `night_run.current` DOES (House's revision-round-2 item 3).**
   `night_run.start()` only sets `night_run.current` AFTER the darken and

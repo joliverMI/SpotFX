@@ -299,7 +299,7 @@ async def darken(run_id: str, *, side_cls=None, scope=None) -> RedarkenResult:
     change for the rest of a night the house layer spends in standby
     (item 3), which a self-taken night never causes. So a redarken with a
     resolvable scope now activates EVERY virtual — `blackout_scope`
-    (fx/virtuals.py deviation #59) narrows the BLACK effect to the
+    (fx/virtuals.py deviation #112) narrows the BLACK effect to the
     in-scope set; everything else keeps its ordinary stored effect and
     stays streamed to, with a Hue area the house mode holds frozen
     (handover.SpectraSide.activate) left exactly as held. A redarken with

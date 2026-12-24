@@ -1459,17 +1459,22 @@ against that commit.
     one truthiness check. Proof: `tests/test_house_withhold_landing.py`
     (real FxHost, frames counted at the transport, a red control with the
     seam bypassed).
-45. `devices/__init__.py` + `devices/wled.py` + `host.py` (SpotFX-authored):
-    HOLD THE LAST PICTURE. `FxHost.shutdown(release_realtime=False)` marks
-    every device `_hold_last_frame` before the teardown, and
-    `WLEDDevice.deactivate` then skips its `{"live": false}` release — the
-    fixture keeps its last frame for its own realtime timeout and the
-    restarted stack picks it back up. Used ONLY by SPECTRA's planned stop
-    while a house mode drives the room (`spectra/app.py`,
-    `spectra/services/house_restart.py`); the default (every release,
-    rollback and failed take) is byte-identical. The E1.31 subdevice's own
-    teardown blackout is not covered (his WLEDs stream DDP). Proof:
-    `tests/test_house_restart_hold.py`.
+45. `devices/__init__.py` + `devices/wled.py` + `devices/hue.py` + `host.py`
+    (SpotFX-authored): HOLD THE LAST PICTURE. `FxHost.shutdown(
+    release_realtime=False)` marks every device `_hold_last_frame` before
+    the teardown; `WLEDDevice.deactivate` then skips its `{"live": false}`
+    release, and `HueDevice.deactivate` skips the bridge's `{"action":
+    "stop"}` dispatch the same way (HOUS-319-1 revision round 3, item B —
+    before that round this device never read the flag, so a held teardown
+    stopped the bridge stream regardless) — each fixture keeps showing its
+    last frame until the restarted stack's own first frame reaches it. Used
+    by SPECTRA's planned stop while a house mode drives the room
+    (`spectra/app.py`, `spectra/services/house_restart.py`) and by the HELD
+    ROOM'S QUIET REDARKEN's own two teardowns
+    (`spectra/services/night_held_dark.py`, #112); the default (every
+    release, rollback and failed take) is byte-identical. The E1.31
+    subdevice's own teardown blackout is not covered (his WLEDs stream
+    DDP). Proof: `tests/test_house_restart_hold.py`.
 46. new `hue_freeze.py` + `devices/hue.py` (SpotFX-authored): A HUE AREA
     COMES UP FROZEN. SPECTRA names the areas it held over the bridge when it
     last stopped (`hue_freeze.set_pending`) before the stack comes up;
@@ -4083,3 +4088,24 @@ against that commit.
      Evidence: `tests/test_twinkle.py`'s new ceiling/clamp cases.
      `.claude/skills/twinkle-effect/SKILL.md` and `.claude/skills/
      retro-chase-effect/SKILL.md` are the binding records.
+112. `virtuals.py` + `host.py` (SpotFX-authored, on top of #36): A SCOPED
+     BLACKOUT LEAVES EVERYONE ELSE LIT (HOUS-319-1 revision round 3, item
+     C). `Virtuals.create_from_config`'s new `blackout_scope` (threaded
+     through `FxHost.start`) narrows `blackout` to just the given set of
+     virtual ids — a virtual OUTSIDE it loads its ordinary stored effect
+     and activates normally, continuously streamed, instead of being held
+     back the way `only_active`/#36 holds one back with no frames at all.
+     The HELD ROOM'S QUIET REDARKEN (`spectra/services/
+     night_held_dark.py`) is the one caller: holding an out-of-scope
+     virtual back entirely left its WLED's own realtime timeout (2.5-50s)
+     lapsing with nothing to refresh it, so it fell back to its own stored
+     preset — a second, uncorrected visible change for the rest of a night
+     the house layer spends in standby. `None` (every other caller) is
+     byte-identical to before this parameter existed. A Hue area the
+     house mode holds stays protected the same way an ordinary take
+     protects one (#46's freeze-naming, now also run for a scoped
+     activation). `Virtuals.kept_on_stored_effect` records which virtuals
+     this left on their stored look. Proof: `tests/test_night_held_dark.py`
+     (a driver-level case with two real `DummyDevice` fixtures, one in
+     scope and one not, measuring the in-scope teardown-to-first-zero-
+     frame gap against a WLED's shortest realtime timeout).
