@@ -120,6 +120,28 @@ def test_suspension_streams_a_withheld_fixture(tmp_path):
         "a capture must see every fixture it drives"
 
 
+def test_a_scoped_suspension_leaves_an_out_of_scope_withhold_alone(tmp_path):
+    """HOUS-319-1 option 3: `device_output.suspend(True, scope=...)`
+    narrows suspension to a held room's own in-scope devices — a fixture
+    OUTSIDE that scope (a lent strip, or one the house mode switches off)
+    must keep reading withheld for the whole redarken, exactly as if
+    nothing were suspended ("no frame change, no stream change"), while
+    an IN-SCOPE fixture — even one also marked withheld, the way
+    `night_held_dark.quiesce_in_scope_device_before_power_off` marks a
+    mode-off device — streams, because a capture must see every fixture
+    it drives."""
+    def script(i):
+        if i == 0:
+            device_output.set_withheld({D1: "lent: TV Music is off",
+                                        D2: "night-mode-off"})
+            device_output.suspend(True, scope=[D2])
+    per_frame, _ = _run_sync(tmp_path, script, frames=20, tag="scoped-susp")
+    assert all(a == 0 for a, _ in per_frame), \
+        "the out-of-scope fixture must stay withheld, untouched"
+    assert all(b == 1 for _, b in per_frame), \
+        "the in-scope fixture must stream so the capture can confirm it"
+
+
 def test_the_harness_fails_when_the_seam_is_bypassed(tmp_path, monkeypatch):
     monkeypatch.setattr(device_output, "is_withheld", lambda d: False)
 

@@ -329,7 +329,7 @@ class Device(BaseRegistry):
         SEND ON CHANGE), a frame byte-identical to the last one sent is
         skipped — no transport write, no update event — until the
         keep-alive is due."""
-        keepalive = device_output.send_on_change_s()
+        keepalive = device_output.send_on_change_s(self.id)
         if (keepalive is not None and getattr(self, "type", None)
                 not in device_output.SEND_ALWAYS_TYPES):
             quantised = np.asarray(frame).astype(np.uint8)
