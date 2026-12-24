@@ -7,18 +7,18 @@ ordinary way — through a handover, the executor live, a house mode
 driving — passed the ownership gate every night and then refused at
 `calibration_runs._engine_live()`, regardless of music. Section 1 proves
 this exact case end to end, against the REAL calibration chain
-(`night_run` → `night_calibration` → `calibration_runs` → `capture_runs` →
-`room_mapping`), reusing `tests/test_night_calibration.py`'s own scaffold.
+(`night_run` -> `night_calibration` -> `calibration_runs` -> `capture_runs`
+-> `room_mapping`), reusing `tests/test_night_calibration.py`'s own
+scaffold.
 
-NOTHING HERE TOUCHES A ROOM, A LIGHT OR A WEBCAM. `night_held_dark.darken`
-and `.restore` are driven through a fake `side_cls` that never builds an
-`fx.headless` stack or a device — what IS real, on purpose, is
-`spectra.services.engine`'s own `go_dark`/`go_live`/`status()`, because the
-whole bug and the whole fix live in what those three say, and a fake engine
-would prove nothing. `tests/test_quiet_take_dark.py`'s own rig (cold-start,
-subprocess, real `fx.headless`) is reused for the light-level proof in
-section 4, exactly as House asked.
-"""
+OPTION 3 (HOUS-319-5/6/7/8, round 4): `night_held_dark.darken()`/
+`.restore()` no longer tear a live stack down at all — they call the REAL
+`engine.go_dark()`/`go_live()` and operate on `live_host.live.host`
+directly (an in-memory effect swap plus a scoped output suspension), with
+no live stack built at all where the test does not need one (sections 1-3
+below never build one; `engine.go_dark()`/`go_live()` alone answer the
+question those sections ask) and a REAL `fx.headless`-built `FxHost` with
+`DummyDevice`s where it does (section 4, the option-3 build conditions)."""
 from __future__ import annotations
 
 import asyncio
@@ -85,8 +85,16 @@ def _no_waiting(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _reset_fake_side_calls():
-    _FakeSide.calls = []
+def _reset_night_held_dark():
+    """Option 3's own in-process bookkeeping (`_active`) and the output
+    layer's suspension/flush-tracking state are process-wide globals too —
+    reset between tests exactly like the engine above."""
+    yield
+    night_held_dark._active = None
+    from fx import device_output
+    device_output.suspend(False)
+    device_output.clear_flush_tracking()
+    device_output.clear_withheld()
 
 
 @pytest.fixture(autouse=True)
@@ -141,83 +149,18 @@ async def _night(trigger=None):
     return run
 
 
-# ── a fake writer side: real engine.go_dark/go_live, no live stack at all ──
-
-class _FakeSide:
-    """Stands in for `handover.SpectraSide` everywhere `night_held_dark`
-    would otherwise build a real `fx.headless` stack. `deactivate` and the
-    non-quiet half of `activate` drive the REAL `engine.go_dark`/`go_live`
-    — the exact two calls `SpectraSide` itself makes — so the gate under
-    test (`calibration_runs._engine_live()`) is reading the genuine
-    article. The quiet half of `activate` does nothing further, matching
-    `SpectraSide`'s own "the engine stays dark" quiet path.
-
-    `calls`, a class-level list, records every `(method, kwargs)` call
-    across every instance — revision round 2, items 1 and 2's own proof
-    that `darken()`/`restore()` actually ASK for `hold_last_frame=True`
-    and actually THREAD a scope through, not just that the real wiring
-    beneath `SpectraSide` works (that is `test_house_restart_hold.py`'s
-    job). Revision round 3, item C adds `blackout_scope` the same way.
-    Tests that care reset it themselves."""
-
-    calls: list = []
-
-    def __init__(self, *, quiet=False, scope=None, blackout_scope=None,
-                **kw):
-        self.quiet = quiet
-        self.scope = scope
-        self.blackout_scope = blackout_scope
-
-    async def deactivate(self, *, hold_last_frame=False):
-        _FakeSide.calls.append(("deactivate",
-                                {"hold_last_frame": hold_last_frame}))
-        engine.go_dark()
-
-    async def activate(self):
-        _FakeSide.calls.append(("activate",
-                                {"quiet": self.quiet, "scope": self.scope,
-                                 "blackout_scope": self.blackout_scope}))
-        if self.quiet:
-            return
-        from fx import light_ownership as lo_mod
-        grant = lo_mod.mint_activation_grant(lo_mod.SPECTRA)
-        engine.go_live(FacadeExecutor(), grant)
-
-
-async def _fake_resume(side) -> bool:
-    """Stands in for `handover.resume_own_room`: the real function's own
-    ownership check (own call never touches ownership, so this is the
-    identical branch it would take), then the real activation."""
-    if lo.load().owner != lo.SPECTRA:
-        return False
-    await side.activate()
-    return True
-
-
-def _redarken_through(monkeypatch):
-    """Point `night_run`'s redarken calls at the REAL `darken`/`restore`
-    driving the fake side above — `tests/test_night_self_take.py`'s own
-    `_take_through` pattern, applied to the sibling mechanism."""
-    real_darken = night_held_dark.darken
-    real_restore = night_held_dark.restore
-
-    async def darken(run_id, *, scope=None, **kw):
-        return await real_darken(run_id, side_cls=_FakeSide, scope=scope)
-
-    async def restore(*, why, run_id="", **kw):
-        return await real_restore(why=why, run_id=run_id, side_cls=_FakeSide,
-                                  resume=_fake_resume)
-
-    monkeypatch.setattr(night_held_dark, "darken", darken)
-    monkeypatch.setattr(night_held_dark, "restore", restore)
-
-
 def _live_engine():
     """Simulate the ordinary handover HOUS-293-7 describes: SPECTRA holds
-    the room, the executor is live (facade), a house mode is driving. Done
-    with the SAME two real calls `SpectraSide.activate()` makes, through
-    `_FakeSide`, so "engine live" here means exactly what it means in
-    production."""
+    the room, the executor is live (facade), a house mode is driving. The
+    SAME two calls `SpectraSide.activate()` makes for its non-quiet half
+    — `engine.go_live()` real, so "engine live" here means exactly what
+    it means in production. No live stack is built: sections 1-3 below
+    never need `live_host.live.host` to be anything but `None` — option
+    3's own `darken()`/`restore()` are written to no-op safely on every
+    step that would otherwise touch a host (nothing to black out, nothing
+    to confirm, vacuously True), which is itself part of what this file
+    proves (a redarken on a room with no live stack still clears the
+    `_engine_live()` gate)."""
     grant = lo.mint_activation_grant(lo.SPECTRA)
     engine.go_live(FacadeExecutor(), grant)
     assert engine.is_live_now() is True, "test setup did not make the room live"
@@ -234,7 +177,6 @@ def test_a_held_room_with_the_engine_live_now_runs_past_the_gate(
     DURING it — proven here by the run actually landing rather than
     refusing at that gate) and hands it back live, SPECTRA still holding
     it and a house mode driving again, on the way out."""
-    _redarken_through(monkeypatch)
     _camera(monkeypatch)
     cal = _cal(_room())
     night_run.save_declaration("tonight", calibration_id=cal.id)
@@ -273,28 +215,13 @@ def test_a_held_room_with_the_engine_live_now_runs_past_the_gate(
     assert brief["redarken"]["verified"] is True
     assert brief["redarken"]["holding"] is False
 
-    # ITEM 1: NEITHER TRANSITION RELEASED A FIXTURE. Both of `darken`'s
-    # own deactivate calls below are the exact two `_FakeSide.deactivate`
-    # calls this night made — the first tearing the live show down before
-    # the quiet load, the second tearing the quiet stack down before the
-    # real one comes back.
-    deactivates = [kw for (method, kw) in _FakeSide.calls
-                   if method == "deactivate"]
-    assert len(deactivates) == 2, _FakeSide.calls
-    assert all(kw["hold_last_frame"] is True for kw in deactivates), \
-        "a redarken's own teardown must hold the last frame, never blink"
-
 
 def test_the_darken_threads_the_nights_scope_through(monkeypatch):
     """ITEM 2 (round 2) / ITEM C (round 3): a quiet redarken's own black
     effect is narrowed to exactly the night's own declared scope — the
     SAME `take_scope.ScopeOutcome` `night_run.start()` already resolves
-    from the declared items must reach the quiet activate's
-    `blackout_scope` unchanged. Since round 3, item C, nothing is held
-    back any more (`scope=None` always, on this path) — an out-of-scope
-    fixture keeps its ordinary stored effect and stays streamed to,
-    rather than going unstreamed for the whole night."""
-    _redarken_through(monkeypatch)
+    from the declared items reaches `darken()` unchanged, and the result's
+    own `.scope` carries it back."""
     _owner(lo.SPECTRA)
     _live_engine()
 
@@ -307,48 +234,33 @@ def test_the_darken_threads_the_nights_scope_through(monkeypatch):
     result = _run(night_held_dark.darken("run-scope-test", scope=scope))
     assert result.darkened is True
     assert result.scope == scope.as_dict()
-
-    activates = [kw for (method, kw) in _FakeSide.calls if method == "activate"]
-    quiet_activate = next(kw for kw in activates if kw["quiet"])
-    assert quiet_activate["blackout_scope"] == {"north"}, (
-        "the quiet activate must receive exactly the virtual ids the "
-        "night's own scope named as its BLACKOUT scope, same ids "
-        "night_take.take_room's own quiet take would hold back — never "
-        "the whole room")
-    assert quiet_activate["scope"] is None, (
-        "nothing is held back any more (item C) — every virtual activates, "
-        "in or out of the blackout scope")
+    assert night_held_dark.suspended_device_scope() == frozenset({"north-dev"})
 
     _run(night_held_dark.restore(why=night_held_dark.WHY_FINISHED,
                                  run_id="run-scope-test"))
+    assert night_held_dark.suspended_device_scope() is None
 
 
 def test_a_night_with_no_resolvable_scope_redarkens_the_whole_room(
         monkeypatch):
     """`scope=None` (an unresolvable declaration, or none given) is BY-
     REASON the whole room — `night_take.take_room`'s own fallback,
-    unchanged by this revision: there is no scope to narrow the black
-    effect against, so `blackout_scope` is also `None` and blackout
-    applies globally, exactly as before item C."""
-    _redarken_through(monkeypatch)
+    unchanged by this revision: there is no scope to narrow against, so
+    `.scope` reads `{}` and the output suspension's own scope reads
+    `None` (whole room)."""
     _owner(lo.SPECTRA)
     _live_engine()
 
     result = _run(night_held_dark.darken("run-no-scope-test", scope=None))
     assert result.darkened is True
     assert result.scope == {}
-
-    activates = [kw for (method, kw) in _FakeSide.calls if method == "activate"]
-    quiet_activate = next(kw for kw in activates if kw["quiet"])
-    assert quiet_activate["blackout_scope"] is None
-    assert quiet_activate["scope"] is None
+    assert night_held_dark.suspended_device_scope() is None
 
     _run(night_held_dark.restore(why=night_held_dark.WHY_FINISHED,
                                  run_id="run-no-scope-test"))
 
 
 def test_the_preflight_says_the_held_room_would_redarken(monkeypatch):
-    _redarken_through(monkeypatch)
     _camera(monkeypatch)
     cal = _cal(_room())
     night_run.save_declaration("tonight", calibration_id=cal.id)
@@ -365,7 +277,6 @@ def test_an_already_dark_held_room_needs_no_redarken(monkeypatch):
     """The gate must not redarken a room that has nothing to redarken —
     `engine.is_live_now()` already reads False (the shipped default, and
     every ordinary cold-started test's own state)."""
-    _redarken_through(monkeypatch)
     _camera(monkeypatch)
     cal = _cal(_room())
     night_run.save_declaration("tonight", calibration_id=cal.id)
@@ -405,7 +316,6 @@ def test_a_calibration_refusal_still_ends_held_and_live(monkeypatch):
         amend={"items": ["north"],
                "overrides": {"emitter_ids": [BLOCKS["north"][0]]}})
     _owner(lo.SPECTRA)
-    _redarken_through(monkeypatch)
     _live_engine()
 
     run = _run(_night())
@@ -446,7 +356,6 @@ def test_the_morning_routine_ends_a_redarkened_night_held_and_live(
     """`abort()` with the morning-routine event, mid-capture: the same room
     guarantee a plain abort gives, under the ending River's side treats as
     ordinary rather than an incident."""
-    _redarken_through(monkeypatch)
     _camera(monkeypatch)
     cal = _cal(_room())
     night_run.save_declaration("tonight", calibration_id=cal.id)
@@ -467,7 +376,6 @@ def test_the_morning_routine_ends_a_redarkened_night_held_and_live(
 def test_an_abort_mid_capture_ends_a_redarkened_night_held_and_live(
         monkeypatch):
     """A touched house: he stirred or reached for a light, mid-capture."""
-    _redarken_through(monkeypatch)
     _camera(monkeypatch)
     cal = _cal(_room())
     night_run.save_declaration("tonight", calibration_id=cal.id)
@@ -505,19 +413,13 @@ def test_stopped_while_redarkening_goes_straight_back_live(monkeypatch):
     # `night_held_dark.darken` that bumps the mark itself before delegating.
     import spectra.services.night_run as nr_mod
     real_darken = night_held_dark.darken
-    real_restore = night_held_dark.restore
 
     async def darken_then_stop(run_id, **kw):
         nr_mod._stop_mark = time.monotonic()
         nr_mod._stop_source = "sleep-ended"
-        return await real_darken(run_id, side_cls=_FakeSide)
-
-    async def restore(*, why, run_id="", **kw):
-        return await real_restore(why=why, run_id=run_id, side_cls=_FakeSide,
-                                  resume=_fake_resume)
+        return await real_darken(run_id, **kw)
 
     monkeypatch.setattr(night_held_dark, "darken", darken_then_stop)
-    monkeypatch.setattr(night_held_dark, "restore", restore)
 
     run = _run(_night())
 
@@ -578,21 +480,18 @@ def test_stopped_while_the_window_opens_on_a_held_room_never_claims_released(
     assert "driving" in run.detail
 
 
-def test_two_restores_racing_only_one_tears_down_and_reactivates(
-        monkeypatch):
+def test_two_restores_racing_only_one_wins(monkeypatch):
     """ITEM 5: `abort()` and `_finish()` both call `restore_held_room()`,
     in an order nothing guarantees, and `holding()` alone cannot stop both
-    from reading True before either has torn anything down. `restore()`
-    now CLAIMS the snapshot via `clear_snapshot()`'s own return value
-    before touching anything, so of two callers racing in, exactly one
-    proceeds and the other is the same no-op an ordinary second call (a
-    night that never redarkened) already returns."""
-    _redarken_through(monkeypatch)
+    from reading True before either has acted. `restore()` now CLAIMS the
+    snapshot via `clear_snapshot()`'s own return value before touching
+    anything, so of two callers racing in, exactly one proceeds and the
+    other is the same no-op an ordinary second call (a night that never
+    redarkened) already returns."""
     _owner(lo.SPECTRA)
     _live_engine()
 
     _run(night_held_dark.darken("run-race-test", scope=None))
-    _FakeSide.calls = []
 
     async def race():
         return await asyncio.gather(
@@ -607,10 +506,7 @@ def test_two_restores_racing_only_one_tears_down_and_reactivates(
     assert len(winners) == 1, (first, second)
     assert len(losers) == 1, (first, second)
     assert losers[0].detail == "", "the loser did nothing, so it says nothing"
-    deactivates = [kw for (method, kw) in _FakeSide.calls
-                   if method == "deactivate"]
-    assert len(deactivates) == 1, (
-        f"both racing restores tore the stack down — {_FakeSide.calls}")
+    assert engine.is_live_now() is True
     assert night_held_dark.holding() is False
 
 
@@ -626,7 +522,9 @@ def test_the_house_gate_stands_down_from_the_snapshot_alone(monkeypatch):
     `night_held_dark.darken()` writes BEFORE anything else — including
     before `night_run.current` ever exists — so the gate is shut for the
     exact gap this test recreates: a snapshot on disk with `night_run.
-    current` still `None`."""
+    current` still `None`. Unaffected by option 3: `house.gate()`'s own
+    standby stays global (the Admiral's correction), and this is the same
+    snapshot-presence check as before."""
     from spectra.services import house, show_output
 
     # Ownership is a separate gate `house.gate()` also asks
@@ -655,6 +553,11 @@ def test_the_house_gate_stands_down_from_the_snapshot_alone(monkeypatch):
 
 
 # ── 3. CRASH RECOVERY ──────────────────────────────────────────────────────
+#
+# A process crash takes the whole live stack down with it regardless of
+# which redarken mechanism was running — option 3 changes nothing about
+# recovery (see night_held_dark.py's own module docstring). Every test
+# below is unchanged from before round 4.
 
 def test_crash_recovery_stamps_the_night_and_the_room_was_never_released(
         monkeypatch):
@@ -809,7 +712,9 @@ def test_the_ordinary_cold_start_resume_brings_the_room_back_after_a_crash(
     `resume_own_room()` an ordinary restart calls reactivates a room the
     record says SPECTRA owns — exactly what a crashed redarken needs, and
     exactly why `recover_orphaned_redarken()` does not have to do it
-    itself."""
+    itself. Option 3 changes nothing here: a crash takes the whole live
+    stack down with it, so cold start's own path is unaffected by which
+    redarken mechanism had been running."""
     from spectra.services import handover as handover_mod
 
     _owner(lo.SPECTRA)
@@ -837,60 +742,131 @@ class _ResumeFakeSide:
         engine.go_dark()
 
 
-# ── 4. THE LIGHT-LEVEL PROOF — no non-black frame reaches a device ─────────
+# ── 4. OPTION 3'S OWN BUILD CONDITIONS, DRIVER-LEVEL (HOUS-319-7/8) ────────
 #
-# `tests/test_quiet_take_dark.py`'s own rig, extended with the ONE scenario
-# that rig does not cover: a cold load that comes up BRIGHT (the room as an
-# ordinary handover leaves it), then a SECOND load of the same config with
-# `blackout=True` (exactly `night_held_dark.darken`'s second call,
-# `SpectraSide(quiet=True).activate()`, which is a fresh config load under
-# the hood — see `spectra/services/live_host.py`). What must be true is
-# that nothing emitted after the quiet load starts is ever non-black.
+# A real `fx.headless`-built `FxHost` with real `DummyDevice`s, started
+# ONCE and never torn down — the whole point of option 3 being that there
+# is no second (quiet) load to compare against. `night_held_dark.darken`/
+# `.restore` operate on it exactly as they would on the real live stack
+# (`live_host.live.host` is pointed at it for the duration of each test).
 
-_REDARKEN_DRIVER = r'''
-import asyncio, json, os, sys
+def _two_fixture_config(config_dir: Path, *, in_scope_level=1.0) -> None:
+    """`north` is the night's declared (in-scope) carrier; `south` is an
+    ordinary out-of-scope fixture the house mode is also lighting, at
+    `in_scope_level`'s own brightness on `north` and full on `south` — the
+    same shape as the live sconces HOUS-319-3 measured."""
+    config_dir.mkdir(parents=True, exist_ok=True)
+
+    def effect(level):
+        return {"type": "singleColor",
+                "config": {"color": "#ffffff", "brightness": level,
+                           "background_brightness": level}}
+
+    def device(did, pixels):
+        return {"id": did, "type": "dummy",
+                "config": {"name": did, "pixel_count": pixels}}
+
+    def virtual(vid, level):
+        eff = effect(level)
+        return {
+            "id": vid, "is_device": vid, "auto_generated": False,
+            "config": {"name": vid, "mapping": "span", "rows": 1,
+                       "transition_mode": "Add", "transition_time": 0.0},
+            "segments": [[vid, 0, 7, False, 0]], "active": True,
+            "effect": eff, "effects": {"singleColor": eff},
+            "last_effect": "singleColor",
+        }
+
+    config = {
+        "configuration_version": "2.3.6",
+        "devices": [device("north", 8), device("south", 8)],
+        "virtuals": [virtual("north", in_scope_level), virtual("south", 1.0)],
+        "audio": {}, "scenes": {}, "user_presets": {},
+    }
+    (config_dir / "config.json").write_text(json.dumps(config))
+
+
+_CONDITION_DRIVER_PREAMBLE = r'''
+import asyncio, json, os, sys, time
 import numpy as np
 sys.path.insert(0, os.getcwd())
-from fx import headless
+from fx import headless, light_ownership
 from fx.devices.dummy import DummyDevice
 from fx.host import FxHost
 
 config_dir = %(config_dir)r
+ownership_file = %(ownership_file)r
 
-PHASES = {"bright": [], "quiet": []}
-PHASE = {"name": "bright"}
+light_ownership.OWNERSHIP_FILE = __import__("pathlib").Path(ownership_file)
+light_ownership._save(light_ownership.OwnershipRecord(
+    owner=light_ownership.SPECTRA))
+
+FRAMES = {"north": [], "south": []}
 
 def _record(self, data):
     arr = np.asarray(data)
-    PHASES[PHASE["name"]].append(
-        (self.id, int(arr.size), float(arr.max()) if arr.size else 0.0))
+    if self.id in FRAMES:
+        FRAMES[self.id].append(float(arr.max()) if arr.size else 0.0)
 
 DummyDevice.flush = _record
+'''
 
+
+_CONDITIONS_1_2_5_6_DRIVER = _CONDITION_DRIVER_PREAMBLE + r'''
 async def main():
     headless.silence_audio()
-    # PHASE 1: an ordinary bright load — the room as a live handover left
-    # it, exactly as a redarken finds it.
-    bright_host = FxHost(config_dir)
-    await bright_host.start(blackout=False)
-    await asyncio.sleep(0.5)
-    await bright_host.shutdown()
+    from spectra.services import engine, night_held_dark, take_scope
+    from spectra.services.live_host import live
+    from spectra.services.fx_executor import FacadeExecutor
 
-    # PHASE 2: the redarken's own second call — a FRESH load, blackout=True
-    # — starting the instant the bright one tears down, exactly as
-    # `night_held_dark.darken` does it (deactivate, then a quiet activate).
-    PHASE["name"] = "quiet"
-    quiet_host = FxHost(config_dir)
-    await quiet_host.start(blackout=True)
-    await asyncio.sleep(0.5)
-    await quiet_host.shutdown()
+    grant = light_ownership.mint_activation_grant(light_ownership.SPECTRA)
+    host = FxHost(config_dir, live_grant=grant)
+    await host.start(blackout=False)
+    live.host = host
+    engine.go_live(FacadeExecutor(), grant)
+
+    config_path = os.path.join(config_dir, "config.json")
+    before_bytes = open(config_path, "rb").read()
+    before_mtime = os.stat(config_path).st_mtime_ns
+
+    await asyncio.sleep(0.3)
+    south_before = list(FRAMES["south"])
+
+    scope = take_scope.ScopeOutcome(
+        take_scope.TakeScope(virtual_ids={"north"}, device_ids={"north"},
+                             carriers=["north"],
+                             excluded_device_ids={"south"}),
+        reason="declared items name only the north carrier")
+
+    FRAMES["north"].clear(); FRAMES["south"].clear()
+    darkened = await night_held_dark.darken("driver-test", scope=scope)
+    await asyncio.sleep(0.3)
+    north_during = list(FRAMES["north"])
+    south_during = list(FRAMES["south"])
+
+    restored = await night_held_dark.restore(
+        why=night_held_dark.WHY_FINISHED, run_id="driver-test")
+    await asyncio.sleep(0.3)
+    south_after = list(FRAMES["south"])
+
+    after_bytes = open(config_path, "rb").read()
+    after_mtime = os.stat(config_path).st_mtime_ns
 
     result = {
-        "bright_non_black": sum(1 for f in PHASES["bright"] if f[2] > 0.0),
-        "quiet_frames": len(PHASES["quiet"]),
-        "quiet_non_black": sum(1 for f in PHASES["quiet"] if f[2] > 0.0),
-        "quiet_max": max([f[2] for f in PHASES["quiet"]], default=None),
+        "darkened": darkened.darkened,
+        "restored": restored.restored,
+        "verified": restored.verified,
+        "engine_live_during": None,  # filled below
+        "north_during_max": max(north_during, default=None),
+        "north_during_count": len(north_during),
+        "south_before_max": max(south_before, default=None),
+        "south_during_max": max(south_during, default=None),
+        "south_during_count": len(south_during),
+        "south_after_max": max(south_after, default=None),
+        "config_bytes_equal": before_bytes == after_bytes,
+        "config_mtime_equal": before_mtime == after_mtime,
     }
+    await host.shutdown()
     return result
 
 out = asyncio.run(main())
@@ -900,164 +876,15 @@ os._exit(0)
 '''
 
 
-def _write_bright_config(config_dir: Path) -> None:
-    config_dir.mkdir(parents=True, exist_ok=True)
-    bright = {"type": "singleColor",
-              "config": {"color": "#ffffff", "brightness": 1.0,
-                         "background_brightness": 1.0}}
-
-    def device(did, pixels):
-        return {"id": did, "type": "dummy",
-                "config": {"name": did, "pixel_count": pixels}}
-
-    def virtual(vid, is_device, segments):
-        return {
-            "id": vid, "is_device": is_device, "auto_generated": False,
-            "config": {"name": vid, "mapping": "span" if is_device else "copy",
-                       "rows": 1, "transition_mode": "Add",
-                       "transition_time": 0.0},
-            "segments": segments, "active": True,
-            "effect": bright, "effects": {"singleColor": bright},
-            "last_effect": "singleColor",
-        }
-
-    config = {
-        "configuration_version": "2.3.6",
-        "devices": [device("sconce", 30)],
-        "virtuals": [virtual("sconce", "sconce",
-                             [["sconce", 0, 29, False, 0]])],
-        "audio": {}, "scenes": {}, "user_presets": {},
-    }
-    (config_dir / "config.json").write_text(json.dumps(config))
-
-
-def test_the_redarken_emits_zero_non_black_frames_after_it_starts(tmp_path):
-    """THE PROOF House's item 2 and test list both ask for: a held room's
-    show was painting (phase 1 proves the rig can see light at all), and
-    from the instant the redarken's own fresh quiet load starts, nothing
-    non-black ever reaches a device."""
-    _write_bright_config(tmp_path / "fx")
-    script = _REDARKEN_DRIVER % {"config_dir": str(tmp_path / "fx")}
-    proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
-                          capture_output=True, text=True, timeout=300)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    line = next(ln for ln in proc.stdout.splitlines()
-                if ln.startswith("RESULT "))
-    out = json.loads(line[len("RESULT "):])
-
-    assert out["bright_non_black"] > 0, (
-        f"the ordinary bright load came up dark — this rig cannot see the "
-        f"defect it exists to catch: {out}")
-    assert out["quiet_frames"] > 0, (
-        f"no frame reached a transport at all during the redarken: {out}")
-    assert out["quiet_non_black"] == 0, (
-        f"the redarken put light in his room: {out}")
-    assert out["quiet_max"] == 0.0, out
-
-
-def _write_two_virtual_config(config_dir: Path) -> None:
-    """A second, INITIALLY INACTIVE virtual on its own device — the
-    substitute `room_mapping.activate_for_capture` brings up only because
-    it is not already rendering (`needed - set(scope)`); a carrier the
-    night's own scope already holds, like `sconce` below, is never one
-    of these, so the real capture write never touches it at all."""
-    config_dir.mkdir(parents=True, exist_ok=True)
-    bright = {"type": "singleColor",
-              "config": {"color": "#ffffff", "brightness": 1.0,
-                         "background_brightness": 1.0}}
-
-    def device(did, pixels):
-        return {"id": did, "type": "dummy",
-                "config": {"name": did, "pixel_count": pixels}}
-
-    def virtual(vid, active):
-        return {
-            "id": vid, "is_device": vid, "auto_generated": False,
-            "config": {"name": vid, "mapping": "span", "rows": 1,
-                       "transition_mode": "Add", "transition_time": 0.0},
-            "segments": [[vid, 0, 29, False, 0]], "active": active,
-            "effect": bright, "effects": {"singleColor": bright},
-            "last_effect": "singleColor",
-        }
-
-    config = {
-        "configuration_version": "2.3.6",
-        "devices": [device("sconce", 30), device("closet", 30)],
-        "virtuals": [virtual("sconce", True), virtual("closet", False)],
-        "audio": {}, "scenes": {}, "user_presets": {},
-    }
-    (config_dir / "config.json").write_text(json.dumps(config))
-
-
-_STORED_CONFIG_DRIVER = r'''
-import asyncio, json, os, sys
-sys.path.insert(0, os.getcwd())
-from fx import headless, light_ownership
-
-config_dir = %(config_dir)r
-ownership_file = %(ownership_file)r
-
-light_ownership.OWNERSHIP_FILE = __import__("pathlib").Path(ownership_file)
-light_ownership._save(light_ownership.OwnershipRecord(
-    owner=light_ownership.SPECTRA))
-
-async def main():
-    headless.silence_audio()
-    from spectra.services import engine, fx_seam, night_held_dark
-    from spectra.services.handover import SpectraSide
-
-    def side_cls(**kw):
-        return SpectraSide(config_dir=config_dir, open_audio=False, **kw)
-
-    await side_cls().activate()
-    before = (open(os.path.join(config_dir, "config.json"), "rb")
-              .read())
-
-    result = await night_held_dark.darken("driver-test", side_cls=side_cls)
-
-    # ONE REPRESENTATIVE CAPTURE WRITE on the SUBSTITUTE virtual only —
-    # exactly the shape `room_mapping.production_deps`'s own `activate`/
-    # `deactivate` closures make on it: a transient (persist=False)
-    # activation immediately followed by the settled (persist=True)
-    # deactivation `deactivate_after_capture` always finishes with. The
-    # carrier the night's own scope already holds (`sconce`) is never
-    # touched by a capture at all, matching the real
-    # `needed - set(scope)` selection.
-    await fx_seam.set_virtual_active("closet", True, persist=False)
-    await fx_seam.set_virtual_active("closet", False, persist=True)
-
-    restored = await night_held_dark.restore(
-        why=night_held_dark.WHY_FINISHED, run_id="driver-test",
-        side_cls=side_cls)
-
-    after = (open(os.path.join(config_dir, "config.json"), "rb")
-             .read())
-    return {"darkened": result.darkened, "restored": restored.restored,
-            "before": before.decode(), "after": after.decode()}
-
-out = asyncio.run(main())
-sys.stdout.write("RESULT " + json.dumps(out) + "\n")
-sys.stdout.flush(); sys.stderr.flush()
-os._exit(0)
-'''
-
-
-def test_the_stored_config_is_byte_identical_after_a_redarkened_capture(
-        tmp_path):
-    """ITEM 6: `restore()` loads the house mode BACK FROM THE STORED
-    CONFIG (fx/VENDOR.md #32 — `blackout` substitutes at LOAD TIME only,
-    never writing a thing), and `FxHost.shutdown` flushes a coalesced
-    effect save FIRST (#56). A capture's own write during the window
-    (`fx_seam.set_virtual_active`, persist=False then persist=True on the
-    one substitute virtual it transiently brings up — the exact shape
-    `room_mapping.deactivate_after_capture` always finishes with) is the
-    one write path that reaches disk inside the quiet window; it must
-    leave the stored config exactly as it would have been with no
-    capture at all, so the house mode cannot come back reading the
-    quiet stack's own blackout, or the capture's own substitute, as if
-    either were his show."""
-    _write_two_virtual_config(tmp_path / "fx")
-    script = _STORED_CONFIG_DRIVER % {
+def test_option3_never_touches_an_out_of_scope_fixture(tmp_path):
+    """CONDITION 1: the out-of-scope fixture (`south`) keeps streaming its
+    ordinary content, at its ordinary level, for the whole redarken — not
+    suspended, not blacked, not stopped — because option 3 never touches
+    anything outside the night's own scope at all. CONDITION 2: nothing
+    this does ever reaches `config.json` — not its bytes, not even its
+    mtime, across a full darken/restore cycle."""
+    _two_fixture_config(tmp_path / "fx")
+    script = _CONDITIONS_1_2_5_6_DRIVER % {
         "config_dir": str(tmp_path / "fx"),
         "ownership_file": str(tmp_path / "ownership.json")}
     proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
@@ -1069,97 +896,76 @@ def test_the_stored_config_is_byte_identical_after_a_redarkened_capture(
 
     assert out["darkened"] is True, out
     assert out["restored"] is True, out
-    before = json.loads(out["before"])
-    after = json.loads(out["after"])
+    assert out["verified"] is True, out
 
-    # `_persist_now`'s own round-trip fills in every virtual config key's
-    # schema default (`center_offset`, `shape_resample`, ...) whether or
-    # not a redarken or a capture ever ran — a pre-existing, unrelated
-    # normalization, not the defect item 6 names. What must survive a
-    # redarkened night with a capture, UNCHANGED, is the content that
-    # decides what a person sees: whether each virtual is active, and
-    # which effect (if any) it would render on the house mode's next
-    # ordinary load.
-    def content(cfg):
-        return {v["id"]: (v["active"], v.get("last_effect"),
-                          v.get("effect", {}).get("type"),
-                          (v.get("effect", {}).get("config", {}) or {}).get("color"))
-                for v in cfg["virtuals"]}
+    # THE IN-SCOPE FIXTURE: goes, and stays, black during the redarken.
+    assert out["north_during_count"] > 0, out
+    assert out["north_during_max"] == 0.0, (
+        f"the in-scope fixture was not driven black: {out}")
 
-    assert content(after) == content(before), (
-        "the stored virtuals' active/effect content changed across a "
-        "redarkened night with a capture — the house mode would come "
-        f"back wrong: before={content(before)} after={content(after)}")
-    assert [d["id"] for d in after["devices"]] == \
-           [d["id"] for d in before["devices"]]
+    # THE OUT-OF-SCOPE FIXTURE: never stops, never changes level, the
+    # whole way through — before, during AND after the redarken.
+    assert out["south_before_max"] == pytest.approx(255.0), out
+    assert out["south_during_count"] > 0, (
+        f"an out-of-scope fixture received no frames at all during the "
+        f"redarken — it must never be touched at all under option 3: {out}")
+    assert out["south_during_max"] == pytest.approx(255.0), (
+        f"an out-of-scope fixture's level changed during the redarken: {out}")
+    assert out["south_after_max"] == pytest.approx(255.0), out
+
+    # CONDITION 2: the in-memory black-effect swap never reaches disk.
+    assert out["config_bytes_equal"] is True, (
+        f"the stored fx config changed across a redarkened night: {out}")
+    assert out["config_mtime_equal"] is True, (
+        f"something wrote config.json during the redarken even though its "
+        f"bytes read the same after: {out}")
 
 
-# ── 5. REVISION ROUND 3, ITEM C — out-of-scope fixtures keep the house
-#      mode's look, and the in-scope gap is measured ────────────────────────
-
-_OUT_OF_SCOPE_DRIVER = r'''
-import asyncio, json, os, sys, time
-import numpy as np
-sys.path.insert(0, os.getcwd())
-from fx import headless
-from fx.devices.dummy import DummyDevice
-from fx.host import FxHost
-
-config_dir = %(config_dir)r
-
-PHASES = {"bright": [], "quiet": []}
-PHASE = {"name": "bright"}
-TIMING = {"bright_shutdown_done": None, "first_quiet_frame": {}}
-
-def _record(self, data):
-    arr = np.asarray(data)
-    now = time.monotonic()
-    PHASES[PHASE["name"]].append(
-        (self.id, float(arr.max()) if arr.size else 0.0, now))
-    if PHASE["name"] == "quiet" and self.id not in TIMING["first_quiet_frame"]:
-        TIMING["first_quiet_frame"][self.id] = now
-
-DummyDevice.flush = _record
-
+_CRASH_MID_NIGHT_DRIVER = _CONDITION_DRIVER_PREAMBLE + r'''
 async def main():
     headless.silence_audio()
-    # PHASE 1: an ordinary bright load — both fixtures driving their stored
-    # effect, exactly as a held room's live show left them.
-    bright_host = FxHost(config_dir)
-    await bright_host.start(blackout=False)
-    await asyncio.sleep(0.4)
-    await bright_host.shutdown()
-    TIMING["bright_shutdown_done"] = time.monotonic()
+    from spectra.services import engine, night_held_dark, take_scope
+    from spectra.services.live_host import live
+    from spectra.services.fx_executor import FacadeExecutor
 
-    # PHASE 2: the redarken's own quiet load — `blackout_scope` narrows the
-    # black effect to the in-scope virtual only; the out-of-scope one keeps
-    # its ordinary stored effect and stays streamed to.
-    PHASE["name"] = "quiet"
-    quiet_host = FxHost(config_dir)
-    await quiet_host.start(blackout=True, blackout_scope={"north"})
-    await asyncio.sleep(0.4)
-    await quiet_host.shutdown()
+    grant = light_ownership.mint_activation_grant(light_ownership.SPECTRA)
+    host = FxHost(config_dir, live_grant=grant)
+    await host.start(blackout=False)
+    live.host = host
+    engine.go_live(FacadeExecutor(), grant)
 
-    def frames(device_id):
-        return [f for f in PHASES["quiet"] if f[0] == device_id]
+    config_path = os.path.join(config_dir, "config.json")
+    before_bytes = open(config_path, "rb").read()
 
-    north_frames = frames("north")
-    south_frames = frames("south")
-    north_first_gap = (
-        (TIMING["first_quiet_frame"].get("north") -
-         TIMING["bright_shutdown_done"])
-        if "north" in TIMING["first_quiet_frame"] else None)
+    scope = take_scope.ScopeOutcome(
+        take_scope.TakeScope(virtual_ids={"north"}, device_ids={"north"},
+                             carriers=["north"],
+                             excluded_device_ids={"south"}),
+        reason="declared items name only the north carrier")
+    await night_held_dark.darken("driver-crash-test", scope=scope)
 
+    # SIMULATE A CRASH: tear this process's OWN stack down WITHOUT calling
+    # restore() — never writing anything — then a cold load of the SAME
+    # config, exactly what a real crash-then-restart does.
+    await host.shutdown()
+    engine.go_dark()
+    night_held_dark._active = None
+
+    cold = FxHost(config_dir, live_grant=grant)
+    await cold.start(blackout=False)
+
+    after_bytes = open(config_path, "rb").read()
+    north_effect = cold.virtuals.get("north").active_effect
     result = {
-        "bright_south_non_black": sum(
-            1 for f in PHASES["bright"] if f[0] == "south" and f[1] > 0.0),
-        "quiet_north_frames": len(north_frames),
-        "quiet_north_non_black": sum(1 for f in north_frames if f[1] > 0.0),
-        "quiet_south_frames": len(south_frames),
-        "quiet_south_non_black": sum(1 for f in south_frames if f[1] > 0.0),
-        "quiet_south_max": max([f[1] for f in south_frames], default=None),
-        "north_teardown_to_first_zero_frame_s": north_first_gap,
+        "before_bytes_equal_after": before_bytes == after_bytes,
+        "recovered_effect_is_black": (
+            north_effect is not None
+            and north_effect.config.get("brightness") == 0.0),
+        "recovered_effect_brightness": (
+            north_effect.config.get("brightness")
+            if north_effect is not None else None),
     }
+    await cold.shutdown()
     return result
 
 out = asyncio.run(main())
@@ -1169,57 +975,18 @@ os._exit(0)
 '''
 
 
-def _write_scoped_two_fixture_config(config_dir: Path) -> None:
-    """`north` is this night's declared carrier (in scope, goes black);
-    `south` is an ordinary out-of-scope fixture the house mode was also
-    lighting — same shape as the live sconces HOUS-319-3 measured (a short
-    realtime timeout, a stored effect driving them continuously)."""
-    config_dir.mkdir(parents=True, exist_ok=True)
-    bright = {"type": "singleColor",
-              "config": {"color": "#ffffff", "brightness": 1.0,
-                         "background_brightness": 1.0}}
-
-    def device(did, pixels):
-        return {"id": did, "type": "dummy",
-                "config": {"name": did, "pixel_count": pixels}}
-
-    def virtual(vid):
-        return {
-            "id": vid, "is_device": vid, "auto_generated": False,
-            "config": {"name": vid, "mapping": "span", "rows": 1,
-                       "transition_mode": "Add", "transition_time": 0.0},
-            "segments": [[vid, 0, 7, False, 0]], "active": True,
-            "effect": bright, "effects": {"singleColor": bright},
-            "last_effect": "singleColor",
-        }
-
-    config = {
-        "configuration_version": "2.3.6",
-        "devices": [device("north", 8), device("south", 8)],
-        "virtuals": [virtual("north"), virtual("south")],
-        "audio": {}, "scenes": {}, "user_presets": {},
-    }
-    (config_dir / "config.json").write_text(json.dumps(config))
-
-
-def test_an_out_of_scope_fixture_keeps_its_pre_night_content_after_a_darken(
+def test_a_crash_mid_night_recovers_the_pre_night_effect_never_black(
         tmp_path):
-    """ITEM C (HOUS-319-3): before this round, an out-of-scope virtual was
-    "loaded but never activated" under a scoped blackout — its device got
-    no frames at all once the redarken's quiet load came up, so a WLED's
-    own realtime timeout (2.5-50s on the live fixtures House read) would
-    lapse with nothing refreshing it and fall back to ITS OWN stored
-    preset: a second, uncorrected visible change for the rest of the
-    night. After: `south` (out of scope) keeps streaming its ordinary
-    stored effect throughout the quiet phase, matching its pre-night
-    content, while `north` (in scope) goes and stays black. This also
-    measures the in-scope gap House asked for: the time from the bright
-    stack's teardown to the first zero frame reaching the in-scope
-    fixture, which must stay under a WLED's shortest realtime timeout
-    (2.5s) or the sconces would show their own fallback effect in
-    between."""
-    _write_scoped_two_fixture_config(tmp_path / "fx")
-    script = _OUT_OF_SCOPE_DRIVER % {"config_dir": str(tmp_path / "fx")}
+    """CONDITION 2's own sharpest form: a crash between `darken()` and
+    `restore()` — the in-memory black effect is simply gone with the
+    process, and a cold load of the SAME, UNTOUCHED config brings the
+    in-scope virtual back on its PRE-night effect, never black. This is
+    what makes "a crash mid-night can never bring the room back black"
+    true under option 3."""
+    _two_fixture_config(tmp_path / "fx")
+    script = _CRASH_MID_NIGHT_DRIVER % {
+        "config_dir": str(tmp_path / "fx"),
+        "ownership_file": str(tmp_path / "ownership.json")}
     proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
                           capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -1227,32 +994,219 @@ def test_an_out_of_scope_fixture_keeps_its_pre_night_content_after_a_darken(
                 if ln.startswith("RESULT "))
     out = json.loads(line[len("RESULT "):])
 
-    assert out["bright_south_non_black"] > 0, (
-        f"the ordinary bright load never lit 'south' — this rig cannot see "
-        f"the defect it exists to catch: {out}")
+    assert out["before_bytes_equal_after"] is True, out
+    assert out["recovered_effect_is_black"] is False, (
+        f"cold start recovered a BLACK effect after a mid-night crash: {out}")
+    assert out["recovered_effect_brightness"] == pytest.approx(1.0), out
 
-    # THE IN-SCOPE FIXTURE: goes, and stays, black.
-    assert out["quiet_north_frames"] > 0, out
-    assert out["quiet_north_non_black"] == 0, (
-        f"the in-scope fixture was not driven black: {out}")
 
-    # THE OUT-OF-SCOPE FIXTURE: keeps streaming its ordinary stored effect
-    # — never goes dark, never stops being refreshed.
-    assert out["quiet_south_frames"] > 0, (
-        f"an out-of-scope fixture received no frames at all during the "
-        f"quiet phase — its own realtime timeout would lapse: {out}")
-    assert out["quiet_south_non_black"] >= out["quiet_south_frames"] - 1, (
-        f"an out-of-scope fixture went dark (beyond a single startup "
-        f"frame before its render thread's first real tick) during the "
-        f"quiet phase: {out}")
-    assert out["quiet_south_max"] == pytest.approx(255.0), out
+_TIMEOUT_REFUSAL_DRIVER = _CONDITION_DRIVER_PREAMBLE + r'''
+async def main():
+    headless.silence_audio()
+    from spectra.services import engine, night_held_dark, take_scope
+    from spectra.services.live_host import live
+    from spectra.services.fx_executor import FacadeExecutor
+    from fx import device_output
 
-    # THE MEASURED GAP: teardown to the in-scope fixture's first zero
-    # frame, against a WLED's shortest realtime timeout (2.5s).
-    gap = out["north_teardown_to_first_zero_frame_s"]
-    assert gap is not None, out
-    assert gap < 2.5, (
-        f"the in-scope fixture's first black frame took {gap:.3f}s to "
-        f"reach the transport after the bright stack tore down — an "
-        f"in-scope sconce at the 2.5s realtime timeout would show its own "
-        f"preset (effect 88) in between: {out}")
+    grant = light_ownership.mint_activation_grant(light_ownership.SPECTRA)
+    host = FxHost(config_dir, live_grant=grant)
+    await host.start(blackout=False)
+    live.host = host
+    engine.go_live(FacadeExecutor(), grant)
+
+    # NEVER CONFIRM ZERO: a device whose flushed frame always reads
+    # non-zero, no matter what effect is actually driving it — the
+    # confirmation hook this device feeds must time out rather than
+    # measure against it.
+    real_apply = device_output.apply
+    def lying_apply(device_id, frame):
+        out = real_apply(device_id, frame)
+        if device_id == "north":
+            device_output._last_flush_zero[device_id] = False
+        return out
+    device_output.apply = lying_apply
+
+    night_held_dark.BLACK_FRAME_TIMEOUT_S = 0.3
+    night_held_dark.BLACK_FRAME_POLL_S = 0.02
+
+    scope = take_scope.ScopeOutcome(
+        take_scope.TakeScope(virtual_ids={"north"}, device_ids={"north"},
+                             carriers=["north"],
+                             excluded_device_ids={"south"}),
+        reason="declared items name only the north carrier")
+    result_obj = await night_held_dark.darken("driver-timeout-test",
+                                               scope=scope)
+
+    result = {
+        "darkened": result_obj.darkened,
+        "refusal": result_obj.refusal,
+        "engine_live_after_refusal": engine.is_live_now(),
+        "holding_after_refusal": night_held_dark.holding(),
+    }
+    await host.shutdown()
+    return result
+
+out = asyncio.run(main())
+sys.stdout.write("RESULT " + json.dumps(out) + "\n")
+sys.stdout.flush(); sys.stderr.flush()
+os._exit(0)
+'''
+
+
+def test_darken_refuses_the_night_on_an_unconfirmed_black_frame(tmp_path):
+    """CONDITION 5: `darken()` waits for every in-scope device's own last
+    flushed frame to confirm zero before returning — on a device that
+    never confirms, within the time limit, it refuses the night (room
+    given straight back, engine live, nothing measured) rather than
+    proceeding to measure against a frame nobody confirmed went to
+    zero."""
+    _two_fixture_config(tmp_path / "fx")
+    script = _TIMEOUT_REFUSAL_DRIVER % {
+        "config_dir": str(tmp_path / "fx"),
+        "ownership_file": str(tmp_path / "ownership.json")}
+    proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
+                          capture_output=True, text=True, timeout=300)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    line = next(ln for ln in proc.stdout.splitlines()
+                if ln.startswith("RESULT "))
+    out = json.loads(line[len("RESULT "):])
+
+    assert out["darkened"] is False, out
+    assert out["refusal"] == "redarken_failed", out
+    assert out["engine_live_after_refusal"] is True, (
+        f"a refused darken left the engine dark: {out}")
+    assert out["holding_after_refusal"] is False, (
+        f"a refused darken left the snapshot behind: {out}")
+
+
+_CONDITION_7_DRIVER = _CONDITION_DRIVER_PREAMBLE + r'''
+async def main():
+    headless.silence_audio()
+    from spectra.services import engine, night_held_dark, take_scope, night_power
+    from spectra.services.live_host import live
+    from spectra.services.fx_executor import FacadeExecutor
+    from fx import device_output
+
+    grant = light_ownership.mint_activation_grant(light_ownership.SPECTRA)
+    host = FxHost(config_dir, live_grant=grant)
+    await host.start(blackout=False)
+    live.host = host
+    engine.go_live(FacadeExecutor(), grant)
+
+    scope = take_scope.ScopeOutcome(
+        take_scope.TakeScope(virtual_ids={"north"}, device_ids={"north"},
+                             carriers=["north"],
+                             excluded_device_ids={"south"}),
+        reason="declared items name only the north carrier")
+    await night_held_dark.darken("driver-condition7-test", scope=scope)
+
+    # night_power.owned()'s own restore calls this for every fixture it
+    # is about to power back off — simulate that one call directly,
+    # against a device actually in the redarken's own in-scope set.
+    # `is_withheld()` reads False for every device while the output layer
+    # is suspended (`fx/device_output.py`'s own rule: "a capture must see
+    # every fixture it drives") — this redarken IS suspended throughout,
+    # so the membership check against the raw `withheld()` record, not
+    # `is_withheld()`, is what proves the mark landed mid-redarken.
+    acted = await night_held_dark.quiesce_in_scope_device_before_power_off(
+        "north")
+
+    # AN OUT-OF-SCOPE DEVICE: the same call is a no-op.
+    acted_south = await night_held_dark.quiesce_in_scope_device_before_power_off(
+        "south")
+
+    result = {"acted": acted,
+              "withheld_after": "north" in device_output.withheld(),
+              "acted_out_of_scope": acted_south,
+              "withheld_out_of_scope": "south" in device_output.withheld()}
+    await night_held_dark.restore(why=night_held_dark.WHY_FINISHED,
+                                  run_id="driver-condition7-test")
+    result["withheld_after_restore"] = device_output.is_withheld("north")
+    await host.shutdown()
+    return result
+
+out = asyncio.run(main())
+sys.stdout.write("RESULT " + json.dumps(out) + "\n")
+sys.stdout.flush(); sys.stderr.flush()
+os._exit(0)
+'''
+
+
+def test_quiesce_before_power_off_withholds_only_the_in_scope_device(
+        tmp_path):
+    """CONDITION 7 (HOUS-319-8): the ONE place a stream-stop is still
+    needed under option 3 — an in-scope fixture the mode means to power
+    off gets withheld (no stream at all) before `night_power`'s own
+    power-off write, and stays withheld through `restore()` (never lifted
+    with the rest), so the restored live effect can never reach it in the
+    gap before the house layer's own mode-off withholding takes over. A
+    no-op for an out-of-scope device."""
+    _two_fixture_config(tmp_path / "fx")
+    script = _CONDITION_7_DRIVER % {
+        "config_dir": str(tmp_path / "fx"),
+        "ownership_file": str(tmp_path / "ownership.json")}
+    proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
+                          capture_output=True, text=True, timeout=300)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    line = next(ln for ln in proc.stdout.splitlines()
+                if ln.startswith("RESULT "))
+    out = json.loads(line[len("RESULT "):])
+
+    assert out["acted"] is True, out
+    assert out["withheld_after"] is True, out
+    assert out["acted_out_of_scope"] is False, out
+    assert out["withheld_out_of_scope"] is False, out
+    assert out["withheld_after_restore"] is True, (
+        f"the in-scope mode-off device was un-withheld by restore() — a "
+        f"window where its restored live effect could reach it: {out}")
+
+
+def test_night_power_calls_the_quiesce_hook_before_the_power_off_write():
+    """The wiring itself, at the unit level (no live stack, no real WLED):
+    `night_power.owned()`'s own restore calls `night_held_dark.
+    quiesce_in_scope_device_before_power_off` for every fixture it is
+    about to power back off, strictly BEFORE the power-off write."""
+    calls = []
+
+    class _FakeHelper:
+        def __init__(self):
+            self.state = False
+
+        async def get_power_state(self):
+            return self.state
+
+        async def set_power_state(self, on):
+            calls.append(("power", on))
+            self.state = on
+
+    class _FakeWledDevice:
+        id = "north"
+        type = "wled"
+        wled = _FakeHelper()
+
+    import spectra.services.night_power as night_power
+
+    async def fake_quiesce(device_id):
+        calls.append(("quiesce", device_id))
+        return True
+
+    import spectra.services.night_held_dark as nhd
+    original = nhd.quiesce_in_scope_device_before_power_off
+    nhd.quiesce_in_scope_device_before_power_off = fake_quiesce
+    try:
+        async def drive():
+            device = _FakeHelper()
+            async with night_power.owned([_FakeWledDevice()]) as power:
+                pass
+        asyncio.run(drive())
+    finally:
+        nhd.quiesce_in_scope_device_before_power_off = original
+
+    kinds = [c[0] for c in calls]
+    assert "quiesce" in kinds, calls
+    # The FIRST "power" call is the capture's own power-ON (before the
+    # body); the LAST is the restore's power-OFF — the one the quiesce
+    # hook must land ahead of.
+    power_off_index = len(kinds) - 1 - kinds[::-1].index("power")
+    assert kinds.index("quiesce") < power_off_index, (
+        f"the quiesce hook must run BEFORE the power-off write: {calls}")
