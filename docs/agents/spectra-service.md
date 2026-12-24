@@ -80,8 +80,8 @@ tested without a running service.
   so a take of a room Spectra does not already hold is refused outright in
   those hours.
 - **Busy**: a running night run (`storage/spectra/night_runs.json`) or a
-  running capture (`GET /api/rooms/capture-queue`) refuses every restart and
-  deploy.
+  running capture (`GET /api/rooms/capture-queue`) refuses every restart,
+  deploy and rollback — one shared check, `verbs.require_restart_safe`.
 
 Three permission levels, declared per verb in `verbs.MENU`:
 
@@ -121,8 +121,10 @@ the engine vendored inside Spectra (`fx/`).
 
 Notable refusals, each one a test:
 
-- **`restart spotfx` is refused while Spectra owns the room.** spot-effects
-  runs the only reverse proxy onto `/spectra/*`, so the restart takes every
+- **Restarting spotfx is refused while Spectra owns the room** — whether
+  that restart comes from `restart spotfx`, a `deploy` whose units include
+  `spotfx`, or a `rollback` of a run that restarted it. spot-effects runs
+  the only reverse proxy onto `/spectra/*`, so the restart takes every
   port-8000 address away — including his remote path — and drops the music
   bridge Spectra's engine reads.
 - **`api` writes** pass only on `config.API_WRITE_ALLOWED`, take a storage
