@@ -1,6 +1,6 @@
 """The loopback door: one address, one method, one header, one task id.
 
-`POST /v1` on 127.0.0.1:8740 and nothing else.  Three things have to be true
+`POST /v1` on 127.0.0.1:8742 and nothing else.  Three things have to be true
 before a request is even read:
 
 * the kernel says the other end is `infinitary` or `javi` (`peer.py`);
@@ -190,7 +190,12 @@ def main(argv=None):
         config["dry_run"] = True
     service = Service(config)
     keep_public_files(service)
-    server = Server(service)
+    try:
+        server = Server(service)
+    except OSError as error:
+        print(f"spectra service: could not bind 127.0.0.1:{config['port']}: {error}",
+              file=sys.stderr, flush=True)
+        raise
     threading.Thread(target=keeper, args=(service,), daemon=True).start()
     threading.Thread(target=watchdog, args=(service,), daemon=True).start()
     print(f"spectra service on 127.0.0.1:{server.server_port}"

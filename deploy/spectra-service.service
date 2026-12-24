@@ -11,9 +11,11 @@
 # (input_boolean.spectra_crew_access), so an install changes nothing about
 # who can do what until he turns the switch on.
 #
-# It listens on 127.0.0.1:8740 only.  8737 is the House service; 8740 is not
-# a port the house's wall closes, so the infinitary account can reach it
-# while the wall keeps everything else shut.
+# It listens on 127.0.0.1:8742 only.  8737 is the House service; 8740 was
+# the original choice but is taken on Serenity by another project's
+# container (soundscape-web, host network); 8742 is not a port the house's
+# wall closes either, so the infinitary account can reach it while the wall
+# keeps everything else shut.
 #
 # The system interpreter on purpose: the service must answer `status` and
 # `logs` while the apps' own venv is half-upgraded by a deploy it is running.

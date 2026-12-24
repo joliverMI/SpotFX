@@ -22,8 +22,10 @@ NIGHT_START = (22, 30)
 NIGHT_END = (8, 30)
 
 DEFAULTS = {
-    # Where it listens.  8740 is not closed by the wall; 8737 is House's.
-    "port": 8740,
+    # Where it listens.  8740 was taken by another project's container
+    # (soundscape-web, host network) on install; 8742 is not closed by the
+    # wall either, and 8737 is House's.
+    "port": 8742,
     "users": ["infinitary", "javi"],
     "owner": "javi",
     # His Home Assistant user id.  A tap from any other user is ignored.
@@ -37,7 +39,10 @@ DEFAULTS = {
     # The live checkout and the two apps.
     "repo": "/home/javi/SpotFX",
     "branch": "origin/master",
-    "spectra_url": "http://127.0.0.1:8010",
+    # SPECTRA's standalone process (spectra/app.py's _standalone) mounts its
+    # whole app under /spectra, exactly as spot-effects' reverse proxy does
+    # on port 8000 — so the API is at :8010/spectra/api/..., never :8010/api/...
+    "spectra_url": "http://127.0.0.1:8010/spectra",
     "spotfx_url": "http://127.0.0.1:8000",
 
     # Where it keeps its own things.  public_dir is world-readable so the

@@ -72,6 +72,27 @@ def test_logs_health_and_files_answer_with_the_switch_off(tmp_path, verb, reques
     assert verbs.handle(service, ctx(), verb, request_) is not None
 
 
+def test_health_reaches_spectra_under_its_mount_prefix(tmp_path):
+    """SPECTRA's standalone process mounts its whole app under `/spectra`
+    (spectra/app.py's `_standalone`), so `health` and `status` must call
+    `/spectra/api/...`, never bare `/api/...` — the real path 404s there and
+    every field comes back null.  Faking only the real, prefixed path (not
+    going through `room_is`'s convenience helper) is what would have caught
+    the installed service's 8742 health check coming back all-null."""
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system, ha=FakeHA({}))
+    assert service.config["spectra_url"].endswith("/spectra")
+    real = service.config["spectra_url"]
+    system.answer("GET", real + "/api/liveness", 200,
+                  {"state": "live", "healthy": True, "virtuals": {}, "devices": {}})
+    system.answer("GET", real + "/api/devices", 200, {"devices": []})
+    answer = verbs.health(service, ctx(), {})
+    assert answer["healthy"] is True
+    assert answer["first"] is not None
+    assert answer["second"] is not None
+    assert answer["devices"] is not None
+
+
 def test_status_reports_an_unreadable_switch_as_unreadable_not_as_off(tmp_path):
     system = FakeSystem()
     service = build_service(tmp_path, system=system, ha=FakeHA({}))
