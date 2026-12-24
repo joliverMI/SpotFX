@@ -481,8 +481,9 @@ async def recover_orphaned_redarken(*, stamp=None) -> RecoveryResult:
     # NOT YET KNOWN. `resume_own_room()` has not run yet — see
     # `confirm_crash_resume()`, which re-stamps this with the real outcome
     # once it has.
-    pending_announce = {"restored": False, "at": 0.0, "why": WHY_CRASH,
-                        "detail": detail, "verified": False,
+    pending_announce = {"restored": False, "restored_at": 0.0,
+                        "why": WHY_CRASH, "detail": detail,
+                        "verified": False,
                         "announce": [{"event": "restore_pending",
                                      "at": time.time(), "why": WHY_CRASH,
                                      "detail": detail}]}
@@ -520,8 +521,9 @@ async def confirm_crash_resume(run_id: str, verified: bool, *,
     at = time.time()
     detail = mapping_refusals.night_redarken_restored(WHY_CRASH,
                                                        verified=verified)
-    restore_announce = {"restored": True, "at": at, "why": WHY_CRASH,
-                        "detail": detail, "verified": verified,
+    restore_announce = {"restored": True, "restored_at": at,
+                        "why": WHY_CRASH, "detail": detail,
+                        "verified": verified,
                         "announce": [{"event": "restored", "at": at,
                                      "why": WHY_CRASH, "verified": verified,
                                      "detail": detail}]}
