@@ -1318,45 +1318,53 @@ async def main():
         return {"off_frames": len(FRAMES["south_off"]),
                 "dim_peak": max(FRAMES["south_dim"], default=None)}
 
-    before = await snap()
-    FRAMES["south_off"].clear(); FRAMES["south_dim"].clear(); FRAMES["north"].clear()
+    try:
+        before = await snap()
+        FRAMES["south_off"].clear(); FRAMES["south_dim"].clear(); FRAMES["north"].clear()
 
-    scope = take_scope.ScopeOutcome(
-        take_scope.TakeScope(virtual_ids={"north"}, device_ids={"north"},
-                             carriers=["north"],
-                             excluded_device_ids={"south_off", "south_dim"}),
-        reason="declared items name only the north carrier")
+        scope = take_scope.ScopeOutcome(
+            take_scope.TakeScope(virtual_ids={"north"}, device_ids={"north"},
+                                 carriers=["north"],
+                                 excluded_device_ids={"south_off", "south_dim"}),
+            reason="declared items name only the north carrier")
 
-    # (b) DURING darken()'s OWN BLACK-FRAME WAIT: the supervisor keeps
-    # ticking concurrently while darken() awaits _await_black() inside it.
-    darkened = await night_held_dark.darken("driver-leak-test", scope=scope)
-    during_darken = await snap()
+        # (b) DURING darken()'s OWN BLACK-FRAME WAIT: the supervisor keeps
+        # ticking concurrently while darken() awaits _await_black() inside it.
+        darkened = await night_held_dark.darken("driver-leak-test", scope=scope)
+        during_darken = await snap()
 
-    # (a) DURING THE NIGHT'S OWN CAPTURE: hold capture_runs' own lock,
-    # exactly as capture_queue.run_queue/calibration_runs do.
-    async with capture_runs._run_lock:
-        capture_runs._begin("map", "driver", "room", "room")
-        during_capture = await snap()
+        # (a) DURING THE NIGHT'S OWN CAPTURE: hold capture_runs' own lock,
+        # exactly as capture_queue.run_queue/calibration_runs do.
+        async with capture_runs._run_lock:
+            capture_runs._begin("map", "driver", "room", "room")
+            during_capture = await snap()
 
-    restored = await night_held_dark.restore(
-        why=night_held_dark.WHY_FINISHED, run_id="driver-leak-test")
+        restored = await night_held_dark.restore(
+            why=night_held_dark.WHY_FINISHED, run_id="driver-leak-test")
 
-    # (c) AFTER restore(), BEFORE THE NIGHT'S OWN TERMINAL STATE: fake a
-    # still-running NightRun exactly as night_run.start() leaves one
-    # until _finish()/abort() stamps it done.
-    from dataclasses import dataclass
-    @dataclass
-    class _FakeRun:
-        id: str
-        state: str
-    night_run.current = _FakeRun(id="driver-leak-test", state=night_run.STATE_RUNNING)
-    during_gap = await snap()
-    night_held_dark.mark_night_terminal("driver-leak-test")
-    night_run.current = None
-    after_terminal = await snap()
-
-    ticking = False
-    await sup_task
+        # (c) AFTER restore(), BEFORE THE NIGHT'S OWN TERMINAL STATE: fake a
+        # still-running NightRun exactly as night_run.start() leaves one
+        # until _finish()/abort() stamps it done. `mark_night_terminal`
+        # does not exist on c246d5fb — guarded so a run against that
+        # commit reports this window's own real frame leak instead of an
+        # AttributeError, and never leaves a non-daemon render thread
+        # running past the process exit (the un-joined `sup_task` /
+        # un-shut-down `host` that an uncaught exception here would leave
+        # behind hang the whole subprocess well past its own timeout).
+        from dataclasses import dataclass
+        @dataclass
+        class _FakeRun:
+            id: str
+            state: str
+        night_run.current = _FakeRun(id="driver-leak-test", state=night_run.STATE_RUNNING)
+        during_gap = await snap()
+        if hasattr(night_held_dark, "mark_night_terminal"):
+            night_held_dark.mark_night_terminal("driver-leak-test")
+        night_run.current = None
+        after_terminal = await snap()
+    finally:
+        ticking = False
+        await sup_task
 
     result = {
         "darkened": darkened.darkened, "restored": restored.restored,
