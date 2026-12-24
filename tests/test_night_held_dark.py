@@ -552,6 +552,46 @@ def test_two_restores_racing_only_one_tears_down_and_reactivates(
     assert night_held_dark.holding() is False
 
 
+# ── 2b. THE HOUSE GATE CLOSES THE INSTANT THE SNAPSHOT LANDS (item 3) ──────
+
+def test_the_house_gate_stands_down_from_the_snapshot_alone(monkeypatch):
+    """ITEM 3: `night_run.start()` only sets `night_run.current` AFTER the
+    darken and the device listing — in between, the house gate used to read
+    `night_run.current is None` and stand DOWN, i.e. believe nothing held
+    the room, and the house layer could write into a room SPECTRA had just
+    put on paper for the capture. `show_output.standdown_reason()` must read
+    the redarken's OWN snapshot (`night_held_dark.holding()`), which
+    `night_held_dark.darken()` writes BEFORE anything else — including
+    before `night_run.current` ever exists — so the gate is shut for the
+    exact gap this test recreates: a snapshot on disk with `night_run.
+    current` still `None`."""
+    from spectra.services import house, show_output
+
+    # Ownership is a separate gate `house.gate()` also asks
+    # (`show_output.ownership_refusal()`) — bypassed here exactly like
+    # `tests/test_house_lighting.py::test_the_gate_reads_the_light_shows_
+    # own_ownership_and_standdown` does, so this test is isolated to the
+    # one question it exists to answer.
+    monkeypatch.setattr(show_output, "ownership_refusal", lambda: None)
+    assert night_run.current is None, "the gap this test recreates"
+    assert night_held_dark.holding() is False
+    assert show_output.standdown_reason() is None
+    assert house.gate() == (None, None)
+
+    night_held_dark.save_snapshot(run_id="gate-gap-test")
+    try:
+        assert night_run.current is None, (
+            "this is the exact window item 3 names — the snapshot exists "
+            "but night_run.current has not been set yet")
+        assert show_output.standdown_reason() == "a night run is in progress"
+        assert house.gate() == ("standby", "a night run is in progress")
+    finally:
+        night_held_dark.clear_snapshot()
+
+    assert show_output.standdown_reason() is None
+    assert house.gate() == (None, None)
+
+
 # ── 3. CRASH RECOVERY ──────────────────────────────────────────────────────
 
 def test_crash_recovery_stamps_the_night_and_the_room_was_never_released(
