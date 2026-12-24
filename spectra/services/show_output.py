@@ -114,50 +114,69 @@ def ownership_refusal() -> Optional[str]:
     return None
 
 
-def standdown_reason() -> Optional[str]:
-    """Why the show is standing down right now (a preview, a camera run or a
-    night run has the room), or None. A room effect the SHOW (or the Room
-    Effects page) is running holds the room through the same preview hold
-    but is a layer riding on top, not a preview — it does not count."""
+#: `standdown_reason()`'s sentence and `_redarken_suspend_scope()`'s own
+#: narrowing decision are both built from `_standdown_source()`'s single
+#: ordered chain, so they can never disagree about what is actually
+#: holding the room this tick (the source tags are deliberately coarser
+#: than the sentences: two different checks can share a sentence).
+_STANDDOWN_SENTENCES = {
+    "preview": "a preview is holding the room",
+    "colour_preview": "a colour preview is holding the room",
+    "camera_run": "a camera run is measuring the room",
+    "night_held_dark": "a night run is in progress",
+    "night_run": "a night run is in progress",
+}
+
+
+def _standdown_source() -> Optional[str]:
     try:
         from spectra.services import preview_pause
         if preview_pause.active():
-            return "a preview is holding the room"
+            return "preview"
     except Exception:                                    # noqa: BLE001
         pass
     try:
         from spectra.services import room_preview
         if room_preview.active():
-            return "a colour preview is holding the room"
+            return "colour_preview"
     except Exception:                                    # noqa: BLE001
         pass
     try:
         from spectra.services import flare_preview_hold, room_effects
         if flare_preview_hold.active() and not room_effects._state.running:
-            return "a preview is holding the room"
+            return "preview"
     except Exception:                                    # noqa: BLE001
         pass
     try:
         from spectra.services import capture_runs
         run = capture_runs.current_run()
         if run is not None:
-            return "a camera run is measuring the room"
+            return "camera_run"
     except Exception:                                    # noqa: BLE001
         pass
     try:
         from spectra.services import night_held_dark
         if night_held_dark.holding():
-            return "a night run is in progress"
+            return "night_held_dark"
     except Exception:                                    # noqa: BLE001
         pass
     try:
         from spectra.services import night_run
         cur = night_run.current
         if cur is not None and cur.state not in night_run.ENDED_STATES:
-            return "a night run is in progress"
+            return "night_run"
     except Exception:                                    # noqa: BLE001
         pass
     return None
+
+
+def standdown_reason() -> Optional[str]:
+    """Why the show is standing down right now (a preview, a camera run or a
+    night run has the room), or None. A room effect the SHOW (or the Room
+    Effects page) is running holds the room through the same preview hold
+    but is a layer riding on top, not a preview — it does not count."""
+    source = _standdown_source()
+    return _STANDDOWN_SENTENCES.get(source) if source else None
 
 
 def refusal() -> Optional[str]:
@@ -215,18 +234,22 @@ def suspension_reason() -> Optional[str]:
 
 
 def _redarken_suspend_scope() -> Optional[frozenset[str]]:
-    """HOUS-319-1 (option 3): while a held room's own redarken is the
+    """HOUS-319-1 (option 3): while a held room's own redarken is THE
     reason the output layer stands down, narrow suspension to its in-scope
     devices — every other reason (a preview, a camera run holding the room
     for some other purpose, an engine not yet live) keeps the original
     whole-room suspension, because nothing here says which devices a
-    camera run or a preview are actually measuring. `None` whenever
-    `night_held_dark` is not holding, or its own scope could not be
-    resolved (the documented whole-room fallback)."""
+    camera run or a preview are actually measuring. Built from
+    `_standdown_source()`'s own priority chain, so a preview or camera run
+    that starts WHILE a held room's redarken is also in progress still
+    gets the whole-room suspension it needs, instead of the redarken's
+    narrower one. `None` whenever `night_held_dark` is not THE operative
+    reason, or its own scope could not be resolved (the documented
+    whole-room fallback)."""
     try:
-        from spectra.services import night_held_dark
-        if not night_held_dark.holding():
+        if _standdown_source() != "night_held_dark":
             return None
+        from spectra.services import night_held_dark
         return night_held_dark.suspended_device_scope()
     except Exception:                                    # noqa: BLE001
         return None
