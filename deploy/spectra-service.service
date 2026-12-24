@@ -1,0 +1,47 @@
+# The Spectra service — the crew's everyday door onto Spectra and SpotFX,
+# owned by javi, holding his keys so the Infinitary crew never does.
+#
+# Design: /home/javi/fleet-spotfx/data/dj-infinitary-transition/report.md
+# sections 3, 4 and 5.  Repository notes: docs/agents/spectra-service.md.
+#
+# INSTALL IS NOT A DEPLOY STEP and this repository never installs it.  The
+# owner runs scripts/install_spectra_service.py, which copies this unit and
+# the ops/spectra_service/ code into place and prints what it did; see the
+# install runbook in that doc.  The service starts with crew access OFF
+# (input_boolean.spectra_crew_access), so an install changes nothing about
+# who can do what until he turns the switch on.
+#
+# It listens on 127.0.0.1:8740 only.  8737 is the House service; 8740 is not
+# a port the house's wall closes, so the infinitary account can reach it
+# while the wall keeps everything else shut.
+#
+# The system interpreter on purpose: the service must answer `status` and
+# `logs` while the apps' own venv is half-upgraded by a deploy it is running.
+#
+# THE HOME ASSISTANT TOKEN is read at call time from the file named by
+# `key_file` in ~/.config/spectra-service/config.json (mode 600, outside this
+# repository).  It is never an Environment= line here, because this unit file
+# is checked into a PUBLIC repository.  Absent or empty means every switch
+# reads as unreadable, which every gate treats as closed — the service then
+# refuses rather than allows, which is the way round it has to fail.
+
+[Unit]
+Description=Spectra service: the crew's Spectra and SpotFX changes, without giving it a key
+After=network.target
+
+[Service]
+Type=simple
+Environment=SPECTRA_SERVICE_CONFIG=/home/javi/.config/spectra-service/config.json
+ExecStart=/usr/bin/python3 -B -m ops.spectra_service.server
+WorkingDirectory=/home/javi/.local/libexec/spectra-service
+Restart=on-failure
+RestartSec=5
+# It runs as javi and must reach his systemd, his checkout and his journal,
+# so it is not sandboxed away from them.  What it will and will not do is
+# decided by its own allow-lists (ops/spectra_service/config.py), not by a
+# unit-file sandbox that would also stop the restarts it exists to make.
+NoNewPrivileges=true
+PrivateTmp=false
+
+[Install]
+WantedBy=default.target

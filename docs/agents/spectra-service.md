@@ -1,0 +1,224 @@
+# The Spectra service
+
+The javi-owned loopback door the **Infinitary** crew uses for everyday
+Spectra and SpotFX work, so that crew never holds a Home Assistant token, an
+SSH key or the Anthropic key. Built in phase 1 of the DJ → Infinitary
+transition; the design is
+`/home/javi/fleet-spotfx/data/dj-infinitary-transition/report.md` sections 3
+(shape, menu, invocation, read-only, secrets), 4 (emergency mode) and 5
+(phases). That report is the specification; this page is what the code does
+and the traps around it.
+
+| Thing | Where |
+|---|---|
+| The code | `ops/spectra_service/` |
+| The unit | `deploy/spectra-service.service` |
+| The installer | `scripts/install_spectra_service.py` (dry run by default) |
+| The crew's client | `ops/spectra_service/client.py` |
+| The tests | `tests/test_spectra_service_*.py`, fakes in `tests/spectra_service_fakes.py` |
+
+**Nothing in this repository installs, starts or calls it.** Installing is
+the owner's action; the runbook is in the report. The merge of this code
+changes nothing on the live machine — the same rule as every other deploy
+here (AGENTS.md: "merging a PR does not deploy it").
+
+## Shape
+
+A systemd **user** unit of javi's, on `127.0.0.1:8740` (8737 is the House
+service; 8740 is a port the house's wall does not close, which is why the
+`infinitary` account can reach it while the wall keeps the rest shut). One
+address, `POST /v1`. Three things must hold before a request is read:
+
+1. the kernel says the other end is `infinitary` or `javi` — the uid out of
+   `/proc/net/tcp` (`peer.py`), so the crew holds no key at all;
+2. `X-Spectra-Service: 1` — a page in his browser cannot add it without a
+   preflight that fails here;
+3. a task id like `SPEC-12`, so every line in every record points at a piece
+   of work.
+
+It runs under the **system** interpreter, not the apps' venv, so it can
+still answer `status` and `logs` while a deploy it is running has the venv
+half-upgraded.
+
+## Where the mechanics came from
+
+The caller-uid check, the one-time-code phone tap and the testing-switch
+judgement are **re-implemented here** from the same design as the House
+service (`~/.local/libexec/house-service/`). That service belongs to
+Homelab/House; this repository reads it and never edits or imports it. If
+its tap mechanism changes, this one does not follow automatically — that is
+deliberate, and it is the cost of not sharing a code path across two
+projects' deploys.
+
+## The gates (`gates.py`)
+
+Every judgement is a pure function of its inputs, so each can be read and
+tested without a running service.
+
+- **Master switch** `input_boolean.spectra_crew_access`. Anything but `on` —
+  including missing and unreadable — is OFF. An unreachable Home Assistant
+  is never permission.
+- **`input_boolean.sleeping`**, and order 27: nothing that makes a sound
+  while he sleeps, and an unreadable switch counts as asleep.
+- **The House testing switch**, judged *exactly* as
+  `/home/javi/fleet-spotfx/data/house-testing/gate.py` judges it: state
+  `open`, `0 < until - now < 86400`, `-5 <= now - checked < 180`, house not
+  asleep. The constants are named in `gates.py` next to that claim, and
+  `tests/test_spectra_service_gates.py` pins each threshold to the second.
+  **One deliberate difference:** `gate.py` reads "asleep" from Spectra's own
+  `/api/house-audio`; the service reads `input_boolean.sleeping` from Home
+  Assistant, because it must still judge the switch when Spectra is the
+  thing being restarted.
+- **The held-deploy list** `storage/spectra/held_deploys.json`. His list,
+  written only through `hold`, which is his tap and nothing else. A list
+  that exists but will not parse **refuses every deploy** — a broken file is
+  not an empty one.
+- **The room's owner and the two-writer check**, from `GET /api/ownership`
+  and `GET /api/liveness`. Either half unreadable is a refusal for a room
+  verb, not a pass.
+- **The night rule**: 22:30–08:30 local, no fixture switched from off to on,
+  so a take of a room Spectra does not already hold is refused outright in
+  those hours.
+- **Busy**: a running night run (`storage/spectra/night_runs.json`) or a
+  running capture (`GET /api/rooms/capture-queue`) refuses every restart,
+  deploy and rollback — one shared check, `verbs.require_restart_safe`.
+
+Three permission levels, declared per verb in `verbs.MENU`:
+
+| Level | What it needs |
+|---|---|
+| `READ` | the caller's account, and nothing else |
+| `LIVE` | crew access on, plus the testing switch open **or** his tap on this exact step |
+| `TAP` | crew access on and **his tap, always**, whatever the switch says |
+
+`TAP` holds `hold`, `music`, `kiosk`, `script --apply` and all of
+`emergency`.
+
+### The one reconciliation in the design
+
+Report 3.1 says "off = the service does nothing but answer status". Report
+3.2's gates column says `status`, `logs`, `health` and `files` need no gate.
+Phase 1's exit criterion is literally "status, logs, health, files answered
+to the infinitary account from a test call" — with crew access **off**, as
+the same phase installs it. The code follows 3.2 and the exit criterion: the
+switch governs every **change** and nothing that only reads. A crew that
+cannot read the journal cannot tell a switch that is off from a service that
+is broken, which is precisely the state phase 1 leaves behind. The
+reasoning is also written at `verbs.handle`, where someone will look for it.
+
+## The menu
+
+`status`, `logs`, `health`, `files`, `runs`, `storage` (read);
+`restart spectra|spotfx`, `deploy <commit>`, `rollback <run>`,
+`room take|release`, `api`, `script` (live);
+`music`, `kiosk`, `hold` (his tap);
+`emergency open|close|run|status` (his tap).
+
+**There is no `restart ledfx`** and there never was one here: the separate
+LedFX program is stopped and retired (report 7.2), and a test asserts the
+verb's absence so nobody adds it back by habit. "LedFX" in this project means
+the engine vendored inside Spectra (`fx/`).
+
+Notable refusals, each one a test:
+
+- **Restarting spotfx is refused while Spectra owns the room** — whether
+  that restart comes from `restart spotfx`, a `deploy` whose units include
+  `spotfx`, or a `rollback` of a run that restarted it. spot-effects runs
+  the only reverse proxy onto `/spectra/*`, so the restart takes every
+  port-8000 address away — including his remote path — and drops the music
+  bridge Spectra's engine reads.
+- **`api` writes** pass only on `config.API_WRITE_ALLOWED`, take a storage
+  snapshot first and leave a run record with the snapshot to undo from.
+  Anything that drives light directly (`ownership`, `engine/event`, `fire`,
+  the night, the TV, house audio) is refused on **every** method: the room
+  has its own verb, and a take announces itself.
+- **A web build that fails stops a deploy before any restart**, and the
+  checkout is put back to where it was.
+- **A deploy restarts only the unit whose code moved**; a frontend-only
+  change restarts nothing.
+
+Every live verb takes `dry_run: true`, and `config["dry_run"]` (or
+`--dry-run` on the unit's command line) forces it on for the whole service.
+The tests use the global mode to walk the whole menu with the fakes
+asserting that no command ran at all.
+
+## What it writes down
+
+- `/var/tmp/spectra-service/requests.log` — one line per call, public.
+- `/var/tmp/spectra-service/steps.log` — one JSON line per restart, deploy,
+  rollback, take, music action and emergency window.
+- `/var/tmp/spectra-service/emergency-commands.log` — append-only, every
+  command of an emergency window.
+- `~/.local/state/spectra-service/runs/` — a run record per change, with its
+  undo.
+- `/home/javi/fleet-spotfx/state/parent-replies.status` — BEFORE / START /
+  END / RELEASE for anything that touches his physical room, in the same
+  shape a crewmate writes, so firstmate reads a crew action the same way
+  (fleet `AGENTS.md` section 9).
+
+Everything is redacted through `redact.scrub` before a byte is written.
+`records.log` is the one record that **raises** when it cannot be written: a
+yes nobody recorded is not a yes.
+
+## Emergency mode
+
+Report section 4, option A with option C's `emergency run` as the first
+resort, on the defaults he took: **2 hours default, 8 maximum, his phone tap
+only, self-closing, a closing message with the command count and the storage
+diff.**
+
+Four independent closers, because a window he forgot is the whole risk:
+
+1. `RuntimeMaxSec=` set on the runner unit **before it starts** — systemd
+   enforces it whatever this service or the agent does. A cap that cannot be
+   set means no window at all.
+2. a `systemd-run --on-active=` backstop that stops the unit at the
+   deadline even if this service is not running then;
+3. this service closes a lapsed window on the next call of any kind;
+4. a minute-by-minute thread in the server does the same when nobody calls.
+
+`emergency run` is the smaller hammer and is honest about it: the deny-list
+(`config.EMERGENCY_DENIED`) catches the **plain forms** of what must not
+happen and nothing more. A crewmate that writes a Python one-liner is not
+stopped, exactly as DJ is not stopped today. It is the same trust he already
+gives DJ, time-boxed and written down — not a wall, and it is not described
+as one anywhere in the code.
+
+## Secrets
+
+Nothing in `ops/` holds a secret and a test enforces it:
+`tests/test_spectra_service_no_secrets.py` walks `ops/`, the unit and the
+installer and refuses any literal that `redact.looks_like_key` calls a key —
+**the same predicate the service hides values with**, so the check and the
+redactor cannot drift apart. Known-public constants (RFC 6455's websocket
+GUID) are allow-listed by value with the reason. One test plants a real
+GitHub-shaped token and asserts the check fails on it, so a predicate that
+quietly stopped working would not pass silently.
+
+The Home Assistant token is read at call time from
+`~/.config/spectra-service/ha_token` (mode 600, outside this repository). It
+is never an `Environment=` line in the unit, because the unit is checked into
+a public repository. Absent or empty means every switch reads as unreadable,
+which every gate treats as closed — the service degrades to **refusing**.
+
+## Testing
+
+`tests/spectra_service_fakes.py` swaps in `FakeSystem` (every command and
+HTTP call recorded, answers canned), `FakeHA` (the two switches) and
+`FakeTap` (his phone). Those three are the **only** path to systemd, Home
+Assistant, the live apps, the kiosk and the network, which is why no test
+can reach any of them; `build_service` additionally points the repo, state,
+public, testing and channel paths at a `tmp_path`, and sets
+`files_absolute: []` so `files` cannot walk his real home folder.
+
+A verb that builds its own `subprocess` call, or reads
+`config.FILES_ABSOLUTE` directly, defeats that isolation. Don't; go through
+`System` and `files_view.absolute_roots`.
+
+## Install
+
+The installer is a dry run by default and **never** starts anything, creates
+the Home Assistant helper, writes a token or changes a permission. The exact
+owner commands, how to verify the read-only verbs from the `infinitary`
+account, and what House must create are in the install runbook at the end of
+`/home/javi/fleet-spotfx/data/dj-infinitary-transition/report.md`.
