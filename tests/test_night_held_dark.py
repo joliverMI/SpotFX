@@ -527,6 +527,13 @@ def test_stopped_while_redarkening_goes_straight_back_live(monkeypatch):
     assert engine.is_live_now() is True, \
         "a stop mid-redarken left the room dark"
     assert night_held_dark.holding() is False
+    assert "released again" not in run.detail, (
+        "the room was never released — it stayed SPECTRA's, held and live")
+    assert "taking the room" not in run.detail, (
+        "SPECTRA was never taking the room — it already held it")
+    assert "never released" in run.detail
+    assert "sleep window ended" in run.detail
+    assert "driving" in run.detail
 
 
 def test_two_restores_racing_only_one_tears_down_and_reactivates(

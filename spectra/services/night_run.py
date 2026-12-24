@@ -1550,7 +1550,7 @@ async def start(trigger: dict) -> NightRun:
                 why=night_held_dark.WHY_ABORTED, run_id=run_id)
             closed = await night_window.close_for_run(
                 why=night_window.WHY_ABORTED, run_id=run_id)
-            detail = mapping_refusals.night_stopped_during_the_take(
+            detail = mapping_refusals.night_stopped_during_the_redarken(
                 _stop_source)
             logger.warning("night run: STOPPED DURING THE REDARKEN — the "
                            "room went straight back to its live show")

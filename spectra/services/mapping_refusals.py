@@ -1650,6 +1650,30 @@ def night_redarken_failed(exc: BaseException) -> str:
             f"stranded dark; nothing here was measured.")
 
 
+def night_stopped_during_the_redarken(source: str = "") -> str:
+    """HE GOT UP WHILE WE WERE DARKENING IT — the redarken's own version of
+    `night_stopped_during_the_take`, for a room that was never released:
+    SPECTRA already held it before the night started, so there is no
+    ownership to hand back, only the live show to resume. Saying "released
+    again — the state it was found in" here (the take's own sentence) would
+    be false on both counts: SPECTRA was never taking the room, and the
+    room does not become released.
+
+    It NAMES which stop it was, on `night_aborted`'s own reasoning, exactly
+    as the take's version does."""
+    why = {
+        MORNING_ROUTINE: "his morning routine ran",
+        "sleep-ended": "the sleep window ended",
+        "light-touched": "a light was touched in the house",
+    }.get(source, f"Home Assistant said stop ({source or 'no reason given'})")
+    return (f"The night run stopped before it started: {why} while SPECTRA "
+            f"was still putting the held room's show on paper for the "
+            f"capture, so the room went straight back to driving the "
+            f"house's current mode and nothing was measured. SPECTRA never "
+            f"released it — it stays exactly as it was found: held, live, "
+            f"driving.")
+
+
 def night_redarkened_the_room() -> str:
     """THE REDARKEN, ANNOUNCED — the same read Order 22 gives the self-take,
     for a room that was never released. Never sent to River: she was never
