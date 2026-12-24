@@ -502,6 +502,13 @@ async def confirm_crash_resume(run_id: str, verified: bool, *,
     run, with its real boolean result, so the orphaned night's `redarken`
     block stops reading "not yet known" and reads what in fact happened.
 
+    ROUTED THROUGH `night_run.confirm_crashed_redarken()`, NOT
+    `stamp_crashed_night()` (round 3, item 4): by the time this runs, the
+    record `recover_orphaned_redarken()` stamped moments earlier already
+    reads `state=failed`, so `stamp_crashed_night()`'s own STATE_RUNNING
+    guard would silently refuse this update every time — it is a dedicated
+    update path for exactly this already-crashed, already-matched record.
+
     A no-op with an empty `run_id` — `recover_orphaned_redarken()` found
     nothing on disk, so there is no record to confirm. Never raises: a
     stamp failure here is logged and nothing else, the same discipline
@@ -519,9 +526,9 @@ async def confirm_crash_resume(run_id: str, verified: bool, *,
                                      "why": WHY_CRASH, "verified": verified,
                                      "detail": detail}]}
     from spectra.services import night_run
-    stamp = stamp or night_run.stamp_crashed_night
+    stamp = stamp or night_run.confirm_crashed_redarken
     try:
-        stamp(run_id, detail, redarken=restore_announce)
+        stamp(run_id, detail, restore_announce)
     except Exception:                                   # noqa: BLE001
         logger.exception("night redarken: could not confirm the orphaned "
                          "night %s's resume outcome — the record stays "

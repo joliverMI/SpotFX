@@ -2051,6 +2051,47 @@ def stamp_crashed_night(run_id: str, detail: str, give_back=None,
     return dict(target)
 
 
+def confirm_crashed_redarken(run_id: str, detail: str, redarken) -> dict:
+    """THE CONFIRMATION HALF's OWN UPDATE PATH (HOUS-319-1 revision round 3,
+    item 4) — called only from `night_held_dark.confirm_crash_resume()`,
+    after `recover_orphaned_redarken()` above has already run `stamp_crashed_
+    night()` once for this same `run_id` and landed it at `state=failed,
+    refusal="crashed"`. `stamp_crashed_night()`'s own STATE_RUNNING guard
+    exists to stop a crash stamp from overwriting an ending that already
+    landed some OTHER way — it is not meant to block this call, which is
+    always the deliberate second half of a stamp this module itself just
+    wrote. Routing this update back through that guard made it an
+    unreachable no-op: the record already reads `failed` by the time this
+    runs, every time.
+
+    Matches on `run_id` AND `refusal == "crashed"` rather than reopening the
+    guard for every `failed` record, so this can never touch a night that
+    reached `failed` some other way."""
+    nights = load_nights()
+    target = None
+    for row in reversed(nights):
+        if run_id and row.get("run_id") == run_id \
+                and row.get("refusal") == "crashed":
+            target = row
+            break
+    if target is None:
+        logger.warning("night run: no crashed record for orphaned night "
+                       "%r to confirm — left alone", run_id)
+        return {}
+    redarkened = dict(target.get("redarken") or {})
+    result = redarken.as_dict() if hasattr(redarken, "as_dict") \
+        else dict(redarken)
+    redarkened = night_held_dark.merge_announcement(redarkened, result)
+    target["detail"] = detail
+    target["redarken"] = redarkened
+    kept = [n for n in nights if n.get("run_id") != run_id] + [target]
+    _atomic_write(_runs_path(), {"nights": kept[-MAX_STORED_NIGHTS:]})
+    _disk_cache.update({"key": None, "night": None})
+    logger.critical("night run %s: confirmed the crash-recovery resume "
+                    "result — %s", run_id, detail)
+    return dict(target)
+
+
 def _stamp_stray_running_nights(*, now: Optional[float] = None) -> list[dict]:
     """EVERY STORED NIGHT STILL READING `running` AT COLD START, stamped
     FAILED-BY-CRASH here — not only the one a take snapshot or a window

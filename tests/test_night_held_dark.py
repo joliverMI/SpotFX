@@ -588,6 +588,63 @@ def test_crash_recovery_stamps_the_night_and_the_room_was_never_released(
     assert again["redarken"]["recovered"] is False
 
 
+def test_confirm_crash_resume_updates_the_provisional_stamp(monkeypatch):
+    """THE OTHER HALF, proven end to end (HOUS-319-1 revision round 3,
+    item 4) — `confirm_crash_resume()` used to re-stamp through
+    `night_run.stamp_crashed_night()`, whose STATE_RUNNING guard always
+    refused it: by the time it ran, `recover_orphaned_redarken()` had
+    already flipped the record to `failed` a moment earlier, so the
+    provisional "restore pending"/`verified=False` stamp was never
+    replaced with the real outcome. This proves the confirm call actually
+    lands now."""
+    run_id = "crashed-redarken-confirm-1"
+    night_held_dark.save_snapshot(run_id=run_id)
+    run = night_run.NightRun(id=run_id, state=night_run.STATE_RUNNING,
+                             trigger=EVENT, started=time.time())
+    night_run.save_night(run)
+    _owner(lo.SPECTRA)
+
+    _run(night_run.recover_orphaned_night())
+
+    pending = night_run.load_nights()[-1]
+    assert pending["redarken"]["restored"] is False
+    assert pending["redarken"]["verified"] is False
+    pending_detail = pending["redarken"]["detail"]
+
+    _run(night_held_dark.confirm_crash_resume(run_id, True))
+
+    confirmed = night_run.load_nights()[-1]
+    assert confirmed["state"] == night_run.STATE_FAILED
+    assert confirmed["refusal"] == "crashed"
+    assert confirmed["redarken"]["restored"] is True
+    assert confirmed["redarken"]["verified"] is True
+    assert confirmed["redarken"]["detail"] != pending_detail
+    assert "driving the house's current mode again" in (
+        confirmed["redarken"]["detail"])
+    # THE TOP-LEVEL `detail` MOVES TOO — the same sentence River's
+    # `status_brief()` surface reads.
+    assert confirmed["detail"] == confirmed["redarken"]["detail"]
+    events = [a["event"] for a in confirmed["redarken"]["announce"]]
+    assert events == ["restore_pending", "restored"]
+
+
+def test_confirm_crash_resume_records_an_unverified_resume():
+    run_id = "crashed-redarken-confirm-2"
+    night_held_dark.save_snapshot(run_id=run_id)
+    run = night_run.NightRun(id=run_id, state=night_run.STATE_RUNNING,
+                             trigger=EVENT, started=time.time())
+    night_run.save_night(run)
+    _owner(lo.SPECTRA)
+
+    _run(night_run.recover_orphaned_night())
+    _run(night_held_dark.confirm_crash_resume(run_id, False))
+
+    confirmed = night_run.load_nights()[-1]
+    assert confirmed["redarken"]["restored"] is True
+    assert confirmed["redarken"]["verified"] is False
+    assert "COULD NOT BE CONFIRMED" in confirmed["redarken"]["detail"]
+
+
 def test_recovery_is_a_no_op_with_nothing_on_disk():
     assert night_held_dark.holding() is False
     out = _run(night_held_dark.recover_orphaned_redarken())
