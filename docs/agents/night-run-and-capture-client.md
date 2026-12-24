@@ -390,64 +390,62 @@ night_held_dark.py`'s module docstring is the binding statement.**
   redarkened night. There is no arming lever of its own — unlike the
   self-take (a capability a sleeping house never had), this is a fix to a
   capability the night already had every right to use.
-- **TWO CALLS, THE SAME TWO THE QUIET TAKE MAKES — NEITHER BLINKS A
-  FIXTURE.** `handover.SpectraSide().deactivate(hold_last_frame=True)`
-  (`engine.go_dark()` then `live.deactivate(hold_last_frame=True)`), then
-  `handover.SpectraSide(quiet=True, scope=…).activate()` — a FRESH
-  `FxHost.start(blackout=True)` load of the same config: every virtual's
-  first frame is zeros, never a fade or the stored effect on the way.
-  `engine.go_live()` is never called, so the show runs on paper exactly as
-  it does under a self-taken night's quiet take. `hold_last_frame=True`
-  (House's revision-round-2 item 1) is the same request a planned restart
-  makes (`fx/VENDOR.md` #45): without it the bare `deactivate()` this call
-  used to make told every WLED to let go of its realtime stream — a
-  blink to its underlying preset — and dropped every Hue stream, in the
-  gap between the live stack coming down and the quiet stack's first
-  (black) frame landing. A person in the room sees the SAME nothing a
-  self-taken night's quiet take gives: whatever was lit stays lit until
-  the quiet stack's own first frame turns it off, no flash or blink on
-  the way, at night start or when the real stack comes back at the end —
-  proved at the driver level by `tests/test_house_restart_hold.py::
-  test_spectra_side_deactivate_passes_the_hold_down` (the flag reaches the
-  device) PLUS `test_a_wled_holding_its_last_frame_is_not_told_to_let_go`
-  and `test_a_hue_stream_holding_its_last_frame_is_not_told_to_let_go`
-  (each real device honours it — added in round 3, item B, after a fake
-  that only showed the flag arriving had proved nothing about HueDevice
-  itself, which until then ignored it and stopped the bridge stream every
-  time regardless).
-- **SCOPED LIKE THE SELF-TAKE'S OWN QUIET TAKE, AND EVERY OUT-OF-SCOPE
-  FIXTURE STAYS LIT (House's revision-round-2 item 2, then round-3 item
-  C).** `night_run.start()` resolves a `take_scope.ScopeOutcome` from the
-  night's declared items before deciding a take or a redarken is needed,
-  and `darken(run_id, scope=…)` threads the SAME object through to the
-  quiet `activate()` unchanged. Round 2 held a fixture outside that scope
-  — a Hue area or virtual a one-item calibration has no reason to touch,
-  or one the house mode holds frozen — back entirely: loaded but never
-  activated, never streamed to. That was narrower than an unscoped
-  redarken's blackout, but wrong in a different way (HOUS-319-3, finding
-  C): the room was LIVE a moment ago, so an out-of-scope WLED's own
-  realtime timeout (2.5-50s) then lapsed with nothing refreshing it and it
-  fell back to ITS OWN stored preset — a second, uncorrected visible
-  change for the rest of a night the house layer spends in standby, which
-  a self-taken night (already released beforehand) never causes. Round 3
-  fixes this with `blackout_scope` (`fx/virtuals.py` deviation #112,
-  threaded through `FxHost.start`/`handover.SpectraSide.activate`): every
-  virtual now activates — in-scope on black, everything else on its
-  ordinary stored effect, continuously streamed — and a Hue area the house
-  mode holds frozen stays protected the same way an ordinary take protects
-  one (the existing freeze-naming step, now also run for a scoped
-  activation). `scope=None` (nothing resolvable) still falls back to
-  blacking out the whole room, same as the self-take, since there is
-  nothing to narrow against. `RedarkenResult` carries the scope it used
-  (`.scope`), which virtuals came up black (`.blacked_out`) and which
-  stayed on their stored effect (`.kept_on_stored_effect`); `.held_back`
-  is kept on the record shape but always empty since round 3 — a redarken
-  no longer holds anything back outright. Proof:
-  `tests/test_night_held_dark.py::
-  test_an_out_of_scope_fixture_keeps_its_pre_night_content_after_a_darken`,
-  a driver-level case with a real in-scope and a real out-of-scope
-  fixture, which also measures the in-scope teardown-to-first-zero-frame
-  gap against a WLED's shortest realtime timeout (2.5s).
+- **OPTION 3 — ENGINE STAND-DOWN, THE LIVE STACK NEVER COMES DOWN (HOUS-
+  319-1 round 4, the Admiral's choice, 2026-12-24).** Rounds 1-3 tore the
+  whole live stack down and loaded a fresh, quiet one for the capture, then
+  reversed that at the end — and every later review round (B/E: the Hue
+  entertainment session stopping and failing its next DTLS handshake; C/D:
+  an out-of-scope WLED's realtime timeout lapsing, or its house-mode base
+  level/off state going unenforced while the house layer stood down; F: a
+  device-handshake wait at the next activation) was a DIFFERENT consequence
+  of that one teardown. `darken()` no longer tears anything down:
+  `engine.go_dark()` (the same S2 quiesce a handover's rollback uses,
+  which alone satisfies `calibration_runs._engine_live()`), an IN-MEMORY
+  effect swap (never a `config.json` write) onto the shared black
+  `singleColor` effect for every IN-SCOPE virtual only, and the per-device
+  output layer's suspension (`fx/device_output.suspend(True, scope=…)`)
+  narrowed to exactly those devices — every out-of-scope device keeps
+  applying the house layer's base level, off state and any Light Show
+  hold, because nothing about it is ever touched. `house.gate()`'s own
+  standby stays global and unscoped (the Admiral's one correction to
+  House's own proposal): the house layer's writes already route through
+  the same dark executor `go_dark()` swaps, for every virtual, so scoping
+  its standby would only let it attempt writes that silently model-only.
+  The capture never starts on an unconfirmed frame: `darken()` waits
+  (`fx.device_output.last_flush_zero`, a small per-device frame-value hook
+  this round added) for every in-scope device's own last flushed frame to
+  read zero, with a time limit that REFUSES the night rather than
+  measuring against one it never confirmed. `restore()` reverses the
+  order exactly: effects back in memory first, then suspension lifted,
+  then `engine.go_live()` with a fresh grant — no in-scope device can see
+  an old black frame after its suspension lifts but before its restored
+  effect's own first frame. No Hue stream ever stops (no VENDOR #9 retry
+  to eat), no out-of-scope WLED's realtime timeout is ever at risk (nothing
+  about its stream changes), and no second device-handshake wait exists to
+  measure against 2.5s (`async_initialize_devices()` never runs a second
+  time) — every one of rounds 2-4's patches for those symptoms
+  (`blackout_scope`, the Hue `hold_last_frame` skip-stop, the round-3
+  freeze-naming extension, the quiet-stack teardown/rebuild itself) was
+  removed, not kept beside the new mechanism. `scope=None` (nothing
+  resolvable) still falls back to blacking/suspending the whole room, same
+  as the self-take, since there is nothing to narrow against.
+  `RedarkenResult` carries the scope it used (`.scope`) and which virtuals
+  came up black (`.blacked_out`); `.held_back`/`.kept_on_stored_effect`
+  are kept on the record shape for a record written before this round but
+  always empty now — nothing is ever held back, and nothing outside the
+  scope is ever approached at all, so there is nothing to report either
+  way. An IN-SCOPE fixture the current house mode means to power off gets
+  one more step at the morning power-off (HOUS-319-8, condition 7):
+  `night_power.owned()`'s own restore calls `night_held_dark.
+  quiesce_in_scope_device_before_power_off()` for every fixture it is
+  about to switch off, which — for an in-scope one only — stops its
+  realtime stream and marks it withheld BEFORE the power-off write lands,
+  so the power-off is not immediately overridden by the black stream still
+  driving it (`night_power.py`'s own recorded evidence: a live stream
+  overrides an off state). Proof: `tests/test_night_held_dark.py`'s
+  driver-level cases for conditions 1, 2, 5, 6 and 7, plus
+  `fx/VENDOR.md` #112 (marked removed, not renumbered) and #45's own entry
+  for the reverted Hue skip-stop.
 - **THE HOUSE GATE SHUTS THE INSTANT THE SNAPSHOT LANDS, NOT WHEN
   `night_run.current` DOES (House's revision-round-2 item 3).**
   `night_run.start()` only sets `night_run.current` AFTER the darken and
@@ -461,22 +459,23 @@ night_held_dark.py`'s module docstring is the binding statement.**
   gate is shut for the whole gap, not just after it
   (`tests/test_night_held_dark.py::
   test_the_house_gate_stands_down_from_the_snapshot_alone`).
-- **RESTORE IS `handover.resume_own_room()`** — the SAME function an
-  ordinary cold start calls when the record already says SPECTRA owns. It
-  mints its grant outright (no transition: she already owns) and loads from
-  the STORED config, which `house.py`'s own background tick keeps current
-  against whatever mode Home Assistant has moved to — so a night that
-  darkened under one mode and ends after HA moved to another comes back
-  driving the NEW one, not a frozen copy of the old. Its own teardown
-  (`SpectraSide().deactivate(hold_last_frame=True)`) carries the same
-  no-blink request as the darken, for the identical reason: the gap
-  between the quiet stack coming down and the real one's first frame must
-  not blink either. `tests/test_night_held_dark.py::
+- **RESTORE NEVER READS `config.json` AT ALL (option 3).** `restore()`
+  puts back exactly the in-memory effect snapshot `darken()` took, on the
+  SAME still-running stack — never `handover.resume_own_room()`, which
+  this module no longer calls (there is no stack to reactivate; it was
+  never brought down). The house's current mode is picked up the ordinary
+  way, on `house.py`'s own next un-suspended tick, once `engine.go_live()`
+  and the suspension lift land: a night that darkened under one mode and
+  ends after Home Assistant moved to another comes back on the NEW one
+  within one tick interval, not a frozen copy of the old — `house.gate()`
+  is in standby (and `house.tick()` writes nothing) for the whole night
+  either way, so this is unchanged from rounds 1-3's own behaviour, not a
+  new guarantee option 3 adds. `tests/test_night_held_dark.py::
   test_the_stored_config_is_byte_identical_after_a_redarkened_capture`
-  (House's item 6) proves a capture's own write during the window leaves
-  the stored fx config byte-identical to a run with no capture at all, so
-  the house mode that comes back can never read as the quiet stack's own
-  blackout or a capture's substitute.
+  (House's item 6) proves nothing this module does, including a capture's
+  own write during the window, ever reaches `config.json` — not even the
+  in-memory black-effect swap, which a crash mid-night therefore recovers
+  from the UNTOUCHED pre-night effect, never black.
 - **IDEMPOTENT AND SINGLE-ENTRY (House's revision-round-2 item 5).**
   `night_run.restore_held_room()` is `give_room_back()`'s sibling, called
   from both `_finish()` and `abort()` in an order nothing guarantees —
@@ -523,16 +522,22 @@ night_held_dark.py`'s module docstring is the binding statement.**
   would otherwise refuse an update to a record the first stamp already
   moved to `failed`) with what in fact happened, under the `restored_at`
   key `GET /api/engine/status`'s own `redarken` block carries.
-- **THE PROOF.** `tests/test_night_held_dark.py` extends `tests/
-  test_quiet_take_dark.py`'s own cold-start/subprocess rig with the
-  scenario that file does not cover: an ordinary BRIGHT load, torn down,
-  then a fresh `blackout=True` load started immediately after — exactly
-  `darken()`'s own two calls — asserting zero non-black frames from the
-  instant the quiet load starts. The same file also covers the scope
-  threading, the racing-restores claim, the two-phase crash stamp and its
-  confirmation, and the byte-identical stored config above;
-  `tests/test_house_restart_hold.py` covers the no-blink teardown at the
-  driver level.
+- **THE PROOF.** `tests/test_night_held_dark.py` covers the end-to-end
+  gate case (a real `_engine_live()` chain), the scope threading, the
+  racing-restores claim, and the two-phase crash stamp and its
+  confirmation against a fake `stamp` — all against a real `engine.
+  go_dark()`/`go_live()` with no live stack built at all, since nothing
+  about the gate or the bookkeeping needs one. The driver-level cases
+  (option 3's own conditions 1, 2, 5, 6 and 7 — an out-of-scope fixture's
+  base level/off/lent state surviving untouched, the in-memory-only
+  effect swap against a byte-identical `config.json` across a capture AND
+  a simulated crash, the black-frame confirmation timing out into a
+  refusal, the no-flash restore order, and the stream-stop-before-power-
+  off for an in-scope mode-off fixture) use `fx.headless`'s real `FxHost`
+  with `DummyDevice`s, the same subprocess-driver shape `tests/
+  test_quiet_take_dark.py` established — because option 3 needs a REALLY
+  RUNNING render loop to prove a frame never changes for an out-of-scope
+  device and does change, exactly once, for an in-scope one.
 
 ### THE FOUR BOUNDARY PINGS — River is told at each edge of SPECTRA holding
 the room, and at each edge of THE WINDOW it runs inside
