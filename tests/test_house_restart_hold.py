@@ -21,6 +21,7 @@ import asyncio
 import inspect
 import json
 import os
+import threading
 from types import SimpleNamespace
 
 import numpy as np
@@ -58,6 +59,41 @@ def test_a_wled_lets_go_on_an_ordinary_teardown():
 
 def test_a_wled_holding_its_last_frame_is_not_told_to_let_go():
     dev, dispatched = _bare_wled()
+    dev._hold_last_frame = True
+    dev.deactivate()
+    assert dispatched == []
+
+
+def _bare_hue():
+    """HOUS-319-1 revision round 3, item B (HOUS-319-3) — before this round
+    HueDevice.deactivate() never read `_hold_last_frame` at all, so a held
+    teardown still dispatched the bridge's {"action": "stop"} every time;
+    this is the Hue-side mirror of `_bare_wled()` above, built the same way
+    (`__new__` past `__init__`, a stubbed `_dispatch_teardown_task`) so the
+    stop call is observable without a real bridge, socket, or DTLS
+    handshake."""
+    from fx.devices.hue import HueDevice
+    dev = HueDevice.__new__(HueDevice)
+    dev._teardown_dispatched = False
+    dev._active = True
+    dev._pixels = None
+    dev._stream_ready = True
+    dev._reconnect_lock = threading.Lock()
+    dev._reconnecting = False
+    dev._sock = None
+    dispatched = []
+    dev._dispatch_teardown_task = lambda coro: (dispatched.append(coro), coro.close())
+    return dev, dispatched
+
+
+def test_a_hue_stream_lets_go_on_an_ordinary_teardown():
+    dev, dispatched = _bare_hue()
+    dev.deactivate()
+    assert len(dispatched) == 1, "the bridge stop must still go out by default"
+
+
+def test_a_hue_stream_holding_its_last_frame_is_not_told_to_let_go():
+    dev, dispatched = _bare_hue()
     dev._hold_last_frame = True
     dev.deactivate()
     assert dispatched == []
