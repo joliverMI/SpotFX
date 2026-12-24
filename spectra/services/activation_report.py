@@ -349,7 +349,17 @@ async def recheck(probe_timeout_s: float = RECHECK_PROBE_TIMEOUT_S,
     that confirm as recovered, stamp the others' last_checked, and (when
     `retry_init`) retry the driver's own initialization for a device that
     never resolved. Serialized (one recheck at a time). Returns the
-    (possibly updated) report, or None when there is nothing to recheck."""
+    (possibly updated) report, or None when there is nothing to recheck.
+
+    THE RELOCATE/RE-INIT HALF IS HELD BACK while a night, capture run or
+    camera/colour preview holds the room (HOUS-310-1 fix 2, the same
+    predicate `house_fixtures.recheck`'s own deferral reads): re-finding a
+    fixture and rebuilding its driver mid-hold is a second writer reaching
+    for a device a run's own choreography is actively driving. The PROBE
+    below is unaffected — it only reads the fixture back, which a run does
+    not own — so a device already resolved keeps being asked every pass;
+    only a device that would need relocating or re-initializing waits for
+    the hold to clear, same as the sconce-mains recheck's own deferral."""
     from spectra.services import device_relocation
     from spectra.services.live_host import live
     async with _recheck_lock:
@@ -369,37 +379,44 @@ async def recheck(probe_timeout_s: float = RECHECK_PROBE_TIMEOUT_S,
         if not dark_ids:
             return report
         if retry_init and live.host is not None:
-            for device_id in dark_ids:
-                entry = report.skipped[device_id]
-                device = live.host.devices.get(device_id)
-                if device is None:
-                    continue
-                # A RELOCATED DEVICE HAS A DESTINATION AND IS STILL DARK.
-                # A literal pinned IP "resolves" verbatim (fx/utils.py::
-                # resolve_destination never contacts anything), so a fixture
-                # that took a new DHCP lease keeps a destination that means
-                # nothing, is never re-inited by the rule below, and stays
-                # dark forever — the 2026-09-04 sconce, exactly. Ask its
-                # hardware identity where it actually is FIRST; a device
-                # with no stored identity, or one whose pin is still right,
-                # costs one json/info and changes nothing (spectra/services/
-                # device_relocation.py).
-                moved = False
-                try:
-                    location = await device_relocation.reconcile(
-                        device, host=live.host)
-                    moved = location is not None and location.moved
-                except Exception:
-                    logger.debug("activation report: %s relocation check "
-                                 "failed", device_id, exc_info=True)
-                # Only a driver with no destination needs a re-init; a
-                # resolved-but-silent device is already being sent frames
-                # and only needs to be asked again. A device that just MOVED
-                # needs one too — its sender was built against the old
-                # address.
-                if moved or getattr(device, "_destination", None) is None:
-                    entry.retries += 1
-                    await _retry_driver_init(device)
+            from spectra.services import show_output
+            hold = show_output.standdown_reason()
+            if hold is not None:
+                logger.debug("activation report: relocate/re-init deferred "
+                            "for %d still-dark device(s) — %s",
+                            len(dark_ids), hold)
+            else:
+                for device_id in dark_ids:
+                    entry = report.skipped[device_id]
+                    device = live.host.devices.get(device_id)
+                    if device is None:
+                        continue
+                    # A RELOCATED DEVICE HAS A DESTINATION AND IS STILL DARK.
+                    # A literal pinned IP "resolves" verbatim (fx/utils.py::
+                    # resolve_destination never contacts anything), so a
+                    # fixture that took a new DHCP lease keeps a destination
+                    # that means nothing, is never re-inited by the rule
+                    # below, and stays dark forever — the 2026-09-04 sconce,
+                    # exactly. Ask its hardware identity where it actually is
+                    # FIRST; a device with no stored identity, or one whose
+                    # pin is still right, costs one json/info and changes
+                    # nothing (spectra/services/device_relocation.py).
+                    moved = False
+                    try:
+                        location = await device_relocation.reconcile(
+                            device, host=live.host)
+                        moved = location is not None and location.moved
+                    except Exception:
+                        logger.debug("activation report: %s relocation check "
+                                     "failed", device_id, exc_info=True)
+                    # Only a driver with no destination needs a re-init; a
+                    # resolved-but-silent device is already being sent frames
+                    # and only needs to be asked again. A device that just
+                    # MOVED needs one too — its sender was built against the
+                    # old address.
+                    if moved or getattr(device, "_destination", None) is None:
+                        entry.retries += 1
+                        await _retry_driver_init(device)
         confirmed = await live.probe_devices(dark_ids, probe_timeout_s)
         now = time.time()
         for device_id in dark_ids:

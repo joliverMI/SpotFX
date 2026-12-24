@@ -1315,7 +1315,12 @@ probe `device_gaps()` polls (`live_host.probe_device_live`), marks
 recovery, and re-runs the vendored driver's own `async_initialize()`+
 `activate()` for a never-resolved device — nothing in the render loop ever
 re-resolves an inactive device, so without it a fixed light needs a whole
-release+take-back cycle to collect one fixture. Before diagnosing "the
+release+take-back cycle to collect one fixture. **The relocate/re-init half
+of that recheck is held back while a night, capture run or camera/colour
+preview holds the room** (HOUS-310-1 fix 2, same `show_output.
+standdown_reason()` predicate `house_fixtures.recheck`'s own deferral
+reads, so the two can never disagree) — the probe above still runs every
+pass, only the write half waits for the hold to clear. Before diagnosing "the
 take-back failed on device X": read `GET /spectra/api/ownership`'s
 `activation` and the record's history — a 200 `committed-partial` is NOT a
 failure. Proofs: `tests/test_take_back_partial.py` (real FxHost + real

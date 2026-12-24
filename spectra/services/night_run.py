@@ -1844,13 +1844,29 @@ def stamp_crashed_night(run_id: str, detail: str, give_back=None) -> dict:
     IT ONLY EVER STAMPS A RECORD STILL READING `running`. A night that was
     ended properly and then crashed something else has already said what it
     was; overwriting that with "crashed" would replace a true ending with a
-    guess."""
+    guess.
+
+    AN UNREADABLE RUN ID FALLS BACK TO THE SOLE RUNNING ROW. A take snapshot
+    that will not parse still proves a night held the room (`give_back`'s own
+    reason), but carries no run id to match on — and a blank id matching
+    nothing here left that night's own stored record stuck at `running` for
+    the stray scan to pick up later with the wrong, no-take sentence. Only
+    one night is ever running at cold start (the stray scan sweeps every
+    other one the moment it runs), so when exactly one row still reads
+    `running` and the caller has no id of its own, that row IS the orphan;
+    two or more, or none, is genuinely ambiguous and is left for the stray
+    scan instead of guessing."""
     nights = load_nights()
     target = None
-    for row in reversed(nights):
-        if run_id and row.get("run_id") == run_id:
-            target = row
-            break
+    if run_id:
+        for row in reversed(nights):
+            if row.get("run_id") == run_id:
+                target = row
+                break
+    else:
+        running = [row for row in nights if row.get("state") == STATE_RUNNING]
+        if len(running) == 1:
+            target = running[0]
     if target is None:
         # The snapshot names a run this store has never heard of, or names
         # nothing at all — a crash between the snapshot write and the
@@ -1865,6 +1881,7 @@ def stamp_crashed_night(run_id: str, detail: str, give_back=None) -> dict:
         logger.warning("night run: orphaned night %s already reads %r — "
                        "left alone", run_id, target.get("state"))
         return dict(target)
+    target_run_id = str(target.get("run_id") or "")
     take = dict(target.get("take") or {})
     if give_back is not None:
         result = give_back.as_dict() if hasattr(give_back, "as_dict") \
@@ -1875,12 +1892,65 @@ def stamp_crashed_night(run_id: str, detail: str, give_back=None) -> dict:
     target["detail"] = detail
     target["ended"] = time.time()
     target["take"] = take
-    kept = [n for n in nights if n.get("run_id") != run_id] + [target]
+    # IN PLACE, NOT APPENDED. `last_night()` reads `nights[-1]` — moving the
+    # stamped row to the end would let an OLDER night that crashed before
+    # this fix, and still reads `running`, jump past every properly-ended
+    # night newer than it and read as the latest ending the moment this
+    # lands. Any other row sharing this run_id (a store that somehow holds
+    # a duplicate) is dropped rather than kept twice.
+    kept = [target if row is target else row for row in nights
+            if row is target or row.get("run_id") != target_run_id]
     _atomic_write(_runs_path(), {"nights": kept[-MAX_STORED_NIGHTS:]})
     _disk_cache.update({"key": None, "night": None})
     logger.critical("night run %s: stamped FAILED (crashed) and re-posted — "
-                    "%s", run_id, detail)
+                    "%s", target_run_id or run_id, detail)
     return dict(target)
+
+
+def _stamp_stray_running_nights(*, now: Optional[float] = None) -> list[dict]:
+    """EVERY STORED NIGHT STILL READING `running` AT COLD START, stamped
+    FAILED-BY-CRASH here — not only the one a take snapshot or a window
+    marker happens to name.
+
+    THE RULE, AND WHY THIS ONE: no night can genuinely be `running` in a
+    process that has just started — the in-memory record that state lives
+    on (`current`) does not survive a restart, so a stored `running` is
+    proof of a crash BY CONSTRUCTION, with or without a take snapshot and
+    with or without a window marker. The take snapshot alone (what this
+    file had before) only ever caught a SELF-TAKEN night; a night that ran
+    on a room SPECTRA already held writes no snapshot at all (`night_take`'s
+    own docstring: "a night that did not take the room never gives it
+    back"), so its crashed record sat at `running` forever, `last_night()`
+    kept reading it with `current` None, and `status_brief()` said `active`
+    true until some later night overwrote it — River's re-dark and Home
+    Assistant's night record never saw it end. Scanning every stored record
+    rather than trusting the window marker's `run_id` also covers a host
+    with no River window configured at all (no marker ever written) and a
+    crash that landed before the marker itself landed.
+
+    CALLED AFTER THE TAKE RECOVERY AND THE WINDOW RECOVERY, NEVER BEFORE —
+    the self-taken night's own record is stamped once, by
+    `night_take.recover_orphaned_take()` (which reaches this module's
+    `stamp_crashed_night` on the room's own snapshot's run_id), and by the
+    time this scan runs that record no longer reads `running` and is left
+    alone — `stamp_crashed_night`'s own refusal to re-stamp an ended night
+    is what keeps that true. The window for any of these stray nights has
+    already been closed by `night_window.recover_orphaned_window()` run just
+    before this — so every stray night this stamps is stamped on a room
+    already given back, exactly as `_finish`'s own order lands the room and
+    the window before the terminal state."""
+    now = now if now is not None else time.time()
+    stamped: list[dict] = []
+    for row in load_nights():
+        if row.get("state") != STATE_RUNNING:
+            continue
+        run_id = str(row.get("run_id") or "")
+        started = float(row.get("started") or 0.0)
+        held_for = max(0.0, now - started) if started else 0.0
+        detail = mapping_refusals.night_crashed_mid_run_no_take(
+            run_id, held_for)
+        stamped.append(stamp_crashed_night(run_id, detail))
+    return stamped
 
 
 async def recover_orphaned_night() -> dict:
@@ -1903,6 +1973,11 @@ async def recover_orphaned_night() -> dict:
     # still asks River for the mains — so this is gated on its own marker
     # and never on the take's snapshot.
     out["window"] = await night_window.recover_orphaned_window()
+    # AND EVERY STORED NIGHT STILL READING `running`, LAST — after the room
+    # and the window are both already back, so a stray night here is never
+    # stamped ahead of either (see `_stamp_stray_running_nights`'s own
+    # section for why this order and why this rule, HOUS-310-1).
+    out["stray"] = _stamp_stray_running_nights()
     return out
 
 

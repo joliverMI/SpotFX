@@ -61,7 +61,7 @@ Standard in the middle of the night.
 | `PUT /house/fixture/{id}` | `{"state": "on" \| "off"}` and/or `{"lent_to": "hyperion" \| null}` | `status`: recorded / unchanged; `override`, `applied`, `acting` | R6, R9 |
 | `GET /house/fixtures` | — | every override, what was applied, rechecks | — |
 | `POST /house/voice` | `{"state": "listening" \| "processing" \| "responding" \| "handed_off" \| "idle"}` | `status`: painted / cleared / skipped / unchanged / released | R8 |
-| `POST /house/recheck` | `{"fixtures": ["sconce-kitchen-left", "sconce-kitchen-right"]}` | `status`: rechecking / skipped / nothing_to_recheck | R16 |
+| `POST /house/recheck` | `{"fixtures": ["sconce-kitchen-left", "sconce-kitchen-right"]}` | `status`: rechecking / deferred *(HOUS-310-1)* / skipped / nothing_to_recheck | R16 |
 | `PUT /house/mains` *(phase 3)* | `{"fixtures": ["sconce-kitchen-left", "sconce-kitchen-right"], "on": false \| true}` | `status`: recorded / unchanged; `mains_off`; with `on: true` also the recheck's answer | R16 |
 | `GET` / `PUT /house/settings` | partial settings object | the settings | — |
 
@@ -306,6 +306,20 @@ cycle can change the DHCP address), re-inits a driver that never resolved,
 and re-applies the mode's power (never a brightness) the moment they answer — looking
 for up to 45 s. It returns at once; progress is in `GET /house/fixtures`
 `rechecks`.
+
+**`status: "deferred"` (HOUS-310-1 fix 2, 2026-12).** While a night, a
+capture run or a camera/colour preview holds the room, the relocate and
+driver re-init above are deferred rather than started — a second writer
+reaching for the same fixture a run is actively driving would fight its
+own choreography. The mains fact is still recorded regardless (and still
+clears a mains-off report); only the search is held back. Spectra retries
+the hold on its own, every few seconds, and runs the real recheck the
+instant it clears — nothing further to call. The reply carries `reason`
+(why it is holding, in the same words the house's own standby state
+uses) and `deferred` (every fixture currently queued, this one included).
+Fire-and-forget either way: nothing in this seam has HA branch on the
+reply body for `/recheck` or `/mains` — see "The one rule" above for the
+`acting`/`note` shape it does read.
 
 ### Sconce mains OFF (phase 3, energy)
 

@@ -1624,6 +1624,22 @@ def night_crashed_mid_run(run_id: str, held_for_s: float) -> str:
             f"restart is kept in its own store.")
 
 
+def night_crashed_mid_run_no_take(run_id: str, held_for_s: float) -> str:
+    """FAILED BY CRASH, on a night that ran on a room SPECTRA already held —
+    `night_crashed_mid_run`'s sibling for the night that never took
+    anything. Said separately rather than reused: that sentence's "the room
+    has been given straight back" is a claim about a give-back this night
+    never owed, and a cold start that stamped it here never gave anything
+    back — SPECTRA's ownership of this room is not this seam's to have
+    changed on the way out."""
+    return (f"The night run stopped because SPECTRA restarted while it was "
+            f"still running — a crash, a kill or a deploy; from here they "
+            f"look the same. Night {run_id or '?'} had been running for "
+            f"{_duration(held_for_s)} on a room SPECTRA already held; this "
+            f"night took no room, so none was given back. Anything it "
+            f"measured before the restart is kept in its own store.")
+
+
 def amendment_landed_unapplied(names: list, measured: int, why: str) -> str:
     """A PARTIAL AMENDMENT LANDS UNAPPLIED — the Admiral's ruling, and the
     one sentence that has to be right at breakfast.

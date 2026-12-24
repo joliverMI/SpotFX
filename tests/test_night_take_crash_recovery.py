@@ -318,7 +318,7 @@ def test_an_ordinary_start_with_nothing_on_disk_is_a_no_op(monkeypatch):
     # an empty answer when there is nothing on disk.
     assert result == {"recovered": False, "run_id": "", "held_for_s": 0.0,
                       "detail": "", "give_back": {}, "night": {},
-                      "window": {}}
+                      "window": {}, "stray": []}
 
 
 def test_a_night_that_ended_properly_is_never_restamped_as_crashed(
@@ -403,6 +403,211 @@ def test_a_snapshot_that_will_not_parse_still_gives_the_room_back(
     assert lo.load().owner == lo.RELEASED
     assert night_take.load_snapshot() is None
     assert night_take.holding() is False
+
+
+# ── 5. HOUS-310-1: A NIGHT ON A ROOM SPECTRA ALREADY HELD, ORPHANED ────────
+
+def test_a_night_on_a_room_already_held_is_stamped_crashed_with_no_snapshot(
+        tmp_path, monkeypatch):
+    """THE GAP HOUSE NAMED. `recover_orphaned_take()` only ever reaches
+    `stamp_crashed_night()` by way of a take SNAPSHOT — a night that ran on
+    a room SPECTRA already held writes no snapshot at all, so its crashed
+    record sat at `running` forever and `status_brief()` kept saying
+    `active` true. Built here exactly as House described it: a stored night
+    reading `running`, a window marker naming it, and NO take snapshot.
+    FAILS ON c931c38 — `out["stray"]` does not exist there and the stored
+    state never moves off `running`."""
+    from spectra import config as scfg
+    from spectra.services import night_run, night_take, night_window
+    from spectra.services import pretake_ping
+
+    storage = tmp_path / "storage"
+    storage.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(scfg, "NIGHT_RUNS_FILE", storage / "night_runs.json")
+    monkeypatch.setattr(scfg, "NIGHT_TAKE_FILE", storage / "night_take.json")
+    monkeypatch.setattr(scfg, "NIGHT_WINDOW_FILE",
+                        storage / "night_window.json")
+
+    closed: list = []
+
+    async def close_window(*, room_id=pretake_ping.ROOM_ALL):
+        closed.append(room_id)
+        return pretake_ping.WindowResult(
+            event=pretake_ping.EVENT_WINDOW_CLOSE,
+            ping=pretake_ping.PingResult(status=pretake_ping.STATUS_SENT),
+            detail="River closed the window")
+    monkeypatch.setattr(pretake_ping, "close_window", close_window)
+
+    run_id = "held-room-night"
+    # NO TAKE SNAPSHOT — the whole point: SPECTRA already held this room, so
+    # `night_take.take_room` never ran and never wrote one.
+    assert night_take.holding() is False
+    # THE WINDOW MARKER, naming this night — a night on a room SPECTRA
+    # already held still asks River for the mains, take or no take.
+    night_window.save_marker(run_id=run_id, room_id=pretake_ping.ROOM_ALL)
+    # THE STORED NIGHT ITSELF, stuck at `running` — exactly what a crash
+    # mid-night (or a kill, or a deploy) leaves on disk with no in-memory
+    # record surviving it.
+    run = night_run.NightRun(
+        id=run_id, state=night_run.STATE_RUNNING,
+        trigger={"event": "sleep-window-start"},
+        started=time.time() - 1800, label="nightly")
+    night_run.save_night(run)
+    night_run.current = None
+    night_run._task = None
+
+    out = asyncio.run(night_run.recover_orphaned_night())
+
+    assert closed == [pretake_ping.ROOM_ALL], "the window was never closed"
+    stray_ids = [n.get("run_id") for n in out["stray"]]
+    assert run_id in stray_ids, out
+
+    night = [n for n in night_run.load_nights()
+            if n["run_id"] == run_id][0]
+    assert night["state"] == night_run.STATE_FAILED
+    assert night["refusal"] == "crashed"
+    assert night["ended"] > 0
+    brief = night_run.status_brief()
+    assert brief["active"] is False
+    assert brief["state"] == night_run.STATE_FAILED
+    # NO TAKE WAS EVER MADE OF THIS NIGHT, and recovery never invents one.
+    assert night["take"] == {}
+
+
+def test_an_ended_night_is_never_restamped_by_the_stray_scan(
+        tmp_path, monkeypatch):
+    """The stray scan's own refusal to touch anything but `running` —
+    `stamp_crashed_night`'s existing rule, proven again at the new call
+    site so this scan cannot grow a second, looser one."""
+    from spectra import config as scfg
+    from spectra.services import night_run, night_take, night_window
+
+    storage = tmp_path / "storage"
+    storage.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(scfg, "NIGHT_RUNS_FILE", storage / "night_runs.json")
+    monkeypatch.setattr(scfg, "NIGHT_TAKE_FILE", storage / "night_take.json")
+    monkeypatch.setattr(scfg, "NIGHT_WINDOW_FILE",
+                        storage / "night_window.json")
+    assert night_take.holding() is False
+    assert night_window.holding() is False
+
+    run = night_run.NightRun(
+        id="ended-already", state=night_run.STATE_ENDED_BY_MORNING,
+        trigger={"event": "morning-routine"}, started=time.time() - 3600,
+        ended=time.time() - 10, detail="ended normally")
+    night_run.save_night(run)
+    night_run.current = None
+
+    out = asyncio.run(night_run.recover_orphaned_night())
+
+    assert out["stray"] == []
+    night = night_run.load_nights()[-1]
+    assert night["state"] == night_run.STATE_ENDED_BY_MORNING
+    assert night["refusal"] != "crashed"
+
+
+def test_a_stray_stamp_leaves_an_older_row_in_its_place(tmp_path, monkeypatch):
+    """HOUSE'S READ OF THE STORE ORDER. `stamp_crashed_night` used to write
+    `kept = [rows without it] + [target]`, moving the stamped row to the
+    END of the store regardless of where it started — harmless for the
+    take path (its target is always the newest night) but wrong for the
+    stray scan, which can stamp an OLDER row. `last_night()` reads
+    `nights[-1]`, so an old night that crashed before this fix and still
+    reads `running` would jump past every properly-ended night newer than
+    it and read as the latest the instant a cold start stamps it. Built
+    with an older `running` row saved BEFORE a newer, already-ended one;
+    after recovery, `last_night()` must still be the newer night, and the
+    older row must read failed/crashed IN PLACE."""
+    from spectra import config as scfg
+    from spectra.services import night_run, night_take, night_window
+
+    storage = tmp_path / "storage"
+    storage.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(scfg, "NIGHT_RUNS_FILE", storage / "night_runs.json")
+    monkeypatch.setattr(scfg, "NIGHT_TAKE_FILE", storage / "night_take.json")
+    monkeypatch.setattr(scfg, "NIGHT_WINDOW_FILE",
+                        storage / "night_window.json")
+    assert night_take.holding() is False
+    assert night_window.holding() is False
+
+    older = night_run.NightRun(
+        id="older-crashed", state=night_run.STATE_RUNNING,
+        trigger={"event": "sleep-window-start"},
+        started=time.time() - 86400 - 1800, label="nightly")
+    night_run.save_night(older)
+    newer = night_run.NightRun(
+        id="newer-ended", state=night_run.STATE_ENDED_BY_MORNING,
+        trigger={"event": "morning-routine"}, started=time.time() - 3600,
+        ended=time.time() - 10, detail="ended normally")
+    night_run.save_night(newer)
+    night_run.current = None
+
+    out = asyncio.run(night_run.recover_orphaned_night())
+
+    stray_ids = [n.get("run_id") for n in out["stray"]]
+    assert "older-crashed" in stray_ids, out
+
+    nights = night_run.load_nights()
+    assert [n["run_id"] for n in nights] == ["older-crashed", "newer-ended"], (
+        "the stamped row moved out of its place in the store")
+    assert nights[-1]["run_id"] == "newer-ended"
+    assert nights[-1]["state"] == night_run.STATE_ENDED_BY_MORNING
+    assert nights[0]["run_id"] == "older-crashed"
+    assert nights[0]["state"] == night_run.STATE_FAILED
+    assert nights[0]["refusal"] == "crashed"
+
+    # last_night() must still answer with the NEWER, properly-ended night —
+    # not the one this cold start just stamped.
+    assert night_run.last_night()["run_id"] == "newer-ended"
+    brief = night_run.status_brief()
+    assert brief["run_id"] == "newer-ended"
+
+
+# ── 6. A SELF-TAKEN NIGHT WHOSE OWN SNAPSHOT WILL NOT PARSE ────────────────
+
+def test_an_unparseable_snapshot_still_stamps_the_real_running_night(
+        tmp_path, monkeypatch):
+    """THE GAP BETWEEN `give_back` AND THE STORED RECORD. An unreadable
+    snapshot carries no run id for `stamp_crashed_night` to match on, so a
+    blank id used to match nothing: the room went back here but the
+    self-taken night's own stored record stayed at `running`, for the
+    stray scan to pick up moments later and mislabel with the sibling
+    sentence for a night that never took anything — false, since this one
+    did. Built with the real stored `running` row `_plant_orphan` leaves
+    behind, its snapshot corrupted afterward exactly like section 3's
+    `will_not_parse` test, but with the stored night present this time."""
+    from fx import light_ownership as lo
+    from spectra import config as scfg
+    from spectra.services import night_run, night_take
+
+    monkeypatch.setattr(lo, "OWNERSHIP_FILE", tmp_path / "ownership.json")
+    calls: list = []
+    _offline_release(monkeypatch, calls)
+    run_id = _plant_orphan(tmp_path, monkeypatch)
+    Path(scfg.NIGHT_TAKE_FILE).write_text("{this is not json")
+    assert night_take.load_snapshot() is None, "the fixture is not corrupt"
+
+    out = _run(night_run.recover_orphaned_night())
+
+    assert out["run_id"] == ""
+    assert calls, "an unreadable snapshot kept his room"
+    assert lo.load().owner == lo.RELEASED
+    assert out["stray"] == [], (
+        "the stray scan still caught the self-taken night's own record — "
+        "the fallback in stamp_crashed_night never matched it")
+
+    nights = [n for n in night_run.load_nights() if n["run_id"] == run_id]
+    assert len(nights) == 1, "the fallback left a duplicate stored row"
+    night = nights[0]
+    assert night["state"] == night_run.STATE_FAILED
+    assert night["refusal"] == "crashed"
+    assert "given straight back" in night["detail"], night["detail"]
+    assert "took no room" not in night["detail"], (
+        "the no-take sentence landed on a night that did take the room")
+
+    brief = night_run.status_brief()
+    assert brief["active"] is False
+    assert brief["state"] == night_run.STATE_FAILED
 
 
 def _free_port() -> int:
