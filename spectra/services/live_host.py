@@ -314,7 +314,6 @@ class LiveLights:
         audio_source_factory: Optional[Callable[[AudioIngestHub], object]] = None,
         quiet: bool = False,
         scope: Optional[set[str]] = None,
-        blackout_scope: Optional[set[str]] = None,
     ) -> None:
         """Bring the stack up under `grant`. Raises OwnershipError before
         touching anything if the grant is stale; on any later failure the
@@ -343,18 +342,7 @@ class LiveLights:
         freshness gate vacuously and hand back a dark room reported as a
         good take — the exact class `_restrict_to_genuinely_driven` already
         refuses to fall into. `None` (every ordinary caller) is
-        byte-identical to before this parameter existed.
-
-        `blackout_scope` is THE HELD ROOM'S QUIET REDARKEN
-        (spectra/services/night_held_dark.py, HOUS-319-1 revision round 3,
-        item C): unlike `scope`, nothing is held back — every virtual
-        activates — but only a virtual IN `blackout_scope` comes up BLACK;
-        every other virtual keeps its ordinary stored effect, so its
-        devices stay streamed to (and so immune to their own realtime
-        fallback) for the whole redarkened window. Mutually exclusive with
-        `scope` in practice: this caller passes `scope=None` so the
-        expected-active set stays the WHOLE room, since every virtual is
-        now genuinely driven, one way or the other."""
+        byte-identical to before this parameter existed."""
         light_ownership.require_grant(grant, light_ownership.SPECTRA,
                                       detail="live stack activate")
         if self.active:
@@ -371,10 +359,7 @@ class LiveLights:
         self.expected_active_ids = expected
         await host.start(blackout=quiet,   # deactivates through us
                          only_active=(set(scope) if scope is not None
-                                      else None),
-                         blackout_scope=(set(blackout_scope)
-                                         if blackout_scope is not None
-                                         else None))
+                                      else None))
         #: WHICH VIRTUALS CAME UP BLACK — for the take's own record. A quiet
         #: take that silently blacked nothing out (a config with no stored
         #: effects at all) is a fact worth being able to read afterwards.
@@ -382,10 +367,6 @@ class LiveLights:
         #: WHICH VIRTUALS A SCOPED TAKE HELD BACK — empty unless `scope` was
         #: given. Reported, never inferred from an absence.
         self.held_back = list(getattr(host.virtuals, "held_back", []))
-        #: WHICH VIRTUALS A SCOPED BLACKOUT KEPT ON THEIR STORED EFFECT —
-        #: empty unless `blackout_scope` was given.
-        self.kept_on_stored_effect = list(
-            getattr(host.virtuals, "kept_on_stored_effect", []))
         self.freshness.attach(host)
         # His per-device timing equalization: install the stored offsets
         # against the ids this host actually holds, so the anchoring

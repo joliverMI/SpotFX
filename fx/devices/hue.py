@@ -517,31 +517,25 @@ class HueDevice(NetworkedDevice):
         self._cleanup_socket()
 
         # `_hold_last_frame` (fx/host.py's shutdown(release_realtime=False),
-        # SpotFX deviation #45) is the SAME "a restart must not blink the
-        # room" flag WLEDDevice.deactivate() already honours — before
-        # HOUS-319-1 revision round 3 this device never read it, so every
-        # restart under a hold stopped the bridge stream anyway (HOUS-319-3,
-        # finding B). Skipping the stop leaves the bridge believing the
-        # session is still live; the bulbs keep showing whatever it last
-        # streamed until something else commands them (a REST write, or the
-        # next activation's own stream once it starts). This is the same
-        # "stale, not actively wrong" state `_hold_last_frame` already
-        # accepts for a held-back WLED — see this file's HueDevice.activate()
-        # and fx/hue_freeze.py (#46) for the complementary "never open a new
-        # session at all" half of this.
-        if not self._hold_last_frame:
-            # Tell the bridge to stop streaming. Offloaded so deactivate
-            # (also reachable on the event loop via set_effect) never blocks
-            # it — the dispatched Task is remembered on the instance so a
-            # subsequent async_deactivate() can await it instead of it being
-            # dropped by a caller (FxHost.shutdown) that tears the thread
-            # executor down right after deactivate() returns, with no
-            # intervening await (fx/VENDOR.md, "Hue entertainment-stream
-            # stop dropped at teardown"; spectra-hue-bridge/report.md). The
-            # bridge, never told the stream ended, then holds the
-            # entertainment session open until its own idle timeout lapses
-            # — the next activation eats that as a DTLS handshake timeout.
-            self._dispatch_teardown_task(self._async_stop_stream())
+        # SpotFX deviation #45) is WLEDDevice.deactivate()'s OWN flag; this
+        # device never reads it (HOUS-319-1 round 4, item B/E — reverting
+        # round 3's own attempt to honour it here, HOUS-319-3's finding B).
+        # Skipping the stop would leave the bridge believing the session is
+        # still live until its own idle timeout lapses, and the NEXT
+        # activation eats that as a DTLS handshake timeout (fx/VENDOR.md
+        # #9) — a worse, hard-to-diagnose regression on every PLANNED
+        # restart while a mode drives the room, for a redarken that (under
+        # option 3, HOUS-319-5/6/7) no longer tears this device down at
+        # all and so never needed the skip in the first place. Always tell
+        # the bridge to stop streaming, offloaded so deactivate (also
+        # reachable on the event loop via set_effect) never blocks on it —
+        # the dispatched Task is remembered on the instance so a subsequent
+        # async_deactivate() can await it instead of it being dropped by a
+        # caller (FxHost.shutdown) that tears the thread executor down
+        # right after deactivate() returns, with no intervening await
+        # (fx/VENDOR.md, "Hue entertainment-stream stop dropped at
+        # teardown"; spectra-hue-bridge/report.md).
+        self._dispatch_teardown_task(self._async_stop_stream())
 
         super().deactivate()
 

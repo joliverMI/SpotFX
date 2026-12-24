@@ -431,8 +431,7 @@ class SpectraSide:
 
     def __init__(self, config_dir: Optional[str] = None,
                  open_audio: bool = True, audio_source_factory=None,
-                 quiet: bool = False, scope: Optional[set] = None,
-                 blackout_scope: Optional[set] = None):
+                 quiet: bool = False, scope: Optional[set] = None):
         self.config_dir = config_dir or str(config.FX_LIVE_CONFIG_DIR)
         self.open_audio = open_audio
         self.audio_source_factory = audio_source_factory
@@ -454,14 +453,6 @@ class SpectraSide:
         #: measures". None (every ordinary take-back, and every restart
         #: resume) is the whole room, exactly as before.
         self.scope = set(scope) if scope is not None else None
-        #: THE HELD ROOM'S QUIET REDARKEN (HOUS-319-1 revision round 3,
-        #: item C): the virtual ids that come up BLACK; every other
-        #: virtual activates on its ordinary stored effect instead of
-        #: being held back. `None` (every ordinary caller, including an
-        #: unscoped quiet take) is byte-identical to before this parameter
-        #: existed.
-        self.blackout_scope = (set(blackout_scope)
-                               if blackout_scope is not None else None)
         self._last_failure_detail: Optional[str] = None
         self._last_outcome: Optional[ActivationOutcome] = None
 
@@ -512,20 +503,15 @@ class SpectraSide:
         # leaves alone. Added to (never replacing) a restart's own names;
         # house_restart.after_take unfreezes any nothing holds.
         #
-        # Skipped for an ORDINARY quiet take (self.quiet and no
-        # blackout_scope — the self-taking night, every virtual blacked):
-        # a held area needs the SAME real black every other virtual gets
-        # there, not a frozen hold at whatever colour REST last left it.
-        # Run for the HELD ROOM'S QUIET REDARKEN (self.blackout_scope is
-        # not None, HOUS-319-1 revision round 3, item C): an out-of-scope
-        # virtual there now activates on its ordinary stored effect, which
-        # would otherwise override a house-mode hold with that effect's
-        # own motion for the whole redarkened window — freezing it instead
-        # keeps the SAME protection an ordinary take-back already gets.
-        # `HueDevice.activate()` consumes the name regardless of which
-        # virtual tried to activate it, so this is safe even though the
-        # virtual itself is "activated", not held back.
-        if not self.quiet or self.blackout_scope is not None:
+        # Skipped for an ORDINARY quiet take (self.quiet — the self-taking
+        # night, every virtual blacked): a held area needs the SAME real
+        # black every other virtual gets there, not a frozen hold at
+        # whatever colour REST last left it. (HOUS-319-1, option 3: the
+        # held room's own quiet redarken no longer calls `activate()` at
+        # all — it never tears the live stack down, so this extension,
+        # added in revision round 3 for the quiet-stack rebuild's own
+        # out-of-scope virtuals, has no caller left and is removed.)
+        if not self.quiet:
             try:
                 from fx import hue_freeze
                 from spectra.services import house
@@ -540,8 +526,7 @@ class SpectraSide:
         await live.activate(grant, self.config_dir,
                             open_audio=self.open_audio,
                             audio_source_factory=self.audio_source_factory,
-                            quiet=self.quiet, scope=self.scope,
-                            blackout_scope=self.blackout_scope)
+                            quiet=self.quiet, scope=self.scope)
         facade.set_host(live.host)
         if self.quiet:
             # THE SHOW STAYS ON PAPER. `engine.go_live` is what points the
