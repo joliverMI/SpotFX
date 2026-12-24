@@ -221,7 +221,8 @@ def named_bridge(monkeypatch):
     return calls
 
 
-def test_the_hold_and_the_verifier_never_touch_a_left_alone_bulb(monkeypatch, named_bridge):
+def test_the_hold_and_the_verifier_never_touch_a_left_alone_bulb(
+        monkeypatch, named_bridge, owned_room):
     from spectra.services import ambient
     from spectra.services.live_host import live
     from tests.test_ambient import FakeHost, FakeHueDevice

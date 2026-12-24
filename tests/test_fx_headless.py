@@ -71,7 +71,8 @@ def test_effect_renders_deterministically(tmp_path):
 
 # ── Proof 2: SceneV2 test-fire through the facade lands on the dummy ─────────
 
-def test_scene_v2_fire_through_facade_lands_on_dummy(tmp_path, fresh_ledfx_client):
+def test_scene_v2_fire_through_facade_lands_on_dummy(
+        tmp_path, fresh_ledfx_client, legacy_plane_may_write):
     from models.scene_v2 import SceneDeviceConfig, SceneV2
     from services import scene_v2_compiler
     from fx import facade

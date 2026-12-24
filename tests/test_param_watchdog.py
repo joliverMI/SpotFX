@@ -661,8 +661,11 @@ def test_engine_status_and_liveness_endpoint_carry_the_watchdog(tmp_path, monkey
     wd = body["param_watchdog"]
     assert wd["restores_total"] == 0 and wd["suspected"] == 1 \
         and wd["given_up"] == 0 and wd["last_restore"] is None
-    # the key is additive: a spot-effects-owned, dark SPECTRA is healthy as before
-    assert body["healthy"] is True and body["state"] == "dark"
+    # the key is additive: a SPECTRA that owns nothing is healthy as before.
+    # `released` is what a room nobody has taken reads as now that SPECTRA is
+    # the only world — this used to read "dark" only because the shipped
+    # default named the retired one.
+    assert body["healthy"] is True and body["state"] == "released"
 
 
 def test_threshold_constants_are_the_stated_ones():

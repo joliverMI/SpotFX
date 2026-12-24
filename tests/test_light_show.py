@@ -39,9 +39,16 @@ class Registry:
 
 
 @pytest.fixture
-def room(tmp_path, monkeypatch):
+def room(tmp_path, monkeypatch, facade_writes_nowhere):
     """A scratch room: stores repointed, reconcilers inert, SPECTRA "owns",
-    and a fake live host with three fixtures behind one shared virtual."""
+    and a fake live host with three fixtures behind one shared virtual.
+
+    SPECTRA owning it is now stated twice over: `_isolated_owned_room`
+    (tests/conftest.py, autouse) seeds the record, and
+    `facade_writes_nowhere` installs the facade half `fx_seam` also requires
+    — the fake live host alone never satisfied it, and before SPECTRA was
+    the only world these writes quietly took the retired HTTP transport
+    instead."""
     from spectra import config as scfg
     monkeypatch.setattr(scfg, "SCENES_FILE", tmp_path / "scenes.json")
     monkeypatch.setattr(scfg, "ROOM_CONTROLS_FILE", tmp_path / "room_controls.json")

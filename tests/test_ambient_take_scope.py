@@ -41,7 +41,8 @@ def _room(calls):
     return host, kitchen, house
 
 
-def test_a_scoped_take_never_holds_hue_outside_its_scope(monkeypatch, bridge):
+def test_a_scoped_take_never_holds_hue_outside_its_scope(monkeypatch, bridge,
+                                                         owned_room):
     host, kitchen, house = _room(bridge)
     monkeypatch.setattr(live, "host", host)
     monkeypatch.setattr(live, "scope", {"kitchen-v"})
@@ -51,7 +52,8 @@ def test_a_scoped_take_never_holds_hue_outside_its_scope(monkeypatch, bridge):
     assert "house-hues" not in str(result)
 
 
-def test_red_control_an_unscoped_take_still_holds_every_hue(monkeypatch, bridge):
+def test_red_control_an_unscoped_take_still_holds_every_hue(monkeypatch, bridge,
+                                                            owned_room):
     """The whole-room take is unchanged — and it is exactly what the scoped
     take used to do, which is why this is the incident's red control."""
     host, kitchen, house = _room(bridge)
