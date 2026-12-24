@@ -235,29 +235,74 @@ class RedarkenResult:
     #: `darken()` always tries to leave the room exactly as it found it on
     #: any failure, same as `night_take.take_room`'s own promise.
     refusal: str = ""
+    #: `take_scope.ScopeOutcome.as_dict()` — which fixtures this redarken
+    #: was allowed to touch at all, and why (HOUS-319-1 revision round 2,
+    #: item 2). `{}` on a darken that could not see a scope at all (which
+    #: resolves to the whole room, exactly like a self-take's own `{}`).
+    scope: dict = field(default_factory=dict)
+    #: Which declared-config virtuals came up driving black — `TakeResult`'s
+    #: own `blacked_out` field, same meaning, same source
+    #: (`live.blacked_out`).
+    blacked_out: list = field(default_factory=list)
+    #: Which virtuals the scope held back entirely — never activated, never
+    #: streamed to, so whatever the house mode was showing them stays
+    #: exactly as it was for the whole night. `TakeResult.held_back`'s own
+    #: mirror.
+    held_back: list = field(default_factory=list)
     announce: list = field(default_factory=list)
 
     def as_dict(self) -> dict:
         return {"redarkened": self.darkened, "darkened_at": self.darkened_at,
                 "detail": self.detail, "refusal": self.refusal,
+                "scope": dict(self.scope),
+                "blacked_out": list(self.blacked_out),
+                "held_back": list(self.held_back),
                 "announce": list(self.announce)}
 
 
-async def darken(run_id: str, *, side_cls=None) -> RedarkenResult:
+async def darken(run_id: str, *, side_cls=None, scope=None) -> RedarkenResult:
     """PUT A HELD ROOM'S SHOW ON PAPER FOR THE NIGHT. Never raises: a darken
     that cannot happen comes back as a refusal with a sentence, and the
     caller declines the night — the room is left exactly as this call found
     it, live and driving.
 
     `side_cls` is `handover.SpectraSide` by default, overridable for a test
-    that needs to see the calls without building a live stack."""
+    that needs to see the calls without building a live stack.
+
+    `scope` is a `take_scope.ScopeOutcome` (or `None`, the whole room) —
+    the SAME object `night_run.start()` already resolved from the night's
+    declared items before deciding whether a take or a redarken was needed,
+    threaded through unchanged. Revision round 2, item 2: a quiet redarken
+    with no scope brought every config virtual up driving black, including
+    Hue areas a living-room night has no business touching and areas the
+    house mode holds frozen — a larger footprint than the self-take's own,
+    which item 2 of the original request said this must not exceed. Scoped
+    exactly like `night_take.take_room`'s own quiet take: every virtual
+    outside scope is loaded but never activated, so its backing devices are
+    never streamed to at all — they keep showing whatever the house mode
+    last put on them, for the whole night, not released and not blacked.
+
+    Revision round 2, item 1: BOTH transitions here (`deactivate()` before
+    the quiet load, and `restore()`'s own `deactivate()` before the real one
+    comes back) pass `hold_last_frame=True`, so no WLED is told to let go of
+    its realtime stream and blink to its underlying preset, and no Hue
+    stream is torn down, in the gap between the two stacks — the room's
+    OWN fixtures hold their last frame exactly like a planned restart does
+    (`fx/VENDOR.md` #45), and the instant the quiet stack's first frame
+    (zeros) flushes, nothing has blinked in between. This is strictly
+    narrower than a bare deactivate: a fixture inside scope still goes dark
+    on the quiet load's own first frame, exactly as before; only the GAP
+    between the two stacks stops blinking."""
     from spectra.services import handover as handover_mod
 
     side_cls = side_cls or handover_mod.SpectraSide
+    narrowed = getattr(scope, "scope", None)
+    virtual_scope = narrowed.virtual_ids if narrowed is not None else None
+    scope_record = scope.as_dict() if scope is not None else {}
     save_snapshot(run_id=run_id)
     try:
-        await side_cls().deactivate()
-        await side_cls(quiet=True).activate()
+        await side_cls().deactivate(hold_last_frame=True)
+        await side_cls(quiet=True, scope=virtual_scope).activate()
     except Exception as exc:                            # noqa: BLE001
         logger.exception("night redarken: could not darken the held room")
         # BEST-EFFORT, NOT A STRANDED ROOM. A darken that fails partway
@@ -274,12 +319,16 @@ async def darken(run_id: str, *, side_cls=None) -> RedarkenResult:
                             exc_info=True)
         clear_snapshot()
         return RedarkenResult(
-            refusal="redarken_failed",
+            refusal="redarken_failed", scope=scope_record,
             detail=mapping_refusals.night_redarken_failed(exc))
+    from spectra.services.live_host import live
     darkened_at = time.time()
     detail = mapping_refusals.night_redarkened_the_room()
     result = RedarkenResult(darkened=True, darkened_at=darkened_at,
-                            detail=detail)
+                            detail=detail, scope=scope_record,
+                            blacked_out=list(getattr(live, "blacked_out",
+                                                     [])),
+                            held_back=list(getattr(live, "held_back", [])))
     result.announce.append({"event": "redarkened", "at": darkened_at,
                             "detail": detail})
     logger.warning("night redarken: held room put on paper for night %s",
@@ -310,9 +359,19 @@ async def restore(*, why: str, run_id: str = "", side_cls=None,
     (an ordinary take, or a room that was already dark) returns
     `restored=False` having done nothing.
 
-    IDEMPOTENT. The abort path and the run task's own finish both call it,
-    in an order nothing guarantees; the second call finds no snapshot and is
-    a no-op that says so.
+    IDEMPOTENT, AND SINGLE-ENTRY (HOUS-319-1 revision round 2, item 5): the
+    abort path and the run task's own finish both call this, in an order
+    nothing guarantees, and `restore_held_room()`'s own `holding()` check
+    cannot by itself stop both callers reading it True before either has
+    torn anything down — two teardowns and two activations racing the same
+    stack. So the snapshot is CLAIMED here, by `clear_snapshot()`'s own
+    return value, before anything is touched: `clear_snapshot()` runs with
+    no `await` inside it, so on asyncio's single-threaded event loop no
+    second caller can observe the file between the check and the unlink —
+    exactly one caller's `clear_snapshot()` call can return `True` for a
+    given snapshot, and that caller is the one and only one that proceeds.
+    A second, losing caller sees `False` and returns the same no-op this
+    function already returns for a night that never redarkened.
 
     Never raises. `resume_own_room()`'s own False (a readiness gate refused,
     or activation raised) is reported as `verified=False` rather than
@@ -321,18 +380,27 @@ async def restore(*, why: str, run_id: str = "", side_cls=None,
     that did not land."""
     if not holding():
         return RestoreResult(why=why)
+    if not clear_snapshot():
+        # LOST THE CLAIM: another caller's `clear_snapshot()` already won
+        # between our `holding()` read above and this line. Its restore is
+        # the room's one and only restore for this night; ours is a no-op.
+        return RestoreResult(why=why)
     from spectra.services import handover as handover_mod
 
     side_cls = side_cls or handover_mod.SpectraSide
     resume = resume or handover_mod.resume_own_room
     at = time.time()
     try:
-        await side_cls().deactivate()
+        # `hold_last_frame=True` — revision round 2, item 1: the quiet
+        # stack's own teardown must not blink a WLED to its underlying
+        # preset or drop the Hue stream before the real stack's first
+        # frame lands; see `darken()`'s own docstring for the full
+        # reasoning, which applies identically here.
+        await side_cls().deactivate(hold_last_frame=True)
         verified = bool(await resume(side_cls()))
     except Exception:                                   # noqa: BLE001
         logger.exception("night redarken: restoring the held room raised")
         verified = False
-    clear_snapshot()
     detail = mapping_refusals.night_redarken_restored(why, verified=verified)
     result = RestoreResult(restored=True, at=at, why=why, detail=detail,
                            verified=verified)
@@ -373,14 +441,19 @@ class RecoveryResult:
 
 
 async def recover_orphaned_redarken(*, stamp=None) -> RecoveryResult:
-    """CROSS-CRASH BOOKKEEPING ONLY — the room itself is given back to the
-    house's current mode by the cold start's own, pre-existing call to
-    `handover.resume_own_room()` a few lines after this runs
-    (`spectra/app.py`'s lifespan), because ownership was never touched by a
-    redarken and that call already reactivates any room the record says
-    SPECTRA owns. What is left to do here is stamp the orphaned night's
-    record FAILED-BY-CRASH (so it is not left reading `running` forever) and
-    drop the snapshot.
+    """CROSS-CRASH BOOKKEEPING, SPLIT IN TWO (HOUS-319-1 revision round 2,
+    item 4) — the room itself is given back to the house's current mode by
+    the cold start's own, pre-existing call to `handover.resume_own_room()`
+    a few lines after this runs (`spectra/app.py`'s lifespan), because
+    ownership was never touched by a redarken and that call already
+    reactivates any room the record says SPECTRA owns. THIS function runs
+    BEFORE that call and therefore cannot yet know whether it will succeed
+    — so it stamps the orphaned night's record FAILED-BY-CRASH with its
+    `redarken` block read `restored=False, verified=False` (an honest
+    "not yet known", never a claim of a restore that has not happened) and
+    drops the snapshot. `confirm_crash_resume()` below is the other half:
+    called AFTER `resume_own_room()` actually runs, with its real result,
+    to re-stamp the SAME record with what in fact happened.
 
     Called from `night_run.recover_orphaned_night()`, which runs before
     `resume_own_room()` for the same reason `night_take.recover_orphaned_take()`
@@ -405,14 +478,51 @@ async def recover_orphaned_redarken(*, stamp=None) -> RecoveryResult:
                             held_for_s=held_for, detail=detail)
     from spectra.services import night_run
     stamp = stamp or night_run.stamp_crashed_night
-    restore_announce = {"restored": True, "at": time.time(),
-                        "why": WHY_CRASH, "detail": detail, "verified": True,
-                        "announce": [{"event": "restored", "at": time.time(),
-                                     "why": WHY_CRASH, "verified": True,
+    # NOT YET KNOWN. `resume_own_room()` has not run yet — see
+    # `confirm_crash_resume()`, which re-stamps this with the real outcome
+    # once it has.
+    pending_announce = {"restored": False, "at": 0.0, "why": WHY_CRASH,
+                        "detail": detail, "verified": False,
+                        "announce": [{"event": "restore_pending",
+                                     "at": time.time(), "why": WHY_CRASH,
                                      "detail": detail}]}
     try:
-        result.night = stamp(run_id, detail, redarken=restore_announce) or {}
+        result.night = stamp(run_id, detail, redarken=pending_announce) or {}
     except Exception:                                   # noqa: BLE001
         logger.exception("night redarken: could not stamp the orphaned "
                          "night %s — the record is left as it was", run_id)
     return result
+
+
+async def confirm_crash_resume(run_id: str, verified: bool, *,
+                               stamp=None) -> None:
+    """THE OTHER HALF of `recover_orphaned_redarken()`'s bookkeeping
+    (HOUS-319-1 revision round 2, item 4) — called from `spectra/app.py`'s
+    lifespan immediately AFTER `handover.resume_own_room()` has actually
+    run, with its real boolean result, so the orphaned night's `redarken`
+    block stops reading "not yet known" and reads what in fact happened.
+
+    A no-op with an empty `run_id` — `recover_orphaned_redarken()` found
+    nothing on disk, so there is no record to confirm. Never raises: a
+    stamp failure here is logged and nothing else, the same discipline
+    `recover_orphaned_redarken()` itself keeps — the room's own state
+    (verified or not) is already final by the time this runs; only the
+    PAPERWORK can still fail."""
+    if not run_id:
+        return
+    at = time.time()
+    detail = mapping_refusals.night_redarken_restored(WHY_CRASH,
+                                                       verified=verified)
+    restore_announce = {"restored": True, "at": at, "why": WHY_CRASH,
+                        "detail": detail, "verified": verified,
+                        "announce": [{"event": "restored", "at": at,
+                                     "why": WHY_CRASH, "verified": verified,
+                                     "detail": detail}]}
+    from spectra.services import night_run
+    stamp = stamp or night_run.stamp_crashed_night
+    try:
+        stamp(run_id, detail, redarken=restore_announce)
+    except Exception:                                   # noqa: BLE001
+        logger.exception("night redarken: could not confirm the orphaned "
+                         "night %s's resume outcome — the record stays "
+                         "at 'not yet known'", run_id)

@@ -1530,7 +1530,7 @@ async def start(trigger: dict) -> NightRun:
         # and the engine is live on it, so the night puts the show on
         # paper before anything measures. Last thing before the run, same
         # reasoning as the take above: every gate has already passed.
-        redarken = await night_held_dark.darken(run_id)
+        redarken = await night_held_dark.darken(run_id, scope=scope)
         if not redarken.darkened:
             # THE WINDOW IS OURS TO CLOSE ON EVERY WAY OUT, including this
             # one — a night that never happened must not leave his away
