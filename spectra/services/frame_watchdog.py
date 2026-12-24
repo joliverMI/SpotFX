@@ -51,6 +51,16 @@ unit, $NOTIFY_SOCKET is unset and every call is a no-op. (Deliberately
 self-contained: spectra/ imports no spot-effects runtime module, so the
 ~15-line notify sender is duplicated from services/write_plane_watchdog.py
 rather than shared through it.)
+
+THE MAPPING HOLD. A capture run holds the room dark and lights one emitter
+at a time. Where it lights a fixture's own strip, the device layer takes the
+carrier in front of that strip off the air until the capture puts it back.
+The liveness contract's activation gaps would name that carrier for the
+whole run, so the capture path declares here what it took off the air, and
+`mapping_hold()` answers which of those gaps are the hold working as
+intended. The excuse is narrow and it expires: a stall still reads as
+sickness. The systemd predicate above needs none of it, because it only
+reads ACTIVE virtuals.
 """
 from __future__ import annotations
 
@@ -58,7 +68,9 @@ import asyncio
 import logging
 import os
 import socket
-from typing import Optional
+import time
+from dataclasses import dataclass, field
+from typing import Iterable, Optional
 
 from fx import light_ownership
 
@@ -67,6 +79,67 @@ logger = logging.getLogger(__name__)
 TICK_S = 30.0                # WatchdogSec=90 allows 2 missed ticks
 
 _alarmed = False             # episode latch for the CRITICAL line
+
+#: Seconds a capture may go with no live preview hold before its off-air
+#: carriers read as gaps again. The hold opens only after the stand-ins are
+#: up, closes before they are put away, and closes and reopens between
+#: commissioning passes. It is also the longest a restore may take.
+MAPPING_HOLD_GRACE_S = 30.0
+
+
+@dataclass(eq=False)
+class CaptureHold:
+    """What one capture declared it did to the room."""
+    stand_ins: tuple[str, ...]    # brought up by the capture
+    off_air: tuple[str, ...]      # taken off the air by bringing those up
+    declared_at: float = field(default_factory=time.monotonic)
+    releasing_at: Optional[float] = None
+
+
+_captures: list[CaptureHold] = []
+
+
+def declare_capture(stand_ins: Iterable[str],
+                    off_air: Iterable[str]) -> CaptureHold:
+    hold = CaptureHold(tuple(stand_ins), tuple(off_air))
+    _captures.append(hold)
+    return hold
+
+
+def release_capture(hold: Optional[CaptureHold]) -> None:
+    """The restore has started: stand-ins go down before carriers come back,
+    so from here the stand-ins are no longer expected to render."""
+    if hold is not None:
+        hold.releasing_at = time.monotonic()
+
+
+def end_capture(hold: Optional[CaptureHold]) -> None:
+    if hold in _captures:
+        _captures.remove(hold)
+
+
+def mapping_hold(rendering: set[str],
+                 seconds_since_held: float) -> Optional[dict]:
+    """The healthy mapping hold in force right now, or None.
+
+    `rendering` is the virtuals that are active and flushing fresh frames;
+    `seconds_since_held` is 0.0 while the preview hold is live. A capture
+    counts only while every stand-in renders and the room is held (or was
+    within the grace); during its restore, only for the grace."""
+    now = time.monotonic()
+    healthy = []
+    for c in _captures:
+        if c.releasing_at is not None:
+            if now - c.releasing_at <= MAPPING_HOLD_GRACE_S:
+                healthy.append(c)
+        elif (rendering.issuperset(c.stand_ins)
+              and min(seconds_since_held,
+                      now - c.declared_at) <= MAPPING_HOLD_GRACE_S):
+            healthy.append(c)
+    if not healthy:
+        return None
+    return {"stand_ins": sorted({v for c in healthy for v in c.stand_ins}),
+            "off_air": sorted({v for c in healthy for v in c.off_air})}
 
 
 def sd_notify(state: str) -> bool:

@@ -255,6 +255,8 @@ _snapshot: dict[str, dict] | None = None
 # correctly fired — see run_supervised()'s own docstring for the earlier,
 # weaker design this replaced.
 _deadline: float | None = None
+#: when the last session ended (its lapse, if the sweep got to it later)
+_released_at: float | None = None
 # When the CURRENT session's first real fire happened — the anchor
 # MAX_HOLD_DURATION_S counts from. Set once per session (alongside
 # _snapshot, on first_open) and cleared on every revert, whatever the
@@ -409,6 +411,15 @@ def active() -> bool:
            and time.monotonic() < _deadline)
 
 
+def seconds_since_held() -> float:
+    """0.0 while a hold is live, else how long ago the last one ended —
+    infinite if none has."""
+    if active():
+        return 0.0
+    ended = _deadline if _deadline is not None else _released_at
+    return float("inf") if ended is None else time.monotonic() - ended
+
+
 async def _revert_locked(reason: str = "explicit_close") -> None:
     """Caller must hold _lock. Writes the snapshot back and clears every
     piece of session state (in-memory and persisted) — safe to call with
@@ -422,7 +433,9 @@ async def _revert_locked(reason: str = "explicit_close") -> None:
     The writes come from `_revert_writes()`, which hands the room back with
     NO WORD SHAPE TOLD — see its own docstring for the ghost that closes."""
     global _snapshot, _deadline, _session_started_at, _locked_until_reopen
-    global _release_step, _session_max_duration_s
+    global _release_step, _session_max_duration_s, _released_at
+    if _deadline is not None:
+        _released_at = min(time.monotonic(), _deadline)
     for task in _release_tasks:
         task.cancel()
     _release_tasks.clear()

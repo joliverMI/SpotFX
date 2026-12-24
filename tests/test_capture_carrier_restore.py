@@ -45,6 +45,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import threading
 from contextlib import asynccontextmanager
 
 import numpy as np
@@ -339,5 +340,126 @@ def test_the_lamp_actually_reaches_the_fixture_for_the_whole_run(tmp_path,
                 activation, deps)
             assert restore.left_on == [] and restore.not_restored == []
             assert _renders(host, CARRIER) and not _renders(host, DEV)
+
+    asyncio.run(go())
+
+
+# ── the liveness read during the hold ─────────────────────────────────────
+# Intent: a healthy mapping hold reads as a hold on the liveness
+# contract, and a real stall during one still reads as sickness.
+
+#: Short enough to lapse inside a test; long enough that the hold's own
+#: writes and one settled read fit inside the heartbeat.
+HEARTBEAT_S = 3.0
+
+
+@asynccontextmanager
+async def _capture_under_way(tmp_path, monkeypatch):
+    """A real capture as a run leaves it between two emitters: the stand-in
+    up, the carrier off the air, the room held dark — read through the real
+    liveness route."""
+    from spectra import config as scfg
+    from spectra.services import flare_preview_hold, room_mapping
+    from spectra.services.live_host import FrameFreshness, live
+
+    _own(monkeypatch, tmp_path)
+    monkeypatch.setattr(scfg, "FLARE_PREVIEW_HOLD_FILE",
+                        tmp_path / "preview_hold.json")
+    async with _started(tmp_path) as host:
+        freshness = FrameFreshness()
+        monkeypatch.setattr(live, "host", host)
+        monkeypatch.setattr(live, "freshness", freshness)
+        monkeypatch.setattr(live, "expected_active_ids", {CARRIER})
+        freshness.attach(host)
+        deps = room_mapping.production_deps(session=None)
+        activation = await room_mapping.activate_for_capture(
+            _block_plan(),
+            await room_mapping.live_virtual_ids(deps.get_virtuals), deps)
+        program = room_mapping.MappingProgram(activation.scope)
+        try:
+            await flare_preview_hold.open_program_hold(
+                program, 1.0, step="dark",
+                heartbeat_timeout_s=HEARTBEAT_S)
+            await asyncio.sleep(0.3)
+            yield host, deps, activation
+        finally:
+            await flare_preview_hold.close_hold()
+            await room_mapping.deactivate_after_capture(activation, deps)
+            freshness.detach()
+
+
+async def _liveness() -> tuple[int, dict]:
+    from spectra.api import ownership
+    response = await ownership.get_liveness()
+    return response.status_code, json.loads(response.body)
+
+
+def test_a_healthy_mapping_hold_reads_as_a_hold_not_as_sickness(
+        tmp_path, monkeypatch):
+    from spectra.services import room_mapping
+
+    async def go():
+        async with _capture_under_way(tmp_path, monkeypatch) as (
+                _host, deps, activation):
+            status, body = await _liveness()
+            assert (status, body["healthy"]) == (200, True)
+            assert body["activation_gaps"] == {}
+            assert body["mapping_hold"] == {"stand_ins": [DEV],
+                                            "off_air": [CARRIER]}
+
+            await room_mapping.deactivate_after_capture(activation, deps)
+            await asyncio.sleep(0.3)
+            status, body = await _liveness()
+            assert (status, body["mapping_hold"]) == (200, None)
+
+    asyncio.run(go())
+
+
+def test_a_stand_in_that_drops_during_the_hold_still_reads_as_sickness(
+        tmp_path, monkeypatch):
+    async def go():
+        async with _capture_under_way(tmp_path, monkeypatch) as (
+                host, _deps, _activation):
+            host.virtuals.get(DEV).deactivate()
+            status, body = await _liveness()
+            assert (status, body["mapping_hold"]) == (503, None)
+            assert CARRIER in body["activation_gaps"]
+
+    asyncio.run(go())
+
+
+def test_a_stand_in_that_stops_flushing_during_the_hold_reads_as_sickness(
+        tmp_path, monkeypatch):
+    from spectra.services.live_host import STALE_AFTER_S, live
+
+    async def go():
+        async with _capture_under_way(tmp_path, monkeypatch) as (
+                host, _deps, _activation):
+            # a wedged render thread: still marked active, no more frames
+            monkeypatch.setattr(host.virtuals.get(DEV), "flush",
+                                lambda *a, **kw: threading.Event().wait(
+                                    STALE_AFTER_S + 1.0))
+            await asyncio.sleep(STALE_AFTER_S + 0.3)
+            status, body = await _liveness()
+            assert body["virtuals"][DEV]["active"] is True
+            assert (status, body["mapping_hold"]) == (503, None)
+            assert CARRIER in body["activation_gaps"]
+
+    asyncio.run(go())
+
+
+def test_a_run_that_stalls_until_the_hold_lapses_reads_as_sickness(
+        tmp_path, monkeypatch):
+    from spectra.services import flare_preview_hold, frame_watchdog
+
+    async def go():
+        monkeypatch.setattr(frame_watchdog, "MAPPING_HOLD_GRACE_S", 0.5)
+        async with _capture_under_way(tmp_path, monkeypatch):
+            # nothing heartbeats the hold from here: the run has stopped
+            await asyncio.sleep(HEARTBEAT_S + 1.0)
+            assert not flare_preview_hold.active()
+            status, body = await _liveness()
+            assert (status, body["mapping_hold"]) == (503, None)
+            assert CARRIER in body["activation_gaps"]
 
     asyncio.run(go())

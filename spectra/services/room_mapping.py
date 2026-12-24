@@ -121,6 +121,7 @@ from spectra.models.scene import (SceneColorAssignment, SceneDeviceConfig,
                                   SceneV2)
 from spectra.services import emitters as emitters_mod
 from spectra.services import (capture_settings, fixture_brightness,
+                              frame_watchdog,
                               flare_preview_hold, light_field,
                               mapping_refusals, mapping_session)
 from spectra.services.emitters import Emitter
@@ -1013,6 +1014,8 @@ class CaptureActivation:
     #: Was rendering before this run's activation and is not any more —
     #: DISPLACEMENT (below). To be put back to RENDERING afterwards.
     displaced: list[str] = field(default_factory=list)
+    #: What the liveness read was told about the two lists above.
+    hold: Optional[frame_watchdog.CaptureHold] = None
 
 
 @dataclass
@@ -1097,7 +1100,9 @@ async def activate_for_capture(plan, scope: list[str], deps: RunDeps
     needed = {v for e in plan.emitters for v in e.virtual_ids}
     missing = sorted(needed - set(scope))
     if not missing:
-        return CaptureActivation(scope=list(scope))
+        return CaptureActivation(
+            scope=list(scope),
+            hold=frame_watchdog.declare_capture((), ()))
     # What was rendering before this run touched anything. READ, so that a
     # virtual that stopped between the plan and here is not mistaken for
     # one this activation displaced; `scope` — which IS the caller's own
@@ -1138,7 +1143,8 @@ async def activate_for_capture(plan, scope: list[str], deps: RunDeps
                             ", ".join(activated), ", ".join(displaced))
     return CaptureActivation(
         scope=sorted((set(scope) | set(activated)) - set(displaced)),
-        activated=activated, failed=failed, displaced=displaced)
+        activated=activated, failed=failed, displaced=displaced,
+        hold=frame_watchdog.declare_capture(activated, displaced))
 
 
 async def deactivate_after_capture(activation: "CaptureActivation",
@@ -1156,6 +1162,16 @@ async def deactivate_after_capture(activation: "CaptureActivation",
     Returns what could not be put back, split by direction — a fixture left
     rendering and a carrier left dark are both REAL changes to his room and
     are the one thing that must never be only a log line."""
+    frame_watchdog.release_capture(activation.hold)
+    try:
+        return await _restore_after_capture(activation, deps)
+    finally:
+        # A carrier still down from here is a real gap.
+        frame_watchdog.end_capture(activation.hold)
+
+
+async def _restore_after_capture(activation: "CaptureActivation",
+                                 deps: RunDeps) -> "CaptureRestore":
     out = CaptureRestore()
     for vid in activation.activated:
         if deps.deactivate is None:
