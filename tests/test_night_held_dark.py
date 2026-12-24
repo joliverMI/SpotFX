@@ -727,9 +727,11 @@ def test_confirm_crash_resume_updates_the_provisional_stamp(monkeypatch):
     assert confirmed["redarken"]["detail"] != pending_detail
     assert "driving the house's current mode again" in (
         confirmed["redarken"]["detail"])
-    # THE TOP-LEVEL `detail` MOVES TOO — the same sentence River's
-    # `status_brief()` surface reads.
-    assert confirmed["detail"] == confirmed["redarken"]["detail"]
+    # THE TOP-LEVEL `detail` STAYS THE CRASH SENTENCE (HOUS-319-4): the
+    # crash, not the restore, is still why this night ended, and the
+    # restore sentence lives only in the redarken block.
+    assert confirmed["detail"] == pending_detail
+    assert confirmed["detail"] != confirmed["redarken"]["detail"]
     events = [a["event"] for a in confirmed["redarken"]["announce"]]
     assert events == ["restore_pending", "restored"]
     # THE CONFIRMED RESTORE CARRIES A REAL TIMESTAMP ON THE SAME POLLED
@@ -755,6 +757,43 @@ def test_confirm_crash_resume_records_an_unverified_resume():
     assert confirmed["redarken"]["restored"] is True
     assert confirmed["redarken"]["verified"] is False
     assert "COULD NOT BE CONFIRMED" in confirmed["redarken"]["detail"]
+
+
+def test_confirm_crashed_redarken_keeps_the_row_in_place():
+    """HOUS-319-4 — the crashed night sits in the middle of the store, not
+    at the end; `confirm_crashed_redarken()` must rebuild in place rather
+    than move the row, so an older night never reads as the most recent
+    one just because its confirmation landed late."""
+    older = night_run.NightRun(id="older-night", state=night_run.STATE_FAILED,
+                               trigger=EVENT, started=time.time() - 200,
+                               ended=time.time() - 190)
+    night_run.save_night(older)
+
+    run_id = "crashed-redarken-confirm-middle"
+    night_held_dark.save_snapshot(run_id=run_id)
+    run = night_run.NightRun(id=run_id, state=night_run.STATE_RUNNING,
+                             trigger=EVENT, started=time.time() - 100)
+    night_run.save_night(run)
+    _owner(lo.SPECTRA)
+    _run(night_run.recover_orphaned_night())
+
+    newer = night_run.NightRun(id="newer-night", state=night_run.STATE_FAILED,
+                               trigger=EVENT, started=time.time() - 50,
+                               ended=time.time() - 40)
+    night_run.save_night(newer)
+
+    before = night_run.load_nights()
+    before_ids = [n["run_id"] for n in before]
+    assert before_ids.index(run_id) == 1
+    assert before_ids[-1] == "newer-night"
+
+    _run(night_held_dark.confirm_crash_resume(run_id, True))
+
+    after = night_run.load_nights()
+    after_ids = [n["run_id"] for n in after]
+    assert after_ids == before_ids
+    confirmed = after[after_ids.index(run_id)]
+    assert confirmed["redarken"]["restored"] is True
 
 
 def test_recovery_is_a_no_op_with_nothing_on_disk():
