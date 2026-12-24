@@ -1135,10 +1135,11 @@ STORAGE_DIR` repoints scene/room storage but NOT `fx/light_ownership.py`'s
 target (`SPECTRA_BRIDGE_WS_URL`, not set by default), so an isolated
 instance's flare-preview live-fire path is not automatically network-safe
 by construction. If a future task needs a truly live-isolated proof, set
-BOTH env vars explicitly and confirm nothing is reachable at the
-`fx_seam` HTTP fallback target (`config.ledfx_url()`, `LEDFX_HOST`/
-`LEDFX_PORT`) before opening any preview against it — don't assume
-`SPECTRA_STORAGE_DIR` alone isolates the write path.
+BOTH env vars explicitly — don't assume `SPECTRA_STORAGE_DIR` alone isolates
+the write path. (The third thing this paragraph used to name, `fx_seam`'s
+HTTP fallback to the separate LedFX program at `config.ledfx_url()` /
+`LEDFX_HOST`/`LEDFX_PORT`, no longer exists: the seam has one transport, the
+in-process facade — the Admiral, 2026-12-24.)
 
 **MAXIMUM HOLD CEILING (2026-08-21, PR fm/preview-hold-needs-a-ceiling) —
 his room was held 13m54s in one continuous window by a client that never

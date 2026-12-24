@@ -1143,11 +1143,14 @@ History (found live 2026-08-16, room-proof attempt against his real
 stack, now resolved by the above): the original build always relayed
 `ledfx_ws_url()` (`ws://…/api/websocket`, LEDFX_HOST/PORT from `.env`,
 the pre-S3 `ledfx.service`) regardless of who owned the lights. Once
-ownership moves to `"spectra"` (his live default since the S3 handover),
-`ledfx.service` is intentionally stopped and the ownership reconciler
-alarms if it comes back (see the S3 section above) — so the strip sat on
+ownership moved to `"spectra"` (his live default since the S3 handover),
+`ledfx.service` was intentionally stopped — so the strip sat on
 "reconnecting…" forever in his normal operating state: not a relay defect,
-a genuine missing listener at that address. Proving live frames / genuine
+a genuine missing listener at that address. **That address is gone
+entirely now** (the Admiral, 2026-12-24: "we don't ever use the old spotfx
+world or old ledfx, only spectra"): `ledfx_ws_url()`, the preview relay's
+LedFX consumer and the preview `source` value `"ledfx"` were removed with
+the program, leaving `facade` and `none`. Proving live frames / genuine
 pause against the ORIGINAL LedFX-only relay in that state would have
 required either a real handover back to the external service (never do
 this to "test" the preview) or exactly the source correction above.
