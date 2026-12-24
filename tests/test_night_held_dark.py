@@ -157,13 +157,16 @@ class _FakeSide:
     that `darken()`/`restore()` actually ASK for `hold_last_frame=True`
     and actually THREAD a scope through, not just that the real wiring
     beneath `SpectraSide` works (that is `test_house_restart_hold.py`'s
-    job). Tests that care reset it themselves."""
+    job). Revision round 3, item C adds `blackout_scope` the same way.
+    Tests that care reset it themselves."""
 
     calls: list = []
 
-    def __init__(self, *, quiet=False, scope=None, **kw):
+    def __init__(self, *, quiet=False, scope=None, blackout_scope=None,
+                **kw):
         self.quiet = quiet
         self.scope = scope
+        self.blackout_scope = blackout_scope
 
     async def deactivate(self, *, hold_last_frame=False):
         _FakeSide.calls.append(("deactivate",
@@ -172,7 +175,8 @@ class _FakeSide:
 
     async def activate(self):
         _FakeSide.calls.append(("activate",
-                                {"quiet": self.quiet, "scope": self.scope}))
+                                {"quiet": self.quiet, "scope": self.scope,
+                                 "blackout_scope": self.blackout_scope}))
         if self.quiet:
             return
         from fx import light_ownership as lo_mod
@@ -282,12 +286,14 @@ def test_a_held_room_with_the_engine_live_now_runs_past_the_gate(
 
 
 def test_the_darken_threads_the_nights_scope_through(monkeypatch):
-    """ITEM 2: a quiet redarken with no scope brought every config virtual
-    up driving black — a larger footprint than the self-take's own. The
+    """ITEM 2 (round 2) / ITEM C (round 3): a quiet redarken's own black
+    effect is narrowed to exactly the night's own declared scope — the
     SAME `take_scope.ScopeOutcome` `night_run.start()` already resolves
-    from the declared items must reach the quiet activate unchanged, so a
-    fixture outside it is never activated (never streamed, never
-    blacked) at all."""
+    from the declared items must reach the quiet activate's
+    `blackout_scope` unchanged. Since round 3, item C, nothing is held
+    back any more (`scope=None` always, on this path) — an out-of-scope
+    fixture keeps its ordinary stored effect and stays streamed to,
+    rather than going unstreamed for the whole night."""
     _redarken_through(monkeypatch)
     _owner(lo.SPECTRA)
     _live_engine()
@@ -304,10 +310,14 @@ def test_the_darken_threads_the_nights_scope_through(monkeypatch):
 
     activates = [kw for (method, kw) in _FakeSide.calls if method == "activate"]
     quiet_activate = next(kw for kw in activates if kw["quiet"])
-    assert quiet_activate["scope"] == {"north"}, (
+    assert quiet_activate["blackout_scope"] == {"north"}, (
         "the quiet activate must receive exactly the virtual ids the "
-        "night's own scope named, same as night_take.take_room's own "
-        "quiet take — never the whole room")
+        "night's own scope named as its BLACKOUT scope, same ids "
+        "night_take.take_room's own quiet take would hold back — never "
+        "the whole room")
+    assert quiet_activate["scope"] is None, (
+        "nothing is held back any more (item C) — every virtual activates, "
+        "in or out of the blackout scope")
 
     _run(night_held_dark.restore(why=night_held_dark.WHY_FINISHED,
                                  run_id="run-scope-test"))
@@ -317,7 +327,9 @@ def test_a_night_with_no_resolvable_scope_redarkens_the_whole_room(
         monkeypatch):
     """`scope=None` (an unresolvable declaration, or none given) is BY-
     REASON the whole room — `night_take.take_room`'s own fallback,
-    unchanged by this revision."""
+    unchanged by this revision: there is no scope to narrow the black
+    effect against, so `blackout_scope` is also `None` and blackout
+    applies globally, exactly as before item C."""
     _redarken_through(monkeypatch)
     _owner(lo.SPECTRA)
     _live_engine()
@@ -328,6 +340,7 @@ def test_a_night_with_no_resolvable_scope_redarkens_the_whole_room(
 
     activates = [kw for (method, kw) in _FakeSide.calls if method == "activate"]
     quiet_activate = next(kw for kw in activates if kw["quiet"])
+    assert quiet_activate["blackout_scope"] is None
     assert quiet_activate["scope"] is None
 
     _run(night_held_dark.restore(why=night_held_dark.WHY_FINISHED,
@@ -991,3 +1004,167 @@ def test_the_stored_config_is_byte_identical_after_a_redarkened_capture(
         f"back wrong: before={content(before)} after={content(after)}")
     assert [d["id"] for d in after["devices"]] == \
            [d["id"] for d in before["devices"]]
+
+
+# ── 5. REVISION ROUND 3, ITEM C — out-of-scope fixtures keep the house
+#      mode's look, and the in-scope gap is measured ────────────────────────
+
+_OUT_OF_SCOPE_DRIVER = r'''
+import asyncio, json, os, sys, time
+import numpy as np
+sys.path.insert(0, os.getcwd())
+from fx import headless
+from fx.devices.dummy import DummyDevice
+from fx.host import FxHost
+
+config_dir = %(config_dir)r
+
+PHASES = {"bright": [], "quiet": []}
+PHASE = {"name": "bright"}
+TIMING = {"bright_shutdown_done": None, "first_quiet_frame": {}}
+
+def _record(self, data):
+    arr = np.asarray(data)
+    now = time.monotonic()
+    PHASES[PHASE["name"]].append(
+        (self.id, float(arr.max()) if arr.size else 0.0, now))
+    if PHASE["name"] == "quiet" and self.id not in TIMING["first_quiet_frame"]:
+        TIMING["first_quiet_frame"][self.id] = now
+
+DummyDevice.flush = _record
+
+async def main():
+    headless.silence_audio()
+    # PHASE 1: an ordinary bright load — both fixtures driving their stored
+    # effect, exactly as a held room's live show left them.
+    bright_host = FxHost(config_dir)
+    await bright_host.start(blackout=False)
+    await asyncio.sleep(0.4)
+    await bright_host.shutdown()
+    TIMING["bright_shutdown_done"] = time.monotonic()
+
+    # PHASE 2: the redarken's own quiet load — `blackout_scope` narrows the
+    # black effect to the in-scope virtual only; the out-of-scope one keeps
+    # its ordinary stored effect and stays streamed to.
+    PHASE["name"] = "quiet"
+    quiet_host = FxHost(config_dir)
+    await quiet_host.start(blackout=True, blackout_scope={"north"})
+    await asyncio.sleep(0.4)
+    await quiet_host.shutdown()
+
+    def frames(device_id):
+        return [f for f in PHASES["quiet"] if f[0] == device_id]
+
+    north_frames = frames("north")
+    south_frames = frames("south")
+    north_first_gap = (
+        (TIMING["first_quiet_frame"].get("north") -
+         TIMING["bright_shutdown_done"])
+        if "north" in TIMING["first_quiet_frame"] else None)
+
+    result = {
+        "bright_south_non_black": sum(
+            1 for f in PHASES["bright"] if f[0] == "south" and f[1] > 0.0),
+        "quiet_north_frames": len(north_frames),
+        "quiet_north_non_black": sum(1 for f in north_frames if f[1] > 0.0),
+        "quiet_south_frames": len(south_frames),
+        "quiet_south_non_black": sum(1 for f in south_frames if f[1] > 0.0),
+        "quiet_south_max": max([f[1] for f in south_frames], default=None),
+        "north_teardown_to_first_zero_frame_s": north_first_gap,
+    }
+    return result
+
+out = asyncio.run(main())
+sys.stdout.write("RESULT " + json.dumps(out) + "\n")
+sys.stdout.flush(); sys.stderr.flush()
+os._exit(0)
+'''
+
+
+def _write_scoped_two_fixture_config(config_dir: Path) -> None:
+    """`north` is this night's declared carrier (in scope, goes black);
+    `south` is an ordinary out-of-scope fixture the house mode was also
+    lighting — same shape as the live sconces HOUS-319-3 measured (a short
+    realtime timeout, a stored effect driving them continuously)."""
+    config_dir.mkdir(parents=True, exist_ok=True)
+    bright = {"type": "singleColor",
+              "config": {"color": "#ffffff", "brightness": 1.0,
+                         "background_brightness": 1.0}}
+
+    def device(did, pixels):
+        return {"id": did, "type": "dummy",
+                "config": {"name": did, "pixel_count": pixels}}
+
+    def virtual(vid):
+        return {
+            "id": vid, "is_device": vid, "auto_generated": False,
+            "config": {"name": vid, "mapping": "span", "rows": 1,
+                       "transition_mode": "Add", "transition_time": 0.0},
+            "segments": [[vid, 0, 7, False, 0]], "active": True,
+            "effect": bright, "effects": {"singleColor": bright},
+            "last_effect": "singleColor",
+        }
+
+    config = {
+        "configuration_version": "2.3.6",
+        "devices": [device("north", 8), device("south", 8)],
+        "virtuals": [virtual("north"), virtual("south")],
+        "audio": {}, "scenes": {}, "user_presets": {},
+    }
+    (config_dir / "config.json").write_text(json.dumps(config))
+
+
+def test_an_out_of_scope_fixture_keeps_its_pre_night_content_after_a_darken(
+        tmp_path):
+    """ITEM C (HOUS-319-3): before this round, an out-of-scope virtual was
+    "loaded but never activated" under a scoped blackout — its device got
+    no frames at all once the redarken's quiet load came up, so a WLED's
+    own realtime timeout (2.5-50s on the live fixtures House read) would
+    lapse with nothing refreshing it and fall back to ITS OWN stored
+    preset: a second, uncorrected visible change for the rest of the
+    night. After: `south` (out of scope) keeps streaming its ordinary
+    stored effect throughout the quiet phase, matching its pre-night
+    content, while `north` (in scope) goes and stays black. This also
+    measures the in-scope gap House asked for: the time from the bright
+    stack's teardown to the first zero frame reaching the in-scope
+    fixture, which must stay under a WLED's shortest realtime timeout
+    (2.5s) or the sconces would show their own fallback effect in
+    between."""
+    _write_scoped_two_fixture_config(tmp_path / "fx")
+    script = _OUT_OF_SCOPE_DRIVER % {"config_dir": str(tmp_path / "fx")}
+    proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
+                          capture_output=True, text=True, timeout=300)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    line = next(ln for ln in proc.stdout.splitlines()
+                if ln.startswith("RESULT "))
+    out = json.loads(line[len("RESULT "):])
+
+    assert out["bright_south_non_black"] > 0, (
+        f"the ordinary bright load never lit 'south' — this rig cannot see "
+        f"the defect it exists to catch: {out}")
+
+    # THE IN-SCOPE FIXTURE: goes, and stays, black.
+    assert out["quiet_north_frames"] > 0, out
+    assert out["quiet_north_non_black"] == 0, (
+        f"the in-scope fixture was not driven black: {out}")
+
+    # THE OUT-OF-SCOPE FIXTURE: keeps streaming its ordinary stored effect
+    # — never goes dark, never stops being refreshed.
+    assert out["quiet_south_frames"] > 0, (
+        f"an out-of-scope fixture received no frames at all during the "
+        f"quiet phase — its own realtime timeout would lapse: {out}")
+    assert out["quiet_south_non_black"] >= out["quiet_south_frames"] - 1, (
+        f"an out-of-scope fixture went dark (beyond a single startup "
+        f"frame before its render thread's first real tick) during the "
+        f"quiet phase: {out}")
+    assert out["quiet_south_max"] == pytest.approx(255.0), out
+
+    # THE MEASURED GAP: teardown to the in-scope fixture's first zero
+    # frame, against a WLED's shortest realtime timeout (2.5s).
+    gap = out["north_teardown_to_first_zero_frame_s"]
+    assert gap is not None, out
+    assert gap < 2.5, (
+        f"the in-scope fixture's first black frame took {gap:.3f}s to "
+        f"reach the transport after the bright stack tore down — an "
+        f"in-scope sconce at the 2.5s realtime timeout would show its own "
+        f"preset (effect 88) in between: {out}")

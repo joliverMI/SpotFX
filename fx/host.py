@@ -138,7 +138,7 @@ class FxHost:
         return all(str(seg[0]) in devices for seg in segs)
 
     async def start(self, *, blackout: bool = False,
-                    only_active=None) -> None:
+                    only_active=None, blackout_scope=None) -> None:
         """Instantiate devices and virtuals from the fx config file.
 
         Light ownership gate (SPECTRA S3), enforced in the construction path:
@@ -159,7 +159,11 @@ class FxHost:
         CONSTRUCTED and initialized — a scope decides what is driven, not
         what exists, so the device listing, the identity learning and a
         later explicit `set_virtual_active` all behave unchanged. `None`
-        (every other caller) is byte-identical to before."""
+        (every other caller) is byte-identical to before.
+
+        `blackout_scope` (SpotFX deviation #59) is the HELD ROOM'S QUIET
+        REDARKEN's own narrowing of `blackout` to a subset of virtuals —
+        see Virtuals.create_from_config for what it changes and why."""
         live_types = sorted(
             {d.get("type") for d in self.config["devices"]} - SAFE_DEVICE_TYPES
         )
@@ -175,7 +179,8 @@ class FxHost:
         await self.devices.async_initialize_devices()
         self.virtuals.create_from_config(self.config["virtuals"],
                                          blackout=blackout,
-                                         only_active=only_active)
+                                         only_active=only_active,
+                                         blackout_scope=blackout_scope)
         self._started = True
         logger.info(
             "FxHost started: %d devices, %d virtuals (config_dir=%s)",
