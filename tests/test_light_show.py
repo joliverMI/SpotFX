@@ -519,7 +519,7 @@ def _tick_recording_order(room, reason):
     order = []
     real_suspend, real_repush = device_output.suspend, show_output.repush
     import unittest.mock as m
-    with m.patch.object(device_output, "suspend", side_effect=lambda on: (order.append(("suspend", on)), real_suspend(on))), \
+    with m.patch.object(device_output, "suspend", side_effect=lambda on, scope=None: (order.append(("suspend", on)), real_suspend(on, scope=scope))), \
          m.patch.object(show_output, "repush", side_effect=lambda: (order.append(("repush",)), real_repush())[1]):
         show_output.tick()
     return order
