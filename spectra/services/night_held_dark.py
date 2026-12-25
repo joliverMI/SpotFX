@@ -397,17 +397,55 @@ def _target_virtual_ids(host, virtual_ids):
     return [vid for vid in ids if host.virtuals.get(vid) is not None]
 
 
+def _carrier_driving_elsewhere(host, virtual_ids, device_ids):
+    """HOUS-372-3 item 2: a declared scope's own fixtures can be lit right
+    now by a DIFFERENT, out-of-scope virtual (`tv-mapper` streaming to the
+    kitchen sconces) rather than by any virtual this scope would touch.
+    Darkening only the in-scope virtuals would then leave that active
+    out-of-scope carrier lighting them all night — exactly the fault
+    item 1 fixes on the way IN, but there is no snapshot to fix it on the
+    way out, because `_black_out()` never touches that carrier at all.
+
+    Rather than widen the scope to that carrier's own footprint (the
+    Admiral's option 3 is "only the measured lights go dark"), this names
+    the offending carrier so the caller can refuse up front. `None` when
+    every in-scope device is either undriven or driven by an in-scope
+    virtual — including the whole-room fallback (`virtual_ids is None` or
+    `device_ids is None`), where there is no narrower scope to compare
+    against."""
+    if host is None or virtual_ids is None or device_ids is None:
+        return None
+    for virtual in host.virtuals.values():
+        vid = getattr(virtual, "id", None)
+        if vid in virtual_ids or not getattr(virtual, "active", False):
+            continue
+        segments = getattr(virtual, "segments", None) or []
+        driven = {seg[0] for seg in segments
+                 if isinstance(seg, (list, tuple)) and seg}
+        if driven & device_ids:
+            return vid
+    return None
+
+
 def _black_out(host, virtual_ids, snapshots: list) -> None:
     """Swap every named virtual's active effect for the shared black
     effect (deviation #32), IN MEMORY ONLY — never `_persist_soon`, never
     a `config.json` write (condition 2). Appends each (virtual_id, prior
-    type, prior config) `restore()` needs to the CALLER-OWNED `snapshots`
-    list, one at a time, only once that virtual has actually been swapped
-    to black — so a virtual with no live effect (not actually driving
-    anything) is skipped, not snapshot as "nothing", and a mid-loop
-    exception on a LATER virtual still leaves every earlier virtual's own
-    snapshot visible to the caller (it mutated the caller's list, not a
-    local one lost with the exception) for `_rollback()` to restore."""
+    type, prior config, prior `active`) `restore()` needs to the
+    CALLER-OWNED `snapshots` list, one at a time, only once that virtual
+    has actually been swapped to black — so a virtual with no live effect
+    (not actually driving anything) is skipped, not snapshot as "nothing",
+    and a mid-loop exception on a LATER virtual still leaves every earlier
+    virtual's own snapshot visible to the caller (it mutated the caller's
+    list, not a local one lost with the exception) for `_rollback()` to
+    restore. Recording `active` BEFORE the swap and passing
+    `activate=<that value>` to `set_effect()` (HOUS-372-3) keeps a virtual
+    that was attached but inactive (a stored effect under `active: false`,
+    e.g. a kitchen sconce or TV backlight held under another virtual's
+    scene) from being woken by the blackout — `set_effect()`'s own
+    `activate=True` default would otherwise activate it here, and
+    `Device.add_segments_batch` then deactivates every OTHER virtual
+    streaming to that device (fx/VENDOR.md #29)."""
     from fx.virtuals import Virtuals
 
     for vid in virtual_ids:
@@ -416,30 +454,35 @@ def _black_out(host, virtual_ids, snapshots: list) -> None:
             continue
         prior_type = virtual.active_effect.type
         prior_config = dict(virtual.active_effect.config)
+        prior_active = bool(virtual.active)
+        snapshots.append((vid, prior_type, prior_config, prior_active))
         effect = host.effects.create(ledfx=host,
                                      type=Virtuals.BLACKOUT_EFFECT_TYPE,
                                      config=dict(Virtuals.BLACKOUT_EFFECT_CONFIG))
-        virtual.set_effect(effect, cut=True)
-        snapshots.append((vid, prior_type, prior_config))
+        virtual.set_effect(effect, cut=True, activate=prior_active)
 
 
 def _restore_effects(host, snapshots) -> None:
     """The exact reverse of `_black_out()` — every virtual it actually
-    blacked gets its OWN prior effect back, in memory, never re-read from
-    `config.json` (which may be stale against what was live a moment ago
-    only in the sense that it was ALREADY stale the instant this module
-    blacked the virtual — restoring from disk here would be reading past
-    this module's own in-memory write, never the house's)."""
+    blacked gets its OWN prior effect and `active` value back, in memory,
+    never re-read from `config.json` (which may be stale against what was
+    live a moment ago only in the sense that it was ALREADY stale the
+    instant this module blacked the virtual — restoring from disk here
+    would be reading past this module's own in-memory write, never the
+    house's). Passing `activate=<the snapshot's prior value>` (HOUS-372-3)
+    keeps a virtual restored to a stored-inactive effect from being woken
+    here either — the same #29 hazard `_black_out()` now avoids on the way
+    in."""
     if host is None:
         return
-    for vid, effect_type, config in snapshots:
+    for vid, effect_type, config, prior_active in snapshots:
         virtual = host.virtuals.get(vid)
         if virtual is None:
             continue
         try:
             effect = host.effects.create(ledfx=host, type=effect_type,
                                          config=dict(config))
-            virtual.set_effect(effect, cut=True)
+            virtual.set_effect(effect, cut=True, activate=prior_active)
         except Exception:                                # noqa: BLE001
             logger.exception("night redarken: could not restore %s's "
                              "effect after the redarken", vid)
@@ -629,9 +672,18 @@ async def darken(run_id: str, *, scope=None) -> RedarkenResult:
 
     virtual_ids, device_ids = _resolve_ids(scope)
     scope_record = scope.as_dict() if scope is not None else {}
+    host = _host()
+    elsewhere = _carrier_driving_elsewhere(host, virtual_ids, device_ids)
+    if elsewhere is not None:
+        # HOUS-372-3 item 2: refuse before anything is touched, including
+        # the snapshot file — this is not a darken that started and had to
+        # unwind, it never starts at all.
+        return RedarkenResult(
+            refusal="carrier_driven_elsewhere", scope=scope_record,
+            detail=mapping_refusals.night_redarken_carrier_driven_elsewhere(
+                elsewhere))
     save_snapshot(run_id=run_id)
     from spectra.services import engine
-    host = _host()
     snapshots: list = []
     try:
         engine.go_dark()
@@ -672,7 +724,7 @@ async def darken(run_id: str, *, scope=None) -> RedarkenResult:
     detail = mapping_refusals.night_redarkened_the_room()
     result = RedarkenResult(darkened=True, darkened_at=darkened_at,
                             detail=detail, scope=scope_record,
-                            blacked_out=[vid for vid, _t, _c in snapshots])
+                            blacked_out=[vid for vid, _t, _c, _a in snapshots])
     result.announce.append({"event": "redarkened", "at": darkened_at,
                             "detail": detail})
     logger.warning("night redarken: held room put on paper for night %s",

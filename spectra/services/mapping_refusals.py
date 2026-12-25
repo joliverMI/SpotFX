@@ -1655,6 +1655,20 @@ def night_redarken_failed(exc: BaseException) -> str:
             f"stranded dark; nothing here was measured.")
 
 
+def night_redarken_carrier_driven_elsewhere(carrier: str) -> str:
+    """ITEM 2 OF HOUS-372-3: the declared items name a light whose own
+    active driver is a DIFFERENT, out-of-scope carrier (a `tv-mapper`
+    streaming to the kitchen sconces, say) — the night refuses rather than
+    widen the scope to that carrier's own, larger footprint. The room is
+    untouched: this fires before `engine.go_dark()`, before anything is
+    swapped to black."""
+    return (f"The night run declined: the declared fixtures are driven by "
+            f"{carrier!r}, which is outside this night's own scope, so "
+            f"SPECTRA cannot darken them without also darkening everything "
+            f"else {carrier!r} drives. Name {carrier!r} itself to calibrate "
+            f"them. Nothing here was touched.")
+
+
 def night_stopped_during_the_redarken(source: str = "") -> str:
     """HE GOT UP WHILE WE WERE DARKENING IT — the redarken's own version of
     `night_stopped_during_the_take`, for a room that was never released:
