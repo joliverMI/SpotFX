@@ -463,3 +463,34 @@ def test_a_run_that_stalls_until_the_hold_lapses_reads_as_sickness(
             assert CARRIER in body["activation_gaps"]
 
     asyncio.run(go())
+
+
+# Source: DJ's review of PR 587, finding 1.
+def test_a_hold_request_that_wrote_nothing_never_reads_as_a_hold(
+        tmp_path, monkeypatch):
+    from spectra import config as scfg
+    from spectra.services import flare_preview_hold, room_mapping
+    from spectra.services.live_host import live
+
+    async def go():
+        _own(monkeypatch, tmp_path)
+        monkeypatch.setattr(scfg, "FLARE_PREVIEW_HOLD_FILE",
+                            tmp_path / "preview_hold.json")
+        monkeypatch.setattr(flare_preview_hold, "_released_at", None)
+        async with _started(tmp_path) as host:
+            monkeypatch.setattr(live, "host", host)
+            opened = await flare_preview_hold.open_program_hold(
+                room_mapping.MappingProgram([]), 1.0, step="dark",
+                heartbeat_timeout_s=0.2)
+            try:
+                assert opened["held"] is False
+                assert (flare_preview_hold.seconds_since_held()
+                        == float("inf"))
+                await asyncio.sleep(0.3)
+                assert (flare_preview_hold.seconds_since_held()
+                        == float("inf"))
+            finally:
+                await flare_preview_hold.close_hold()
+            assert flare_preview_hold.seconds_since_held() == float("inf")
+
+    asyncio.run(go())

@@ -15,6 +15,7 @@ state after it, never from the negotiation object a test set up itself.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -231,6 +232,35 @@ def test_a_commissioning_read_asks_for_1080p_and_gives_it_back():
     assert result.camera["frame_size"] == {"width": 1920, "height": 1080}, \
         "and the record says which frame this read actually got"
     assert not sess.keep_full_frames, "the ring is off again too"
+
+
+# Source: DJ's review of PR 587, finding 2.
+def test_an_exposure_refusal_leaves_no_strip_up():
+    class _SlowTap(_ReadSession):
+        def observed_fps(self):
+            return 0.2            # too slow for any window to fill
+
+    switched: list[str] = []
+
+    async def get_virtuals():
+        return _mapper_virtuals()
+
+    async def chains():
+        return {"tv-mapper": [{"id": "tv-backlight", "type": "wled"}]}
+
+    async def activate(vid):
+        switched.append(f"up {vid}")
+
+    async def deactivate(vid):
+        switched.append(f"down {vid}")
+
+    deps = replace(_deps(_SlowTap()), get_virtuals=get_virtuals,
+                   carrier_devices=chains, activate=activate,
+                   deactivate=deactivate)
+    result = asyncio.run(commissioning.run_commission(
+        "tv-mapper", deps, camera=cs.request(exposure_time=10_000)))
+    assert result.refusal == "exposure"
+    assert switched in ([], ["up tv-backlight", "down tv-backlight"])
 
 
 def test_the_read_frame_is_the_arithmetics_answer_not_a_preference():
