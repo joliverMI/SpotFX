@@ -119,8 +119,8 @@ _suspended_scope: Optional[frozenset[str]] = None
 #: for a device, named a BLACK frame or not, and when — so a caller (the
 #: redarken's own capture-start guarantee) can confirm a device's stream is
 #: truly driving zeros before measuring, without a network round trip. Set
-#: on every call to `apply()`, suspended or not: the question is "what did
-#: this layer last hand the transport", not "what would it have computed".
+#: only while `device_id` is suspended — the only state anything ever reads
+#: this for — so an ordinary, un-suspended device leaves these untouched.
 _last_flush_zero: dict[str, bool] = {}
 _last_flush_at: dict[str, float] = {}
 _clock: Callable[[], float] = time.monotonic
