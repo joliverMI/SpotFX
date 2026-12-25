@@ -463,13 +463,18 @@ def _render(state: str, color, frozen, frame: np.ndarray, device_id: str) -> np.
 
 
 def apply(device_id: str, frame):
-    """The per-frame hook. Returns `frame` itself when nothing applies."""
+    """The per-frame hook. Returns `frame` itself when nothing applies.
+    Flush tracking (`last_flush_zero`/`last_flush_at`) only costs anything
+    while `device_id` is actually suspended — the only state a redarken's
+    own `_await_black()` ever reads it in; an un-suspended device (the
+    whole process, almost always) pays just the one truthiness check."""
     out = _apply_impl(device_id, frame)
-    try:
-        _last_flush_zero[device_id] = not bool(np.any(out))
-    except Exception:                                    # noqa: BLE001
-        _last_flush_zero[device_id] = False
-    _last_flush_at[device_id] = now()
+    if _device_suspended(device_id):
+        try:
+            _last_flush_zero[device_id] = not bool(np.any(out))
+        except Exception:                                # noqa: BLE001
+            _last_flush_zero[device_id] = False
+        _last_flush_at[device_id] = now()
     return out
 
 

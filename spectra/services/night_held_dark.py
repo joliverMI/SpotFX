@@ -397,28 +397,30 @@ def _target_virtual_ids(host, virtual_ids):
     return [vid for vid in ids if host.virtuals.get(vid) is not None]
 
 
-def _black_out(host, virtual_ids) -> list:
+def _black_out(host, virtual_ids, snapshots: list) -> None:
     """Swap every named virtual's active effect for the shared black
     effect (deviation #32), IN MEMORY ONLY — never `_persist_soon`, never
-    a `config.json` write (condition 2). Returns the (virtual_id, prior
-    type, prior config) snapshots `restore()` needs; a virtual with no
-    live effect (not actually driving anything) is skipped, not snapshot
-    as "nothing" — `restore()` only ever touches what this call itself
-    changed."""
+    a `config.json` write (condition 2). Appends each (virtual_id, prior
+    type, prior config) `restore()` needs to the CALLER-OWNED `snapshots`
+    list, one at a time, only once that virtual has actually been swapped
+    to black — so a virtual with no live effect (not actually driving
+    anything) is skipped, not snapshot as "nothing", and a mid-loop
+    exception on a LATER virtual still leaves every earlier virtual's own
+    snapshot visible to the caller (it mutated the caller's list, not a
+    local one lost with the exception) for `_rollback()` to restore."""
     from fx.virtuals import Virtuals
 
-    snapshots = []
     for vid in virtual_ids:
         virtual = host.virtuals.get(vid)
         if virtual is None or virtual.active_effect is None:
             continue
-        snapshots.append((vid, virtual.active_effect.type,
-                          dict(virtual.active_effect.config)))
+        prior_type = virtual.active_effect.type
+        prior_config = dict(virtual.active_effect.config)
         effect = host.effects.create(ledfx=host,
                                      type=Virtuals.BLACKOUT_EFFECT_TYPE,
                                      config=dict(Virtuals.BLACKOUT_EFFECT_CONFIG))
         virtual.set_effect(effect, cut=True)
-    return snapshots
+        snapshots.append((vid, prior_type, prior_config))
 
 
 def _restore_effects(host, snapshots) -> None:
@@ -635,7 +637,7 @@ async def darken(run_id: str, *, scope=None) -> RedarkenResult:
         engine.go_dark()
         targets = _target_virtual_ids(host, virtual_ids)
         if host is not None:
-            snapshots = _black_out(host, targets)
+            _black_out(host, targets, snapshots)
         _active = _ActiveRedarken(run_id=run_id, virtual_ids=virtual_ids,
                                   device_ids=device_ids, snapshots=snapshots)
         _redarken_run_id = run_id

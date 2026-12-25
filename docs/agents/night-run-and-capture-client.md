@@ -471,7 +471,7 @@ night_held_dark.py`'s module docstring is the binding statement.**
   is in standby (and `house.tick()` writes nothing) for the whole night
   either way, so this is unchanged from rounds 1-3's own behaviour, not a
   new guarantee option 3 adds. `tests/test_night_held_dark.py::
-  test_the_stored_config_is_byte_identical_after_a_redarkened_capture`
+  test_option3_never_touches_an_out_of_scope_fixture`
   (House's item 6) proves nothing this module does, including a capture's
   own write during the window, ever reaches `config.json` — not even the
   in-memory black-effect swap, which a crash mid-night therefore recovers
