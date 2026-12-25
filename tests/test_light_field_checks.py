@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 import pytest
@@ -30,6 +31,15 @@ def _run(name: str, timeout: int) -> str:
                          cwd=REPO, capture_output=True, text=True, timeout=timeout)
     assert out.returncode == 0, out.stdout + out.stderr
     return out.stdout
+
+
+def _named_holes(stdout: str) -> list[str]:
+    """What a script says it could not run on this machine, one per line
+    under its own SKIPPED heading."""
+    _, _, after = stdout.partition(
+        "SKIPPED (named holes in the ledger, not passes):\n")
+    return [line.removeprefix("  - ")
+            for line in after.split("\n\n")[0].splitlines()]
 
 
 @pytest.mark.parametrize("name,timeout,tail", [
@@ -102,8 +112,9 @@ def _run(name: str, timeout: int) -> str:
     # 216/GROUP from the host's own systemd user manager, and a stock Debian
     # container with a user created seconds ago (not in `video`, and with no
     # ensurepip) refusing by name and writing nothing. The script SKIPS a
-    # rig it cannot run — no docker, no session bus — with the reason named,
-    # so an unavailable facility is a hole in the ledger rather than a pass.
+    # rig it cannot run — no docker, no session bus, no package index from
+    # inside a container — with the reason named, so an unavailable facility
+    # is a hole in the ledger rather than a pass.
     ("check_capture_client_fresh_host.py", 1200,
      "FRESH-HOST CHECKS PASSED"),
     # THE SHORT-EXPOSURE COMMISSIONING REGIME: his own six measured
@@ -129,3 +140,7 @@ def test_check_script_passes(name, timeout, tail):
     stdout = _run(name, timeout)
     assert stdout.strip().splitlines()[-1] == tail
     assert "FAIL:" not in stdout
+    # pytest shows nothing a passing test printed, so a skipped rig would
+    # read as a full pass. A warning reaches the summary of every run.
+    for hole in _named_holes(stdout):
+        warnings.warn(f"{name} did not run all of itself here. {hole}")

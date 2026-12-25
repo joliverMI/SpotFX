@@ -61,10 +61,11 @@ it does and does not cover:
      camera. It proves the REFUSALS, which is the half that has to be right
      on a machine nobody has prepared.
 
-EACH RIG SKIPS HONESTLY. No docker, or no session bus, means that rig
-reports SKIPPED with the reason and the script says so at the end — a
-missing facility is a named hole in the ledger, never a pass. A false clean
-row is exactly what this evening produced.
+EACH RIG SKIPS HONESTLY. No docker, no session bus, or containers that
+cannot reach a Debian package index, means that rig reports SKIPPED with the
+reason and the script says so at the end — a missing facility is a named hole
+in the ledger, never a pass. A false clean row is exactly what this evening
+produced.
 
 Run from repo root:  .venv/bin/python scripts/check_capture_client_fresh_host.py
 """
@@ -204,7 +205,12 @@ def rig_a() -> None:
     sys.path.insert(0, str(ROOT))
     from spectra.capture_client import doctor
 
-    base = f"{UNIT_PREFIX}-{os.getpid()}"
+    # The process id in LETTERS. The doctor's error pattern matches a bare
+    # `216`, and systemd repeats the unit's name in every journal line, so a
+    # name holding pid 1021647 makes A4's healthy "Started" line an error.
+    tag_id = str(os.getpid()).translate(str.maketrans("0123456789",
+                                                      "abcdefghij"))
+    base = f"{UNIT_PREFIX}-{tag_id}"
     cases = [
         ("A1", "IN the group", in_group,
          [f"SupplementaryGroups={in_group}"]),
@@ -384,11 +390,19 @@ def rig_a() -> None:
 #: Run as a REAL non-root user that was created seconds ago. It is not in
 #: `video` because nobody put it there, and that is the point: no shim
 #: decides the answer.
+#:
+#: PREPARATION STOPS AT ITS OWN FAILURE. A host whose containers cannot
+#: resolve names installs nothing, and every later line then fails for want
+#: of `python3`, which reads as faults in the doctor and the installer.
+#: `Error-Mode=any` because `apt-get update` otherwise exits 0 when every
+#: index failed to download.
 _RIG_B_SCRIPT = r"""
 set -u
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq >/dev/null 2>&1
-apt-get install -y -qq python3 ffmpeg v4l-utils systemd >/dev/null 2>&1
+apt-get update -qq -o APT::Update::Error-Mode=any >/tmp/apt.log 2>&1 || {
+  echo "### NO PACKAGE INDEX ###"; grep '^E:' /tmp/apt.log; exit 1; }
+apt-get install -y -qq python3 ffmpeg v4l-utils systemd >/tmp/apt.log 2>&1 || {
+  echo "### PACKAGES NOT INSTALLED ###"; grep '^E:' /tmp/apt.log; exit 1; }
 
 useradd -m -s /bin/bash camerauser
 install -d -o camerauser -g camerauser /home/camerauser/work
@@ -422,6 +436,11 @@ su camerauser -c 'cd /home/camerauser/work/SpotFX && \
 """
 
 
+def _first_line_after(marker, out):
+    rest = out.split(marker, 1)[1].strip().splitlines()
+    return rest[0] if rest else "nothing"
+
+
 def rig_b() -> None:
     print(f"\n== B. a genuinely fresh {IMAGE} host, a user created seconds "
           f"ago ==")
@@ -441,10 +460,25 @@ def rig_b() -> None:
     rc, out = run(["docker", "run", "--rm", "--network", "bridge",
                    "-v", f"{ROOT}:/repo:ro", IMAGE, "bash", "-c",
                    _RIG_B_SCRIPT], timeout=900)
+    if "### NO PACKAGE INDEX ###" in out:
+        why = _first_line_after("### NO PACKAGE INDEX ###", out)
+        SKIPPED.append(f"rig B: containers on this machine cannot reach a "
+                       f"Debian package index, so the fresh host could not "
+                       f"be given python3 — apt says: {why}")
+        print(f"SKIPPED: no package index from inside a container: {why}")
+        return
+    if "### PACKAGES NOT INSTALLED ###" in out:
+        # The index was just read, so this is the rig's own package list
+        # going stale. Skipping it would retire the rig without a word.
+        why = _first_line_after("### PACKAGES NOT INSTALLED ###", out)
+        check(False, f"the fresh host's packages install — apt says: {why}")
+        return
     if rc != 0 and "### FRESH HOST FACTS ###" not in out:
-        SKIPPED.append(f"rig B: the container could not be prepared "
-                       f"(rc={rc}) — most likely no network for apt")
-        print(f"SKIPPED: the container could not be prepared: {out[-300:]}")
+        why = next((ln for ln in out.splitlines()
+                    if ln.startswith("docker:")), out.strip()[-300:])
+        SKIPPED.append(f"rig B: the {IMAGE} container could not be run "
+                       f"(rc={rc}): {why}")
+        print(f"SKIPPED: the container could not be run: {out[-300:]}")
         return
     print(out.strip()[-2000:] if os.environ.get("VERBOSE") else
           "   (container output captured)")

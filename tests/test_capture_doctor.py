@@ -768,7 +768,15 @@ def test_the_microphone_check_names_what_the_machine_actually_has(monkeypatch):
     listing = ("card 1: reSpeaker [ReSpeaker 4 Mic Array], device 0: "
                "USB Audio [USB Audio]\n")
     monkeypatch.setattr(doctor.shutil, "which", lambda _n: "/usr/bin/arecord")
-    monkeypatch.setattr(doctor, "_run", lambda *a, **k: (0, listing))
+    # The card in `listing` is not in the machine running this test. Left to
+    # the real /dev/snd, the node finding would judge whatever sits at card 1
+    # here, and this account's right to read it.
+    monkeypatch.setattr(
+        doctor, "_run",
+        lambda args, *a, **k: (0, "camerauser audio")
+        if args[:2] == ["id", "-nG"] else (0, listing))
+    monkeypatch.setattr(doctor.os.path, "exists", lambda _p: True)
+    monkeypatch.setattr(doctor.os, "access", lambda _p, _m: True)
     report = doctor.Report(host="t")
     doctor.check_audio(report, "BRIO")
     verdicts = {f.check: f for f in report.findings}
@@ -777,8 +785,8 @@ def test_the_microphone_check_names_what_the_machine_actually_has(monkeypatch):
     assert verdicts["microphone"].verdict == doctor.FAILED
     assert "BRIO" in verdicts["microphone"].detail
     assert verdicts["microphone"].fix
-    # and it PASSES for a name that is there (the node finding is this
-    # machine's own business — see the access tests below)
+    # and it PASSES for a name that is there (what the node finding says is
+    # the access tests' business, below)
     ok = doctor.Report(host="t")
     doctor.check_audio(ok, "reSpeaker")
     assert [f.verdict for f in ok.findings
