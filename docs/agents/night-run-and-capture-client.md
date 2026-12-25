@@ -446,6 +446,32 @@ night_held_dark.py`'s module docstring is the binding statement.**
   driver-level cases for conditions 1, 2, 5, 6 and 7, plus
   `fx/VENDOR.md` #112 (marked removed, not renumbered) and #45's own entry
   for the reverted Hue skip-stop.
+- **THE NARROW SCOPE OUTLIVES THE ACTIVE HOLD (HOUS-319-10, -11).** `_active`
+  alone used to decide `suspended_device_scope()`/`suspended_virtual_scope()`,
+  so the moment it was unset — during the night's OWN capture (which holds
+  `capture_runs`'s lock too), during `darken()`'s own black-frame wait before
+  `_active` existed yet, and in the gap after `restore()` before the night's
+  terminal state landed — `show_output._standdown_source()` fell back to a
+  "camera run" or "plain night run" reading and widened the hold to the
+  whole room, handing an out-of-scope fixture raw frames again for each of
+  those windows. `night_held_dark.is_redarken_window_active()` now spans the
+  whole stretch (set alongside `_active`, before `darken()`'s first
+  `device_output.suspend()` call; cleared only by `mark_night_terminal()`,
+  which `night_run._finish()`, `abort()` and the early mid-redarken decline in
+  `start()` each call once their own terminal state is stamped and saved), and
+  `_standdown_source()` now reads it ahead of a camera run or a plain night
+  run. `fx.pulse_modulation.suspend()` takes the same per-virtual scope for
+  the same reason (`show_mods.tick()` was quietly re-widening it back to
+  unscoped on every pass otherwise). An abort whose own in-flight capture
+  outlasts its short grace period does not close the window early:
+  `night_run.abort()` calls `mark_night_terminal()` only once that capture
+  has actually released `capture_runs`'s lock, leaving `_finish()`'s own
+  later call — reached only once that lock is free — to close it when the
+  abort's own call does not. Proof: `tests/test_night_held_dark.py::
+  test_the_scoped_hold_never_widens_to_the_whole_room_across_a_night`, driven
+  against a real `FxHost`/`show_output.tick()` supervisor across all four
+  windows (the capture, the black-frame wait, the post-restore gap, and the
+  abort-outlasts-grace window).
 - **THE HOUSE GATE SHUTS THE INSTANT THE SNAPSHOT LANDS, NOT WHEN
   `night_run.current` DOES (House's revision-round-2 item 3).**
   `night_run.start()` only sets `night_run.current` AFTER the darken and

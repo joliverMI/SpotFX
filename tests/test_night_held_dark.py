@@ -1203,8 +1203,7 @@ def test_night_power_calls_the_quiesce_hook_before_the_power_off_write():
     nhd.quiesce_in_scope_device_before_power_off = fake_quiesce
     try:
         async def drive():
-            device = _FakeHelper()
-            async with night_power.owned([_FakeWledDevice()]) as power:
+            async with night_power.owned([_FakeWledDevice()]):
                 pass
         asyncio.run(drive())
     finally:
