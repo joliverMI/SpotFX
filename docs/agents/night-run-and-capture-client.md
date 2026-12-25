@@ -472,6 +472,41 @@ night_held_dark.py`'s module docstring is the binding statement.**
   against a real `FxHost`/`show_output.tick()` supervisor across all four
   windows (the capture, the black-frame wait, the post-restore gap, and the
   abort-outlasts-grace window).
+- **A STORED-INACTIVE VIRTUAL STAYS INACTIVE THROUGH THE SWAP, AND A SCOPE
+  WHOSE REAL DRIVER IS ELSEWHERE REFUSES UP FRONT (HOUS-372-3).**
+  `_black_out()`/`_restore_effects()` swapped a virtual's effect with
+  `set_effect()`'s own `activate=True` default, so a virtual stored
+  `active: false` with its own attached effect (a kitchen sconce or TV
+  backlight held under another virtual's scene, e.g. `tv-mapper`) was
+  woken by the darken and, through `Device.add_segments_batch`, evicted
+  the real active carrier streaming to that device — the same deviation
+  #29 `fx/VENDOR.md` already documents for the config-load path, now shown
+  to reach this module's own swap too — and `restore()` repeated the
+  mistake on the way back, never restoring `active` either. Both now
+  record each virtual's `active` value in the snapshot BEFORE the swap
+  (which also closes a gap where a virtual whose own `set_effect()` raised
+  mid-swap went unsnapshotted) and pass `activate=<that value>` through to
+  `set_effect()` on both the way in and the way back, so after
+  `restore()`, and after a refused darken, every virtual has exactly the
+  `active` value and effect it had before, regardless of the order an
+  internal `frozenset` happens to iterate them in. That exposed the other
+  half of the same shape: a declared scope whose own carrier virtuals are
+  themselves stored inactive can be driven, right now, by a DIFFERENT,
+  out-of-scope carrier (the sconces, really lit by `tv-mapper`) —
+  darkening only the in-scope virtuals would do nothing to what is
+  actually lighting them, and the black-frame confirmation `darken()`
+  waits on would never arrive. Per option 3's "only the measured lights go
+  dark," `darken()` does not widen the scope to that carrier's own larger
+  footprint; it refuses UP FRONT instead — before `engine.go_dark()`,
+  before the snapshot file, before anything is touched — naming the real
+  carrier (`refusal="carrier_driven_elsewhere"`, `mapping_refusals.
+  night_redarken_carrier_driven_elsewhere()`) so the operator knows to
+  declare that carrier instead. Proof: `tests/test_night_held_dark.py::
+  test_naming_tv_mapper_darkens_and_restores_every_leaf_in_either_order`
+  and `::test_naming_only_the_sconces_refuses_rather_than_touch_tv_mapper`,
+  each parametrized over both `PYTHONHASHSEED` 0 and 1 to visit the real
+  `tv-backlight`/`tv-mapper`/two-sconces layout's carrier first and third
+  among the four.
 - **THE HOUSE GATE SHUTS THE INSTANT THE SNAPSHOT LANDS, NOT WHEN
   `night_run.current` DOES (House's revision-round-2 item 3).**
   `night_run.start()` only sets `night_run.current` AFTER the darken and
