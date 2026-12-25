@@ -142,6 +142,8 @@ from spectra import config
 from spectra.services import activation_report, pretake_ping
 from spectra.services import caller_identity
 from spectra.services import dark_fixture_watch
+from spectra.services import flare_preview_hold
+from spectra.services import frame_watchdog
 from spectra.services import fx_seam
 from spectra.services import handover as handover_svc
 from spectra.services import param_watchdog
@@ -508,6 +510,18 @@ async def get_liveness():
                    for d in live.host.devices.values()}
 
     activation_gaps = live.activation_gaps() if live.active else {}
+    mapping_hold = None
+    if live.active and record.owner == light_ownership.SPECTRA:
+        mapping_hold = frame_watchdog.mapping_hold(
+            {vid for vid, v in virtuals.items() if v["active"] and v["fresh"]},
+            flare_preview_hold.seconds_since_held())
+    if mapping_hold is not None:
+        # Only "switched off by the capture" is excused: a carrier that is
+        # gone from the host, or up but not flushing, is still a gap.
+        activation_gaps = {
+            vid: why for vid, why in activation_gaps.items()
+            if not (vid in mapping_hold["off_air"] and vid in virtuals
+                    and not virtuals[vid]["active"])}
     if record.owner == light_ownership.SPECTRA:
         state = "live" if live.active else "dark"
         # The crystal lazy-activation class (report gate e3, folded in as
@@ -538,6 +552,11 @@ async def get_liveness():
             "virtuals": virtuals,
             "devices": devices,
             "activation_gaps": activation_gaps,
+            # Additive: null, or the healthy mapping hold in force — the
+            # virtuals a capture brought up (`stand_ins`) and the carriers
+            # that took off the air (`off_air`), which are left out of
+            # activation_gaps above (spectra/services/frame_watchdog.py).
+            "mapping_hold": mapping_hold,
             # Additive (spectra-room-fault-diagnosis, 2026-08-14): frame
             # freshness alone can't distinguish "streaming the right effect"
             # from "streaming a stale one" — see fx_seam.stats()'s own

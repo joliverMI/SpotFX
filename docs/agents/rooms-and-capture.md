@@ -161,6 +161,16 @@ and the id shape. Five things to know:
   hold's revert just put back. All five capture paths (map, commissioning,
   exposure comparison, pose fingerprint, lever self-test) inherit it from
   the one seam.
+- **THE LIVENESS READ KNOWS A MAPPING HOLD.** The displaced carrier above is
+  off the air for the whole run, which the liveness read would call an
+  activation gap. `activate_for_capture` declares its `activated` /
+  `displaced` lists to `frame_watchdog` (`CaptureActivation.hold`), and
+  `deactivate_after_capture` ends that declaration, so all five capture paths
+  get it from the same seam. The excuse needs every stand-in rendering and a
+  live preview hold, or one within `MAPPING_HOLD_GRACE_S`; a restore gets the
+  same grace. A new capture path that holds the room must go through this
+  pair, not switch virtuals off itself. Spec:
+  `tests/test_capture_carrier_restore.py`.
 - **AND THE HALF THAT WAS FOUND BY BUILDING THAT PROOF: A DISPLACED
   VIRTUAL LEAVES THE WRITE SCOPE FOR THE REST OF THE RUN** (same PR), and
   it is MEASURED, not tidiness. A displaced carrier still HOLDS an effect,

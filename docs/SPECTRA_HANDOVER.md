@@ -71,6 +71,12 @@ render/write path (HTTP 200 healthy / 503 not), computed inside the SPECTRA
 process. **Never delete or repoint it without the Admiral's word** (the
 contract in `data/spectra-design-decisions.md`).
 
+While a capture run holds the room, the carrier it took off the air to light a
+fixture's own strip is left out of `activation_gaps`, and `mapping_hold` names
+it (`off_air`) beside the strips standing in (`stand_ins`). A stand-in that
+stops rendering, any other gap or stale virtual, or a run that lets the hold
+lapse past its grace still answers 503.
+
 ## Panic release — the emergency exit, no arming required
 
 Unlike the handover below, `POST /spectra/api/ownership/release` is NOT
