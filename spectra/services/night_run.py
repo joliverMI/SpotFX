@@ -2337,14 +2337,22 @@ async def abort(trigger: dict, *, grace_s: float = ABORT_GRACE_S,
                          redarken_restored.get("restored")),
                      "closed_window": bool(window_closed)}
         save_night(run)
-        # CLOSE THIS NIGHT'S REDARKEN WINDOW here too (HOUS-319-10 item 1)
-        # — the morning/stop path stamps its own terminal state directly,
-        # racing `_work()`'s own `_finish()` (only one of the two ever
-        # wins the `run.state == STATE_RUNNING` check, on either side), so
-        # whichever one actually lands the terminal stamp is the one that
-        # must close the window; `_finish()`'s own call is a no-op here if
-        # this one already won.
-        night_held_dark.mark_night_terminal(run.id)
+        # CLOSE THIS NIGHT'S REDARKEN WINDOW here too (HOUS-319-10 item 1),
+        # but ONLY IF THE IN-FLIGHT CAPTURE ACTUALLY LANDED (HOUS-319-11
+        # item 1): the run in flight still holds `capture_runs`' own lock
+        # for as long as `landed` is False (a capture can easily outlast
+        # the short abort grace on a long exposure), and closing the
+        # redarken window while that lock is still held hands the
+        # whole-room hold straight back to "camera_run" — widening it onto
+        # every out-of-scope fixture at the exact moment someone got up.
+        # When `landed` is False, leave the window open and trust
+        # `_finish()`'s own call (which the run task reaches only after
+        # its capture has actually released that lock) to close it; the
+        # morning/stop path still wins the race whenever its own capture
+        # DID land before the grace ran out, and `_finish()`'s later call
+        # is then a no-op, same as today.
+        if landed:
+            night_held_dark.mark_night_terminal(run.id)
 
     return {"aborted": was_running, "state": end_state,
             # WHETHER THE ROOM WENT BACK, IN THE REPLY. The house restores

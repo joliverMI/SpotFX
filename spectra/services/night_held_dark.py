@@ -317,18 +317,30 @@ def suspended_device_scope() -> Optional[frozenset]:
     """The in-scope device ids the current redarken's output suspension is
     narrowed to, minus any condition-7 stream-stopped device (HOUS-319-10
     item 3 — that one must get NO frame at all, not the raw-passthrough a
-    merely-suspended in-scope device gets); `None` while not holding and no
-    redarken window is open, or when the night's own scope could not be
-    resolved (the whole-room fallback, unchanged behaviour — every device
-    suspends, exactly as before this parameter existed); an EMPTY
-    `frozenset` during the post-`restore()` gap (HOUS-319-10 item 1c) — no
-    device needs suspending at all once the effects are back, so every
-    in-scope device goes straight to the house layer's own treatment with
-    no further tick of raw frames. Read by `show_output.py`'s supervisor
-    tick every pass."""
+    merely-suspended in-scope device gets); `None` only when not holding
+    and no redarken window is open, or when there is no live host to name
+    a device against at all; an EMPTY `frozenset` during the post-
+    `restore()` gap (HOUS-319-10 item 1c) — no device needs suspending at
+    all once the effects are back, so every in-scope device goes straight
+    to the house layer's own treatment with no further tick of raw frames.
+    Read by `show_output.py`'s supervisor tick every pass.
+
+    When the night's own scope could not be resolved (the whole-room
+    fallback), this now names EVERY live host device minus any
+    stream-stopped one (HOUS-319-11 minor point) rather than returning
+    `None` outright: `None` would tell `device_output.suspend()` to treat
+    a stream-stopped device as suspended too, which is harmless in effect
+    (that device already gets no frames at all) but leaves condition 7's
+    own guarantee — a quiesced device gets no frame, full stop, not merely
+    a suspended one — not literally true in this one fallback case."""
     if _active is not None:
         if _active.device_ids is None:
-            return None
+            host = _host()
+            if host is None:
+                return None
+            return frozenset(
+                d for d in host.devices
+                if not str(d).startswith("gap-")) - _active.stream_stopped
         return frozenset(_active.device_ids - _active.stream_stopped)
     if _redarken_run_id is not None:
         return frozenset()
