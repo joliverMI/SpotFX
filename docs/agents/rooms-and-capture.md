@@ -168,8 +168,10 @@ and the id shape. Five things to know:
   `deactivate_after_capture` ends that declaration, so all five capture paths
   get it from the same seam. The excuse needs every stand-in rendering and a
   live preview hold, or one within `MAPPING_HOLD_GRACE_S`; a restore gets the
-  same grace. A new capture path that holds the room must go through this
-  pair, not switch virtuals off itself. Spec:
+  same grace. A run whose hold writes nothing while its stand-ins are up reads
+  503 on the liveness contract once `MAPPING_HOLD_GRACE_S` runs out, and this
+  cannot restart the service. A new capture path that holds the room must go
+  through this pair, not switch virtuals off itself. Spec:
   `tests/test_capture_carrier_restore.py`.
 - **AND THE HALF THAT WAS FOUND BY BUILDING THAT PROOF: A DISPLACED
   VIRTUAL LEAVES THE WRITE SCOPE FOR THE REST OF THE RUN** (same PR), and
