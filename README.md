@@ -55,7 +55,8 @@ Open `http://127.0.0.1:8000` in your browser. You'll be prompted to authorize Sp
 
 Then go to **Settings** and configure:
 - **Spotify device name** — must match exactly the device name shown in Spotify (e.g., your Spotify Connect speaker name)
-- **LedFX host/port** — where LedFX is running (default: `localhost:8888`)
+
+(There is no longer a LedFX host/port field on this page — see the note at the top of this README.)
 
 ## LedFX Device Setup
 
@@ -65,7 +66,7 @@ SpotFX controls LedFX through its REST API. Your LedFX instance needs to be set 
 
 SpotFX groups your LedFX virtuals into **device categories**. Each category defines which virtuals it contains and which LedFX effects they support. Go to the **Devices** page to manage categories.
 
-**Import your virtuals:** Click "Import from LedFX" to fetch all virtuals from your LedFX instance and add them to categories. You can search/filter the list and a virtual can belong to multiple categories.
+**Import your virtuals:** Click "Import from LedFX" to fetch all virtuals from your LedFX instance and add them to categories. You can search/filter the list and a virtual can belong to multiple categories. **This no longer works** — the LedFX REST client this calls (`api/ledfx_client.py`) now sheds every request, read or write, by construction (the separate LedFX program it talked to is retired); add virtuals by name directly instead.
 
 **Categories control:**
 - Which virtuals get polled for state changes
