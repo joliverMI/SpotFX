@@ -284,8 +284,8 @@ and the id shape. Five things to know:
   fixture behind the LIT virtual, so a substituted copy carrier names only
   the strip it lit; None for a fixture with no readable setting),
   `exposure_time` (100 us units) and `white_balance` (Kelvin), both the
-  camera's read-back. The brightness is the plan's reading at the start of
-  the run, not a re-read per emitter. `EmitterFootprint.rgb_mean` is
+  camera's read-back. The brightness is the plan's reading from before the
+  run, not a re-read per emitter. `EmitterFootprint.rgb_mean` is
   reserved and stays None: the camera sends grey frames, so there is no
   colour to average. A map taken before these fields loads with them empty,
   and nothing backfills it. Nothing reads them yet. Spec:
