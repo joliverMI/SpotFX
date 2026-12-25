@@ -1000,7 +1000,7 @@ async def fixture_readings(plan, chains: dict, deps: RunDeps):
 def _note_firmware_brightness(plan, chains: dict) -> None:
     """Give each emitter the plan's readings for the fixtures it lights.
 
-    By LIT virtual first: a copy carrier mapped through one fixture's own
+    By LIT virtual: a copy carrier mapped through one fixture's own
     strip lights that fixture alone, while the carrier's chain names every
     fixture it copies to. So a lit virtual missing from the chains records
     nothing rather than borrowing the carrier's."""
