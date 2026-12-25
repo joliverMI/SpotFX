@@ -2290,6 +2290,13 @@ kbd {
 .capture-source.ok { color: var(--ok); }
 .capture-source.muted { color: var(--text-muted); }
 
+/* THE CARD'S OWN OK AND MUTED LINES. They are plain paragraphs carrying the
+   shared `ok` and `muted` classes, which no global rule colours, so without
+   these a passed self-test reads as ordinary text. Scoped to the card because
+   `.muted` is used across the app and its look elsewhere is not this change. */
+.unattended-card .ok { color: var(--ok); }
+.unattended-card .muted { color: var(--text-muted); }
+
 /* THE PLAN READOUT — what this press will cost, sized to be read by
    someone already reaching for the button. A check before the cost beats a
    message after it: the room is about to go dark for a minute, and the two
