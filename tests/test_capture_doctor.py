@@ -470,6 +470,53 @@ def test_a_healthy_service_with_only_OLD_failures_reports_zero_problems(
         f"a healthy service must report zero problems, got {r.failures}"
 
 
+@pytest.mark.parametrize("pid, stamp", [
+    pytest.param("1595216", "09:00:00,480", id="in the process id"),
+    pytest.param("1595880", "09:00:00,216", id="in the log line's own time"),
+])
+def test_the_digits_216_in_a_healthy_line_are_not_a_failure(monkeypatch, pid,
+                                                            stamp):
+    """THE BUG: a bare `216` in the error pattern made one of these lines a
+    current failure, so a camera host that was working was called failing.
+
+    systemd's lines and their clock are from a real `systemd-run --user`
+    unit that died 216/GROUP and was started again without the group
+    directive, with the host and unit names changed. The last line is the
+    client's own, in its own log format."""
+    unit = "spectra-capture-client.service"
+    said = f"2026-09-03 {stamp} INFO holding the capture session; ctrl-c to stop"
+    r, last = _last_error(monkeypatch, {
+        "ActiveEnterTimestampMonotonic": "107054261302",
+        "journal":
+            f"{unit}: Main process exited, code=exited, status=216/GROUP\n"
+            f"{unit}: Failed with result 'exit-code'.\n"
+            f"Started {unit} - SPECTRA capture client.\n"
+            f"{said}\n",
+        "journal_monotonic":
+            f"[107053.920305] host systemd[1356]: {unit}: Main process "
+            f"exited, code=exited, status=216/GROUP\n"
+            f"[107053.920436] host systemd[1356]: {unit}: Failed with result "
+            f"'exit-code'.\n"
+            f"[107054.261326] host systemd[1356]: Started {unit} - SPECTRA "
+            f"capture client.\n"
+            f"[107054.269335] host python3[{pid}]: {said}\n"})
+    assert last.verdict == doctor.UNKNOWN
+    assert "FAILED EARLIER" in last.detail
+    assert last.detail.endswith("Failed with result 'exit-code'."), \
+        "the newest ERROR is quoted, not the healthy line after it"
+    assert r.failures == []
+
+
+def test_systemds_own_216_status_line_is_still_an_error(monkeypatch):
+    """The other half of the same fix: `status=216/GROUP` holds none of the
+    pattern's other words, so it is an error line only because it is named."""
+    _r, last = _last_error(monkeypatch, {
+        "ActiveState": "failed", "SubState": "failed",
+        "journal": MEMBERSHIP_JOURNAL})
+    assert last.verdict == doctor.FAILED
+    assert "status=216/GROUP" in last.detail
+
+
 def test_a_failure_since_the_last_start_is_still_IS_FAILING(monkeypatch):
     """THE OTHER DIRECTION, AND IT MATTERS MORE. Downgrading a live failure
     to history would be a doctor that tells him everything is fine while his
