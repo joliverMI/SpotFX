@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -170,15 +171,32 @@ def test_an_unreadable_manager_is_unknown_not_broken(monkeypatch):
     assert r.failures == []
 
 
-def test_the_user_manager_is_matched_on_argv_not_a_substring():
+def test_the_user_manager_is_matched_on_argv_not_a_substring(monkeypatch):
     """MATCHED ON THE EXECUTABLE AND AN EXACT `--user` ARGUMENT. A substring
     search over whole command lines matches any shell that happens to
     mention it — it matched the scouting script that discovered this bug,
-    which is why the rule is written down."""
-    src = Path(doctor.__file__).read_text()
-    body = src[src.index("def _user_manager_pid"):src.index("def _process_groups")]
-    assert 'exe != "systemd"' in body, "the executable is checked by name"
-    assert 'a == b"--user"' in body, "and --user is an exact argument match"
+    which is why the rule is written down.
+
+    Real processes, read out of the real /proc. Only the LISTING is narrowed
+    to them, because the machine running this has a manager of its own."""
+    def process(*argv):
+        # `read` holds the shell open until its stdin closes.
+        return subprocess.Popen([argv[0], "-c", "read _", *argv[1:]],
+                                executable="/bin/sh", stdin=subprocess.PIPE)
+
+    procs = [process("bash", "systemd --user"),
+             process("bash", "--user"),
+             process("systemd", "--user-unit"),
+             process("/usr/lib/systemd/systemd", "--user")]
+    pids = [str(p.pid) for p in procs]
+    try:
+        monkeypatch.setattr(doctor.os, "listdir", lambda _path: pids)
+        assert doctor._user_manager_pid() == procs[-1].pid
+        pids.pop()
+        assert doctor._user_manager_pid() is None
+    finally:
+        for p in procs:
+            p.communicate()
 
 
 # ── the address, in three readings ─────────────────────────────────────────
@@ -773,30 +791,60 @@ def test_the_doctor_is_stdlib_only(monkeypatch):
         sys.modules.pop("_doctor_isolated", None)
 
 
-def test_the_doctor_fixes_nothing_and_starts_nothing():
+def _only_reads(argv) -> bool:
+    """`arecord` is a read for its LISTING only: without `-l` it OPENS the
+    microphone, which would take the capture away from a run using it."""
+    words = [str(a) for a in argv if a != "--user"]
+    if words[0] in ("id", "systemctl", "arecord"):
+        return words[:2] in (["id", "-nG"], ["systemctl", "show"],
+                             ["systemctl", "is-system-running"],
+                             ["arecord", "-l"])
+    if words[0] == "journalctl":
+        return words[1] == "-u"
+    return (words[1:] in (["-m", "ensurepip", "--version"],
+                          ["-m", "pip", "--version"])
+            or (words[1] == "-c" and words[2].startswith("import ")))
+
+
+def test_the_doctor_fixes_nothing_and_starts_nothing(monkeypatch):
     """IT IS AN INSTRUMENT, NOT A SECOND INSTALLER. Every failure names a
     command and stops. A doctor that repaired things would be unwatched
     machinery, which is how this evening produced confident wrong answers in
-    the first place."""
-    src = (REPO / "spectra" / "capture_client" / "doctor.py").read_text()
-    body = re.sub(r'"""(?:.|\n)*?"""', "", src)          # docstrings out
-    for verb in ("usermod", "apt install", "rm -rf", "systemctl --user start",
-                 "systemctl --user restart", "enable --now"):
-        for line in body.splitlines():
-            if verb in line and "_run(" in line:
-                raise AssertionError(f"the doctor would run {verb!r}: {line}")
-    # The only subprocesses it may spawn are READS. `arecord` is on this
-    # list for its LISTING only (`arecord -l`) — asserted below, because
-    # `arecord` without that flag OPENS the microphone, which would take
-    # the capture away from a run using it.
-    calls = re.findall(r"_run\(\[([^\]]*)\]", body)
-    allowed = {'"id"', '"systemctl"', '"journalctl"', 'sys.executable',
-               'python', '"-m"', '"-c"', '"arecord"'}
-    for call in calls:
-        head = call.split(",")[0].strip()
-        assert head in allowed, f"the doctor spawns {head}"
-        if head == '"arecord"':
-            assert call.replace(" ", "") == '"arecord","-l"', call
+    the first place.
+
+    Asked of the whole doctor on a broken machine, where it has the most to
+    be tempted by, and on a working one, where it reads the most."""
+    broken = {"LoadState": "loaded", "UnitFileState": "disabled",
+              "ActiveState": "failed", "SubState": "failed",
+              "ExecMainStatus": "216", "journal": EPERM_JOURNAL}
+    working = {**_HEALTHY, "journal": EPERM_JOURNAL}
+    spawned = []
+
+    def bypassed(*a, **kw):
+        raise AssertionError(f"spawned without the doctor's own runner: {a}")
+    monkeypatch.setattr(doctor.subprocess, "Popen", bypassed)
+    monkeypatch.setattr(doctor.os.path, "exists", lambda _p: True)
+    monkeypatch.setattr(doctor.os, "access", lambda _p, _m: True)
+    for state in (broken, working):
+        _systemctl(monkeypatch, state)
+        answer = doctor._run
+
+        def recording(args, _state=state, _answer=answer, **kw):
+            spawned.append(list(args))
+            if args[0] == "arecord":
+                return 0, ("card 2: BRIO [Logitech BRIO], device 0: "
+                           "USB Audio [USB Audio]\n")
+            if "pip" in args and _state is broken:
+                return 1, "No module named pip"
+            if args[-1].startswith("import httpx"):
+                return 0, "0.28.1 15.0.1"
+            return _answer(args, **kw)
+        monkeypatch.setattr(doctor, "_run", recording)
+        doctor.run(venv="/opt/client-venv", audio_device="BRIO",
+                   skip_server=True, scope=doctor.SCOPE_USER)
+    assert [argv for argv in spawned if not _only_reads(argv)] == []
+    assert {"id", "systemctl", "journalctl", "arecord"} <= {
+        argv[0] for argv in spawned}, "the checks ran, so this proves something"
 
 
 # ── the microphone check, and the three ways it can answer ────────────────
