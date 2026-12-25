@@ -205,12 +205,7 @@ def rig_a() -> None:
     sys.path.insert(0, str(ROOT))
     from spectra.capture_client import doctor
 
-    # The process id in LETTERS. The doctor's error pattern matches a bare
-    # `216`, and systemd repeats the unit's name in every journal line, so a
-    # name holding pid 1021647 makes A4's healthy "Started" line an error.
-    tag_id = str(os.getpid()).translate(str.maketrans("0123456789",
-                                                      "abcdefghij"))
-    base = f"{UNIT_PREFIX}-{tag_id}"
+    base = f"{UNIT_PREFIX}-{os.getpid()}"
     cases = [
         ("A1", "IN the group", in_group,
          [f"SupplementaryGroups={in_group}"]),

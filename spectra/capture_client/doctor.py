@@ -1236,9 +1236,14 @@ def _errors_predate_start(unit: str, env: Optional[dict], scope: str,
 #: What counts as an error line. One definition, used to pick the line worth
 #: quoting AND to decide whether anything since the start is a problem — two
 #: different answers from one regex is a bug this file cannot afford.
+#:
+#: 216 counts only in systemd's own wording for it. The digits alone also turn
+#: up in healthy lines: in the process id journalctl puts before the message
+#: (`python3[1595216]:`) and in the milliseconds the client stamps on its log
+#: lines (`09:00:00,216`).
 _INTERESTING = re.compile(
     r"error|fail|refus|traceback|cannot|could not|no such|permission"
-    r"|denied|216|Exception", re.I)
+    r"|denied|status=216/GROUP|Exception", re.I)
 
 
 # ── 7. DOES THE SERVER SEE THIS MACHINE ────────────────────────────────────
