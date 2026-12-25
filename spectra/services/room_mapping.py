@@ -436,6 +436,12 @@ class MappingProgram(flare_preview_hold.PreviewProgram):
                            "brightness": LIT_BRIGHTNESS,
                            "background_brightness": 0.0}}
 
+    def lit_level(self) -> Optional[float]:
+        """The effect brightness the lit step writes; None with nothing lit."""
+        for v in self.lit_virtual_ids:
+            return self._lit_write(v)["config"]["brightness"]
+        return None
+
     def _writes(self, lit: bool) -> list[dict]:
         lit_set = set(self.lit_virtual_ids) if lit else set()
         out = []
@@ -996,12 +1002,12 @@ def _note_firmware_brightness(plan, chains: dict) -> None:
 
     By LIT virtual first: a copy carrier mapped through one fixture's own
     strip lights that fixture alone, while the carrier's chain names every
-    fixture it copies to."""
+    fixture it copies to. So a lit virtual missing from the chains records
+    nothing rather than borrowing the carrier's."""
     levels = {b["device_id"]: b["value"] for b in plan.brightness}
 
     def noted(e: Emitter) -> Emitter:
-        devices = [d for v in e.virtual_ids
-                   for d in chains.get(v) or chains.get(e.carrier_id) or []]
+        devices = [d for v in e.virtual_ids for d in chains.get(v) or []]
         return replace(e, firmware_brightness={
             str(d["id"]): levels[str(d["id"])] for d in devices
             if str(d.get("id")) in levels})
@@ -1906,7 +1912,7 @@ async def _map_one(room: RoomMap, program: "MappingProgram",
         white_balance_locked=sess.lock.white_balance_locked,
         exposure_mode=sess.lock.exposure_mode,
         white_balance_mode=sess.lock.white_balance_mode,
-        level_sent=LIT_BRIGHTNESS,
+        level_sent=program.lit_level(),
         firmware_brightness=emitter.firmware_brightness,
         exposure_time=getattr(sess.lock, "exposure_time", None),
         white_balance=getattr(sess.lock, "white_balance", None))

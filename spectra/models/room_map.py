@@ -150,13 +150,15 @@ class CaptureContext(BaseModel):
     notes: str = ""
     # The fields below are None/empty on a record taken before they existed
     # and wherever the value could not be had. A reader must treat that as
-    # unknown, never as a default level.
+    # unknown, never as a default level. Nothing in the record tells the two
+    # apart; only its age (`captured_at`) does.
 
     #: The effect brightness the lit step wrote, 0..1.
     level_sent: Optional[float] = None
     #: Device id -> the fixture's own master brightness (WLED, 0-255), one
     #: entry per fixture behind the lit virtual. None for a fixture with no
-    #: such setting or one that did not answer. Read at the start of the run.
+    #: such setting or one that did not answer. Read while planning, before the
+    #: run: a fixture changed after that is recorded at its earlier value.
     firmware_brightness: dict[str, Optional[int]] = Field(default_factory=dict)
     #: The camera's read-back, in 100-microsecond units.
     exposure_time: Optional[float] = None

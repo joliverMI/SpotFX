@@ -73,7 +73,7 @@ class _Camera(capture_settings.SessionCameraDouble):
         return [grid, grid], [int(value)] * 2
 
 
-def _deps():
+def _deps(devices=DEVICES):
     virtuals = {
         "wrap": _virtual(["tv-strip", "sconce"], mapping="copy"),
         "tv-strip": _virtual(["tv-strip"], active=False),
@@ -84,7 +84,7 @@ def _deps():
         return virtuals
 
     async def chains():
-        return carriers.devices_by_carrier(DEVICES)
+        return carriers.devices_by_carrier(devices)
 
     async def fixtures():
         return [_Device("tv-strip", "wled", 26), _Device("sconce", "wled", 255),
@@ -128,6 +128,19 @@ def test_a_run_keeps_what_it_sent_and_what_the_camera_and_fixtures_read():
     [lamp] = room.emitters_for_carrier("lamp")
     assert lamp.capture.firmware_brightness == {"bulb": None}
     assert wrap.rgb_mean is None
+
+
+def test_a_lit_strip_the_listing_does_not_name_borrows_no_other_brightness():
+    listing = [{**d, "virtuals": [v for v in d["virtuals"] if v != "tv-strip"]}
+               for d in DEVICES]
+    room = RoomMap(name="Room", carrier_ids=["wrap"], axis=AXIS)
+
+    result = asyncio.run(room_mapping.run_mapping(
+        room, _deps(listing), granularity="block", block_pixels=20))
+
+    assert result.ok, result.reason
+    [wrap] = room.emitters_for_carrier("wrap")
+    assert wrap.capture.firmware_brightness == {}
 
 
 def test_a_map_from_before_these_fields_loads_empty_and_is_left_on_disk(tmp_path):
