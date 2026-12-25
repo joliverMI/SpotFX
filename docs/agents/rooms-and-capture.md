@@ -278,6 +278,18 @@ and the id shape. Five things to know:
   not answer is `unreadable`; NEITHER is ever given a fabricated 255,
   because a made-up full reading makes an unguarded fixture look guarded.
   Spec: `tests/test_fixture_brightness.py`, `scripts/check_fixture_brightness.py`.
+- **EACH FOOTPRINT RECORDS THE SETTINGS IT WAS TAKEN UNDER.**
+  `CaptureContext.level_sent` (the lit write's effect brightness, 0..1),
+  `firmware_brightness` (device id -> WLED master brightness 0-255, per
+  fixture behind the LIT virtual, so a substituted copy carrier names only
+  the strip it lit; None for a fixture with no readable setting),
+  `exposure_time` (100 us units) and `white_balance` (Kelvin), both the
+  camera's read-back. The brightness is the plan's reading at the start of
+  the run, not a re-read per emitter. `EmitterFootprint.rgb_mean` is
+  reserved and stays None: the camera sends grey frames, so there is no
+  colour to average. A map taken before these fields loads with them empty,
+  and nothing backfills it. Nothing reads them yet. Spec:
+  `tests/test_mapping_capture_record.py`.
 - **A CONTROL WRITE THAT MUST LAND NEEDS A BUDGET THAT BINDS, AND A
   READ-BACK** (2026-09-06, the sconce commissioning, where a single 0.5 s
   restore write left .236 at full). The brightness restore it hardened is

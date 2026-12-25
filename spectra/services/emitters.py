@@ -166,6 +166,9 @@ class Emitter:
     virtual_ids: list[str] = field(default_factory=list)
     ranges: list[PixelRange] = field(default_factory=list)
     note: str = ""
+    #: Filled by a mapping run, not by planning — see
+    #: `CaptureContext.firmware_brightness`, where it is stored.
+    firmware_brightness: dict[str, Optional[int]] = field(default_factory=dict)
 
     @property
     def whole_carrier(self) -> bool:
