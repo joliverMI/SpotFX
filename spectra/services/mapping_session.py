@@ -550,7 +550,8 @@ class MappingSession(capture_settings.CameraNegotiation):
             # Imported here: at module level it closes an import cycle back
             # through `room_mapping`.
             from spectra.services import lever_selftest
-            if lever_selftest.is_native(self):
+            # A repeat hello keeps what this connection has already measured.
+            if lever_selftest.is_native(self) and self.lever_verdict is None:
                 self.lever_verdict = lever_selftest.untested(self)
             _note_health(self, "hello")
             await self.send({"type": "hello_ack", "session_id": self.id,

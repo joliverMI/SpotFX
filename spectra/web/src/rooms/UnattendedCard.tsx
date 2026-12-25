@@ -163,7 +163,10 @@ export default function UnattendedCard() {
         * whether that was ever MEASURED. A browser session shows nothing
         * here, because nothing is asked of it. */}
       {session?.native && session.lever?.verdict && (
-        <p className={session.lever.proven ? 'ok small' : 'warn small'}>
+        // The only `unproven` a session holds is the untested one (`ensure`
+        // caches none): nothing was measured, so it is not a warning.
+        <p className={session.lever.proven ? 'ok small'
+          : session.lever.verdict === 'unproven' ? 'muted small' : 'warn small'}>
           {session.lever.proven
             ? `Exposure lever: measured real${
                 session.lever.response_ratio

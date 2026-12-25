@@ -230,6 +230,31 @@ def test_hello_without_the_new_fields_is_unchanged():
 
 # ── 5. a restarted camera program is not held to its old self-test ────────
 
+def test_a_repeat_hello_keeps_the_verdict_this_connection_measured():
+    """DJ's review finding 2 on SpotFX pull request 588: the self-test lights
+    the room, so a client that says hello again must not discard its pass."""
+    from spectra.services import lever_selftest, mapping_refusals
+
+    hello = {"type": "hello", "client": lever_selftest.NATIVE_CLIENT,
+             "host": "capture-pi", "lock": LOCKED}
+
+    async def send(_msg):
+        pass
+
+    async def scenario():
+        sess = await ms.open_session(send)
+        try:
+            await sess.handle(hello)
+            sess.lever_verdict = lever_selftest.Verdict(
+                verdict=mapping_refusals.LEVER_OK)
+            await sess.handle(hello)
+            assert sess.lever_verdict.verdict == mapping_refusals.LEVER_OK
+        finally:
+            await ms.close_session(sess)
+
+    asyncio.run(scenario())
+
+
 def test_a_restarted_camera_program_is_not_refused_by_the_old_self_test():
     """DJ's open item selftest-verdict-survives-reconnect: after the camera
     program restarts, the exposure self-test's old refusal must not refuse a
