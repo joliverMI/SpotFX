@@ -118,9 +118,10 @@ verdict is cached ON THE SESSION OBJECT, which is what makes "at session
 establishment, and after any reconnect" structural rather than remembered:
 `mapping_session.open_session` builds a NEW session per WebSocket, so a
 reconnect cannot inherit a verdict, and the cache key carries the pose id
-as well, so a camera reopen inside one connection cannot either. Each `hello`
-from the capture client sets an explicit `unproven` (`untested`), so no
-surface fills the gap with the machine's older measurement and refuses on it.
+as well, so a camera reopen inside one connection cannot either. A capture
+client's `hello` on a session with no verdict sets an explicit `unproven`
+(`untested`), so no surface fills the gap with the machine's older measurement
+and refuses on it.
 
 WHICH EMITTER IT DRIVES: one inside the run's own scope — the whole room
 when the run names none. `Scope`, below, is that scope, handed down by

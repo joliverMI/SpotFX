@@ -279,6 +279,9 @@ def health(session: Any = None, *, path=None,
         stored = next((r for r in rows if r.get("host") == row["host"]), {})
         row["first_seen_ms"] = stored.get("first_seen_ms")
         row["last_seen_ms"] = stamp
+        # Narrower than `note_session`'s test on purpose: an explicit
+        # `unproven` must stand here, or the stored refusal is read back
+        # onto the new connection.
         if not row["lever"] and stored.get("lever"):
             row["lever"] = dict(stored["lever"])
             row["lever_seen_ms"] = stored.get("lever_seen_ms")
