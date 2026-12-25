@@ -556,6 +556,8 @@ async def get_liveness():
             # virtuals a capture brought up (`stand_ins`) and the carriers
             # that took off the air (`off_air`), which are left out of
             # activation_gaps above (spectra/services/frame_watchdog.py).
+            # Both lists are empty when a run holds the room and switched
+            # nothing, so non-null alone does not mean a carrier is off.
             "mapping_hold": mapping_hold,
             # Additive (spectra-room-fault-diagnosis, 2026-08-14): frame
             # freshness alone can't distinguish "streaming the right effect"

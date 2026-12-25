@@ -420,6 +420,17 @@ def _fresh_energy():
 
 
 @pytest.fixture(autouse=True)
+def _no_declared_captures():
+    """The liveness read's declared captures (spectra/services/
+    frame_watchdog.py) are process state; a test that declares one and never
+    ends it must not change the next test's health answer."""
+    from spectra.services import frame_watchdog
+    frame_watchdog.reset_captures()
+    yield
+    frame_watchdog.reset_captures()
+
+
+@pytest.fixture(autouse=True)
 def _isolated_drop_sequences(tmp_path, monkeypatch):
     """The drop detector's store (spectra/services/drop_sequences.py) is
     reached with no DI seam from services/engine.py's song-change edge, so

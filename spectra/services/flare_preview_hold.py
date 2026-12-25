@@ -416,7 +416,9 @@ def seconds_since_held() -> float:
     infinite if none has."""
     if active():
         return 0.0
-    ended = _deadline if _deadline is not None else _released_at
+    # A request that wrote nothing still arms `_deadline`; only a snapshot
+    # means the room was held.
+    ended = _deadline if _snapshot is not None else _released_at
     return float("inf") if ended is None else time.monotonic() - ended
 
 
@@ -434,7 +436,7 @@ async def _revert_locked(reason: str = "explicit_close") -> None:
     NO WORD SHAPE TOLD — see its own docstring for the ghost that closes."""
     global _snapshot, _deadline, _session_started_at, _locked_until_reopen
     global _release_step, _session_max_duration_s, _released_at
-    if _deadline is not None:
+    if _snapshot is not None and _deadline is not None:
         _released_at = min(time.monotonic(), _deadline)
     for task in _release_tasks:
         task.cancel()

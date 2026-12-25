@@ -118,6 +118,12 @@ def end_capture(hold: Optional[CaptureHold]) -> None:
         _captures.remove(hold)
 
 
+def reset_captures() -> None:
+    """Forget every declared capture. For test isolation: the list is process
+    state, so one test's entry would otherwise be read by the next."""
+    _captures.clear()
+
+
 def mapping_hold(rendering: set[str],
                  seconds_since_held: float) -> Optional[dict]:
     """The healthy mapping hold in force right now, or None.
