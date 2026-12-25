@@ -1211,8 +1211,11 @@ stream lag above). Two independent fixes:
   existed only inside `night_take.take_room` (arming-gated,
   released-room-only). `HandoverRequest.quiet: bool = False` threads
   straight to `handover.production_sides(quiet=...)` +
-  `handover.run_handover(..., quiet=...)` — SPECTRA-only (silently ignored
-  for a handover to spot-effects, which owns no such mode); the exact API:
+  `handover.run_handover(..., quiet=...)` — SPECTRA-only: SPECTRA is the
+  only world left (`fx/light_ownership.WORLDS`, the Admiral, 2026-12-24),
+  so `{"to": "spot-effects"}` is no longer silently ignored but refused
+  outright (`check_can_begin` raises `ValueError` — unknown world); the
+  exact API:
   `POST /api/ownership/handover {"to": "spectra", "quiet": true}` (armed by
   `SPECTRA_HANDOVER_ARMED` as always). It brings the stack up BLACK and
   never calls `engine.go_live()` — see the night-self-take section's own
