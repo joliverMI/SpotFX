@@ -1484,21 +1484,6 @@ async def run_commission(mapper_id: str, deps: room_mapping.RunDeps, *,
             f"each is gray-coded and judged on its own, against its own "
             f"slice of the same stored ground truth.")
 
-    plan = _ActivationPlan(composition)
-    activation = await room_mapping.activate_for_capture(plan, scope, deps)
-    scope = activation.scope
-    result.problems.extend(activation.failed)
-    if activation.activated:
-        result.notes.append(
-            f"Brought up {', '.join(activation.activated)} for the capture "
-            f"and put {'it' if len(activation.activated) == 1 else 'them'} "
-            f"back afterwards.")
-    if activation.displaced:
-        result.notes.append(
-            f"{', '.join(activation.displaced)} was off the air for the "
-            f"capture (the fixture's own strip held the device) and was put "
-            f"back on it afterwards.")
-
     entries: list[dict] = []
     sess.keep_full_frames = True
     sess.run_abort = None
@@ -1535,6 +1520,20 @@ async def run_commission(mapper_id: str, deps: room_mapping.RunDeps, *,
         result.reason, result.refusal = too_long, "exposure"
         sess.keep_full_frames = False
         return result
+    plan = _ActivationPlan(composition)
+    activation = await room_mapping.activate_for_capture(plan, scope, deps)
+    scope = activation.scope
+    result.problems.extend(activation.failed)
+    if activation.activated:
+        result.notes.append(
+            f"Brought up {', '.join(activation.activated)} for the capture "
+            f"and put {'it' if len(activation.activated) == 1 else 'them'} "
+            f"back afterwards.")
+    if activation.displaced:
+        result.notes.append(
+            f"{', '.join(activation.displaced)} was off the air for the "
+            f"capture (the fixture's own strip held the device) and was put "
+            f"back on it afterwards.")
     try:
         await sess.apply_camera(req)
         got = await sess.await_frame_size(req.frame_size, FRAME_SWITCH_WAIT_S)
