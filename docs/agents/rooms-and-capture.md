@@ -882,7 +882,14 @@ two checks both run and neither substitutes for the other. Seven things:
   and after any reconnect" structural rather than remembered:
   `mapping_session.open_session` builds a NEW session per WebSocket, so a
   reconnect cannot inherit one, and the fingerprint carries the pose id so
-  a camera reopen inside one connection cannot either.
+  a camera reopen inside one connection cannot either. **Each `hello`
+  from the capture client sets an explicit `unproven`
+  (`lever_selftest.untested`), never leaves None.**
+  `capture_health` shows a machine's stored measurement where a session has
+  none, and `night_run._can_measure` reads that as `unable` before any run
+  could re-test it, so one old refusal blocked every later connection. The
+  stored measured verdict stays in the camera-host record: an `unproven`
+  does not overwrite it.
 - **IT DRIVES WHAT THE RUN DRIVES, and FAILS CLOSED when it cannot**
   (2026-09-05). `lever_selftest.Scope` — its docstring is the binding
   statement for this rule — is the run's own scope (`emitter_ids`/

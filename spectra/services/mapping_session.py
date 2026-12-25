@@ -419,9 +419,10 @@ class MappingSession(capture_settings.CameraNegotiation):
         self.run_abort: Optional[str] = None
         self.run_label: Optional[str] = None
         #: THE LEVER SELF-TEST'S VERDICT for this connection
-        #: (`spectra/services/lever_selftest.py`), or None until one has been
-        #: earned. It lives on the SESSION and nowhere else, which is what
-        #: makes it un-inheritable: a reconnect builds a new session
+        #: (`spectra/services/lever_selftest.py`): `unproven` from the
+        #: capture client's `hello` until one has been earned, None on a
+        #: browser, which is never tested. It lives on the SESSION and nowhere
+        #: else, which is what makes it un-inheritable: a reconnect builds a new session
         #: (`open_session`) and starts with nothing, and the verdict's own
         #: fingerprint carries the pose id so a camera reopen inside one
         #: connection cannot reuse it either.
@@ -546,6 +547,11 @@ class MappingSession(capture_settings.CameraNegotiation):
             self._adopt_pose(msg.get("pose_hint"))
             if isinstance(msg.get("lock"), dict):
                 self._apply_lock(msg["lock"])
+            # Imported here: at module level it closes an import cycle back
+            # through `room_mapping`.
+            from spectra.services import lever_selftest
+            if lever_selftest.is_native(self):
+                self.lever_verdict = lever_selftest.untested(self)
             _note_health(self, "hello")
             await self.send({"type": "hello_ack", "session_id": self.id,
                              "pose_id": self.pose_id,

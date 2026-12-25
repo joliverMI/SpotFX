@@ -118,7 +118,9 @@ verdict is cached ON THE SESSION OBJECT, which is what makes "at session
 establishment, and after any reconnect" structural rather than remembered:
 `mapping_session.open_session` builds a NEW session per WebSocket, so a
 reconnect cannot inherit a verdict, and the cache key carries the pose id
-as well, so a camera reopen inside one connection cannot either.
+as well, so a camera reopen inside one connection cannot either. Each `hello`
+from the capture client sets an explicit `unproven` (`untested`), so no
+surface fills the gap with the machine's older measurement and refuses on it.
 
 WHICH EMITTER IT DRIVES: one inside the run's own scope — the whole room
 when the run names none. `Scope`, below, is that scope, handed down by
@@ -373,6 +375,16 @@ class Verdict:
                 "readings": [r.as_dict() for r in self.readings],
                 "problems": list(self.problems), "notes": list(self.notes),
                 "seconds": round(self.seconds, 2), "at": self.at}
+
+
+def untested(session: Any) -> Verdict:
+    """What a fresh connection holds. An explicit `unproven` rather than
+    None, because `capture_health` reads None as "say what this machine last
+    measured" and would refuse the new connection on an old refusal. Its
+    empty fingerprint never matches `ensure`'s cache, so the test runs."""
+    return Verdict(reason=mapping_refusals.lever_untested_on_connection(),
+                   session_id=getattr(session, "id", ""),
+                   pose_id=getattr(session, "pose_id", ""))
 
 
 def min_response_ratio() -> float:

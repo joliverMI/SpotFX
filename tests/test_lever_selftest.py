@@ -1060,3 +1060,19 @@ def test_a_session_with_no_grids_is_byte_identical_to_before():
     verdict = asyncio.run(lever_selftest.run_selftest(_room(), _deps(sess)))
     assert verdict.proven
     assert verdict.stream_lag_s is None
+
+
+def test_an_untested_connection_runs_the_self_test_on_its_first_map(monkeypatch):
+    """A new `hello` leaves `unproven` on the session (DJ's open item
+    selftest-verdict-survives-reconnect). That must neither refuse the run nor
+    count as a cached answer."""
+    sess = _Session(_Camera(honest))
+    sess.lever_verdict = lever_selftest.untested(sess)
+    assert sess.lever_verdict.verdict == mapping_refusals.LEVER_UNPROVEN
+    assert not sess.lever_verdict.refuses
+    room = _room()
+    _wire(monkeypatch, sess, room)
+    outcome = asyncio.run(capture_runs.run_map(room.id, granularity="whole"))
+    assert outcome.status == capture_runs.STATUS_OK, outcome.detail
+    assert outcome.lever["proven"] is True
+    assert sess.lever_verdict.proven
