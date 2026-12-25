@@ -757,6 +757,22 @@ class _ResumeFakeSide:
 # `.restore` operate on it exactly as they would on the real live stack
 # (`live_host.live.host` is pointed at it for the duration of each test).
 
+def _driver_env(tmp_path: Path) -> dict:
+    """HOUS-372-3 item 3: every subprocess driver below builds its OWN
+    `FxHost`, but never gets conftest's patched storage paths — `spectra.
+    config`'s module-level constants (`NIGHT_RUNS_FILE`, `NIGHT_REDARKEN_
+    FILE`, ...) read `SPECTRA_STORAGE_DIR` once at import time, so setting
+    it in this subprocess's OWN environment is the only way to keep a
+    `save_night()` or a redarken snapshot from landing in THIS CHECKOUT'S
+    `storage/spectra/` — a real write into the live night record if this
+    ever ran there, and a file three parallel workers would otherwise
+    share and trip over each other on (`-n 3`)."""
+    import os
+    env = dict(os.environ)
+    env["SPECTRA_STORAGE_DIR"] = str(tmp_path / "spectra-storage")
+    return env
+
+
 def _two_fixture_config(config_dir: Path, *, in_scope_level=1.0) -> None:
     """`north` is the night's declared (in-scope) carrier; `south` is an
     ordinary out-of-scope fixture the house mode is also lighting, at
@@ -895,6 +911,7 @@ def test_option3_never_touches_an_out_of_scope_fixture(tmp_path):
         "config_dir": str(tmp_path / "fx"),
         "ownership_file": str(tmp_path / "ownership.json")}
     proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
+                          env=_driver_env(tmp_path),
                           capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     line = next(ln for ln in proc.stdout.splitlines()
@@ -995,6 +1012,7 @@ def test_a_crash_mid_night_recovers_the_pre_night_effect_never_black(
         "config_dir": str(tmp_path / "fx"),
         "ownership_file": str(tmp_path / "ownership.json")}
     proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
+                          env=_driver_env(tmp_path),
                           capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     line = next(ln for ln in proc.stdout.splitlines()
@@ -1072,6 +1090,7 @@ def test_darken_refuses_the_night_on_an_unconfirmed_black_frame(tmp_path):
         "config_dir": str(tmp_path / "fx"),
         "ownership_file": str(tmp_path / "ownership.json")}
     proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
+                          env=_driver_env(tmp_path),
                           capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     line = next(ln for ln in proc.stdout.splitlines()
@@ -1154,6 +1173,7 @@ def test_quiesce_before_power_off_withholds_only_the_in_scope_device(
         "config_dir": str(tmp_path / "fx"),
         "ownership_file": str(tmp_path / "ownership.json")}
     proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
+                          env=_driver_env(tmp_path),
                           capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     line = next(ln for ln in proc.stdout.splitlines()
@@ -1458,6 +1478,7 @@ def test_the_scoped_hold_never_widens_to_the_whole_room_across_a_night(
         "config_dir": str(tmp_path / "fx"),
         "ownership_file": str(tmp_path / "ownership.json")}
     proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
+                          env=_driver_env(tmp_path),
                           capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     line = next(ln for ln in proc.stdout.splitlines()
@@ -1681,6 +1702,7 @@ os._exit(0)
     script = script % {"config_dir": str(tmp_path / "fx"),
                        "ownership_file": str(tmp_path / "ownership.json")}
     proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
+                          env=_driver_env(tmp_path),
                           capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     line = next(ln for ln in proc.stdout.splitlines()
@@ -1705,3 +1727,213 @@ os._exit(0)
     assert kinds == ["release_realtime", "power"], (
         f"release_realtime must land strictly before the power-off "
         f"write: {out['requests']}")
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# HOUS-372-3: the tv-backlight/tv-mapper/two-sconces layout — a device's
+# active driver and a scope-named carrier are not the same virtual. Items 1
+# and 2 both need this exact shape: three virtuals (a TV backlight, two
+# kitchen sconces) stored `active: false` with their own effect, all three
+# actually driven right now by a FOURTH, active carrier (`tv-mapper`) whose
+# own segments span all three devices — the live config HOUS-372-3's own
+# review read off the house just before this fix (tv-backlight,
+# sconce-kitchen-left, sconce-kitchen-right: active false under an active
+# tv-mapper).
+
+def _tv_mapper_config(config_dir: Path) -> None:
+    config_dir.mkdir(parents=True, exist_ok=True)
+
+    def black():
+        return {"type": "singleColor",
+                "config": {"color": "#000000", "brightness": 0.0,
+                           "background_brightness": 0.0}}
+
+    def blue():
+        return {"type": "singleColor",
+                "config": {"color": "#0000ff", "brightness": 1.0,
+                           "background_brightness": 1.0}}
+
+    def device(did):
+        return {"id": did, "type": "dummy", "config": {"name": did, "pixel_count": 8}}
+
+    def leaf(vid):
+        eff = black()
+        return {
+            "id": vid, "is_device": vid, "auto_generated": False,
+            "config": {"name": vid, "mapping": "span", "rows": 1,
+                       "transition_mode": "Add", "transition_time": 0.0},
+            "segments": [[vid, 0, 7, False, 0]], "active": False,
+            "effect": eff, "effects": {"singleColor": eff},
+            "last_effect": "singleColor",
+        }
+
+    leaves = ["tv-backlight", "sconce-kitchen-left", "sconce-kitchen-right"]
+    eff = blue()
+    mapper = {
+        "id": "tv-mapper", "is_device": False, "auto_generated": False,
+        "config": {"name": "tv-mapper", "mapping": "copy", "rows": 1,
+                   "transition_mode": "Add", "transition_time": 0.0},
+        "segments": [[d, 0, 7, False, 0] for d in leaves], "active": True,
+        "effect": eff, "effects": {"singleColor": eff},
+        "last_effect": "singleColor",
+    }
+    config = {
+        "configuration_version": "2.3.6",
+        "devices": [device(d) for d in leaves],
+        "virtuals": [leaf(v) for v in leaves] + [mapper],
+        "audio": {}, "scenes": {}, "user_presets": {},
+    }
+    (config_dir / "config.json").write_text(json.dumps(config))
+
+
+_CARRIER_DRIVEN_ELSEWHERE_DRIVER = _CONDITION_DRIVER_PREAMBLE + r'''
+import os
+carriers = %(carriers)r
+
+async def main():
+    headless.silence_audio()
+    from spectra.services import engine, night_held_dark, take_scope
+    from spectra.services.live_host import live
+    from spectra.services.fx_executor import FacadeExecutor
+
+    grant = light_ownership.mint_activation_grant(light_ownership.SPECTRA)
+    host = FxHost(config_dir, live_grant=grant)
+    await host.start(blackout=False)
+    live.host = host
+    engine.go_live(FacadeExecutor(), grant)
+
+    def state():
+        out = {}
+        for vid in ("tv-backlight", "tv-mapper",
+                    "sconce-kitchen-left", "sconce-kitchen-right"):
+            v = host.virtuals.get(vid)
+            eff = v.active_effect
+            out[vid] = {"active": bool(v.active),
+                       "effect_type": eff.type if eff else None,
+                       "brightness": (eff.config.get("brightness")
+                                     if eff else None)}
+        return out
+
+    before = state()
+
+    virtuals_cfg = {v["id"]: v for v in
+                    json.load(open(os.path.join(config_dir, "config.json")))["virtuals"]}
+    scope = take_scope.scope_for_carriers(carriers, virtuals_cfg)
+    scope_outcome = take_scope.ScopeOutcome(
+        scope, reason="declared items name " + ",".join(carriers))
+
+    await asyncio.sleep(0.2)
+    darkened = await night_held_dark.darken("driver-carrier-test", scope=scope_outcome)
+    await asyncio.sleep(0.2)
+    after_darken = state()
+    engine_live_after_darken = engine.is_live_now()
+
+    restored = None
+    after_restore = after_darken
+    if darkened.darkened:
+        restored = await night_held_dark.restore(
+            why=night_held_dark.WHY_FINISHED, run_id="driver-carrier-test")
+        await asyncio.sleep(0.2)
+        after_restore = state()
+
+    result = {
+        "darkened": darkened.darkened,
+        "refusal": darkened.refusal,
+        "detail": darkened.detail,
+        "restored": restored.restored if restored else None,
+        "verified": restored.verified if restored else None,
+        "engine_live_after_darken": engine_live_after_darken,
+        "before": before,
+        "after_darken": after_darken,
+        "after_restore": after_restore,
+    }
+    await host.shutdown()
+    return result
+
+out = asyncio.run(main())
+sys.stdout.write("RESULT " + json.dumps(out) + "\n")
+sys.stdout.flush(); sys.stderr.flush()
+os._exit(0)
+'''
+
+
+def _run_carrier_driver(tmp_path: Path, carriers: list, hashseed: str) -> dict:
+    _tv_mapper_config(tmp_path / "fx")
+    script = _CARRIER_DRIVEN_ELSEWHERE_DRIVER % {
+        "config_dir": str(tmp_path / "fx"),
+        "ownership_file": str(tmp_path / "ownership.json"),
+        "carriers": carriers}
+    env = _driver_env(tmp_path)
+    env["PYTHONHASHSEED"] = hashseed
+    proc = subprocess.run([sys.executable, "-c", script], cwd=REPO,
+                          env=env, capture_output=True, text=True, timeout=300)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    line = next(ln for ln in proc.stdout.splitlines()
+                if ln.startswith("RESULT "))
+    return json.loads(line[len("RESULT "):])
+
+
+@pytest.mark.parametrize("hashseed", ["0", "1"])
+def test_naming_tv_mapper_darkens_and_restores_every_leaf_in_either_order(
+        tmp_path, hashseed):
+    """ITEM 1 (HOUS-372-3): `tv-mapper` itself is the declared carrier, so
+    all four virtuals (it and its three stored-inactive leaves) are
+    IN-scope — `darken()` must leave every leaf exactly as inactive as it
+    found it (not woken by `set_effect()`'s own `activate=True` default),
+    and `restore()` must put every one of the four back to its own prior
+    `active` value and effect, REGARDLESS of which order `_black_out()`'s
+    `frozenset` iteration happens to visit them in. `hashseed` 0 and 1 are
+    chosen (empirically) to visit `tv-mapper` first and third respectively
+    among the four — the two outcomes House's own review found split 3-of-8
+    right, 2-of-8 falsely 'verified', 3-of-8 refused-with-bad-rollback on
+    the pre-fix code."""
+    out = _run_carrier_driver(tmp_path, ["tv-mapper"], hashseed)
+
+    assert out["darkened"] is True, out
+    assert out["restored"] is True, out
+    assert out["verified"] is True, out
+    assert out["engine_live_after_darken"] is False, out
+
+    for vid in ("tv-backlight", "sconce-kitchen-left", "sconce-kitchen-right"):
+        assert out["after_darken"][vid]["active"] is False, (
+            f"{vid} was woken (activated) by the darken, which also evicts "
+            f"tv-mapper's own segments on that device (fx/VENDOR.md #29): "
+            f"{out}")
+        assert out["after_restore"][vid] == out["before"][vid], (
+            f"{vid} did not come back to exactly its prior active value "
+            f"and effect: {out}")
+    assert out["after_darken"]["tv-mapper"]["active"] is True, (
+        f"tv-mapper itself (the in-scope carrier) must stay active "
+        f"through the darken: {out}")
+    assert out["after_restore"]["tv-mapper"] == out["before"]["tv-mapper"], out
+
+
+@pytest.mark.parametrize("hashseed", ["0", "1"])
+def test_naming_only_the_sconces_refuses_rather_than_touch_tv_mapper(
+        tmp_path, hashseed):
+    """ITEM 2 (HOUS-372-3): the declared items name only the two sconces,
+    whose own stored carrier is NOT their own virtual but `tv-mapper` (an
+    out-of-scope virtual that is also driving the TV backlight). The
+    Admiral's option 3 is 'only the measured lights go dark' — darkening
+    the sconces' own virtuals would do nothing to the light actually
+    reaching them (tv-mapper keeps streaming blue), so this refuses up
+    front, naming `tv-mapper`, rather than either silently 'working' by
+    leaving tv-mapper driving them anyway (the pre-fix behaviour) or
+    widening the scope to tv-mapper's own larger footprint. NOTHING is
+    touched: every virtual's `active` and effect reads identical to
+    `before`, in either frozenset iteration order."""
+    out = _run_carrier_driver(
+        tmp_path, ["sconce-kitchen-left", "sconce-kitchen-right"], hashseed)
+
+    assert out["darkened"] is False, out
+    assert out["refusal"] == "carrier_driven_elsewhere", out
+    assert "tv-mapper" in out["detail"], out
+    assert out["engine_live_after_darken"] is True, (
+        f"a refusal before anything starts must leave the engine exactly "
+        f"as it found it: {out}")
+
+    for vid in ("tv-backlight", "tv-mapper",
+               "sconce-kitchen-left", "sconce-kitchen-right"):
+        assert out["after_darken"][vid] == out["before"][vid], (
+            f"{vid} changed even though the night refused before touching "
+            f"anything: {out}")
