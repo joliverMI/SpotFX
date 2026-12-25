@@ -1362,18 +1362,63 @@ async def main():
             night_held_dark.mark_night_terminal("driver-leak-test")
         night_run.current = None
         after_terminal = await snap()
+
+        # (d) AN ABORT WHOSE OWN CAPTURE OUTLASTS THE GRACE (HOUS-319-11
+        # item 1): a fresh redarken, a fresh `night_run.abort()` call with
+        # a short grace, and `capture_runs`' own "running" flag held PAST
+        # that grace — exactly the long-exposure case House named. Before
+        # the fix, `abort()` stamps `mark_night_terminal()` regardless of
+        # whether the capture landed, closing the window the instant the
+        # grace timer runs out even though the capture (and its hold on
+        # `capture_runs.current_run()`) is still in flight; the window
+        # must instead stay open — south_off/south_dim stay protected —
+        # until the capture actually clears that flag.
+        darkened2 = await night_held_dark.darken(
+            "driver-leak-test-abort", scope=scope)
+        # The REAL `NightRun` dataclass, not the gap test's lightweight
+        # `_FakeRun` above — `abort()` runs it all the way through
+        # `give_room_back`/`restore_held_room`/`close_night_window`,
+        # which read fields (`.redarken`, `.take`, ...) `_FakeRun` does
+        # not have.
+        night_run.current = night_run.NightRun(
+            id="driver-leak-test-abort", state=night_run.STATE_RUNNING)
+        # HOLD `capture_runs._run_lock` for real — `running()` only ever
+        # reads `_running` while the lock itself is locked (its own
+        # docstring: "What is holding the run lock right now"), so a bare
+        # `_begin()` with no lock held would make `running()` read None at
+        # once and never actually exercise the grace-exceeded case.
+        async with capture_runs._run_lock:
+            capture_runs._begin("map", "driver", "room", "room")
+            abort_task = asyncio.create_task(
+                night_run.abort({"event": "driver-test-abort"},
+                                grace_s=0.05))
+            # Well past the 0.05s grace, with the capture's own lock
+            # still held — the long-exposure case itself.
+            await asyncio.sleep(0.3)
+            during_abort_grace_exceeded = await snap()
+            window_open_past_grace = (
+                night_held_dark.is_redarken_window_active())
+        abort_result = await abort_task
+        after_abort_landed = bool(abort_result.get("run_landed_itself"))
+        night_run.current = None
+        await asyncio.sleep(0.15)
+        after_abort = await snap()
     finally:
         ticking = False
         await sup_task
+        await host.shutdown()
 
-    result = {
+    return {
         "darkened": darkened.darkened, "restored": restored.restored,
         "before": before, "during_darken": during_darken,
         "during_capture": during_capture, "during_gap": during_gap,
         "after_terminal": after_terminal,
+        "darkened2": darkened2.darkened,
+        "during_abort_grace_exceeded": during_abort_grace_exceeded,
+        "window_open_past_grace": window_open_past_grace,
+        "after_abort_landed": after_abort_landed,
+        "after_abort": after_abort,
     }
-    await host.shutdown()
-    return result
 
 out = asyncio.run(main())
 sys.stdout.write("RESULT " + json.dumps(out) + "\n")
@@ -1400,7 +1445,15 @@ def test_the_scoped_hold_never_widens_to_the_whole_room_across_a_night(
     expired the instant `restore()` clears the snapshot) and falls back
     to the whole-room hold, under which `south_off` gets frames again and
     `south_dim`'s level scaling is skipped entirely (raw, un-scaled
-    frames)."""
+    frames).
+
+    HOUS-319-11 item 1 adds a fourth window: an `abort()` whose own
+    capture outlasts the short grace `abort()` waits for it to land. FAILS
+    ON b790ff7b: `abort()` stamped `mark_night_terminal()` unconditionally
+    once the grace ran out, closing the redarken window while
+    `capture_runs`' own "running" flag was still set — `south_off`/
+    `south_dim` leak exactly as in the other three windows, at the moment
+    someone got up."""
     _scope_leak_config(tmp_path / "fx")
     script = _SCOPE_LEAK_DRIVER % {
         "config_dir": str(tmp_path / "fx"),
@@ -1414,6 +1467,7 @@ def test_the_scoped_hold_never_widens_to_the_whole_room_across_a_night(
 
     assert out["darkened"] is True, out
     assert out["restored"] is True, out
+    assert out["darkened2"] is True, out
 
     base_peak = out["before"]["dim_peak"]
     assert base_peak is not None and base_peak < 255.0, (
@@ -1434,6 +1488,29 @@ def test_the_scoped_hold_never_widens_to_the_whole_room_across_a_night(
         f"south_off received frames after the night's terminal state "
         f"landed: {out}")
     assert after["dim_peak"] == pytest.approx(base_peak, abs=1.0), out
+
+    # (d) HOUS-319-11 item 1 — an abort whose own capture outlasts the
+    # grace. The capture never actually "landed" within the grace, so
+    # `run_landed_itself` must read False, and the redarken window must
+    # still have been open (and the fixtures protected) while the capture
+    # flag was still set, past the grace deadline.
+    assert out["after_abort_landed"] is False, (
+        f"the capture should not have landed within the short grace: {out}")
+    assert out["window_open_past_grace"] is True, (
+        f"the redarken window closed while the capture was still in "
+        f"flight, past abort()'s own grace: {out}")
+    grace_window = out["during_abort_grace_exceeded"]
+    assert grace_window["off_frames"] == 0, (
+        f"south_off received frames during an abort whose capture "
+        f"outlasted the grace — the window closed too early: {out}")
+    assert grace_window["dim_peak"] == pytest.approx(base_peak, abs=1.0), (
+        f"south_dim jumped off its own base level during an abort whose "
+        f"capture outlasted the grace: {out}")
+    after_abort = out["after_abort"]
+    assert after_abort["off_frames"] == 0, (
+        f"south_off received frames after the abort's own capture "
+        f"finally cleared and the window closed: {out}")
+    assert after_abort["dim_peak"] == pytest.approx(base_peak, abs=1.0), out
 
 
 def test_redarken_never_touches_a_lent_fixtures_record(monkeypatch):
@@ -1498,13 +1575,23 @@ def test_quiesce_stops_the_stream_before_any_further_frame_reaches_it(
     (`DummyDevice.flush()`'s own frame log): no frame reaches the device
     after `quiesce...()` returns, ever again this night, and the fake
     WLED request log shows `release_realtime` landing before the power-off
-    write. FAILS ON c246d5fb: north keeps receiving frames after the
-    quiesce call there, because `is_withheld("north")` still read False."""
+    write.
+
+    HOUS-319-11 item 2: the original `frames_after_restore` check read the
+    frame log right after `restore()` returned, with no render time and no
+    supervisor tick in between — too early to ever see a re-entered frame
+    even on a broken build. A real background `show_output.tick()`
+    supervisor now runs throughout, and the post-restore window is given
+    several ticks' worth of wall time BOTH before and after
+    `mark_night_terminal()` lands (the same post-restore gap round 2's own
+    scoped-hold test exercises), so a frame that slipped back in during
+    either half of that gap would actually be caught."""
     _two_fixture_config(tmp_path / "fx")
     script = _CONDITION_DRIVER_PREAMBLE + r'''
 async def main():
     headless.silence_audio()
-    from spectra.services import engine, night_held_dark, take_scope
+    from spectra.services import (engine, night_held_dark, take_scope,
+                                  night_run, show_output)
     from spectra.services.live_host import live
     from spectra.services.fx_executor import FacadeExecutor
     from fx import device_output
@@ -1525,32 +1612,65 @@ async def main():
 
     host.devices.get("north").wled = _FakeWled()
 
-    scope = take_scope.ScopeOutcome(
-        take_scope.TakeScope(virtual_ids={"north"}, device_ids={"north"},
-                             carriers=["north"],
-                             excluded_device_ids={"south"}),
-        reason="declared items name only the north carrier")
-    await night_held_dark.darken("driver-condition7-transport", scope=scope)
-    await asyncio.sleep(0.2)
+    ticking = True
+    async def supervisor():
+        while ticking:
+            show_output.tick()
+            await asyncio.sleep(0.02)
+    sup_task = asyncio.create_task(supervisor())
 
-    acted = await night_held_dark.quiesce_in_scope_device_before_power_off(
-        "north")
-    FRAMES["north"].clear()
-    await asyncio.sleep(0.3)
-    frames_after_quiesce = len(FRAMES["north"])
+    try:
+        scope = take_scope.ScopeOutcome(
+            take_scope.TakeScope(virtual_ids={"north"}, device_ids={"north"},
+                                 carriers=["north"],
+                                 excluded_device_ids={"south"}),
+            reason="declared items name only the north carrier")
+        await night_held_dark.darken("driver-condition7-transport",
+                                     scope=scope)
+        await asyncio.sleep(0.2)
 
-    # THE POWER-OFF WRITE ITSELF, simulated directly (night_power.py's own
-    # unit test already proves the WIRING calls the quiesce hook first;
-    # this proves the STREAM actually stays stopped once it does).
-    await host.devices.get("north").wled.set_power_state(False)
+        acted = await night_held_dark.quiesce_in_scope_device_before_power_off(
+            "north")
+        FRAMES["north"].clear()
+        await asyncio.sleep(0.3)
+        frames_after_quiesce = len(FRAMES["north"])
 
-    await night_held_dark.restore(why=night_held_dark.WHY_FINISHED,
-                                  run_id="driver-condition7-transport")
-    frames_after_restore = len(FRAMES["north"])
+        # THE POWER-OFF WRITE ITSELF, simulated directly (night_power.py's
+        # own unit test already proves the WIRING calls the quiesce hook
+        # first; this proves the STREAM actually stays stopped once it
+        # does).
+        await host.devices.get("north").wled.set_power_state(False)
+
+        await night_held_dark.restore(why=night_held_dark.WHY_FINISHED,
+                                      run_id="driver-condition7-transport")
+        FRAMES["north"].clear()
+        # THE POST-restore() GAP, BEFORE THE NIGHT'S TERMINAL STATE —
+        # `_redarken_run_id` still names this run, so the real
+        # `show_output.tick()` supervisor is running against the exact
+        # window HOUS-319-10/11 care about, not a snapshot taken before
+        # it ever gets a tick.
+        await asyncio.sleep(0.15)
+        frames_during_post_restore_gap = len(FRAMES["north"])
+
+        from dataclasses import dataclass
+        @dataclass
+        class _FakeRun:
+            id: str
+            state: str
+        night_run.current = _FakeRun(id="driver-condition7-transport",
+                                     state=night_run.STATE_RUNNING)
+        night_held_dark.mark_night_terminal("driver-condition7-transport")
+        night_run.current = None
+        await asyncio.sleep(0.15)
+        frames_after_terminal = len(FRAMES["north"])
+    finally:
+        ticking = False
+        await sup_task
 
     result = {"acted": acted, "requests": REQUESTS,
               "frames_after_quiesce": frames_after_quiesce,
-              "frames_after_restore": frames_after_restore}
+              "frames_during_post_restore_gap": frames_during_post_restore_gap,
+              "frames_after_terminal": frames_after_terminal}
     await host.shutdown()
     return result
 
@@ -1573,10 +1693,14 @@ os._exit(0)
         f"a frame reached the device after it was quiesced, ahead of its "
         f"power-off — this is the re-entry condition 7 was built to "
         f"prevent: {out}")
-    assert out["frames_after_restore"] == 0, (
-        f"the quiesced device received a frame after restore() — it must "
+    assert out["frames_during_post_restore_gap"] == 0, (
+        f"the quiesced device received a frame during the post-restore "
+        f"gap, before the night's own terminal state landed — it must "
         f"stay withheld until the house layer's own mode-off withholding "
         f"takes it over: {out}")
+    assert out["frames_after_terminal"] == 0, (
+        f"the quiesced device received a frame after the night's own "
+        f"terminal state landed: {out}")
 
     kinds = [r[0] for r in out["requests"]]
     assert kinds == ["release_realtime", "power"], (
