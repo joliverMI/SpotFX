@@ -315,9 +315,14 @@ def test_an_ordinary_start_with_nothing_on_disk_is_a_no_op(monkeypatch):
     # THE WINDOW IS RECOVERED HERE TOO (spectra/services/night_window.py) —
     # a crashed night can leave River holding his away automations with no
     # take behind it at all, so it is gated on its own marker and reports
-    # an empty answer when there is nothing on disk.
+    # an empty answer when there is nothing on disk. A REDARKENED HELD ROOM
+    # (spectra/services/night_held_dark.py, HOUS-319-1) is recovered here
+    # too, on the same "gated on its own marker" reasoning.
     assert result == {"recovered": False, "run_id": "", "held_for_s": 0.0,
                       "detail": "", "give_back": {}, "night": {},
+                      "redarken": {"recovered": False, "run_id": "",
+                                  "held_for_s": 0.0, "detail": "",
+                                  "night": {}},
                       "window": {}, "stray": []}
 
 

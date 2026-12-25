@@ -516,17 +516,25 @@ class HueDevice(NetworkedDevice):
             self._reconnecting = False
         self._cleanup_socket()
 
-        # Tell the bridge to stop streaming. Offloaded so deactivate (also
-        # reachable on the event loop via set_effect) never blocks it — the
-        # dispatched Task is remembered on the instance so a subsequent
+        # `_hold_last_frame` (fx/host.py's shutdown(release_realtime=False),
+        # SpotFX deviation #45) is WLEDDevice.deactivate()'s OWN flag; this
+        # device never reads it (HOUS-319-1 round 4, item B/E — reverting
+        # round 3's own attempt to honour it here, HOUS-319-3's finding B).
+        # Skipping the stop would leave the bridge believing the session is
+        # still live until its own idle timeout lapses, and the NEXT
+        # activation eats that as a DTLS handshake timeout (fx/VENDOR.md
+        # #9) — a worse, hard-to-diagnose regression on every PLANNED
+        # restart while a mode drives the room, for a redarken that (under
+        # option 3, HOUS-319-5/6/7) no longer tears this device down at
+        # all and so never needed the skip in the first place. Always tell
+        # the bridge to stop streaming, offloaded so deactivate (also
+        # reachable on the event loop via set_effect) never blocks on it —
+        # the dispatched Task is remembered on the instance so a subsequent
         # async_deactivate() can await it instead of it being dropped by a
-        # caller (FxHost.shutdown) that tears the thread executor down right
-        # after deactivate() returns, with no intervening await (fx/VENDOR.md,
-        # "Hue entertainment-stream stop dropped at teardown";
-        # spectra-hue-bridge/report.md). The bridge, never told the stream
-        # ended, then holds the entertainment session open until its own
-        # idle timeout lapses — the next activation eats that as a DTLS
-        # handshake timeout.
+        # caller (FxHost.shutdown) that tears the thread executor down
+        # right after deactivate() returns, with no intervening await
+        # (fx/VENDOR.md, "Hue entertainment-stream stop dropped at
+        # teardown"; spectra-hue-bridge/report.md).
         self._dispatch_teardown_task(self._async_stop_stream())
 
         super().deactivate()

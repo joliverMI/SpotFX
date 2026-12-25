@@ -216,6 +216,17 @@ NIGHT_TAKE_FILE = SPECTRA_STORAGE / "night_take.json"
 #: left her holding. Same restart-survival shape, and the same reason, as
 #: NIGHT_TAKE_FILE immediately above.
 NIGHT_WINDOW_FILE = SPECTRA_STORAGE / "night_window.json"
+#: THE REDARKEN SNAPSHOT (spectra/services/night_held_dark.py): a night
+#: started on a room SPECTRA ALREADY HELD, with the engine live, and this is
+#: the proof it put the show on paper for the capture — NEVER a take, NEVER
+#: a change of owner (contrast NIGHT_TAKE_FILE, which is exactly that, for a
+#: RELEASED room). Written before the engine goes dark, dropped on the way
+#: out. Its presence at a cold start says a held room was mid-redarken when
+#: this process died — ownership was never touched, so the ordinary cold
+#: start's own resume_own_room() brings the show back; this snapshot exists
+#: so that night's own record gets stamped rather than left reading
+#: "running" forever. Same restart-survival shape as NIGHT_TAKE_FILE.
+NIGHT_REDARKEN_FILE = SPECTRA_STORAGE / "night_redarken.json"
 
 # The TESTING IN PROGRESS record (spectra/services/test_session.py): the
 # DECLARED source of the room-visibility bar — {actor, reason, since_ms,

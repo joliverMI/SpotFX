@@ -347,11 +347,39 @@ hands nothing back.
 
 ### Restarts
 
-While a mode drives the room a Spectra restart keeps the last picture: WLEDs
-are not told to let go, the first frame after the restart carries the mode's
-levels, and held Hue areas stay held. The sconces' own realtime timeout is
-2.5 s; `scripts/set_wled_realtime_timeout.py --apply` raises it to 50 s
-(an operator step on the fixtures, not run by Spectra).
+While a mode drives the room a Spectra restart keeps a WLED's last picture
+(it is told to hold the frame, not let go to its own preset) but a Hue
+bulb's entertainment session IS stopped and restarted (HOUS-319-1 round 4,
+reverted from an attempt in HOUS-319-3 to hold it too, which broke the
+NEXT activation's DTLS handshake on a bridge not told the old session had
+ended — a worse regression than the brief gap this causes). Separately
+held (frozen) Hue areas stay held either way. The sconces' own realtime
+timeout is 2.5 s; `scripts/set_wled_realtime_timeout.py --apply` raises it
+to 50 s (an operator step on the fixtures, not run by Spectra).
+
+### Night run — the quiet redarken (HOUS-319-1)
+
+A night that runs on a room Spectra already holds the ordinary way now
+measures with the engine quietly darkened, never released, and hands the
+room back live driving whatever house mode is current when the night ends
+— as of round 4 (option 3, "engine stand-down"), WITHOUT ever tearing the
+live stack down: only the night's own in-scope fixtures go black (an
+in-memory effect swap on the same running stack), and no other fixture's
+stream, power or look changes at all for the night. `GET
+/api/night-run/would-start` carries a preflight field, `will_redarken_room`,
+and the night record carries a `redarken` block (darkened/restored, both
+timestamped). Home Assistant does not need to read either — they exist for
+a person reading the preflight or the record, same as the existing
+`will_take_room`/`take` fields.
+
+### Night run — River's window_close answer
+
+A `202` answer to River's `window_close` ping is now recorded on the night
+record as `sent` (she accepted the close and runs it on her side), with a
+detail sentence that no longer claims his bedtime baseline or away
+automations may still be held. Any other non-`200` answer still records as
+`failed` with that same sentence. Home Assistant does not read this field
+either.
 
 ## Settings (`GET/PUT /house/settings`)
 

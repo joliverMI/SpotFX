@@ -85,17 +85,25 @@ URL, so the route is hers to name and this side never appends a path of its
 own; the address it carries at deploy is hers to move, which is exactly why
 it is an environment value here and NOT a default in this repository.
 
-**SUCCESS IS HTTP 200, HER WORD, NOT "any 2xx"** — with ONE exception: a
-RELEASE answered 202 (her async accept, `RELEASE_ACCEPTED_STATUS`) is told,
-since 2026-10-04 when her witness proved the restore ran behind one. On both
-events the two
-share one reading of her answer (`read_answer`) so a release can never be
-judged by a second, drifted copy of it. Anything else — another status, a
-transport error, a timeout — is `failed`, fail-soft. Her answer's `captured`
-and `elapsed_s` are SURFACED on the result (and so on the take's or the
-release's own record) rather than reduced to a boolean: "River answered and
-captured in 0.4s" and "River answered and captured nothing" are different
-facts about his room, and a status word alone cannot hold both.
+**SUCCESS IS HTTP 200, HER WORD, NOT "any 2xx"** — with two exceptions,
+both of them her own async accept and both `STATUS_202_IS_ACCEPTED`: a
+RELEASE answered 202 (`RELEASE_ACCEPTED_STATUS`) is told `sent`, since
+2026-10-04 when her witness proved the restore ran behind one; a
+WINDOW_CLOSE answered 202 is told `sent` the same way (HOUS-319-1,
+2026-12-23) — her endpoint runs the close on a background thread and has
+answered it 202 since 2026-09-14, and treating that as `failed` told every
+night its baseline-restore might not have happened when it had. PRE_TAKE
+and WINDOW_OPEN keep 200 only: there SPECTRA is about to act (take the room
+/ wait on the sconces) on the strength of her answer, and an async accept
+does not say whether the thing it is about to depend on happened. Every
+event shares one reading of her answer (`read_answer`) so none of them can
+be judged by a second, drifted copy of it. Anything else — another status,
+a transport error, a timeout — is `failed`, fail-soft. Her answer's
+`captured` and `elapsed_s` are SURFACED on the result (and so on the take's
+or the release's own record) rather than reduced to a boolean: "River
+answered and captured in 0.4s" and "River answered and captured nothing"
+are different facts about his room, and a status word alone cannot hold
+both.
 
 A 200 SAYING `captured: false` IS STILL `sent`, AND IT IS STILL LOUD. Her
 contract names 200 as success and enumerates the failures (non-200, error,
@@ -334,7 +342,23 @@ SUCCESS_STATUS = 200
 #: ping, starting 0.35 s after it). The pre-take keeps 200 only: there she
 #: must have CAPTURED before SPECTRA moves anything, which an async accept
 #: does not say.
+#:
+#: WINDOW_CLOSE TAKES 202 TOO (HOUS-319-1, 2026-12-23): her endpoint has
+#: answered a window_close with "202 {"accepted": true, "note":
+#: "window_close running in background"}" since 2026-09-14 — the close
+#: runs on a background thread on her side, same as a release's restore.
+#: Before this, every close read `failed` with "his bedtime baseline may
+#: not have been restored and his away automations may still be held" even
+#: on a night her three automations came back on promptly. window_open
+#: keeps 200 only, same reasoning as the pre-take: there SPECTRA is about
+#: to wait on the sconces and must know whether she even tried, which an
+#: async accept does not say.
 RELEASE_ACCEPTED_STATUS = 202
+#: Events whose 202 is her own accepted-background-work answer rather than
+#: a `not_told` failure — see the two notes above. A tuple, not a per-event
+#: flag, so a third event added here later has to decide which bucket it
+#: is in rather than inheriting one by accident.
+STATUS_202_IS_ACCEPTED = (EVENT_RELEASED, EVENT_WINDOW_CLOSE)
 
 
 @dataclass(frozen=True)
@@ -762,10 +786,11 @@ def read_answer(status_code: int, body: Any,
     simply carries no `captured`: `None` means SHE DID NOT SAY, which this
     module is careful never to render as "she said no"."""
     w = words(event)
-    if event == EVENT_RELEASED and status_code == RELEASE_ACCEPTED_STATUS:
+    if status_code == RELEASE_ACCEPTED_STATUS and event in STATUS_202_IS_ACCEPTED:
+        verb = "release" if event == EVENT_RELEASED else "close"
         return _Answer(STATUS_SENT, status_code,
-                       "River accepted the release (202) — her restore runs "
-                       "on her side, asynchronously")
+                       f"River accepted the {verb} (202) — it runs on her "
+                       f"side, asynchronously")
     if status_code != SUCCESS_STATUS:
         return _Answer(
             STATUS_FAILED, status_code,

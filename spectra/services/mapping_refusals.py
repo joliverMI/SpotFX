@@ -1645,6 +1645,102 @@ def night_crashed_mid_run_no_take(run_id: str, held_for_s: float) -> str:
             f"measured before the restart is kept in its own store.")
 
 
+def night_redarken_failed(exc: BaseException) -> str:
+    """THE QUIET REDARKEN DID NOT LAND (HOUS-319-1) — `night_held_dark.darken`
+    tries to resume the live show before returning this, so the room should
+    be exactly as the night found it: held, live, driving."""
+    return (f"The night run declined: SPECTRA could not put the held room's "
+            f"show on paper for the capture ({type(exc).__name__}: {exc}). "
+            f"The room was given back to its live show rather than left "
+            f"stranded dark; nothing here was measured.")
+
+
+def night_redarken_carrier_driven_elsewhere(carrier: str) -> str:
+    """ITEM 2 OF HOUS-372-3: the declared items name a light whose own
+    active driver is a DIFFERENT, out-of-scope carrier (a `tv-mapper`
+    streaming to the kitchen sconces, say) — the night refuses rather than
+    widen the scope to that carrier's own, larger footprint. The room is
+    untouched: this fires before `engine.go_dark()`, before anything is
+    swapped to black."""
+    return (f"The night run declined: the declared fixtures are driven by "
+            f"{carrier!r}, which is outside this night's own scope, so "
+            f"SPECTRA cannot darken them without also darkening everything "
+            f"else {carrier!r} drives. Name {carrier!r} itself to calibrate "
+            f"them. Nothing here was touched.")
+
+
+def night_stopped_during_the_redarken(source: str = "") -> str:
+    """HE GOT UP WHILE WE WERE DARKENING IT — the redarken's own version of
+    `night_stopped_during_the_take`, for a room that was never released:
+    SPECTRA already held it before the night started, so there is no
+    ownership to hand back, only the live show to resume. Saying "released
+    again — the state it was found in" here (the take's own sentence) would
+    be false on both counts: SPECTRA was never taking the room, and the
+    room does not become released.
+
+    It NAMES which stop it was, on `night_aborted`'s own reasoning, exactly
+    as the take's version does."""
+    why = {
+        MORNING_ROUTINE: "his morning routine ran",
+        "sleep-ended": "the sleep window ended",
+        "light-touched": "a light was touched in the house",
+    }.get(source, f"Home Assistant said stop ({source or 'no reason given'})")
+    return (f"The night run stopped before it started: {why} while SPECTRA "
+            f"was still putting the held room's show on paper for the "
+            f"capture, so the room went straight back to driving the "
+            f"house's current mode and nothing was measured. SPECTRA never "
+            f"released it — it stays exactly as it was found: held, live, "
+            f"driving.")
+
+
+def night_redarkened_the_room() -> str:
+    """THE REDARKEN, ANNOUNCED — the same read Order 22 gives the self-take,
+    for a room that was never released. Never sent to River: she was never
+    told a take was starting, because none was."""
+    return ("SPECTRA kept the room it already holds and put the show on "
+            "paper for tonight's declared run: the engine stopped writing "
+            "to the real fixtures and every one of them came up held "
+            "black, exactly as a self-taken night's quiet take does. It "
+            "goes back to driving the house's current mode the moment the "
+            "night ends, however it ends — SPECTRA never released it.")
+
+
+def night_redarken_restored(why: str, *, verified: bool) -> str:
+    """THE OTHER HALF — written for breakfast, `night_gave_back_the_room`'s
+    own shape for a room that was never given up in the first place."""
+    because = {
+        "finished": "the declared queue finished",
+        "aborted": "the night was stopped",
+        "morning-routine": "his morning routine ended it",
+        "crash-recovery": ("SPECTRA restarted while it was still holding "
+                           "the room"),
+    }.get(why, why)
+    line = (f"SPECTRA put the held room back on its live show because "
+            f"{because}. It is driving the house's current mode again — it "
+            f"was never released, so there is nothing to give back, only "
+            f"the show to resume.")
+    if not verified:
+        line += (" THE RESUME COULD NOT BE CONFIRMED — see the resume's own "
+                 "log for what gap it found. The record says SPECTRA owns "
+                 "the room regardless, because it never stopped.")
+    return line
+
+
+def night_redarken_crashed(run_id: str, held_for_s: float) -> str:
+    """FAILED BY CRASH, the redarken's own version of `night_crashed_mid_run`
+    — but the room itself needs no rescue here: ownership was never touched,
+    so the cold start's own ordinary `resume_own_room()` call brings the
+    show back a few lines after this runs. This sentence is the night's
+    record, not an instruction to anything."""
+    return (f"The night run stopped because SPECTRA restarted while it was "
+            f"still running — a crash, a kill or a deploy; from here they "
+            f"look the same. Night {run_id or '?'} had put the held room's "
+            f"show on paper for {_duration(held_for_s)}; the room was never "
+            f"released, so the cold start's ordinary resume brings the show "
+            f"back driving the house's current mode. Anything measured "
+            f"before the restart is kept in its own store.")
+
+
 def amendment_landed_unapplied(names: list, measured: int, why: str) -> str:
     """A PARTIAL AMENDMENT LANDS UNAPPLIED — the Admiral's ruling, and the
     one sentence that has to be right at breakfast.

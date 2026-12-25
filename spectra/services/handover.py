@@ -496,13 +496,22 @@ class SpectraSide:
         # the previous stack left dark is no longer a fact about this one.
         activation_report.clear()
         grant = light_ownership.mint_activation_grant(light_ownership.SPECTRA)
+        # HOUSE LIGHTING (phase 4): a Hue area the set mode is about to hold
+        # comes up FROZEN (fx/hue_freeze.py, VENDOR #46) instead of
+        # streaming the scene until the Hue Hold gate re-freezes it — a
+        # stream lights every bulb in the area, including the ones a mode
+        # leaves alone. Added to (never replacing) a restart's own names;
+        # house_restart.after_take unfreezes any nothing holds.
+        #
+        # Skipped for an ORDINARY quiet take (self.quiet — the self-taking
+        # night, every virtual blacked): a held area needs the SAME real
+        # black every other virtual gets there, not a frozen hold at
+        # whatever colour REST last left it. (HOUS-319-1, option 3: the
+        # held room's own quiet redarken no longer calls `activate()` at
+        # all — it never tears the live stack down, so this extension,
+        # added in revision round 3 for the quiet-stack rebuild's own
+        # out-of-scope virtuals, has no caller left and is removed.)
         if not self.quiet:
-            # HOUSE LIGHTING (phase 4): a Hue area the set mode is about to
-            # hold comes up FROZEN (fx/hue_freeze.py, VENDOR #46) instead of
-            # streaming the scene until the Hue Hold gate re-freezes it — a
-            # stream lights every bulb in the area, including the ones a
-            # mode leaves alone. Added to (never replacing) a restart's own
-            # names; house_restart.after_take unfreezes any nothing holds.
             try:
                 from fx import hue_freeze
                 from spectra.services import house

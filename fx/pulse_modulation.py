@@ -83,6 +83,7 @@ class _Ramp:
 _lock = threading.Lock()
 _ramps: dict[str, _Ramp] = {}
 _suspended = False
+_suspended_scope: Optional[frozenset] = None
 _clock: Callable[[], float] = time.monotonic
 
 
@@ -105,10 +106,16 @@ def set_mod(virtual_id: str, *, reactivity: float = 1.0, floor: float = 0.0,
         globals()["_ramps"] = new
 
 
+def _virtual_suspended(virtual_id: Optional[str]) -> bool:
+    if not _suspended or virtual_id is None:
+        return False
+    return _suspended_scope is None or virtual_id in _suspended_scope
+
+
 def get(virtual_id: Optional[str]) -> Optional[Mod]:
     """The modulation to apply to this virtual's Pulse NOW, or None (no
     entry, or suspended). Render threads: a dict read and a lerp."""
-    if _suspended or virtual_id is None:
+    if virtual_id is None or _virtual_suspended(virtual_id):
         return None
     r = _ramps.get(virtual_id)
     if r is None:
@@ -137,9 +144,18 @@ def prune() -> list[str]:
     return gone
 
 
-def suspend(flag: bool) -> None:
-    global _suspended
+def suspend(flag: bool, *, scope=None) -> None:
+    """`scope=None` (every existing caller) suspends every virtual, exactly
+    as before. A held room's own redarken (HOUS-319-10's minor point)
+    passes its in-scope VIRTUAL ids instead, so an out-of-scope virtual's
+    Pulse effect keeps its own floor/ceiling for the night — the same
+    `fx.device_output.suspend()` scoping shape, keyed on virtual ids rather
+    than device ids because that is what `get()` is keyed on. Ignored
+    while `flag` is False, so a stale narrow scope can never outlive the
+    suspension it was pushed for."""
+    global _suspended, _suspended_scope
     _suspended = bool(flag)
+    _suspended_scope = frozenset(scope) if (flag and scope is not None) else None
 
 
 def suspended() -> bool:

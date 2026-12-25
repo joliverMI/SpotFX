@@ -1182,6 +1182,26 @@ async def stop() -> None:
         globals()[attr] = None
 
 
+def is_live_now() -> bool:
+    """IS THE SHOW ENGINE ANIMATING HIS ROOM RIGHT NOW? The same question
+    `calibration_runs._engine_live()` asks (read that function's own
+    docstring for the finding that put it there), exposed here as a public
+    predicate so a second caller — `night_held_dark.py`, which must darken
+    a room SPECTRA already holds for exactly the same reason a calibration
+    must not run underneath a moving show — does not have to reach into a
+    calibration-only private function to ask it.
+
+    `"dark"` is `executor.mode == "recording"` — false means a real executor
+    is live and writing to real hardware. Unable to ask is NOT the same as
+    live: a status call that fails is carried as `False`, never a fault."""
+    try:
+        return not bool(status().get("dark", True))
+    except Exception:                                      # noqa: BLE001
+        logger.debug("engine: could not read status() for is_live_now()",
+                     exc_info=True)
+        return False
+
+
 def status() -> dict:
     from spectra.services import (ambient_music_gate, dark_fixture_watch,
                                    night_run, param_watchdog)

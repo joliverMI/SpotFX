@@ -45,7 +45,13 @@ SUSPENSION. `suspend(True)` makes `apply()` pass every frame through
 untouched while keeping every target — SPECTRA sets it while a preview,
 capture or night run holds the room, because a fixture the show holds dark
 would otherwise make a mapping run record it as unseen. Lifting it resumes
-exactly where the targets say.
+exactly where the targets say. `suspend(True, scope={...})` (HOUS-319-1,
+option 3 — a night on a room SPECTRA already holds) narrows this to exactly
+those device ids: every OTHER device keeps applying its hold/level/base
+picture for the night, because nothing about it changes — only the in-scope
+devices the redarken is measuring need their raw engine frame (now a black
+effect) to pass through untouched. `scope=None` is the original whole-room
+suspension, byte-identical.
 
 WITHHELD — NO STREAM AT ALL (house lighting phase 2, `fx/VENDOR.md` #44).
 Dark still SENDS black frames: the fixture is driven, just at zero. A fixture
@@ -55,9 +61,12 @@ for a strip nobody can see and keeps the network busy for it. `set_withheld`
 names such devices; `Device.update_pixels` asks `is_withheld()` and skips the
 flush entirely — no transport write, no DeviceUpdateEvent. The show keeps
 rendering the virtual (a sibling fixture on it is untouched), so picking the
-fixture back up lands in step. Suspension applies here too: while a preview,
-camera run or night run holds the room nothing is withheld, because a capture
-must see every fixture it drives. Idle cost: one truthiness check.
+fixture back up lands in step. Suspension applies here too, scoped exactly
+like above: an in-scope device is never withheld while a preview, camera run
+or night run holds it, because a capture must see every fixture it drives —
+but an out-of-scope device's own withheld state is untouched by someone
+else's capture, so a lent or switched-off fixture outside the scope stays
+withheld for the whole run. Idle cost: one truthiness check.
 
 SEND ON CHANGE (house lighting phase 3, `fx/VENDOR.md` #48). A fixture
 held Steady, Frozen or Dark — or showing a picture that simply is not moving
@@ -81,7 +90,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass, field, replace
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
 
 import numpy as np
 
@@ -99,6 +108,21 @@ _lock = threading.Lock()
 _targets: dict[str, "Target"] = {}
 _runtime: dict[str, "_Runtime"] = {}
 _suspended = False
+#: HOUS-319-1 (option 3, "engine stand-down"): `None` suspends every device
+#: (the shipped behaviour, byte-identical) — a frozenset narrows suspension
+#: to exactly those device ids, so a held room's own redarken can pass
+#: in-scope frames through untouched (the house's base/hold picture for
+#: every OTHER device keeps applying) rather than bypassing the whole
+#: output layer for the night.
+_suspended_scope: Optional[frozenset[str]] = None
+#: HOUS-319-1 condition 5: the last frame this layer actually handed back
+#: for a device, named a BLACK frame or not, and when — so a caller (the
+#: redarken's own capture-start guarantee) can confirm a device's stream is
+#: truly driving zeros before measuring, without a network round trip. Set
+#: only while `device_id` is suspended — the only state anything ever reads
+#: this for — so an ordinary, un-suspended device leaves these untouched.
+_last_flush_zero: dict[str, bool] = {}
+_last_flush_at: dict[str, float] = {}
 _clock: Callable[[], float] = time.monotonic
 _scale_provider: Optional[Callable[[str], float]] = None
 #: device id -> why it gets no stream ("lent:hyperion", "off"). Replaced
@@ -216,13 +240,33 @@ def set_scale_provider(fn: Optional[Callable[[str], float]]) -> None:
     _scale_provider = fn
 
 
-def suspend(on: bool) -> None:
-    global _suspended
+def suspend(on: bool, *, scope: Optional[Iterable[str]] = None) -> None:
+    """`scope=None` (every existing caller) suspends every device, exactly
+    as before. A held room's own redarken (HOUS-319-1, option 3) passes
+    its in-scope device ids instead, so an out-of-scope device keeps
+    applying its hold/level/base — the whole point being that nothing
+    about it changes for the night. Ignored while `on` is False (lifting
+    suspension clears the scope too, so a stale narrow scope can never
+    outlive the suspension it was pushed for)."""
+    global _suspended, _suspended_scope
     _suspended = bool(on)
+    _suspended_scope = frozenset(scope) if (on and scope is not None) else None
 
 
 def suspended() -> bool:
     return _suspended
+
+
+def suspended_scope() -> Optional[frozenset[str]]:
+    """The narrowed device set suspension currently applies to, or `None`
+    when suspension (if any) is whole-room. Status surfaces only."""
+    return _suspended_scope
+
+
+def _device_suspended(device_id: str) -> bool:
+    if not _suspended:
+        return False
+    return _suspended_scope is None or device_id in _suspended_scope
 
 
 # ── setters (SPECTRA's event loop) ─────────────────────────────────────────
@@ -334,9 +378,13 @@ def withheld() -> dict[str, str]:
 def is_withheld(device_id: str) -> bool:
     """Does this device get NO frame right now? Runs on render threads: one
     truthiness check when nothing is withheld (the shipped state). False
-    while suspended — a capture must see every fixture it drives."""
+    while THIS device is suspended for a capture — a capture must see
+    every fixture it drives — but a scoped suspension (a held room's own
+    redarken) leaves an out-of-scope device's own withheld state alone, so
+    a lent or mode-off fixture outside the capture's scope keeps getting
+    no frame at all, exactly as if nothing were suspended."""
     w = _withheld
-    if not w or _suspended:
+    if not w or _device_suspended(device_id):
         return False
     return device_id in w
 
@@ -367,10 +415,16 @@ def set_send_on_change(keepalive_s: Optional[float]) -> Optional[float]:
     return _keepalive_s
 
 
-def send_on_change_s() -> Optional[float]:
+def send_on_change_s(device_id: Optional[str] = None) -> Optional[float]:
     """The keep-alive in force for a render thread right now, or None to
-    send every frame (off, or the layer is suspended for a capture)."""
-    if _keepalive_s is None or _suspended:
+    send every frame (off, or `device_id` is suspended for a capture — a
+    scoped suspension leaves an out-of-scope device's own cadence alone).
+    With no `device_id` (status surfaces, and callers that predate
+    per-device scoping) this reads the whole-room suspension flag."""
+    if _keepalive_s is None:
+        return None
+    suspended = _suspended if device_id is None else _device_suspended(device_id)
+    if suspended:
         return None
     return _keepalive_s
 
@@ -409,8 +463,50 @@ def _render(state: str, color, frozen, frame: np.ndarray, device_id: str) -> np.
 
 
 def apply(device_id: str, frame):
-    """The per-frame hook. Returns `frame` itself when nothing applies."""
-    if not _targets or _suspended:            # the idle path
+    """The per-frame hook. Returns `frame` itself when nothing applies.
+    Flush tracking (`last_flush_zero`/`last_flush_at`) only costs anything
+    while `device_id` is actually suspended — the only state a redarken's
+    own `_await_black()` ever reads it in; an un-suspended device (the
+    whole process, almost always) pays just the one truthiness check."""
+    out = _apply_impl(device_id, frame)
+    if _device_suspended(device_id):
+        try:
+            _last_flush_zero[device_id] = not bool(np.any(out))
+        except Exception:                                # noqa: BLE001
+            _last_flush_zero[device_id] = False
+        _last_flush_at[device_id] = now()
+    return out
+
+
+def last_flush_zero(device_id: str) -> Optional[bool]:
+    """Whether the last frame this layer handed back for `device_id` was
+    all-zero, or `None` if nothing has flushed through here yet for it.
+    HOUS-319-1's capture-start guarantee: a device is confirmed black only
+    once this reads `True` at a timestamp after the redarken's own black
+    effect was set, never assumed from the write call returning."""
+    return _last_flush_zero.get(device_id)
+
+
+def last_flush_at(device_id: str) -> float:
+    return _last_flush_at.get(device_id, 0.0)
+
+
+def clear_flush_tracking(device_id: Optional[str] = None) -> None:
+    """Forget the last-flush record for one device (or every device). The
+    redarken clears a device's own record the instant it sets that
+    device's virtual black, so a STALE pre-night zero (the fixture was
+    already dark) can never be confused with a post-swap one — though
+    either is an honest "black", and the caller treats them alike."""
+    if device_id is None:
+        _last_flush_zero.clear()
+        _last_flush_at.clear()
+    else:
+        _last_flush_zero.pop(device_id, None)
+        _last_flush_at.pop(device_id, None)
+
+
+def _apply_impl(device_id: str, frame):
+    if not _targets or _device_suspended(device_id):     # the idle path
         return frame
     tg = _targets.get(device_id)
     if tg is None:

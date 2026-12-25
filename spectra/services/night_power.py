@@ -274,6 +274,19 @@ async def owned(devices, readings: Optional[list[FixturePower]] = None):
         # over untouched.
         for helper, original, device_id in taken:
             try:
+                # HOUS-319-8 condition 7: an IN-SCOPE fixture under a live
+                # redarken (option 3) is still streaming, so this power-off
+                # would land under a stream that overrides it (this
+                # module's own recorded evidence above). A no-op for every
+                # other fixture and every other night.
+                from spectra.services import night_held_dark
+                await night_held_dark.quiesce_in_scope_device_before_power_off(
+                    device_id)
+            except Exception:                            # noqa: BLE001
+                logger.exception("night_power: could not quiesce %s's "
+                                 "stream before restoring its power",
+                                 device_id)
+            try:
                 await helper.set_power_state(original)
                 result.restored.append(device_id)
             except Exception as exc:                    # noqa: BLE001

@@ -213,6 +213,25 @@ def test_standdown_reason_names_a_preview(monkeypatch):
     assert "preview" in show_output.standdown_reason()
 
 
+def test_redarken_scope_narrows_only_when_it_is_the_sole_reason(monkeypatch):
+    """HOUS-319-1 (option 3): a held room's redarken may narrow the output
+    suspension to its own in-scope devices, but only while it is the ONE
+    thing standing the show down — a preview that starts concurrently (not
+    gated on the redarken by anything upstream) must still get the
+    original whole-room suspension, because nothing here says which
+    devices the preview is reaching."""
+    from spectra.services import night_held_dark, preview_pause
+    monkeypatch.setattr(night_held_dark, "is_redarken_window_active",
+                        lambda: True)
+    monkeypatch.setattr(night_held_dark, "suspended_device_scope",
+                        lambda: frozenset({"north-dev"}))
+    monkeypatch.setattr(preview_pause, "active", lambda: False)
+    assert show_output._redarken_suspend_scope() == frozenset({"north-dev"})
+
+    monkeypatch.setattr(preview_pause, "active", lambda: True)
+    assert show_output._redarken_suspend_scope() is None
+
+
 def test_the_api_refuses_a_fire_with_409(room, monkeypatch):
     from fastapi.testclient import TestClient
     from spectra.app import create_app
@@ -501,7 +520,7 @@ def _tick_recording_order(room, reason):
     order = []
     real_suspend, real_repush = device_output.suspend, show_output.repush
     import unittest.mock as m
-    with m.patch.object(device_output, "suspend", side_effect=lambda on: (order.append(("suspend", on)), real_suspend(on))), \
+    with m.patch.object(device_output, "suspend", side_effect=lambda on, scope=None: (order.append(("suspend", on)), real_suspend(on, scope=scope))), \
          m.patch.object(show_output, "repush", side_effect=lambda: (order.append(("repush",)), real_repush())[1]):
         show_output.tick()
     return order

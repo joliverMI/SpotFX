@@ -254,7 +254,12 @@ async def _standalone_lifespan(app):
     # back to `released` — after which the resume sees a released room and
     # takes its own unchanged early return. A no-op on every ordinary
     # start (nothing on disk, nothing to do).
-    await night_run.recover_orphaned_night()
+    #
+    # Its own `redarken` half (HOUS-319-1) stamps "not yet known" rather
+    # than claiming the resume below already landed — `night_held_dark.
+    # confirm_crash_resume()` a few lines down re-stamps it with the real
+    # result once that resume has actually run.
+    orphan_recovery = await night_run.recover_orphaned_night()
     # HOUSE LIGHTING keeps the last picture across a restart (spectra/
     # services/house_restart.py): the resting layer's levels, off fixtures,
     # rate caps, withheld (lent / off) fixtures and the Hue areas it held
@@ -266,7 +271,14 @@ async def _standalone_lifespan(app):
     # live stack reactivates itself through the guarded activation path
     # (grant + readiness gate). Failure stays dark-but-owned and keeps
     # serving — liveness 503 is the alarm.
-    await handover.resume_own_room()
+    resumed_ok = await handover.resume_own_room()
+    # THE OTHER HALF of the redarken crash-recovery above: now that the
+    # resume has actually run, tell its real result to the orphaned
+    # night's record, if there was one (a no-op with an empty run_id).
+    from spectra.services import night_held_dark
+    await night_held_dark.confirm_crash_resume(
+        str((orphan_recovery.get("redarken") or {}).get("run_id") or ""),
+        bool(resumed_ok))
     # A flare preview's live hold (spectra/services/flare_preview_hold.py)
     # can't survive a restart on its own — its release deadline is
     # in-memory only, same as preview_pause's own `_until`, and dies with
