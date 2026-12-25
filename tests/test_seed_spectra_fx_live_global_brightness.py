@@ -64,3 +64,28 @@ def test_apply_leaves_1_0_unchanged(tmp_path, monkeypatch):
 
     written = json.loads((dest_dir / "config.json").read_text())
     assert written["global_brightness"] == 1.0
+
+
+def test_source_is_required_no_default_onto_the_retired_ledfx_config(
+        tmp_path, monkeypatch, capsys):
+    """Legacy-cleanup (the Admiral, 2026-12-24): the retired LedFX program's
+    `~/.ledfx/config.json` is a pre-SPECTRA snapshot, so this seeder must no
+    longer fall back to it silently — the caller must name a source."""
+    dest_dir = tmp_path / "fx-live"
+
+    from spectra import config as scfg
+    monkeypatch.setattr(scfg, "FX_LIVE_CONFIG_DIR", dest_dir)
+
+    module = _seeder()
+    monkeypatch.setattr(sys, "argv", ["seed_spectra_fx_live.py", "--apply"])
+
+    try:
+        module.main()
+        raised = False
+    except SystemExit as exc:
+        raised = True
+        assert exc.code != 0
+
+    assert raised, "running with no --source must refuse, not default"
+    assert "required: --source" in capsys.readouterr().err
+    assert not dest_dir.exists(), "a refused run must write nothing"

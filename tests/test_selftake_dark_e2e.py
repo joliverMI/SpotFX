@@ -58,11 +58,12 @@ assumed:
   * the audio hub is not opened (`SpectraSide(open_audio=False)`), and
     `fx.headless.silence_audio()` runs first, so no host audio device is
     enumerated;
-  * the two places `release.release_room` reaches OUTSIDE this process — the
-    external LedFX virtuals list and `SpotEffectsSide.verify_quiesced`'s
-    systemctl probe — are stubbed. Everything else about the release is the
-    production function, including the Hue fade (a no-op with no Hue device)
-    and the live-stack teardown.
+  * `release.release_room` no longer reaches outside this process at all:
+    the two places it used to (the external LedFX virtuals list and the
+    retired world's `verify_quiesced` systemctl probe) went with the
+    separate LedFX program, so nothing here is stubbed for it. The whole
+    release is the production function, including the Hue fade (a no-op
+    with no Hue device) and the live-stack teardown.
 
 WHAT IS SUBSTITUTED, AND WHAT THIS THEREFORE DOES NOT PROVE. Four things,
 named rather than left to be discovered:

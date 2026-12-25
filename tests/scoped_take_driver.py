@@ -223,19 +223,6 @@ def _sides_factory():
     return sides
 
 
-def _stub_the_two_network_touchpoints():
-    from spectra.services import ledfx_release
-
-    async def _no_virtuals(*a, **kw):
-        return {}
-
-    async def _quiesced(self):
-        return True
-
-    ledfx_release.get_all_virtuals = _no_virtuals
-    handover.SpotEffectsSide.verify_quiesced = _quiesced
-
-
 async def _price(items, now=None):
     return {"items": [{"name": getattr(i, "name", "item"), "seconds": 5.0}
                       for i in items],
@@ -328,7 +315,6 @@ async def run_night() -> dict:
     headless.silence_audio()
     _stub_hue_transport()
     _stub_release_bridge()
-    _stub_the_two_network_touchpoints()
     handover.production_sides = _sides_factory()
     night_run.price_items = _price
     capture_runs.session_view = lambda: dict(MEASURING)

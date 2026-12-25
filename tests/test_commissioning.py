@@ -550,7 +550,7 @@ def test_an_unlocked_camera_refuses_before_a_light_is_touched():
     assert h.writes == [] and h.closed == 0
 
 
-def test_spot_effects_owning_the_lights_refuses_by_name():
+def test_spectra_not_owning_the_lights_refuses_by_name():
     from spectra.services import room_mapping
     h = Harness()
     h.composition = commissioning.resolve_composition("tv-mapper", h.virtuals, [])

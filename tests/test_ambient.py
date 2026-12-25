@@ -136,7 +136,7 @@ class FakeHost:
 
 
 @pytest.fixture(autouse=True)
-def _clear_light_cache():
+def _clear_light_cache(owned_room):
     from spectra.services import ambient
     ambient._light_cache.clear()
     yield

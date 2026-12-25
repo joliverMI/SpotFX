@@ -2,7 +2,12 @@ import { Link, useLocation } from 'react-router-dom';
 import { useSettings } from '../api/queries';
 import { confirmLeave } from '../lib/unsavedGuard';
 
-/** All pages live in the SPA; Timing follows the show_advanced setting. */
+/** All pages live in the SPA; Timing follows the show_advanced setting.
+ *
+ * The authoring links (Events, Profile Builder, Scenes, Set Lists,
+ * Triggerless) are gone with the authoring world — SPECTRA owns all of it
+ * (the Admiral, 2026-12-24). What is left is what only this app does:
+ * Now Playing, Colour Sets, Devices, Timing, Debug, Settings. */
 export default function NavBar() {
   const { pathname } = useLocation();
   const { data: settings } = useSettings();
@@ -17,14 +22,9 @@ export default function NavBar() {
       }
     }}>
       <span className="logo">SpotFX</span>
-      <Link to="/now" className={cls((p) => p === '/now')}>Now Playing</Link>
-      <Link to="/builder" className={cls((p) => p === '/builder')}>Profile Builder</Link>
-      <Link to="/" className={cls((p) => p === '/' || p.startsWith('/event'))}>Events</Link>
+      <Link to="/now" className={cls((p) => p === '/now' || p === '/')}>Now Playing</Link>
       <Link to="/color-sets" className={cls((p) => p === '/color-sets')}>Color Sets</Link>
-      <Link to="/scenes" className={cls((p) => p === '/scenes')}>Scenes</Link>
       <Link to="/devices" className={cls((p) => p === '/devices')}>Devices</Link>
-      <Link to="/triggerless" className={cls((p) => p === '/triggerless')}>Triggerless</Link>
-      <Link to="/setlists" className={cls((p) => p === '/setlists')}>Set Lists</Link>
       {!!settings?.show_advanced && (
         <Link to="/timing" className={cls((p) => p === '/timing')}>Timing</Link>
       )}

@@ -209,6 +209,12 @@ def measuring_session(monkeypatch, **overrides):
     return view
 
 
+#: Set while `legacy_plane_may_write` is active, so `fresh_ledfx_client`'s
+#: module reload does not undo it. A list, not a bool, because the fixture
+#: and the factory live in the same module and this needs no `global`.
+_LEGACY_PLANE_OPEN: list[bool] = []
+
+
 @pytest.fixture()
 def fresh_ledfx_client():
     """Reload api.ledfx_client so each test gets pristine module globals
@@ -219,6 +225,11 @@ def fresh_ledfx_client():
         import api.ledfx_client as lc
         importlib.reload(lc)
         object.__setattr__(lc.settings, "ledfx_base_url", base_url)
+        if _LEGACY_PLANE_OPEN:
+            # The reload threw away legacy_plane_may_write's patch — re-apply
+            # it, or a test that opens the gate and THEN asks for a fresh
+            # client silently gets the shedding one back.
+            lc._spot_effects_owns = lambda: True
         return lc
 
     yield make
@@ -1037,3 +1048,146 @@ def ambient_env(tmp_path, monkeypatch, fresh_ledfx_client):
     am._light_cache.clear()
     object.__setattr__(am.settings, "ambient_target_category", LIVE_CATEGORY_ID)
     return am
+
+
+#: A SECOND light-ownership world, for the offline proofs of the generic
+#: two-step handover machinery (fx/light_ownership.py, spectra/services/
+#: handover.py). SPECTRA is the only real world — the one this record used
+#: to arbitrate against, `spot-effects`, is retired with the separate LedFX
+#: program it drove (the Admiral, 2026-12-24: "we don't ever use the old
+#: spotfx world or old ledfx, only spectra") — but the never-two-writers
+#: ordering is the Admiral's architecture decision and its state machine
+#: stays generic over `WORLDS`. A test that must prove quiesce-before-
+#: activate, a lying quiesce, bus exclusivity or a failure landing needs a
+#: from-world to land back on, so it names one here.
+OTHER_WORLD = "other-world"
+
+
+@pytest.fixture()
+def two_worlds(monkeypatch):
+    """Add OTHER_WORLD to fx.light_ownership.WORLDS for one test. Every
+    gate and transition reads WORLDS (or `_settled_owners()`) at call time,
+    so this is enough to make the record accept and arbitrate it."""
+    from fx import light_ownership as lo
+    monkeypatch.setattr(lo, "WORLDS", (lo.SPECTRA, OTHER_WORLD))
+    return OTHER_WORLD
+
+
+@pytest.fixture(autouse=True)
+def _isolated_ownership_record(tmp_path_factory, monkeypatch):
+    """EVERY test gets its OWN light-ownership record file. Nothing else.
+
+    `fx.light_ownership.OWNERSHIP_FILE` points at the real
+    `storage/spectra/ownership.json`. Until now a test that did not
+    monkeypatch it READ HIS LIVE RECORD, and one that wrote would have
+    WRITTEN it — a worktree isolates the filesystem, not this path
+    (AGENTS.md). It only looked harmless because the ~45 files with an
+    ownership story of their own all repoint it, and the rest never wrote.
+
+    This fixture deliberately does NOT seed an owner: a fresh record reads
+    the shipped default, `released`, exactly as a fresh machine would, so a
+    test that needs SPECTRA to be driving the room asks for `owned_room`
+    and says so. Hiding that precondition globally would also hide a real
+    refusal regression.
+    """
+    import sys
+
+    from fx import light_ownership as lo
+    monkeypatch.setattr(
+        lo, "OWNERSHIP_FILE",
+        tmp_path_factory.mktemp("ownership") / "ownership.json")
+    # AND THE ENGINE STARTS DARK. `spectra.services.engine.executor` is a
+    # module global that `go_live()` swaps for the facade executor; a test
+    # that takes the room genuinely goes live and the NEXT test inherits it
+    # (tests/test_night_self_take.py's "a quiet take never switches the
+    # engine live" is the one that notices). Only touched when the engine is
+    # already imported AND already live, so an ordinary test pays nothing
+    # and nothing imports the engine for this.
+    engine_mod = sys.modules.get("spectra.services.engine")
+    if engine_mod is not None and engine_mod.executor.mode != "recording":
+        engine_mod.go_dark()
+    yield
+
+
+@pytest.fixture()
+def owned_room():
+    """SPECTRA owns the lights for this test — the precondition, stated.
+
+    Every production path that drives the room runs with the record already
+    committed to SPECTRA (the live record has read `owner: spectra` since
+    2026-11-19), and a great deal of behaviour asks: `room_available()` and
+    the ambient hold, the house Hue hold, the crystal activation verify,
+    `fx_seam`'s routing. Those tests used to get a yes for free, because the
+    shipped default named the OTHER world and everything asking merely
+    "is someone driving" (`owner != RELEASED`) was satisfied by it — while
+    `fx_seam`, reading the same default, sent their writes down the
+    spot-effects HTTP transport that no longer exists. With SPECTRA the only
+    world (the Admiral, 2026-12-24) the default is `released`, so the
+    precondition has to be named by the tests that rely on it.
+    """
+    from fx import light_ownership as lo
+    lo._save(lo.OwnershipRecord(owner=lo.SPECTRA))
+    return lo.SPECTRA
+
+
+@pytest.fixture()
+def facade_writes_nowhere(monkeypatch, owned_room):
+    """SPECTRA's write seam, routed to a facade that accepts and discards.
+
+    For a test that fires a scene and cares about the DECISION (did the gate
+    skip it, did the arm release, which set did it fall back to) rather than
+    the pixels. `fx_seam` refuses unless the room is owned AND a facade host
+    is installed, so this fixture brings both: `owned_room` for the record,
+    and the facade below.
+
+    Before SPECTRA was the only world these tests got this for free and
+    wrongly: the shipped default named the other world, so `_require_owner`
+    sent their writes down the spot-effects HTTP transport and the fake-LedFX
+    harness answered. They were never exercising SPECTRA's own path. This
+    fixture is that missing half, stated.
+    """
+    from types import SimpleNamespace
+
+    from fx import facade
+    from spectra.services import fx_seam
+
+    sent: list[tuple[str, str, dict]] = []
+
+    async def handle(method: str, path: str, **kwargs):
+        sent.append((method, path, kwargs))
+        return SimpleNamespace(status_code=200,
+                               raise_for_status=lambda: None,
+                               json=lambda: {"virtuals": {}})
+
+    monkeypatch.setattr(facade, "handle", handle)
+    monkeypatch.setattr(fx_seam, "facade_host_ready", lambda: True)
+    return sent
+
+
+@pytest.fixture()
+def legacy_plane_may_write(monkeypatch):
+    """Let `api/ledfx_client.py`'s write plane past its ownership gate.
+
+    That gate is now a hardcoded False: the world it served is retired (the
+    Admiral, 2026-12-24) and the plane runs in the spot-effects process with
+    its OWN facade instance, so letting it write while SPECTRA drives the
+    room is the 2026-08-13 two-writers incident by another road. It sheds
+    every call by construction, and that is the safety property — not an
+    oversight to be tested away.
+
+    What this fixture is for is the plane's TRANSPORT MECHANICS, which some
+    tests still prove: the 2026-08-12 starvation outage's bounded gate, its
+    reset, the slot-leak class (tests/test_ledfx_gate.py) and the legacy
+    SceneV2 compiler's facade write (tests/test_fx_headless.py). Those
+    proofs are kept deliberately — the plane is dead but PRESENT, so if a
+    later change ever revives it they are the guard that it still cannot
+    hang. They prove mechanics, not reachability: nothing in production can
+    open this gate.
+    """
+    from api import ledfx_client
+    monkeypatch.setattr(ledfx_client, "_spot_effects_owns", lambda: True)
+    _LEGACY_PLANE_OPEN.append(True)
+    try:
+        yield
+    finally:
+        _LEGACY_PLANE_OPEN.clear()

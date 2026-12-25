@@ -96,15 +96,14 @@ dining table, which follow the strips). `fx_seam._refuses_for_no_effect` /
 `_seed_effect` now turn exactly that one refusal into the CREATE
 (`set_virtual_effect`, the POST) and carry on; every other failure still
 raises. Counted as `first_effects_set` on the seam's `stats()`.
-**Over HTTP (spot-effects owning, the real external LedFX) this refusal —
-and every other `invalid_request` failure — arrives as an ordinary HTTP 200
-with a failed body**, not a 400: LedFX's own `invalid_request` defaults its
-`resp_code` to 200 "so that snackbar works", so `raise_for_status()` alone
-never catches it there and a failed write would otherwise vanish silently.
-`fx_seam._raise_for_failed_body` now raises on any such 200-disguised
-failure once `_refuses_for_no_effect` has ruled out the one recognized
-exception. `tests/test_fx_seam_first_effect.py` is the regression, covering
-both transports and the negative control on each. **Registering a WLED
+(Over HTTP to the separate LedFX program — the retired second world — this
+refusal and every other `invalid_request` failure arrived as an ordinary HTTP
+200 with a failed body, not a 400, because LedFX defaults an
+`invalid_request`'s `resp_code` to 200 "so that snackbar works";
+`_raise_for_failed_body` existed for exactly that. The seam has only ONE
+transport now, the in-process facade, which answers this refusal as a 400 —
+so that function and its two proofs went with the program, the Admiral,
+2026-12-24.) `tests/test_fx_seam_first_effect.py` is the regression. **Registering a WLED
 while house lighting is on also powers it ON within about a second** —
 `house_fixtures`' default target for
 any controllable WLED with no mode row is `TARGET_ON` ("streamed — its
@@ -1164,19 +1163,28 @@ Sonic's.
 
 ## SPECTRA S3 light ownership + handover (BUILT AND PROVEN, GATED OFF)
 
+**SPECTRA IS THE ONLY WORLD** (the Admiral, 2026-12-24: "we don't ever use the
+old spotfx world or old ledfx, only spectra"). `fx/light_ownership.py`'s
+`WORLDS` holds SPECTRA alone, the shipped default is now `released` (nobody
+drives the room) and the `spot-effects` side of the handover — the code that
+stopped and started the separate LedFX program — is gone. The ordering below
+is unchanged and still enforced: it is what a take-back from `released`
+runs, and the offline proofs exercise it by NAMING a second world
+(`tests/conftest.py`'s `OTHER_WORLD`, `scripts/check_ownership.py`'s own).
+
 Exactly one process owns the lights. The durable record is
 `storage/spectra/ownership.json` via `fx/light_ownership.py` (shared library;
-missing file = spot-effects owns — the shipped default). Enforced in the
-write paths, not convention: `api/ledfx_client._request()` sheds every call
-when not owner and the LedFX-restart watchdog goes dormant (never resurrect a
-quiesced LedFX — merge-scout §4d trap); `spectra/services/fx_seam` routes
-HTTP↔facade by owner and refuses mid-handover; `fx/host.py` refuses non-dummy
-devices without a step-gated ActivationGrant. Two-step handover
+missing or unreadable file = `released`). Enforced in the write paths, not
+convention: `spectra/services/fx_seam` refuses unless the record grants
+SPECTRA the room (and refuses mid-handover, and while the live stack is
+still starting); `fx/host.py` refuses non-dummy devices without a step-gated
+ActivationGrant; the legacy `api/ledfx_client._request()` sheds every call
+unconditionally — `_spot_effects_owns()` returns False by construction now,
+so that write plane can never reach anything. Two-step handover
 `spectra/services/handover.py` (READINESS GATE first — the order-8 fix: a
-missing/empty/unusable fx-live config, or a missing LedFX unit on the
-reverse path, REFUSES with HTTP 412 before the record moves or anything
-quiesces, naming the seeder; then quiesce → verify → activate → commit;
-every failure lands single-owner), live stack `spectra/services/live_host.py`
+missing/empty/unusable fx-live config REFUSES with HTTP 412 before the record
+moves or anything quiesces, naming the seeder; then quiesce → verify →
+activate → commit; every failure lands single-owner), live stack `spectra/services/live_host.py`
 (device layer + audio hub + frame-freshness tap). THE LIVENESS ENDPOINT
 CONTRACT: `GET /spectra/api/liveness` (`spectra/api/ownership.py`) — never
 delete or repoint without the Admiral's word. The handover API is inert until
@@ -1260,26 +1268,18 @@ bridge name in `still_on` — his Hue bridge 2xx's a write whether or not
 the physical bulb took it (D6), the same fact `ambient.py`'s own
 `_hold_and_confirm` was built for, just never applied here until this
 pass.
-Cleanup runs against BOTH worlds on every press regardless of which one the
-record said owned (a rogue writer the record doesn't know about, e.g.
-systemd's `Wants=` resurrecting `ledfx.service` behind its back, is
-tonight's-incident-shaped and must still be addressed) — see
-`spectra/services/release.py`'s module docstring. The external-LedFX calls
-go through `spectra/services/ledfx_release.py`, a direct httpx client (same
-pattern as `handover.py`'s `SpotEffectsSide.verify_active()`), never through
-`api.ledfx_client`: that module's ownership gate sheds every call once the
-record has moved to `released` (which happens before cleanup runs), and
-routing around it also keeps spectra/'s import discipline (nothing under
-`spectra/` imports spot-effects runtime internals) — see
-`check_process_split.py` §1b. `release_room()` also verifies afterward
-(`_verify_released()`): SPECTRA's stack via `live.active`, the external
-service via the same systemctl-is-active check `handover.py` uses, falling
-back to a virtuals read-back when that unit is still running — PLUS, since
-the §64 fix above, any `still_on` light `release_fade.py`'s own read-back
-named. It returns a `ReleaseResult` (record/verified/problems) — the
+Cleanup runs on every press regardless of what the record said owned — a
+rogue writer the record doesn't know about is tonight's-incident-shaped and
+must still be addressed — see `spectra/services/release.py`'s module
+docstring. (That night's rogue was the separate LedFX program, resurrected by
+systemd's `Wants=` behind the record's back. The direct httpx client that
+reached it, `spectra/services/ledfx_release.py`, went with the program.)
+`release_room()` also verifies afterward (`_verify_released()`): SPECTRA's
+stack via `live.active`, PLUS, since the §64 fix above, any `still_on` light
+`release_fade.py`'s own read-back named. It returns a `ReleaseResult` (record/verified/problems) — the
 record always lands `released`, but the API reports
 `result="released-unverified"` (HTTP 207) with the specific `problems`
-when a device (LedFX virtual or a Hue bulb by name) couldn't be confirmed
+when a device (the live stack, or a Hue bulb by name) couldn't be confirmed
 dark, instead of silently claiming success.
 The way back is the SAME guarded handover, still armed- and readiness-gated
 (`run_handover`'s `from_world=="released"` skips the vacuous quiesce step).
@@ -1420,27 +1420,30 @@ in the unit resurrected a deliberately-quiesced LedFX on a routine
 `systemctl restart spotfx` while SPECTRA owned — see
 `/home/javi/fleet-spotfx/data/spectra-two-writers/report.md`)
 
-`deploy/spotfx.service` no longer `Wants=` ledfx (kept in `After=` for
-ordering only) — the handover orchestrator is the only legitimate
-starter/stopper of that unit. Two continuous reconcilers, one per process,
-each periodically assert the ANTI-state (never their own health) rather
-than trusting the ownership record forever once proven true at handover
-time: `spectra/services/ownership_reconciler.py` (while spectra owns,
-`ledfx.service` must be inactive and no foreign realtime source may hold
-her WLEDs — read via each device's own `wled.get_state()` `live`/`lip`)
-and `services/spectra_liveness_reconciler.py` (while spot-effects owns,
-SPECTRA's own `/spectra/api/liveness` must not report `live`/`split-brain`).
-Both alarm-only (CRITICAL log) by default; `SPECTRA_RECONCILER_ESCALATE=1`
+`deploy/spotfx.service` names `ledfx.service` in neither `Wants=` nor
+`After=` any more — the unit it ordered against is retired and nothing in
+this repository starts or stops it (the Admiral, 2026-12-24; the unit file
+itself is untouched on his machine). ONE continuous reconciler now —
+`spectra/services/ownership_reconciler.py` — periodically asserts the
+ANTI-state (never its own health) rather than trusting the ownership record
+forever once proven true at handover time: while spectra owns, no FOREIGN
+realtime source may hold her WLEDs, read via each device's own
+`wled.get_state()` `live`/`lip`. That probe survived the cleanup precisely
+because it is writer-agnostic: it catches any rogue process painting a
+strip, which is the guarantee this incident asked for. Its companion
+predicate (`ledfx.service` must be inactive) and the second reconciler
+(`services/spectra_liveness_reconciler.py`, which ran only while
+spot-effects owned) are gone with the program.
+Alarm-only (CRITICAL log) by default; `SPECTRA_RECONCILER_ESCALATE=1`
 arms a sustained-violation drop to `released` (the already-proven panic
 handle) — same "gated until the owner's word" posture as
 `SPECTRA_HANDOVER_ARMED`. `spectra/services/handover.py`'s `run_handover`
 re-verifies `from_side.verify_quiesced()` immediately before `commit()`
-(closes the verify→commit resurrect gap) and `api/ledfx_client.py`'s
-LedFX-restart watchdog now requires a genuinely dead probe (not sustained
-high RTT alone) plus a named veto (`_ledfx_restart_veto_reason`) checked
-immediately before spawning `systemctl`. Spec:
-`tests/test_ownership_reconciler.py`, `tests/test_ledfx_watchdog_veto.py`,
-`tests/test_handover.py`.
+(closes the verify→commit resurrect gap). The companion hardening of the
+legacy LedFX-restart watchdog — a genuinely dead probe plus a named veto
+checked immediately before spawning `systemctl` — is moot: that watchdog is
+gone, and so is `tests/test_ledfx_watchdog_veto.py`. Spec:
+`tests/test_ownership_reconciler.py`, `tests/test_handover.py`.
 
 The crystal lazy-activation class (a handover/resume brought up only SOME
 config-declared virtuals and still reported success — a mapper-chain

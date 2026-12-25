@@ -213,93 +213,14 @@ def test_the_detector_also_matches_the_real_ledfx_200_shape():
         "an ordinary successful 200 must never read as this refusal"
 
 
-def test_over_http_a_200_with_a_failed_body_is_also_this_refusal(tmp_path, monkeypatch):
-    """Behavioral, on the SPOT_EFFECTS/HTTP routing branch the facade-owning
-    tests above never reach: the real external LedFX's refusal arrives as
-    HTTP 200 with a failed body (see above), not the facade's 400. Before
-    this fix neither `_refuses_for_no_effect` nor httpx's own
-    `raise_for_status()` caught it, so the write silently vanished. Stubbed
-    to the exact real-server shape, not the facade's."""
-    import httpx
-
-    from spectra import config
-    from spectra.services import fx_seam
-
-    lo.OWNERSHIP_FILE = tmp_path / "ownership.json"
-    lo._save(lo.OwnershipRecord(owner=lo.SPOT_EFFECTS))
-    monkeypatch.setattr(config, "ledfx_url", lambda: "http://ledfx.test")
-
-    calls: list[tuple[str, str]] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        calls.append((request.method, request.url.path))
-        if request.method == "PUT" and \
-                request.url.path == f"/api/virtuals/{FRESH}/effects":
-            return httpx.Response(200, json={
-                "status": "failed",
-                "payload": {"type": "error",
-                            "reason": f"Virtual {FRESH} has no active effect"}})
-        return httpx.Response(200, json={"status": "success"})
-
-    real_client = httpx.AsyncClient
-
-    def factory(*a, **kw):
-        kw["transport"] = httpx.MockTransport(handler)
-        return real_client(*a, **kw)
-    monkeypatch.setattr(httpx, "AsyncClient", factory)
-
-    async def main():
-        await fx_seam.apply_writes(
-            [{"virtual_id": FRESH, "effect_type": "melt",
-              "config": {"gradient": "#0b7a2f"}},
-             {"virtual_id": "second", "effect_type": "power",
-              "config": {"gradient": "#d10f1f"}}])
-
-    _run(main())
-    assert ("POST", f"/api/virtuals/{FRESH}/effects") in calls, \
-        "the 200-with-failed-body refusal must still trigger the CREATE"
-    assert ("PUT", "/api/virtuals/second/effects") in calls, \
-        "the write queued after the refusal must still be sent over HTTP"
-
-
-def test_over_http_a_200_with_a_failed_body_for_another_reason_still_raises(
-        tmp_path, monkeypatch):
-    """The real external LedFX defaults EVERY `invalid_request` failure's
-    `resp_code` to 200, not just the "has no active effect" refusal —
-    e.g. a write addressed to a virtual id LedFX no longer has comes back
-    "Virtual with ID X not found" at HTTP 200 too. `raise_for_status()`
-    alone is a no-op on a 200, so without `_raise_for_failed_body` this
-    would return as if the write had landed. It must raise instead, exactly
-    like the equivalent 400 from the in-process facade already does."""
-    import httpx
-
-    from spectra import config
-    from spectra.services import fx_seam
-
-    lo.OWNERSHIP_FILE = tmp_path / "ownership.json"
-    lo._save(lo.OwnershipRecord(owner=lo.SPOT_EFFECTS))
-    monkeypatch.setattr(config, "ledfx_url", lambda: "http://ledfx.test")
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "status": "failed",
-            "payload": {"type": "error",
-                        "reason": f"Virtual with ID {FRESH} not found"}})
-
-    real_client = httpx.AsyncClient
-
-    def factory(*a, **kw):
-        kw["transport"] = httpx.MockTransport(handler)
-        return real_client(*a, **kw)
-    monkeypatch.setattr(httpx, "AsyncClient", factory)
-
-    async def main():
-        await fx_seam.apply_writes(
-            [{"virtual_id": FRESH, "effect_type": "melt",
-              "config": {"gradient": "#0b7a2f"}}])
-
-    with pytest.raises(Exception) as exc:
-        _run(main())
-    assert "not found" in str(exc.value).lower(), \
-        "a 200-with-failed-body refusal for any OTHER reason is a real " \
-        "error and must still raise, not vanish silently"
+# THE HTTP TRANSPORT'S OWN VERSION OF THIS REFUSAL IS GONE. The seam used to
+# route to an external LedFX over HTTP whenever the retired `spot-effects`
+# world owned the room, and that server answered an `invalid_request` with
+# HTTP 200 and a failed body — which neither `_refuses_for_no_effect` nor
+# `raise_for_status()` caught, so the write silently vanished. Two proofs
+# here covered that shape (the "no active effect" refusal reaching the
+# CREATE, and any OTHER failed body still raising). They went with the
+# program: SPECTRA writes only through the in-process facade now (the
+# Admiral, 2026-12-24: "we don't ever use the old spotfx world or old ledfx,
+# only spectra"), and the facade answers this refusal as a 400, which the
+# proofs above cover against the real pipeline.

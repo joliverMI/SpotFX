@@ -78,7 +78,7 @@ def test_fire_scene_by_id_skips_a_disabled_scene():
     assert result == {"skipped": "disabled", "scene_id": "s1", "scene_name": "s1"}
 
 
-def test_fire_scene_by_id_fires_a_reenabled_scene():
+def test_fire_scene_by_id_fires_a_reenabled_scene(facade_writes_nowhere):
     from spectra.services.scene_sequencer import fire_scene_by_id
     from spectra.services import scene_compiler
     scene_store.save(_scene("s1", disabled=False))

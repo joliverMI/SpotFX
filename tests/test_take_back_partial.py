@@ -22,7 +22,9 @@ addresses only, silence_audio, open_audio=False throughout):
         own history note names the skipped device;
      b. the SAME partial outcome on a handover FROM A RUNNING WORLD still
         aborts with the strict rollback (to-side released, from-side
-        restored) — the scope is bounded to the way back from released;
+        restored) — the scope is bounded to the way back from released
+        (SPECTRA is the only real world now, so the running from-world here
+        is the one tests/conftest.py's OTHER_WORLD names);
      c. a HARD failure from released (stack never up / not one expected
         virtual driving) still aborts back to released — committing over a
         wholly dark stack is the order-8 defect, not a partial room.
@@ -64,6 +66,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fx import facade, headless, light_ownership as lo
+from tests.conftest import OTHER_WORLD
 from spectra.services import activation_report
 from spectra.services.handover import (ActivationOutcome, HandoverFailed,
                                        SpectraSide, run_handover)
@@ -83,8 +86,18 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-def _own_file(tmp_path) -> None:
+def _own_file(tmp_path, owner: str = OTHER_WORLD) -> None:
+    """Isolated record file, settled on a starting owner. The shipped
+    default is `released`; these proofs start from a world that IS driving
+    (tests/conftest.py's OTHER_WORLD says what names it now that SPECTRA is
+    the only real one)."""
     lo.OWNERSHIP_FILE = tmp_path / "ownership.json"
+    lo._save(lo.OwnershipRecord(owner=owner))
+
+
+@pytest.fixture(autouse=True)
+def _two_worlds(two_worlds):
+    """These proofs need a from-world to quiesce and land back on."""
 
 
 @pytest.fixture(autouse=True)
@@ -182,7 +195,7 @@ def test_partial_activation_from_released_commits_and_names_the_device(tmp_path)
     _own_file(tmp_path)
     lo.release("test: owner let go")
     spectra_side = OutcomeSide(lo.SPECTRA, PARTIAL_OUTCOME)
-    sides = {lo.SPOT_EFFECTS: RecordedSide(lo.SPOT_EFFECTS),
+    sides = {OTHER_WORLD: RecordedSide(OTHER_WORLD),
              lo.SPECTRA: spectra_side}
 
     async def main():
@@ -192,7 +205,7 @@ def test_partial_activation_from_released_commits_and_names_the_device(tmp_path)
         # The to-side stays UP — never deactivated on a partial outcome.
         assert spectra_side.calls == ["activate", "verify_active"]
         # The from-world was released: nothing to quiesce, nothing restored.
-        assert sides[lo.SPOT_EFFECTS].calls == []
+        assert sides[OTHER_WORLD].calls == []
         # The durable record itself names what was skipped.
         last = record.history[-1]
         assert last["event"] == "handover_commit"
@@ -207,15 +220,15 @@ def test_same_partial_outcome_from_a_running_world_still_rolls_back(tmp_path):
     all-or-nothing rollback — there a working show is genuinely at risk
     and there is a real from-world to land on."""
     _own_file(tmp_path)
-    assert lo.load().owner == lo.SPOT_EFFECTS
-    spot = RecordedSide(lo.SPOT_EFFECTS)
+    assert lo.load().owner == OTHER_WORLD
+    spot = RecordedSide(OTHER_WORLD)
     spectra_side = OutcomeSide(lo.SPECTRA, PARTIAL_OUTCOME)
-    sides = {lo.SPOT_EFFECTS: spot, lo.SPECTRA: spectra_side}
+    sides = {OTHER_WORLD: spot, lo.SPECTRA: spectra_side}
 
     async def main():
         with pytest.raises(HandoverFailed, match="dining-table"):
             await run_handover(lo.SPECTRA, sides, grace_s=0)
-        assert lo.load().owner == lo.SPOT_EFFECTS
+        assert lo.load().owner == OTHER_WORLD
         assert lo.load().handover is None
         # Strict rollback, unchanged: partial new writer released FIRST,
         # then the old one restored.
@@ -243,7 +256,7 @@ def test_hard_failure_from_released_still_aborts_to_released(tmp_path, outcome, 
     _own_file(tmp_path)
     lo.release("test: owner let go")
     spectra_side = OutcomeSide(lo.SPECTRA, outcome)
-    sides = {lo.SPOT_EFFECTS: RecordedSide(lo.SPOT_EFFECTS),
+    sides = {OTHER_WORLD: RecordedSide(OTHER_WORLD),
              lo.SPECTRA: spectra_side}
 
     async def main():
@@ -358,9 +371,9 @@ def test_real_unresolvable_wled_does_not_darken_the_room(tmp_path, monkeypatch, 
     config_dir = tmp_path / "fx-live"
     _write_room(config_dir, dark_device=_dining_table(UNRESOLVABLE_ADDRESS))
     lo.release("test: owner let go")                       # from_world = released
-    spot = RecordedSide(lo.SPOT_EFFECTS)
+    spot = RecordedSide(OTHER_WORLD)
     side = SpectraSide(config_dir=str(config_dir), open_audio=False)
-    sides = {lo.SPOT_EFFECTS: spot, lo.SPECTRA: side}
+    sides = {OTHER_WORLD: spot, lo.SPECTRA: side}
 
     async def main():
         try:
@@ -496,7 +509,7 @@ def test_real_slow_wled_with_valid_address_is_skipped_not_fatal(tmp_path, monkey
                         staticmethod(slow_request))
     lo.release("test: owner let go")
     side = SpectraSide(config_dir=str(config_dir), open_audio=False)
-    sides = {lo.SPOT_EFFECTS: RecordedSide(lo.SPOT_EFFECTS), lo.SPECTRA: side}
+    sides = {OTHER_WORLD: RecordedSide(OTHER_WORLD), lo.SPECTRA: side}
 
     async def main():
         try:
@@ -545,7 +558,7 @@ def test_full_activation_from_released_is_a_plain_commit(tmp_path, monkeypatch):
     headless.write_headless_config(str(config_dir), initial_effect=_EFFECT)
     lo.release("test: owner let go")
     side = SpectraSide(config_dir=str(config_dir), open_audio=False)
-    sides = {lo.SPOT_EFFECTS: RecordedSide(lo.SPOT_EFFECTS), lo.SPECTRA: side}
+    sides = {OTHER_WORLD: RecordedSide(OTHER_WORLD), lo.SPECTRA: side}
 
     async def main():
         try:

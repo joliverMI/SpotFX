@@ -129,25 +129,6 @@ def _sides_factory():
     return sides
 
 
-def _stub_the_two_network_touchpoints():
-    """`release.release_room` reaches outside this process in exactly two
-    places, and neither may reach his machine: the external LedFX virtuals
-    list and `SpotEffectsSide.verify_quiesced`'s systemctl probe. Everything
-    else about the release — the Hue fade (a no-op with no Hue device), the
-    live-stack teardown, the read-back verification — is the production
-    function, unchanged."""
-    from spectra.services import ledfx_release
-
-    async def _no_virtuals(*a, **kw):
-        return {}
-
-    async def _quiesced(self):
-        return True
-
-    ledfx_release.get_all_virtuals = _no_virtuals
-    handover.SpotEffectsSide.verify_quiesced = _quiesced
-
-
 async def _price(items, now=None):
     """A window the declared queue fits in. Priced-to-fit rather than
     re-deriving his 05:30 bound in a test — the bound itself is
@@ -250,7 +231,6 @@ def _wrap_give_back():
 
 async def run_night() -> dict:
     headless.silence_audio()
-    _stub_the_two_network_touchpoints()
     handover.production_sides = _sides_factory()
     night_run.price_items = _price
     capture_runs.session_view = lambda: dict(MEASURING)
@@ -311,7 +291,6 @@ async def run_restart(owner: str) -> dict:
     spot-effects process, and nothing offline may do that; what they would
     drive is the engine executor, which is reported here instead."""
     headless.silence_audio()
-    _stub_the_two_network_touchpoints()
     from spectra.services import av_sync_pattern, flare_preview_hold
 
     lo._save(lo.OwnershipRecord(owner=owner))

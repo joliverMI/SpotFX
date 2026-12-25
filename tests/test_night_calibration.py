@@ -136,8 +136,7 @@ async def _night(trigger=None):
 
 # ── 1. THE BOUNDARY, on the calibration path ───────────────────────────────
 
-@pytest.mark.parametrize("owner", [lo.RELEASED, lo.SPOT_EFFECTS,
-                                   lo.HANDING_OVER])
+@pytest.mark.parametrize("owner", [lo.RELEASED, lo.HANDING_OVER])
 def test_a_calibration_night_declines_when_we_do_not_hold_the_room(
         monkeypatch, owner):
     """THE ONE THING THAT IS NOT NEGOTIABLE, re-asserted on the new caller.

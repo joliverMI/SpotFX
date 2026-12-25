@@ -57,7 +57,7 @@ def _run(coro):
 
 
 @pytest.fixture(autouse=True)
-def _isolated_storage(tmp_path, monkeypatch):
+def _isolated_storage(tmp_path, monkeypatch, owned_room):
     from spectra import config as scfg
     monkeypatch.setattr(scfg, "SPECTRA_STORAGE", tmp_path)
     monkeypatch.setattr(scfg, "ROOM_CONTROLS_FILE", tmp_path / "room_controls.json")

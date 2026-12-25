@@ -52,8 +52,6 @@ export default function SettingsPage() {
   const bool = (k: string, fb = false) => Boolean(draft?.[k] ?? fb);
 
   const advanced = bool('show_advanced');
-  const songSource = str('song_source', 'spotify');
-  const sourceChanged = settings && songSource !== String(settings.song_source ?? 'spotify');
 
   // Ambient stored value may be a category id or (legacy) name — match either.
   const ambientCatId = useMemo(() => {
@@ -71,15 +69,12 @@ export default function SettingsPage() {
         builder_zoom_window_s: num('builder_zoom_window_s'),
         builder_future_buffer_s: num('builder_future_buffer_s'),
         audio_input_device: str('audio_input_device'),
-        song_source: songSource,
         spotify_device_name: str('spotify_device_name'),
         spotipy_client_id: str('spotipy_client_id'),
         spotipy_client_secret: str('spotipy_client_secret'),
         spotipy_redirect_uri: str('spotipy_redirect_uri'),
         lastfm_api_key: str('lastfm_api_key'),
         lastfm_username: str('lastfm_username'),
-        ledfx_host: str('ledfx_host'),
-        ledfx_port: num('ledfx_port'),
         shape_scale_overall: num('shape_scale_overall', 1),
         shape_scale_total: num('shape_scale_total', 1),
         shape_scale_bass: num('shape_scale_bass', 1),
@@ -238,77 +233,44 @@ export default function SettingsPage() {
 
       <div className="card">
         <div className="card-title">Song Source</div>
-        <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-          <button type="button" className={`toggle-btn ${songSource === 'spotify' ? 'active' : ''}`}
-            onClick={() => set('song_source', 'spotify')}>
-            Spotify API
-          </button>
-          <button type="button" className={`toggle-btn ${songSource === 'ledfx' ? 'active' : ''}`}
-            onClick={() => set('song_source', 'ledfx')}>
-            LedFX <span style={{ fontSize: 10, opacity: 0.7 }}>event-driven</span>
-          </button>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 10 }}>
+          Spotify Web API polling. (The LedFX event-driven source went with the
+          LedFX program itself.)
         </div>
-        {sourceChanged && (
-          <p style={{ fontSize: 12, color: '#e6a817', margin: '0 0 10px' }}>
-            Restart SpotFX for this change to take effect.
-          </p>
-        )}
-        {songSource === 'spotify' ? (
-          <>
-            <Field label="Target Device Name(s)">
-              <input type="text" value={str('spotify_device_name')} style={{ width: '100%' }}
-                placeholder="Serenity, Living Room"
-                title="Comma-separate multiple device names — SpotFX reacts when playback is on any of them"
-                onChange={(e) => set('spotify_device_name', e.target.value)} />
-            </Field>
-            <Field label="Client ID">
-              <input type="text" placeholder="From Spotify Developer Dashboard" value={str('spotipy_client_id')} style={{ width: '100%' }}
-                onChange={(e) => set('spotipy_client_id', e.target.value)} />
-            </Field>
-            <Field label="Client Secret">
-              <input type="password" placeholder="From Spotify Developer Dashboard" value={str('spotipy_client_secret')} style={{ width: '100%' }}
-                onChange={(e) => set('spotipy_client_secret', e.target.value)} />
-            </Field>
-            <Field label="Redirect URI">
-              <input type="text" placeholder="http://127.0.0.1:8000/api/spotify/callback" value={str('spotipy_redirect_uri')} style={{ width: '100%' }}
-                onChange={(e) => set('spotipy_redirect_uri', e.target.value)} />
-            </Field>
-          </>
-        ) : (
-          <>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 10 }}>
-              Genres are sourced from Last.fm when not using the Spotify API.
-            </div>
-            <Field label={
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                Last.fm API Key
-                <HelpLink topic="settings-lastfm" title="How to get a key" />
-              </span>
-            }>
-              <input type="text" placeholder="Paste your API key here" value={str('lastfm_api_key')} style={{ width: '100%' }}
-                onChange={(e) => set('lastfm_api_key', e.target.value)} />
-            </Field>
-            <Field label={<>Last.fm Username <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>(optional)</span></>}>
-              <input type="text" placeholder="Your Last.fm username" value={str('lastfm_username')} style={{ width: '100%' }}
-                onChange={(e) => set('lastfm_username', e.target.value)} />
-            </Field>
-          </>
-        )}
-      </div>
-
-      <div className="card">
-        <div className="card-title">LedFX</div>
-        <Field label="Host (e.g. http://localhost)">
-          <input type="text" value={str('ledfx_host')} style={{ width: '100%' }}
-            onChange={(e) => set('ledfx_host', e.target.value)} />
+        <Field label="Target Device Name(s)">
+          <input type="text" value={str('spotify_device_name')} style={{ width: '100%' }}
+            placeholder="Serenity, Living Room"
+            title="Comma-separate multiple device names — SpotFX reacts when playback is on any of them"
+            onChange={(e) => set('spotify_device_name', e.target.value)} />
         </Field>
-        <Field label="Port">
-          <input type="number" value={num('ledfx_port')}
-            onChange={(e) => set('ledfx_port', parseInt(e.target.value) || 0)} />
+        <Field label="Client ID">
+          <input type="text" placeholder="From Spotify Developer Dashboard" value={str('spotipy_client_id')} style={{ width: '100%' }}
+            onChange={(e) => set('spotipy_client_id', e.target.value)} />
         </Field>
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-          LedFX base URL: {String(settings?.ledfx_base_url ?? '')}
+        <Field label="Client Secret">
+          <input type="password" placeholder="From Spotify Developer Dashboard" value={str('spotipy_client_secret')} style={{ width: '100%' }}
+            onChange={(e) => set('spotipy_client_secret', e.target.value)} />
+        </Field>
+        <Field label="Redirect URI">
+          <input type="text" placeholder="http://127.0.0.1:8000/api/spotify/callback" value={str('spotipy_redirect_uri')} style={{ width: '100%' }}
+            onChange={(e) => set('spotipy_redirect_uri', e.target.value)} />
+        </Field>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)', margin: '10px 0' }}>
+          Last.fm is the genre fallback when Spotify has no genres for an artist.
         </div>
+        <Field label={
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            Last.fm API Key
+            <HelpLink topic="settings-lastfm" title="How to get a key" />
+          </span>
+        }>
+          <input type="text" placeholder="Paste your API key here" value={str('lastfm_api_key')} style={{ width: '100%' }}
+            onChange={(e) => set('lastfm_api_key', e.target.value)} />
+        </Field>
+        <Field label={<>Last.fm Username <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>(optional)</span></>}>
+          <input type="text" placeholder="Your Last.fm username" value={str('lastfm_username')} style={{ width: '100%' }}
+            onChange={(e) => set('lastfm_username', e.target.value)} />
+        </Field>
       </div>
 
       <div className="card">

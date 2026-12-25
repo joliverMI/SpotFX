@@ -13,21 +13,19 @@ never a parallel health counter.
 
 The predicate is process-liveness-shaped, NOT the liveness endpoint's
 healthy bit verbatim, because a systemd restart must plausibly fix whatever
-stops the pings (the same principle that keeps breaker-open windows alive in
-services/write_plane_watchdog.py):
+stops the pings:
 
   live stack up, spectra owns     alive iff every ACTIVE virtual flushed
                                   within STALE_AFTER_S — stale frames here
                                   mean wedged render threads or a dead loop,
                                   which a restart does fix.
-  live stack up, spot-effects     NOT alive — split-brain: a live stack
-  or released owns                 without ownership is a rogue writer, and a
+  live stack up, released owns    NOT alive — split-brain: a live stack
+                                  without ownership is a rogue writer, and a
                                   restart tears it down (the record's gates
-                                  then keep the reborn process dark). Same
-                                  verdict for a deliberately-released room:
-                                  a live stack that ignored the panic
-                                  release is exactly as wrong as one that
-                                  never had ownership.
+                                  then keep the reborn process dark). A live
+                                  stack that ignored the panic release is
+                                  exactly as wrong as one that never had
+                                  ownership.
   live stack up, handing-over     alive — the activation step of a handover
                                   legitimately runs a live stack before the
                                   record commits; the orchestrator owns every

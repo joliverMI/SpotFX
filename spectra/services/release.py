@@ -12,22 +12,21 @@ allow regardless of whether the S3 takeover is armed, and a panic handle
 that needs an env var first is not a panic handle.
 
 Ordering is deliberate: the ownership record moves to `released` FIRST,
-before any device is touched. Both worlds' write gates
-(api.ledfx_client._request's ownership check, spectra/services/fx_seam's
-owner dispatch) key off the record, so the instant release() returns nothing
+before any device is touched. The write gate (spectra/services/fx_seam's
+owner dispatch) keys off the record, so the instant release() returns nothing
 new can start writing — the device-class cleanup below can never race a
 fresh frame. A cleanup failure is logged but never re-opens the gate;
 `released` is the correct landing regardless of whether every device heard
 the message (same fail-safe discipline as handover.py's abort()).
 
-BOTH worlds' cleanup runs on every press, regardless of which one the
-record SAYS was writing (merge-scout two-writers report, 2026-08-13): the
-record can be wrong exactly when this button gets pressed — that incident
-was the record saying `spectra` while a rogue external LedFX painted the
-room too (started by systemd's Wants=, not by either app). Branching on
-from_world would have released only the recorded owner and left the rogue
-writer alone. Releasing is idempotent and going to no-writer is always
-safe, so running both is free.
+Cleanup runs on every press, regardless of what the record SAYS was
+writing: the record can be wrong exactly when this button gets pressed, and
+releasing is idempotent, so branching on from_world buys nothing. (Until
+2026-12-24 this also released a SECOND world's virtuals — the external
+LedFX program, which a rogue systemd `Wants=` once started behind the
+record's back, merge-scout two-writers report 2026-08-13. That program and
+its code are gone: "we don't ever use the old spotfx world or old ledfx,
+only spectra".)
 
 Per device class, RELEASED means (see fx/devices/*.py + PR body / help for
 the full per-class writeup):
@@ -62,15 +61,6 @@ the full per-class writeup):
            SPECTRA's last frame, session already closed, nothing blocking
            Home Assistant but nothing telling the bulb to let go either).
   dummy    deactivated (no I/O; a no-op release, correctly).
-  external the released side's active virtuals set inactive via the LedFX
-  LedFX    REST API (spectra/services/ledfx_release.py, a direct client —
-  service  see its docstring for why this bypasses api.ledfx_client rather
-           than asking its ownership gate for an exemption). This app never
-           restarts or reaches into that process beyond its documented API.
-           No Hue-fade step here: the external LedFX world drives its own
-           devices out-of-process, so there is no in-process device object
-           to freeze/fade — deactivating its virtuals is the same best-
-           effort this file already did before this fix.
 
 RIVER IS TOLD, AND SHE IS TOLD AT THE FIRST MOMENT IT IS TRUE. The Hue
 fade above is the step that actually lets his bulbs go, so the release
@@ -95,10 +85,7 @@ shipped state on a host that has never heard of River.
 
 Verification (spec gap closed 2026-08-13): a command is not proof. After
 cleanup, _verify_released() reads real state back — the SPECTRA live stack
-via live.active, the external LedFX service via the same
-systemctl-is-active check handover.py's SpotEffectsSide uses, falling back
-to a virtuals re-read over the direct client when the service is still
-running. Runs on every press, including idempotent repeats, so a device
+via live.active. Runs on every press, including idempotent repeats, so a device
 that ignored an earlier release is still caught. release_room() always
 lands the record at `released` regardless of what verification finds
 (same fail-safe discipline as above) but returns whether reality was
@@ -107,8 +94,8 @@ reporting a clean "released".
 
 That verification was itself incomplete until 2026-08-16
 (spectra-audit-2xx-proof): it confirmed process/ownership-level state
-(nothing SPECTRA-owned still active, no external LedFX virtual still
-active) but never the one thing this button exists to guarantee — that
+(nothing SPECTRA-owned still active) but never the one thing this button
+exists to guarantee — that
 the physical Hue bulbs are actually dark. `_fade_hue_before_release()`'s
 own write (`release_fade.fade_and_release_hue`) only checked the bridge's
 2xx, and his bridge 2xx's a write whether or not the zigbee mesh actually
@@ -118,9 +105,9 @@ fade_and_release_hue` now reads each light back after the off write and
 returns any still-on light names in `still_on` (see that module's own
 docstring); `release_room()` folds a non-empty `still_on` into
 `ReleaseResult.problems` and forces `verified = False`, the same
-"released-unverified" (HTTP 207) surface the LedFX-virtuals gap already
-used — a bulb the read-back couldn't confirm off is reported by name, not
-silently absorbed into a bare "released" claim.
+"released-unverified" (HTTP 207) surface — a bulb the read-back couldn't
+confirm off is reported by name, not silently absorbed into a bare
+"released" claim.
 
 The way BACK is not here — it is the normal guarded handover
 (run_handover(SPECTRA, ...)), still gated and staged, still readiness-gated.
@@ -208,60 +195,17 @@ async def _release_spectra_devices() -> None:
     await SpectraSide().deactivate()
 
 
-async def _release_ledfx_virtuals() -> list[str]:
-    """The external LedFX service (port 8888): deactivate every active
-    virtual via its REST API — never a systemctl stop/restart of that
-    process from this path. Best-effort per virtual: one unreachable
-    virtual must not stop the rest from being released. Returns the ids
-    this attempted to deactivate (for logging/tests)."""
-    from spectra.services import ledfx_release
-
-    raw = await ledfx_release.get_all_virtuals()
-    virtuals = raw.get("virtuals", raw) if isinstance(raw, dict) else {}
-    active_ids = [vid for vid, v in virtuals.items()
-                 if isinstance(v, dict) and v.get("active")]
-    for vid in active_ids:
-        try:
-            ok = await ledfx_release.set_virtual_active(vid, False)
-            if not ok:
-                logger.warning("release: LedFX virtual %s did not confirm "
-                               "deactivation", vid)
-        except Exception:
-            logger.exception("release: failed to deactivate LedFX virtual %s "
-                             "— released stands, this virtual may still be "
-                             "streaming", vid)
-    return active_ids
-
-
 async def _verify_released() -> tuple[bool, list[str]]:
     """Read real state back rather than trusting the cleanup calls' own
     claims (same discipline as handover.py's verify_quiesced). Runs
     unconditionally — including on an idempotent repeat press that skipped
     cleanup — so a device that never heard an earlier release is still
     caught."""
-    from spectra.services.handover import SpotEffectsSide
     from spectra.services.live_host import live
 
     problems: list[str] = []
     if live.active:
         problems.append("spectra live stack still active after release")
-
-    if not await SpotEffectsSide().verify_quiesced():
-        try:
-            from spectra.services import ledfx_release
-            raw = await ledfx_release.get_all_virtuals()
-            virtuals = raw.get("virtuals", raw) if isinstance(raw, dict) else {}
-            still_active = sorted(
-                vid for vid, v in virtuals.items()
-                if isinstance(v, dict) and v.get("active"))
-            if still_active:
-                problems.append(
-                    "external LedFX virtuals still active after release: "
-                    + ", ".join(still_active))
-        except Exception as exc:
-            problems.append(
-                "external LedFX service running but unreachable for "
-                f"post-release verification: {exc!r}")
     return (not problems, problems)
 
 
@@ -316,7 +260,6 @@ async def release_room(reason: str = "owner panic release") -> ReleaseResult:
         if ping is not None:
             release_ping = ping.as_dict()
         await _best_effort(_release_spectra_devices, "spectra live stack")
-        await _best_effort(_release_ledfx_virtuals, "external LedFX virtuals")
 
     verified, problems = await _verify_released()
     if hue_still_on:

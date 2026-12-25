@@ -110,7 +110,8 @@ def test_fire_scene_by_id_skips_light_only_scene_while_dark():
     assert result == {"skipped": "mode_availability", "scene_id": "s1", "scene_name": "s1"}
 
 
-def test_fire_scene_by_id_fires_light_only_scene_while_light_or_hybrid():
+def test_fire_scene_by_id_fires_light_only_scene_while_light_or_hybrid(
+        facade_writes_nowhere):
     from spectra.services import dwell
     from spectra.services.scene_sequencer import fire_scene_by_id
     scene_store.save(_scene("s1", display_availability="light"))
@@ -153,7 +154,8 @@ def test_force_scene_bypasses_mode_availability(monkeypatch):
     assert fired_ids == ["pinned"]
 
 
-def test_fire_scene_by_id_falls_back_to_active_set_when_color_set_mode_gated():
+def test_fire_scene_by_id_falls_back_to_active_set_when_color_set_mode_gated(
+        facade_writes_nowhere):
     from spectra.services.scene_sequencer import fire_scene_by_id
     scene_store.save(_scene("s1"))
     _write_cards(_set("light-set", display_availability="light"))

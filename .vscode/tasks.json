@@ -74,17 +74,6 @@
       "problemMatcher": []
     },
     {
-      "label": "LedFX: Restart Service",
-      "type": "shell",
-      "command": "systemctl --user restart ledfx.service && systemctl --user is-active ledfx.service",
-      "presentation": {
-        "reveal": "always",
-        "panel": "shared",
-        "clear": true
-      },
-      "problemMatcher": []
-    },
-    {
       "label": "manual smoke test",
       "detail": "Claude updates this task's command whenever it wants the user to run a test. Never creates a new task for tests \u2014 always overwrites this one. Currently: Debug page xcorr graphs \u2014 opens /static/debug.html. Play a song with a saved shape, then check: (1) timeline slider under the Audio Shape canvas \u2014 drag the start/end/center handles, both graphs zoom together and the button flips to Manual; (2) middle-mouse drag pans both graphs; (3) in Follow mode the window tracks the live (downward) capture overlay's leading edge, advancing ~1s steps and lagging the song; after xcorr locks and stops it falls back to the playhead within ~5s; (4) the Live\u2212Saved diff hovers near zero on a fixed \u00b11 scale when synced and shows sustained excursions when misaligned; (5) saved vs live density looks comparable (both 25ms bins).",
       "type": "shell",

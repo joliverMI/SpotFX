@@ -1,15 +1,26 @@
 # SPECTRA light handover — operator procedure
 
-The S3 machinery is BUILT AND PROVEN but the room changes hands only on the
-product owner's explicit word. This is the exact procedure for that day,
-including rollback. Nothing here runs on its own: the handover API refuses
-until the process is deliberately armed.
+> **SPECTRA IS THE ONLY WORLD** (the Admiral, 2026-12-24: *"let's clean up:
+> we don't ever use the old spotfx world or old ledfx, only spectra."*) The
+> second world this record used to arbitrate against — spot-effects driving
+> the separate LedFX program — is retired, and so is the code that could
+> have started, stopped or handed the room back to it. **The go-day switch
+> and the rollback-to-spot-effects below are history, not procedure**: they
+> are kept, clearly marked, because the ordering they describe is the
+> machinery that still runs, and because the record's own history on his
+> machine refers to them. The live procedures are the take-back and the
+> panic release.
+
+SPECTRA takes the room only on the product owner's explicit word. Nothing
+here runs on its own: the handover API refuses until the process is
+deliberately armed.
 
 The binding rule (Admiral's architecture decision): exactly one process owns
-the lights — spot-effects (the external LedFX service) or SPECTRA (the
-in-process fx/ pipeline) — never both. The durable record is
-`storage/spectra/ownership.json`; a missing record means the shipped
-default: **spot-effects owns**.
+the lights — never two writers, by construction. The durable record is
+`storage/spectra/ownership.json`; its settled states are now **`spectra`**,
+**`released`** (the panic handle) and the transient **`handing-over`**, and a
+missing or unreadable record means the shipped default: **`released`** —
+nobody drives the room until something takes it.
 
 ## STANDING DESIGN (Admiral, 2026-09-07): the latch stays ARMED
 
@@ -63,7 +74,7 @@ spot-effects event loop's stalls).
 | **Liveness (THE binding contract)** | `GET http://<host>:8000/spectra/api/liveness` (direct: `:8010`, same path) |
 | Handover (armed only) | `POST http://<host>:8000/spectra/api/ownership/handover` |
 | Orphan recovery | `POST http://<host>:8000/spectra/api/ownership/recover` |
-| spot-effects side of the record | `GET http://<host>:8000/api/debug/ledfx-health` (`light_ownership` field) |
+| The record as the legacy app reads it | `GET http://<host>:8000/api/debug/ledfx-health` (`light_ownership` field — that app's write plane is inert now, but it still reports the record it reads) |
 | **Panic release (NOT armed-gated)** | `POST http://<host>:8000/spectra/api/ownership/release` |
 
 The liveness endpoint serves per-virtual frame-flush freshness from the real
@@ -85,10 +96,9 @@ POST, or holding the small release icon at the end of the SPECTRA UI's
 room-controls bar — see helpContent.ts topic `panic-release` for that
 control's own hold-to-confirm behaviour) and whichever world owned the room
 lets go: the ownership record moves to `released`
-first (both worlds' write gates shed immediately), then each device is told
-to let go explicitly — WLED gets the JSON API's `{"live": false}`, Hue's
-entertainment session is stopped, the external LedFX service's active
-virtuals are deactivated over its own API. Home Assistant then has ordinary
+first (every write gate sheds immediately), then each device is told to let
+go explicitly — WLED gets the JSON API's `{"live": false}`, Hue's
+entertainment session is stopped. Home Assistant then has ordinary
 direct control of every device. Idempotent (press it again, nothing errors);
 refuses (409) only if a handover happens to be mid-flight at that exact
 instant — wait a beat and press again.
@@ -130,12 +140,15 @@ route), `scripts/check_ownership.py` §12b.
 
 ## Preparation (any time before go day, all read-only for the room)
 
-1. Seed SPECTRA's live device config from the running LedFX install:
+1. SPECTRA's live device config (`storage/spectra/fx-live/config.json`) must
+   be present and usable. It was originally seeded from the then-running
+   LedFX install; **`scripts/seed_spectra_fx_live.py` no longer defaults its
+   `--source`** and must never be pointed back at `~/.ledfx/config.json` —
+   that snapshot predates every device change since, and re-seeding from it
+   would overwrite the live device layer with stale definitions:
 
-       .venv/bin/python scripts/seed_spectra_fx_live.py            # dry-run report
-       .venv/bin/python scripts/seed_spectra_fx_live.py --apply    # writes storage/spectra/fx-live/config.json
-
-   Re-run `--apply` after any LedFX device/virtual change; it is idempotent.
+       .venv/bin/python scripts/seed_spectra_fx_live.py --source <config.json>            # dry-run report
+       .venv/bin/python scripts/seed_spectra_fx_live.py --source <config.json> --apply    # writes storage/spectra/fx-live/config.json
 
    **This step is ENFORCED, not remembered** (the order-8 correction): the
    switch itself checks it as a precondition and REFUSES — before quiescing
@@ -146,13 +159,9 @@ route), `scripts/check_ownership.py` §12b.
    just refuses the switch.
 2. Confirm the record and the dark liveness state:
 
-       curl -s localhost:8000/spectra/api/ownership | jq .owner        # "spot-effects"
-       curl -s localhost:8000/spectra/api/liveness  | jq .state        # "dark", healthy: true
-3. Song source: with `song_source = "ledfx"` in settings, stopping LedFX also
-   stops track detection and SPECTRA's bridge degrades to neutral 0.5
-   intensity (stated behavior). The default `spotify` source is unaffected —
-   confirm it before go day.
-4. Run the proofs:
+       curl -s localhost:8000/spectra/api/ownership | jq .owner        # "released"
+       curl -s localhost:8000/spectra/api/liveness  | jq .state        # "released", healthy: true
+3. Run the proofs:
 
        .venv/bin/python scripts/check_ownership.py
        .venv/bin/python -m pytest tests/test_handover.py -q
@@ -163,14 +172,18 @@ switch or stated here as why it stays an operator note:
 - Step 2 (record + liveness confirm): **enforced structurally** — an
   in-flight or already-owner record refuses at `begin_handover` (409), and
   a live stack without ownership trips the liveness split-brain 503.
-- Step 3 (song source): stays an operator note. It is stated degraded
-  behaviour, not a room-safety issue, and checking spot-effects settings
-  from SPECTRA would cross the import boundary the architecture forbids.
-- Step 4 (proofs): development-time, not checkable at switch time.
-- Reverse direction: the LedFX unit's existence is **enforced** (readiness
-  gate on the rollback path).
+- Step 3 (proofs): development-time, not checkable at switch time.
 
-## Go day — taking the room (spot-effects → SPECTRA)
+  (A fourth step used to live here: the legacy `song_source = "ledfx"` setting
+  meant stopping LedFX also stopped track detection. Both the setting and the
+  in-repo client that read it are gone; Spotify is the only song source.)
+
+## Go day — taking the room (HISTORY: spot-effects → SPECTRA)
+
+> This switch ran once. The `spot-effects` side of it no longer exists in the
+> code; step 2's quiesce in particular has no implementation any more. It is
+> kept because steps 0 and 3-5 ARE the machinery the take-back from `released`
+> still runs, in this order.
 
 1. **Arm** (the owner's word, expressed as an env latch on the process —
    since the process split the handover API runs in the SPECTRA process,
@@ -206,9 +219,10 @@ switch or stated here as why it stays an operator note:
       never moves, LedFX keeps running, the room is untouched. This is the
       enforced form of preparation step 1.
    1. record → `handing-over/quiescing`; both write planes shed instantly.
-   2. quiesce: `systemctl --user stop ledfx` + verify `is-active` says
-      stopped (Hue DTLS session released, DDP sending stopped), then a 5 s
-      grace for the bridge to free the session.
+   2. quiesce: the from-world is stopped and VERIFIED stopped (Hue DTLS
+      session released, DDP sending stopped), then a 5 s grace for the
+      bridge to free the session. Coming from `released` there is nothing to
+      quiesce and this step is skipped — which is every take-back today.
    3. record → `activating` (only now can the device grant mint).
    4. activate: FxHost on `storage/spectra/fx-live` (real driver init —
       Hue handshake, DDP senders), the Stage-2 audio hub opens the capture
@@ -222,7 +236,7 @@ switch or stated here as why it stays an operator note:
        curl -s localhost:8000/api/debug/ledfx-health | jq .light_ownership   # "spectra"
 
    A `502` response instead means a step failed and the handover **landed
-   back at spot-effects** (LedFX restarted, record settled) — read
+   back at the from-world** (today: `released`, record settled) — read
    `.error` and the record's `history`; the room never splits. (From
    `released` only: a `200` with `result: "committed-partial"` means the
    room came up minus the lights named in `.activation` — see "Panic
@@ -230,18 +244,20 @@ switch or stated here as why it stays an operator note:
 
 4. **Repoint the fleet checker** to `GET /spectra/api/liveness` (200/503).
 
-## Rollback — giving the room back (SPECTRA → spot-effects)
+## Rollback — giving the room back
 
-    curl -s -X POST localhost:8000/spectra/api/ownership/handover \
-         -H 'content-type: application/json' -d '{"to": "spot-effects"}' | jq .
+**There is no world to hand the room back TO any more.** The way out is the
+panic release (above): `POST /spectra/api/ownership/release` moves the record
+to `released`, tears the live stack down (render threads joined, devices
+deactivated — Hue session released, DDP stopped, audio closed) and verifies
+it by reading real state back, leaving Home Assistant in ordinary direct
+control of every device.
 
-Reverse order: **readiness gate first** — the LedFX service unit must exist
-(`systemctl --user cat <unit>`), else the switch refuses with SPECTRA still
-running (a missing unit would otherwise only surface after SPECTRA went
-dark). Then: engine dark → live stack torn down (render threads joined,
-devices deactivated — Hue session released, DDP stopped, audio closed) →
-verify → `systemctl --user start ledfx` + wait for `/api/info` → commit.
-spot-effects' own reassert machinery then pushes cached effect state.
+> HISTORY: this section was `{"to": "spot-effects"}` — a guarded handover in
+> reverse, whose readiness gate required the LedFX service unit to exist so a
+> missing unit refused the switch while SPECTRA was still running rather than
+> surfacing after she went dark. That direction, that gate and that unit
+> check are all gone with the program (the Admiral, 2026-12-24).
 
 **Disarming is no longer part of the procedure** — see "STANDING DESIGN
 (Admiral, 2026-09-07): the latch stays ARMED" above. The latch is kept set
@@ -288,20 +304,28 @@ flips `healthy` for a virtual that never came up).
   immediately via `POST /spectra/api/ownership/recover`.
 - **Manual last resort** (process down, room dark):
 
-      systemctl --user stop spectra            # the only possible SPECTRA writer
-      rm storage/spectra/ownership.json        # missing record = spot-effects owns
-      systemctl --user start ledfx spectra
+      systemctl --user stop spectra            # the only possible writer
+      rm storage/spectra/ownership.json        # missing record = released
+      systemctl --user start spectra           # resumes nothing: released is not hers
 
-- Watchdog notes, both already ownership-aware: spot-effects' LedFX-restart
-  watchdog is dormant while not owner (it must not resurrect the stopped
-  service — the §4d trap), and the systemd write-plane watchdog treats a
-  surrendered write plane as alive (no completions is then the correct
-  state; the liveness endpoint is the room's health signal).
+  Starting `spectra` again with the record gone leaves the room released and
+  the stack dark; press the take-back when you want it back.
+
+- Watchdog note: the systemd write-plane watchdog is now a plain
+  process-liveness ping. Every predicate it used to evaluate was about the
+  legacy LedFX write plane, which can no longer write at all, so there was
+  nothing left for it to judge — the liveness endpoint above is the room's
+  health signal. (The companion note here, that the legacy LedFX-restart
+  watchdog stayed dormant while not owner so it could not resurrect a
+  quiesced LedFX — merge-scout §4d's resurrect trap — is moot: that watchdog
+  is gone.)
 
 ## Standing constraints
 
-- Never run both stacks against the lights — the gates enforce it, don't
-  fight them.
+- Never run a second writer against the lights. The gates enforce it, don't
+  fight them — and the reconciler still watches for a rogue one that the
+  record does not know about (a WLED reporting a realtime source that is not
+  this host, `spectra/services/ownership_reconciler.py`).
 - The SPECTRA sequencer stays dark (`storage/spectra/sequencer.json`
   `enabled: false`) — enabling it is a separate owner decision.
 - The `deploy/spotfx.service` watchdog lines remain a separate owner action;

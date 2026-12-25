@@ -6,13 +6,13 @@ hand each time.
 
 HAZARD, learned the hard way (2026-08-15, PR #70): a disposable worktree
 isolates the FILESYSTEM ONLY, not the NETWORK. 127.0.0.1:8010 (SPECTRA) and
-127.0.0.1:8000 (spot-effects/LedFX) are the SAME live instances whether
+127.0.0.1:8000 (spot-effects) are the SAME live instances whether
 you're inside the primary checkout or any throwaway worktree on this host
 — there is no such thing as "the localhost in my sandbox" for a loopback
 address. A verification script that silently DEFAULTS to those addresses
 is therefore a trap: running it as a casual sanity check reaches his real,
 live room exactly as surely as a deliberate `curl` would. This script has
-NO default target — --spectra-url and --ledfx-url are both REQUIRED, on
+NO default target — --spectra-url is REQUIRED, on
 purpose, so pointing this at anything (his room included) is something you
 had to type, not something that happened by omission. If you actually mean
 his live room, say so explicitly and know that you are doing it; there is
@@ -34,25 +34,22 @@ Reads, in order:
   2. GET {SPECTRA_URL}/api/room-controls — display_mode, the light-bg
      colour/brightness, and the shield lists as SPECTRA's own durable
      record currently has them.
-  3. GET {ledfx_url}/api/virtuals — best-effort, direct to the external
-     LedFX service (only reachable pre-handover, while spot-effects owns —
-     see fx/light_ownership.py). Per virtual: config.dark_lock and the
-     active effect's background_color/background_brightness — the actual
-     enforcement mechanism (spectra/services/dark_light.py), read the same
-     way spectra/services/fx_seam.get_virtuals() does, just from outside
-     the process. If SPECTRA owns instead, this call has nothing to reach
-     (the external service is quiesced) — that's reported, not treated as
-     a failure; the answer for that posture lives in step 2's next
-     PUT /api/room-controls response (`dark_light_result`) since only the
-     live process can join the in-process facade.
-  4. For every WLED device declared in SPECTRA's fx-live config (storage/
+  3. For every WLED device declared in SPECTRA's fx-live config (storage/
      spectra/fx-live/config.json) — GET http://<ip>/json/info, external
-     confirmation independent of both SPECTRA and LedFX's own bookkeeping.
+     confirmation independent of SPECTRA's own bookkeeping.
 
-Run from repo root, both URLs explicit and required — e.g. against a local
+     (A fourth read used to sit between 2 and 3: GET /api/virtuals on the
+     separate LedFX program, for per-virtual dark_lock and background
+     state. That program is retired — the Admiral, 2026-12-24, "we don't
+     ever use the old spotfx world or old ledfx, only spectra" — and the
+     in-process answer for that posture has always lived in step 2's next
+     PUT /api/room-controls response, `dark_light_result`, since only the
+     live process can join the in-process facade.)
+
+Run from repo root, the URL explicit and required — e.g. against a local
 throwaway rehearsal stack you started yourself (NOT his real room):
     .venv/bin/python scripts/verify_dark_light_fixtures.py \\
-        --spectra-url http://127.0.0.1:9010 --ledfx-url http://127.0.0.1:9888
+        --spectra-url http://127.0.0.1:9010
 """
 from __future__ import annotations
 
@@ -96,26 +93,6 @@ def _report_room_controls(base: str) -> None:
         print(f"  ERROR: {exc!r}")
 
 
-def _report_ledfx_virtuals(ledfx_url: str) -> None:
-    print(f"\n--- {ledfx_url}/api/virtuals (direct, pre-handover only) ---")
-    try:
-        resp = requests.get(f"{ledfx_url}/api/virtuals", timeout=TIMEOUT)
-        resp.raise_for_status()
-        virtuals = resp.json().get("virtuals", {})
-        if not virtuals:
-            print("  no virtuals reported")
-        for vid, v in sorted(virtuals.items()):
-            dark_lock = (v.get("config") or {}).get("dark_lock", False)
-            effect = v.get("effect") or {}
-            cfg = effect.get("config") or {}
-            print(f"  {vid}: dark_lock={dark_lock} effect={effect.get('type')} "
-                 f"background_color={cfg.get('background_color')} "
-                 f"background_brightness={cfg.get('background_brightness')}")
-    except Exception as exc:
-        print(f"  ERROR (expected if SPECTRA currently owns — the external "
-             f"service is quiesced then): {exc!r}")
-
-
 def _report_wled(cfg: dict) -> None:
     ip = cfg["ip_address"]
     print(f"\n--- WLED {ip} ---")
@@ -132,17 +109,12 @@ def _report_wled(cfg: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    # NO defaults on either URL, deliberately — see the module docstring's
-    # HAZARD note. A missing --spectra-url/--ledfx-url must refuse loudly,
-    # never silently resolve to a real, live address (his room's or
-    # anyone else's) via an environment variable or a config helper's own
-    # fallback (spectra.config.ledfx_url() defaults to 127.0.0.1:8888/etc,
-    # which is exactly the kind of implicit target this script must not
-    # have).
+    # NO default on the URL, deliberately — see the module docstring's
+    # HAZARD note. A missing --spectra-url must refuse loudly, never
+    # silently resolve to a real, live address (his room's or anyone
+    # else's) via an environment variable or a config helper's own fallback.
     parser.add_argument("--spectra-url", required=True,
                         help="e.g. http://127.0.0.1:9010 — no default, must be explicit")
-    parser.add_argument("--ledfx-url", required=True,
-                        help="e.g. http://127.0.0.1:9888 — no default, must be explicit")
     parser.add_argument("--fx-live-config", default=None,
                         help="default: storage/spectra/fx-live/config.json under "
                              "SPECTRA_STORAGE_DIR")
@@ -152,7 +124,6 @@ def main() -> None:
 
     _report_liveness(args.spectra_url)
     _report_room_controls(args.spectra_url)
-    _report_ledfx_virtuals(args.ledfx_url)
 
     config_path = Path(args.fx_live_config) if args.fx_live_config \
         else scfg.FX_LIVE_CONFIG_DIR / "config.json"

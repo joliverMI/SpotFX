@@ -4,6 +4,20 @@ The repeatable checklist for taking a new visual from idea to "member of the
 scene rotation". Model code on the newest completed effect (today: `eye`,
 before it `dancer` — both cribbed from `blackhole`).
 
+> **Stale pending a rewrite (legacy cleanup, 2026-12-24):** this doc's
+> Workflow gate and Testing section below still describe tuning/smoke-testing
+> an effect against the separate LedFX program — its own web UI, its
+> `ledfx` systemd unit, its port-8888 API. That program is retired
+> (`data/legacy-cleanup/report.md`); its unit is inactive and disabled, and
+> nothing in this repo starts it. `fx/` effects now run only inside
+> SPECTRA, reached through the ownership-gated S3 path (AGENTS.md's safety
+> rules) — never a standalone `ledfx` process. Do not run
+> `systemctl --user restart ledfx` or point anything at port 8888; they no
+> longer do anything useful. The Offline harness step (Testing step 1) is
+> unaffected. The live-tuning mechanism that replaces Testing steps 2-4 and
+> the Workflow gate's "LedFX UI" needs documenting here — ask before
+> improvising it, since it touches live hardware in Javi's room.
+
 ## Workflow gate (IMPORTANT)
 
 The work splits around a **manual tuning gate**:

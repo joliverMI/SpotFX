@@ -140,7 +140,7 @@ class FakeHost:
 
 
 @pytest.fixture(autouse=True)
-def _isolated(tmp_path, monkeypatch):
+def _isolated(tmp_path, monkeypatch, owned_room):
     from spectra import config as scfg
     from spectra.services import ambient, ambient_music_gate
     monkeypatch.setattr(scfg, "SPECTRA_STORAGE", tmp_path)

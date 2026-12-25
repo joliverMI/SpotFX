@@ -1867,10 +1867,10 @@ check(seq_singleton.status()["bridge_connected"] is False,
 est = client.get("/api/engine/status").json()
 check(est["increment"] == "S3" and est["dark"] is True
       and est["executor"]["mode"] == "recording"
-      and est["light_ownership"] == "spot-effects"
+      and est["light_ownership"] == "released"
       and "conductor" in est and "bridge" in est,
       "GET /api/engine/status serves the whole engine surface, dark, "
-      "ownership at the shipped default")
+      "ownership at the shipped default (released)")
 check(client.post("/api/engine/event",
                   json={"class": "sparkle"}).status_code == 422,
       "unknown response class → 422")
@@ -1884,8 +1884,9 @@ check(ev["result"] in ("applied", "no_band", "no_class"),
       "POST /api/engine/event injects a dark response event")
 app_status = client.get("/api/status").json()
 check(app_status["increment"] == "S3"
-      and app_status["light_ownership"] == "spot-effects",
-      "app status reports increment S3, ownership at the shipped default")
+      and app_status["light_ownership"] == "released",
+      "app status reports increment S3, ownership at the shipped default "
+      "(released — SPECTRA is the only world, the Admiral 2026-12-24)")
 
 # ── Mid Group: the seven scenes behave per their rebuild-table intent ────────
 live_scenes_file = Path(__file__).parent.parent / "storage" / "spectra" / "scenes.json"

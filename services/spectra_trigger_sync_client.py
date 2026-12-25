@@ -10,9 +10,8 @@ process split forbids this interpreter from loading anything under spectra/
 — asserted, not merely documented, by scripts/check_process_split.py
 section 1. So the sync itself lives in SPECTRA (spectra/services/
 profile_trigger_sync.py, reached at POST /api/triggers/sync-from-profile)
-and this module is a thin, direct httpx client to it — the same shape
-services/spectra_liveness_reconciler.py already uses to read her liveness,
-aimed at settings.spectra_port directly rather than through
+and this module is a thin, direct httpx client to it, aimed at
+settings.spectra_port directly rather than through
 services/spectra_proxy.py (a proxied call shares this process's own event
 loop).
 

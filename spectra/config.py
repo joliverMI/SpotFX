@@ -1,4 +1,4 @@
-"""SPECTRA paths + the one external endpoint (LedFX HTTP, pre-S3 fires).
+"""SPECTRA paths and tunables.
 
 SPECTRA owns storage/spectra/; everything else it reads (colour sets,
 librosa profiles) is spot-effects storage, READ-ONLY by the bridge contract.
@@ -620,27 +620,6 @@ TV_LAUNCH_FILE = SPECTRA_STORAGE / "tv_launch.json"
 # spectra/services/recordings_store.py.
 RECORDINGS_DIR = SPECTRA_STORAGE / "recordings"
 RECORDER_SETTINGS_FILE = SPECTRA_STORAGE / "recorder.json"
-
-
-def ledfx_url() -> str:
-    """Base URL of the external LedFX service (the owner's real-fire path
-    until S3 hands SPECTRA the lights through the fx/ library)."""
-    url = os.getenv("SPECTRA_LEDFX_URL") or os.getenv("LEDFX_BASE_URL") or ""
-    if url:
-        return url.rstrip("/")
-    host = os.getenv("LEDFX_HOST", "127.0.0.1")
-    port = os.getenv("LEDFX_PORT", "8888")
-    return f"http://{host}:{port}"
-
-
-def ledfx_ws_url() -> str:
-    """LedFX's own event WebSocket (ledfx/api/websocket.py) — the device
-    preview's data source (data/spectra-device-preview-plan/report.md §2).
-    Derived from ledfx_url() so both point at the same LedFX process by
-    construction; http(s) swaps to ws(s), never a second hand-typed host."""
-    base = ledfx_url()
-    return ("wss://" + base[len("https://"):] if base.startswith("https://")
-            else "ws://" + base[len("http://"):]) + "/api/websocket"
 
 
 #: THE SHORT-EXPOSURE COMMISSIONING REGIME's one tunable — the fraction of

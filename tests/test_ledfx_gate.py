@@ -19,6 +19,12 @@ closed, UI "No Hue groups found". These tests assert the fixed invariants:
      instead of stripping the picker empty.
 
 All tests drive their own loop via asyncio.run(); no live access anywhere.
+
+THE PLANE THESE DRIVE IS RETIRED (the Admiral, 2026-12-24: "we don't ever use
+the old spotfx world or old ledfx, only spectra"). `api/ledfx_client.py`
+sheds every call at its ownership gate now, so each test here opens that gate
+explicitly via the `legacy_plane_may_write` fixture, whose docstring states
+why that is a test-only reach and why these six proofs are kept anyway.
 """
 from __future__ import annotations
 
@@ -38,7 +44,31 @@ def _leak_all_slots(lc):
     assert sem._value == 0
 
 
-def test_request_bounded_when_gate_starved(fresh_ledfx_client):
+def test_request_sheds_before_any_network_io_by_default(fresh_ledfx_client):
+    """The precondition every other test here states explicitly by opening
+    `legacy_plane_may_write`: WITHOUT that fixture, `_spot_effects_owns()` is
+    permanently False, so `_request` must shed at the gate and never reach
+    the plane's own HTTP transport at all — this is what makes it safe to
+    leave `LEDFX_HOST` in the tree (data/legacy-cleanup/report.md §4)."""
+    async def run():
+        async with FakeLedFX() as srv:
+            lc = fresh_ledfx_client(srv.base_url)
+            assert lc._spot_effects_owns() is False
+            t0 = time.monotonic()
+            resp = await asyncio.wait_for(
+                lc._request("GET", "/api/virtuals", label="unowned"), timeout=5
+            )
+            dt = time.monotonic() - t0
+            assert resp is None
+            assert dt < 0.1, f"request took {dt:.3f}s — it reached the network"
+            assert srv.requests == [], "the fake server must never see this call"
+            assert lc._event_counters["ownership_shed"] == 1
+
+    asyncio.run(run())
+
+
+def test_request_bounded_when_gate_starved(fresh_ledfx_client,
+                                           legacy_plane_may_write):
     async def run():
         async with FakeLedFX() as srv:
             lc = fresh_ledfx_client(srv.base_url)
@@ -59,7 +89,8 @@ def test_request_bounded_when_gate_starved(fresh_ledfx_client):
     asyncio.run(run())
 
 
-def test_gate_reset_restores_service(fresh_ledfx_client):
+def test_gate_reset_restores_service(fresh_ledfx_client,
+                                     legacy_plane_may_write):
     async def run():
         async with FakeLedFX() as srv:
             lc = fresh_ledfx_client(srv.base_url)
@@ -77,7 +108,8 @@ def test_gate_reset_restores_service(fresh_ledfx_client):
     asyncio.run(run())
 
 
-def test_wedged_http_attempt_frees_its_slot(fresh_ledfx_client):
+def test_wedged_http_attempt_frees_its_slot(fresh_ledfx_client,
+                                            legacy_plane_may_write):
     """The leak class itself: a request stuck in its HTTP phase beyond every
     inner timeout must be forced out by the outer deadline WITH its slot
     released — under the old code each such request leaked one slot for the
@@ -104,7 +136,8 @@ def test_wedged_http_attempt_frees_its_slot(fresh_ledfx_client):
     asyncio.run(run())
 
 
-def test_ambient_discovery_bounded_and_self_heals_when_starved(ambient_env, fresh_ledfx_client):
+def test_ambient_discovery_bounded_and_self_heals_when_starved(
+        ambient_env, fresh_ledfx_client, legacy_plane_may_write):
     """THE incident regression: ambient Hue-group discovery against a starved
     gate. Old behavior: resolve_groups() never returns (picker falls back to
     'No Hue groups found'). Fixed behavior: bounded, gate self-heals mid-call,
@@ -126,7 +159,8 @@ def test_ambient_discovery_bounded_and_self_heals_when_starved(ambient_env, fres
     asyncio.run(run())
 
 
-def test_ambient_discovery_happy_path(ambient_env, fresh_ledfx_client):
+def test_ambient_discovery_happy_path(ambient_env, fresh_ledfx_client,
+                                      legacy_plane_may_write):
     am = ambient_env
 
     async def run():
@@ -141,7 +175,8 @@ def test_ambient_discovery_happy_path(ambient_env, fresh_ledfx_client):
     asyncio.run(run())
 
 
-def test_resolve_groups_serves_stale_cache_during_outage(ambient_env, fresh_ledfx_client):
+def test_resolve_groups_serves_stale_cache_during_outage(
+        ambient_env, fresh_ledfx_client, legacy_plane_may_write):
     am = ambient_env
 
     async def run():

@@ -40,6 +40,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fx import light_ownership as lo
+from tests.conftest import OTHER_WORLD
 from spectra import config
 from spectra.services import handover as handover_mod
 from spectra.services import night_take, pretake_ping
@@ -50,7 +51,14 @@ def _run(coro):
 
 
 @pytest.fixture(autouse=True)
-def _clean(monkeypatch, tmp_path):
+def _two_worlds(two_worlds):
+    """A take has a from-world to announce itself ahead of; SPECTRA is the
+    only real world now, so these proofs name a second one
+    (tests/conftest.py's OTHER_WORLD)."""
+
+
+@pytest.fixture(autouse=True)
+def _clean(monkeypatch, tmp_path, two_worlds):
     """Every test starts with no remembered ping and an isolated ownership
     record. `SPECTRA_PRETAKE_*` are DELETED rather than set, so a test that
     wants the configured path has to say so — the inert case is the default
@@ -139,7 +147,7 @@ class _RecordingSide:
 
 
 def _sides(log):
-    return {lo.SPOT_EFFECTS: _RecordingSide(lo.SPOT_EFFECTS, log),
+    return {OTHER_WORLD: _RecordingSide(OTHER_WORLD, log),
             lo.SPECTRA: _RecordingSide(lo.SPECTRA, log)}
 
 
@@ -186,7 +194,7 @@ def test_the_interactive_take_pings_before_it_touches_a_fixture(monkeypatch):
     room SPECTRA has begun to move."""
     log: list[str] = []
     seen = _logging_ping(log, monkeypatch)
-    lo._save(lo.OwnershipRecord(owner=lo.SPOT_EFFECTS))
+    lo._save(lo.OwnershipRecord(owner=OTHER_WORLD))
 
     record = _run(handover_mod.run_handover(lo.SPECTRA, _sides(log),
                                             grace_s=0))
@@ -197,7 +205,7 @@ def test_the_interactive_take_pings_before_it_touches_a_fixture(monkeypatch):
         f"the ping landed after SPECTRA had begun changing the room: {log}")
     # AND NOTHING HAD MOVED, including the record: River is being asked to
     # photograph a room still fully under its previous owner.
-    assert seen["record"].owner == lo.SPOT_EFFECTS
+    assert seen["record"].owner == OTHER_WORLD
     assert seen["record"].handover is None, \
         "the take was announced with the handover already in flight"
 
@@ -272,7 +280,7 @@ def test_a_night_take_that_is_not_taking_never_announces(monkeypatch,
     _logging_ping(log, monkeypatch)
     monkeypatch.setattr(night_take.scfg, "NIGHT_TAKE_FILE",
                         tmp_path / "night-take.json")
-    lo._save(lo.OwnershipRecord(owner=lo.SPOT_EFFECTS))
+    lo._save(lo.OwnershipRecord(owner=OTHER_WORLD))
 
     async def handover(*a, **kw):
         raise AssertionError("a take was attempted on a held room")
@@ -292,9 +300,9 @@ def test_giving_the_room_back_never_pings(monkeypatch):
     _logging_ping(log, monkeypatch)
     lo._save(lo.OwnershipRecord(owner=lo.SPECTRA))
 
-    record = _run(handover_mod.run_handover(lo.SPOT_EFFECTS, _sides(log),
+    record = _run(handover_mod.run_handover(OTHER_WORLD, _sides(log),
                                             grace_s=0))
-    assert record.owner == lo.SPOT_EFFECTS
+    assert record.owner == OTHER_WORLD
     assert "ping" not in log, f"a give-back announced a take: {log}"
 
 
@@ -305,7 +313,7 @@ def test_a_refused_handover_never_announces(monkeypatch):
     nothing, and would spend the settle on a no-op."""
     log: list[str] = []
     _logging_ping(log, monkeypatch)
-    lo._save(lo.OwnershipRecord(owner=lo.SPOT_EFFECTS))
+    lo._save(lo.OwnershipRecord(owner=OTHER_WORLD))
     sides = _sides(log)
 
     async def problems():
@@ -316,7 +324,7 @@ def test_a_refused_handover_never_announces(monkeypatch):
     with pytest.raises(handover_mod.HandoverRefused):
         _run(handover_mod.run_handover(lo.SPECTRA, sides, grace_s=0))
     assert "ping" not in log, f"a refused handover announced a take: {log}"
-    assert lo.load().owner == lo.SPOT_EFFECTS
+    assert lo.load().owner == OTHER_WORLD
 
 
 # ── 2. THE SETTLE sits BETWEEN the ping and the take ───────────────────────
@@ -449,7 +457,7 @@ def test_a_failed_ping_does_not_stop_the_interactive_take(monkeypatch):
     room. The handover commits and the outcome is on the record."""
     log: list[str] = []
     _configured(monkeypatch, settle_ms=0)
-    lo._save(lo.OwnershipRecord(owner=lo.SPOT_EFFECTS))
+    lo._save(lo.OwnershipRecord(owner=OTHER_WORLD))
 
     async def post(url, room_id, at_ms, *, client=None):
         log.append("ping")
@@ -518,12 +526,12 @@ def test_an_unconfigured_interactive_take_is_byte_identical(monkeypatch):
     the ping call removed from `run_handover` entirely. Equal means this
     feature changed nothing about how his room changes hands."""
     with_feature: list[str] = []
-    lo._save(lo.OwnershipRecord(owner=lo.SPOT_EFFECTS))
+    lo._save(lo.OwnershipRecord(owner=OTHER_WORLD))
     _run(handover_mod.run_handover(lo.SPECTRA, _sides(with_feature),
                                    grace_s=0))
 
     without: list[str] = []
-    lo._save(lo.OwnershipRecord(owner=lo.SPOT_EFFECTS))
+    lo._save(lo.OwnershipRecord(owner=OTHER_WORLD))
     # `pretake=False` is the same code path a take took before this module
     # existed: the call is not made at all.
     _run(handover_mod.run_handover(lo.SPECTRA, _sides(without), grace_s=0,
@@ -804,7 +812,7 @@ def test_the_armed_route_reports_the_ping_on_a_committed_take(monkeypatch):
 
     log: list[str] = []
     _configured(monkeypatch, settle_ms=0)
-    lo._save(lo.OwnershipRecord(owner=lo.SPOT_EFFECTS))
+    lo._save(lo.OwnershipRecord(owner=OTHER_WORLD))
     sides = _sides(log)
 
     async def post(url, room_id, at_ms, *, client=None):
@@ -835,7 +843,7 @@ def test_a_give_back_never_wears_a_previous_takes_ping(monkeypatch):
     _armed_route(monkeypatch, _sides(log))
 
     async def main():
-        return await post_handover(HandoverRequest(to=lo.SPOT_EFFECTS))
+        return await post_handover(HandoverRequest(to=OTHER_WORLD))
 
     body = _run(main())
     assert body["result"] == "committed"
@@ -853,7 +861,7 @@ def test_a_failed_take_still_reports_the_ping_it_sent(monkeypatch):
 
     log: list[str] = []
     _configured(monkeypatch, settle_ms=0)
-    lo._save(lo.OwnershipRecord(owner=lo.SPOT_EFFECTS))
+    lo._save(lo.OwnershipRecord(owner=OTHER_WORLD))
     sides = _sides(log)
     sides[lo.SPECTRA] = _RecordingSide(lo.SPECTRA, log, active=False)
 
@@ -870,7 +878,7 @@ def test_a_failed_take_still_reports_the_ping_it_sent(monkeypatch):
     assert resp.status_code == 502
     assert body["result"] == "failed-landed-single-owner"
     assert body["pretake"]["status"] == pretake_ping.STATUS_SENT
-    assert lo.load().owner == lo.SPOT_EFFECTS, "the take did not land back"
+    assert lo.load().owner == OTHER_WORLD, "the take did not land back"
 
 
 def test_a_refused_handover_reports_no_ping_because_it_sent_none(monkeypatch):
@@ -881,7 +889,7 @@ def test_a_refused_handover_reports_no_ping_because_it_sent_none(monkeypatch):
 
     log: list[str] = []
     _configured(monkeypatch, settle_ms=0)
-    lo._save(lo.OwnershipRecord(owner=lo.SPOT_EFFECTS))
+    lo._save(lo.OwnershipRecord(owner=OTHER_WORLD))
     sides = _sides(log)
 
     async def problems():

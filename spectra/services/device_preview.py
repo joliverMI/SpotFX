@@ -6,17 +6,9 @@ resources."
 
 SOURCE IS OWNERSHIP-ROUTED (2026-08-16 correction, matching
 spectra/services/fx_seam.py's own dispatch — "read from whichever writer is
-truly driving the lights right now", not always LedFX): the original build
-always assumed the external LedFX process was the writer and relayed its
-`visualisation_update` WebSocket unconditionally. That is wrong in his
-normal operating state — LedFX is deliberately stopped whenever SPECTRA
-owns the light path (S3), so the original relay sat permanently
-"reconnecting…" against nothing. `_source_mode()` below picks the real
+truly driving the lights right now"). `_source_mode()` below picks the real
 source per the SAME light-ownership record fx_seam reads:
 
-  owner == spot-effects   the external LedFX process is the real writer —
-                          relay its `visualisation_update` WebSocket, same
-                          as the original build (`_consume_ledfx`).
   owner == spectra        her in-process fx/ pipeline is the real writer —
                           NO websocket, NO network hop: subscribe directly
                           to `fx.events.Event.VIRTUAL_UPDATE` on the live
@@ -30,6 +22,14 @@ source per the SAME light-ownership record fx_seam reads:
                           nobody is driving — report `connected: False`,
                           `source: "none"`, and wait; there is nothing to
                           relay and nothing to fall back to.
+
+The build this module started as relayed a separate LedFX program's
+`visualisation_update` WebSocket while that program owned the room. That
+program is gone (the Admiral, 2026-12-24: "we don't ever use the old spotfx
+world or old ledfx, only spectra"), and so is the relay
+(`_consume_ledfx`) — the in-process source below is the only one left. The
+wire shape it emits is unchanged, which is why the frontend needed no
+change when the source moved and needs none now.
 
 Licence position, re-examined fresh for this source (not inherited from the
 LedFX-websocket reasoning below, which was about a different codepath):
@@ -57,24 +57,9 @@ both source paths is identical (dict keys, and, since 2026-08-20, the
 `pixels` encoding too — see `_facade_frame_payload`'s own docstring), so
 that concern is untouched.
 
-LedFX transport (report §2, read from the real LedFX fork at
-/home/javi/ledfx-src, used only when owner == spot-effects): every
-virtual's render thread flushes to the physical device FIRST, then fires
-VisualisationUpdateEvent off-thread — LedFX's own event loop does the
-per-vis_id 30fps throttle, the ≤81-point downsample, and the base64/list
-serialization, all before this relay ever sees a frame. A client subscribes
-with one {"type": "subscribe_event", "event_type": "visualisation_update",
-"event_filter": {"vis_id": ..., "is_device": false}} message per virtual
-and gets back {"id", "type": "event", "event_type": "visualisation_update",
-"is_device", "vis_id", "pixels", "shape"} — relayed to the browser
-unchanged (pixels stay base64-or-list exactly as LedFX encoded them;
-SPECTRA does not decode or reshape server-side, the frontend does, same
-division of labour as LedFX's own frontend). This module throttles FURTHER
-on top of that (RELAY_TARGET_FPS, independent of LedFX's own
-visualisation_fps config, which this never touches) — a glance preview
-doesn't need 30fps of motion fidelity. The in-process facade path
-(`_consume_facade`) applies the SAME RELAY_TARGET_FPS throttle itself,
-since nothing upstream of it does that throttling for it.
+THROTTLE: this module caps relayed frames at RELAY_TARGET_FPS — a glance
+preview doesn't need 30fps of motion fidelity — and `_consume_facade`
+applies that throttle itself, since nothing upstream of it does.
 
 PREVIEW FRAME DELIVERY — pacing, not payload (2026-08-20,
 data/preview-skips-under-fast-motion/, his SECOND "LedFX was better"
@@ -153,24 +138,15 @@ the live connection to the source itself, not just blank the display while
 the feed keeps running underneath — that would be a control that reports
 "paused" while still consuming exactly what he asked to save, the same
 defect class this project spent two days removing elsewhere (CLAUDE.md).
-This bar is re-proven per source, not inherited from one to the other:
-  - LedFX path: DevicePreviewRelay._consume_ledfx's inner receive loop
-    polls a cleared _active_event on a short timeout instead of blocking
-    forever on ws.recv(), so pause() (or a favourites change) breaks out of
-    the `async with websockets.connect(...)` block PROMPTLY — that block's
-    exit is what actually closes the socket. Proven against a real
-    fake-LedFX WebSocket server: the server's own live connection count
-    drops to zero on pause, not just the relay's local flag.
-  - Facade path: `_consume_facade` removes its `Event.VIRTUAL_UPDATE`
-    listener from the live FxHost's event bus the same way — the listener
-    is gone from `host.events`' own registry, not just ignored locally, so
-    an event fired directly at the host while paused calls nothing.
-Both paths: connected flips False and stays False until resume() re-opens;
-frames_relayed/frames_received stop incrementing the moment the connection
-drops, not merely when the frontend stops rendering.
-tests/test_device_preview.py proves this against a real fake-LedFX
-WebSocket server (LedFX path) and a real headless FxHost with a genuine
-render thread (facade path).
+This bar is proven on the real source, not asserted: `_consume_facade`
+removes its `Event.VIRTUAL_UPDATE` listener from the live FxHost's event
+bus on pause — the listener is gone from `host.events`' own registry, not
+just ignored locally, so an event fired directly at the host while paused
+calls nothing. connected flips False and stays False until resume()
+re-opens; frames_relayed/frames_received stop incrementing the moment the
+subscription drops, not merely when the frontend stops rendering.
+tests/test_device_preview.py proves this against a real headless FxHost
+with a genuine render thread.
 
 TWO FORMATS, ONE SOURCE (2026-10-05, data/preview-perf-plan/report.md).
 Everything above about frame delivery describes the OLD JSON format, which
@@ -242,8 +218,6 @@ DEFAULT_FAVORITES_CAP = 4
 # takes every source frame and paces each viewer itself; this constant is
 # what kept the preview at 7.7 fps against LedFX's 20.7.
 RELAY_TARGET_FPS = 8.0
-RECONNECT_MIN_S = 1.0
-RECONNECT_MAX_S = 30.0
 # How often the receive loop checks for pause/favourites-changed while
 # connected — this bounds how quickly a pause actually closes the socket,
 # so it must stay well under a human's sense of "immediate".
@@ -306,8 +280,7 @@ def effective_favorite_ids(state: Optional[DevicePreviewState] = None) -> list[s
 def _source_mode() -> str:
     """Which world actually renders right now, read off the SAME light-
     ownership record spectra/services/fx_seam.py routes writes by —
-    "facade" (in-process fx/, zero network hop), "ledfx" (the external
-    LedFX process, over its visualisation websocket), or "none" (handing
+    "facade" (in-process fx/, zero network hop) or "none" (handing
     over, released, or spectra owns but her live stack isn't up yet — e.g.
     the brief window at process start before handover.resume_own_room()
     finishes). Never cached: ownership can change under a running relay
@@ -320,8 +293,6 @@ def _source_mode() -> str:
     owner = light_ownership.load().owner
     if owner == light_ownership.SPECTRA:
         return "facade" if live.active else "none"
-    if owner == light_ownership.SPOT_EFFECTS:
-        return "ledfx"
     return "none"
 
 
@@ -381,9 +352,10 @@ def _facade_frame_payload(vis_id: str, pixels, host) -> dict:
 
 
 def _decode_ledfx_pixels(pixels):
-    """A relayed LedFX frame's pixels as an (N, 3) array for the protocol-2
-    stream: base64 of interleaved r,g,b ("compressed", LedFX's default) or
-    three per-channel lists. None when there is nothing usable."""
+    """A relayed frame's pixels as an (N, 3) array for the protocol-2
+    stream: base64 of interleaved r,g,b (the wire encoding
+    `_facade_frame_payload` writes) or three per-channel lists. None when
+    there is nothing usable."""
     import base64
 
     import numpy as np
@@ -400,16 +372,15 @@ def _decode_ledfx_pixels(pixels):
 
 
 class DevicePreviewRelay:
-    """One live connection to whichever source is actually driving the
-    lights (`_source_mode()` — LedFX's own websocket, or an in-process
-    subscription to SPECTRA's own facade render events), subscribed to the
-    current favourite virtuals, fanned out to every connected SPECTRA
-    frontend client. connected/paused are read by both the status API and
-    the tests that prove pause actually drops the connection."""
+    """One live subscription to whatever is actually driving the lights
+    (`_source_mode()` — an in-process subscription to SPECTRA's own facade
+    render events), filtered to the current favourite virtuals and fanned
+    out to every connected SPECTRA frontend client. connected/paused are
+    read by both the status API and the tests that prove pause actually
+    drops the connection."""
 
     def __init__(
         self, *,
-        ws_url: Optional[str] = None,
         favorite_ids: Optional[list[str]] = None,
         paused: bool = False,
         target_fps: float = RELAY_TARGET_FPS,
@@ -421,7 +392,6 @@ class DevicePreviewRelay:
         on_source_reset: Optional[Callable[[], None]] = None,
         wants_legacy: Callable[[], bool] = lambda: True,
     ) -> None:
-        self.ws_url = ws_url or config.ledfx_ws_url()
         self._favorite_ids: list[str] = list(favorite_ids or [])
         # Virtuals read beyond the favourites, while a Live-view viewer asks
         # for every in-use one (preview_stream.py, SCOPE).
@@ -537,38 +507,6 @@ class DevicePreviewRelay:
         self.frames_relayed += 1
         return True
 
-    async def _subscribe(self, ws, ids: list[str]) -> None:
-        for vid in ids:
-            await ws.send(json.dumps({
-                "id": f"device-preview:{vid}",
-                "type": "subscribe_event",
-                "event_type": "visualisation_update",
-                "event_filter": {"vis_id": vid, "is_device": False},
-            }))
-
-    async def _handle_frame(self, msg: dict) -> None:
-        if msg.get("event_type") != "visualisation_update":
-            return
-        vis_id = msg.get("vis_id")
-        if self._on_source_frame is not None:
-            decoded = _decode_ledfx_pixels(msg.get("pixels"))
-            if decoded is not None:
-                shape = msg.get("shape") or [1, len(decoded)]
-                self._on_source_frame(vis_id, decoded, int(shape[0] or 1))
-        if not self._wants_legacy():
-            self.frames_received += 1
-            return
-        if not self._throttle_ok(vis_id):
-            return
-        if self._on_frame is not None:
-            await self._on_frame({
-                "type": "device_preview_frame",
-                "vis_id": vis_id,
-                "pixels": msg.get("pixels"),
-                "shape": msg.get("shape"),
-                "is_device": bool(msg.get("is_device", False)),
-            })
-
     async def _consume(self) -> None:
         """Dispatches to whichever source _source_mode() names, re-checked
         every time we're between connections (favourites/pause/mode all
@@ -580,51 +518,11 @@ class DevicePreviewRelay:
             if not ids:
                 await asyncio.sleep(POLL_INTERVAL_S)
                 continue
-            mode = _source_mode()
-            if mode == "facade":
+            if _source_mode() == "facade":
                 await self._consume_facade()
-            elif mode == "ledfx":
-                await self._consume_ledfx(ids)
             else:
                 await self._set_connected(False)
                 await asyncio.sleep(POLL_INTERVAL_S)
-
-    async def _consume_ledfx(self, ids: list[str]) -> None:
-        import websockets
-        backoff = RECONNECT_MIN_S
-        while (self._active_event.is_set() and self._wanted() == ids
-               and _source_mode() == "ledfx"):
-            try:
-                async with websockets.connect(self.ws_url) as ws:
-                    await self._subscribe(ws, ids)
-                    await self._set_connected(True)
-                    self.connect_count += 1
-                    backoff = RECONNECT_MIN_S
-                    logger.info("device_preview: connected to %s (%d favourite(s))",
-                               self.ws_url, len(ids))
-                    while (self._active_event.is_set() and self._wanted() == ids
-                           and _source_mode() == "ledfx"):
-                        try:
-                            raw = await asyncio.wait_for(ws.recv(), timeout=POLL_INTERVAL_S)
-                        except asyncio.TimeoutError:
-                            continue
-                        try:
-                            await self._handle_frame(json.loads(raw))
-                        except Exception:
-                            logger.exception("device_preview: frame handling failed")
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                if self.connected:
-                    logger.warning("device_preview: connection lost (%s)", exc)
-                await asyncio.sleep(backoff)
-                backoff = min(backoff * 2, RECONNECT_MAX_S)
-            finally:
-                # The async-with above has already closed the socket by the
-                # time we get here (pause, favourites change, error, or
-                # cancellation) — this just makes the state honest, AND
-                # pushes it, for whoever's reading/watching status() next.
-                await self._set_connected(False)
 
     async def _consume_facade(self) -> None:
         """The in-process source: subscribe directly to the live FxHost's

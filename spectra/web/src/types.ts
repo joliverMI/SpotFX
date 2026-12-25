@@ -1002,20 +1002,19 @@ export interface DevicePreviewFavorites {
  * push — `connected` is the live upstream connection (whichever `source`
  * names), honestly false whenever paused (see services/device_preview.py's
  * module docstring for why this must never lie). `source` is
- * ownership-routed (2026-08-16 correction — the strip used to assume
- * LedFX was always the writer, which is wrong in his normal S3 operating
- * state): "facade" reads SPECTRA's own in-process render pipeline (no
- * LedFX involved at all — his normal state), "ledfx" reads the external
- * LedFX process's visualisation feed (only when spot-effects owns the
- * lights), "none" means nobody currently owns the lights (a handover in
- * flight, or released) so there is nothing to preview. */
+ * ownership-routed: "facade" reads SPECTRA's own in-process render
+ * pipeline (the only source there is), "none" means nobody currently owns
+ * the lights (a handover in flight, or released) so there is nothing to
+ * preview. A third value, "ledfx" — the external LedFX process's own
+ * visualisation feed — went with that program (the Admiral, 2026-12-24).
+ */
 export interface DevicePreviewStatus {
   paused: boolean;
   connected: boolean;
   favorite_virtual_ids: string[];
   target_fps: number;
   frames_relayed: number;
-  source: 'facade' | 'ledfx' | 'none';
+  source: 'facade' | 'none';
   /** Top rate of the protocol-2 stream (absent on an older server). */
   stream_fps?: number;
 }

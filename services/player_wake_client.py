@@ -382,8 +382,7 @@ def endpoint() -> str:
     shares this process's event loop (see that module's docstring), so it
     would go blind exactly when this process is busy, which is when a wake
     matters most. Same reasoning, same address shape, as
-    `services/player_boundary.py` and
-    `services/spectra_liveness_reconciler.py`."""
+    `services/player_boundary.py`."""
     return (f"http://127.0.0.1:{settings.spectra_port}"
             f"/spectra/api/timing/player-transitions")
 

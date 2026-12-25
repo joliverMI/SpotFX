@@ -85,9 +85,9 @@ snapshot to copy in) before trusting a local snapshot for anything dated.
 Executable spec:
 `.venv/bin/python scripts/check_spectra.py`. Frontend: `spectra/web/`
 (own vite app — `cd spectra/web && npx vite build`), help content in
-`spectra/web/src/help/helpContent.ts` (same keep-it-current rule as the
-spot-effects help). The spot-effects Scenes page stays as-is until
-superseded; never point `fx/` at live hardware before the S3 handover.
+`spectra/web/src/help/helpContent.ts` (same keep-it-current rule as
+spot-effects' own help content); never point `fx/` at live hardware
+before the S3 handover.
 
 `TopBarStrip.tsx` (`spectra/web/src/components/`, mounted once in
 `App.tsx` next to `RoomControlsBar`) is the shared always-visible strip
@@ -1116,11 +1116,14 @@ lights, not always LedFX** (fixed 2026-08-16, PR fm/spectra-preview-facade-
 source, correcting the 2026-08-16 gap found room-proving against his real
 stack — history kept below for why the fix takes this shape).
 `device_preview._source_mode()` reads the SAME light-ownership record
-`spectra/services/fx_seam.py` routes writes by: `owner == "spot-effects"`
-→ `_consume_ledfx` (the original LedFX-websocket relay, unchanged, correct
-whenever the external process really is the writer); `owner == "spectra"`
-→ `_consume_facade` — no websocket at all, a direct in-process
-`fx.events.Event.VIRTUAL_UPDATE` subscription on the live
+`spectra/services/fx_seam.py` routes writes by. At the time of that fix it
+branched on `owner == "spot-effects"` → `_consume_ledfx` (the original
+LedFX-websocket relay) vs. `owner == "spectra"` → `_consume_facade`; the
+LedFX branch and `_consume_ledfx` are gone now that the separate LedFX
+program is retired (the Admiral, 2026-12-24: "we don't ever use the old
+spotfx world or old ledfx, only spectra") — `owner == "spectra"` →
+`_consume_facade` is the only source left: no websocket at all, a direct
+in-process `fx.events.Event.VIRTUAL_UPDATE` subscription on the live
 `spectra.services.live_host.live.host` (the SAME event the frame-freshness
 tap already listens for, fired by the real render thread after
 assemble+flush — this is the literal pixel buffer being written to the
@@ -1143,11 +1146,14 @@ History (found live 2026-08-16, room-proof attempt against his real
 stack, now resolved by the above): the original build always relayed
 `ledfx_ws_url()` (`ws://…/api/websocket`, LEDFX_HOST/PORT from `.env`,
 the pre-S3 `ledfx.service`) regardless of who owned the lights. Once
-ownership moves to `"spectra"` (his live default since the S3 handover),
-`ledfx.service` is intentionally stopped and the ownership reconciler
-alarms if it comes back (see the S3 section above) — so the strip sat on
+ownership moved to `"spectra"` (his live default since the S3 handover),
+`ledfx.service` was intentionally stopped — so the strip sat on
 "reconnecting…" forever in his normal operating state: not a relay defect,
-a genuine missing listener at that address. Proving live frames / genuine
+a genuine missing listener at that address. **That address is gone
+entirely now** (the Admiral, 2026-12-24: "we don't ever use the old spotfx
+world or old ledfx, only spectra"): `ledfx_ws_url()`, the preview relay's
+LedFX consumer and the preview `source` value `"ledfx"` were removed with
+the program, leaving `facade` and `none`. Proving live frames / genuine
 pause against the ORIGINAL LedFX-only relay in that state would have
 required either a real handover back to the external service (never do
 this to "test" the preview) or exactly the source correction above.

@@ -91,13 +91,13 @@ def test_frame_watchdog_predicate_rows():
     alive, reason = evaluate(lo.SPECTRA, True, False)
     assert not alive and "stale" in reason
     # Split-brain: live stack without ownership — restart is the fix.
-    alive, reason = evaluate(lo.SPOT_EFFECTS, True, True)
-    assert not alive and "split-brain" in reason
+    alive, reason = evaluate(lo.RELEASED, True, True)
+    assert not alive and "rogue writer" in reason
     # Mid-handover activation is legitimate; never race the orchestrator.
     assert evaluate(lo.HANDING_OVER, True, False) == (True, None)
     # Dark process = healthy process, in EVERY ownership state —
     # dark-but-owned must never restart-loop.
-    for owner in (lo.SPECTRA, lo.SPOT_EFFECTS, lo.HANDING_OVER):
+    for owner in (lo.SPECTRA, lo.RELEASED, lo.HANDING_OVER):
         assert evaluate(owner, False, False) == (True, None)
 
 
@@ -278,7 +278,7 @@ def test_resume_stays_dark_without_ownership(tmp_path, monkeypatch):
     headless.write_headless_config(str(config_dir))
 
     async def scenario():
-        # Missing record = spot-effects owns (the shipped default).
+        # Missing record = released (the shipped default): not ours to resume.
         resumed = await resume_own_room(
             SpectraSide(config_dir=str(config_dir), open_audio=False))
         assert resumed is False

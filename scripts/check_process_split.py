@@ -59,10 +59,20 @@ def free_port() -> int:
 # ── record worker mode: each invocation is a FRESH PROCESS sharing the
 #    record file — the cross-process actor for section 5 ────────────────────
 
+#: The second world section 5 hands the room back and forth with. SPECTRA is
+#: the only real one (the Admiral, 2026-12-24: "we don't ever use the old
+#: spotfx world or old ledfx, only spectra"), but the point of that section is
+#: that the record's state machine is exclusive ACROSS PROCESSES — which needs
+#: a from-world to transition away from and back to. Every worker below
+#: declares it, so all three processes agree on who may own the room.
+OTHER_WORLD = "other-world"
+
+
 def _record_worker() -> None:
     record_path, op, *args = sys.argv[2:]
     from fx import light_ownership as lo
     lo.OWNERSHIP_FILE = Path(record_path)
+    lo.WORLDS = (lo.SPECTRA, OTHER_WORLD)
     out: dict = {}
     try:
         if op == "begin":
@@ -79,6 +89,8 @@ def _record_worker() -> None:
                    "step": record.handover.step if record.handover else None}
         elif op == "writes-allowed":
             out["allowed"] = lo.writes_allowed(args[0])
+        elif op == "settle":
+            lo._save(lo.OwnershipRecord(owner=args[0]))
         elif op == "hold-lock":
             with lo._Locked():
                 print(json.dumps({"holding": True}), flush=True)
@@ -139,10 +151,7 @@ out = subprocess.run(
 check(out.returncode == 0, "importing the spectra app imports clean")
 check(json.loads(out.stdout.splitlines()[-1]) == [],
       "importing the spectra app loads ZERO spot-effects runtime internals "
-      "(top-level api.*/services.*/main — only fx/ and spectra/'s own code; "
-      "the panic release's external-LedFX calls go through "
-      "spectra/services/ledfx_release.py, a direct client, precisely so "
-      "this stays clean)")
+      "(top-level api.*/services.*/main — only fx/ and spectra/'s own code)")
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -299,15 +308,14 @@ async def live_process_sections() -> None:
                 f"http://127.0.0.1:{proxy_port}/spectra/api/liveness")
             check(direct.status_code == proxied.status_code == 200,
                   "liveness answers on the direct port AND the proxied "
-                  "address (spot-effects owns by default, provably dark → "
-                  "healthy)")
+                  "address (released by default, provably dark → healthy)")
             d, p = direct.json(), proxied.json()
             for key in ("contract", "address", "owner", "state", "healthy"):
                 check(d[key] == p[key],
                       f"liveness field {key!r} identical direct vs proxied")
             check(d["address"] == "/spectra/api/liveness",
                   "the contract names its own stable address")
-            check(d["owner"] == "spot-effects" and d["state"] == "dark",
+            check(d["owner"] == "released" and d["state"] == "released",
                   "start WITHOUT ownership: the real boot stays dark "
                   "(engine recording, no live stack)")
             engine_status = (await http.get(
@@ -350,8 +358,16 @@ print("— 5. the ownership record + handover, cross-process —")
 
 record = Path(tempfile.mkdtemp(prefix="split-spec-record-")) / "ownership.json"
 
-check(worker(record, "read")["owner"] == "spot-effects",
-      "fresh process reads the shipped default")
+check(worker(record, "read")["owner"] == "released",
+      "fresh process reads the shipped default (released — nobody drives "
+      "the room until something takes it)")
+
+# Settle it on the other world first: a handover FROM a running world is what
+# the cross-process gates below are about (from `released` the quiesce gate is
+# vacuous and skipped).
+worker(record, "settle", OTHER_WORLD)
+check(worker(record, "read")["owner"] == OTHER_WORLD,
+      "a settled owner written in one process is read by the next")
 
 token = worker(record, "begin", "spectra")["token"]
 state = worker(record, "read")
@@ -376,7 +392,7 @@ state = worker(record, "read")
 check(state["owner"] == "spectra",
       "commit in one process lands the owner for every process")
 check(worker(record, "writes-allowed", "spectra")["allowed"] is True
-      and worker(record, "writes-allowed", "spot-effects")["allowed"] is False,
+      and worker(record, "writes-allowed", OTHER_WORLD)["allowed"] is False,
       "write gates across processes obey the committed record")
 
 # flock excludes ACROSS processes: a held lock stalls another process's
@@ -387,7 +403,7 @@ holder = subprocess.Popen(
 check(json.loads(holder.stdout.readline())["holding"] is True,
       "process A holds the record lock")
 t0 = time.monotonic()
-token2 = worker(record, "begin", "spot-effects")["token"]
+token2 = worker(record, "begin", OTHER_WORLD)["token"]
 elapsed = time.monotonic() - t0
 holder.wait(timeout=10)
 check(elapsed > 0.6,

@@ -48,8 +48,6 @@ class SettingsPatch(BaseModel):
     builder_future_buffer_s: Optional[int] = None
     audio_input_device: Optional[str] = None
     spotify_device_name: Optional[str] = None
-    ledfx_host: Optional[str] = None
-    ledfx_port: Optional[int] = None
     audio_analysis_max_songs: Optional[int] = None
     shape_average_window_ms: Optional[int] = None
     shape_scale_overall: Optional[float] = None
@@ -69,7 +67,6 @@ class SettingsPatch(BaseModel):
     suppress_triggers_during_capture: Optional[bool] = None
     legacy_trigger_engine_enabled: Optional[bool] = None
     xcorr_monitor_enabled: Optional[bool] = None
-    song_source: Optional[str] = None          # "spotify" | "ledfx"
     lastfm_api_key: Optional[str] = None
     lastfm_username: Optional[str] = None
     spotipy_client_id: Optional[str] = None
@@ -99,9 +96,6 @@ async def get_settings():
         "builder_future_buffer_s": settings.builder_future_buffer_s,
         "audio_input_device": settings.audio_input_device,
         "spotify_device_name": settings.spotify_device_name,
-        "ledfx_host": settings.ledfx_host,
-        "ledfx_port": settings.ledfx_port,
-        "ledfx_base_url": settings.ledfx_url,
         "poll_interval_playing_ms": settings.poll_interval_playing_ms,
         "poll_interval_paused_ms": settings.poll_interval_paused_ms,
         "poll_interval_idle_ms": settings.poll_interval_idle_ms,
@@ -124,7 +118,6 @@ async def get_settings():
         "suppress_triggers_during_capture": settings.suppress_triggers_during_capture,
         "legacy_trigger_engine_enabled": settings.legacy_trigger_engine_enabled,
         "xcorr_monitor_enabled": settings.xcorr_monitor_enabled,
-        "song_source": settings.song_source,
         "lastfm_api_key": settings.lastfm_api_key,
         "lastfm_username": settings.lastfm_username,
         "spotipy_client_id": settings.spotipy_client_id,

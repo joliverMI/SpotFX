@@ -1,32 +1,33 @@
 """Light ownership — the ONE record of who owns the room (SpotFX-authored).
 
-The Admiral's architecture decision, binding: one-at-a-time ownership —
-spot-effects owns the lights or SPECTRA does, NEVER both; the switch is an
-explicit safe handover, never two writers. This module is that record and
-its state machine, in the shared library so both worlds (and the future
-standalone SPECTRA process) read the SAME implementation. stdlib only.
+The Admiral's architecture decision, binding: one-at-a-time ownership — the
+room has exactly ONE writer or none, never two; every change of hands is an
+explicit safe handover. This module is that record and its state machine, in
+the shared library so every reader uses the SAME implementation. stdlib only.
+
+SPECTRA IS THE ONLY WORLD (the Admiral, 2026-12-24: "we don't ever use the
+old spotfx world or old ledfx, only spectra"). The second world this record
+once arbitrated — `spot-effects`, where an external LedFX program streamed to
+the devices — is gone from the code, so `spectra` is the only value `owner`
+can settle on besides `released`.
 
 The record (storage/spectra/ownership.json) has ONE `owner` field — it
 cannot express two owners. Its values:
 
-    spot-effects   the shipped default: the external LedFX service streams
-                   to the devices; spot-effects' write plane is open;
-                   nothing in SPECTRA touches a device or audio input.
-    spectra        SPECTRA's in-process fx/ pipeline drives the devices;
-                   spot-effects' write plane is shed and its LedFX-restart
-                   watchdog is dormant (the merge-scout §4d resurrect trap).
-    handing-over   the two-step switch is in flight: NEITHER world's write
-                   path is granted. The `handover` block carries from/to,
-                   the current step, and a token only the orchestrator holds.
-    released       THE PANIC HANDLE (spectra/services/release.py): the owner
-                   pressed the one-press "let go" button. NEITHER world's
-                   write path is granted — same as handing-over, but there is
-                   no new writer coming up and no two-step: release() is a
-                   single atomic step straight from a settled owner. Reachable
-                   only via release(); the way back is the NORMAL guarded
-                   handover (begin_handover treats "released" as an ordinary
-                   from-world, so run_handover's readiness gate and quiesce/
-                   activate machinery apply unchanged) — see
+    spectra        SPECTRA's in-process fx/ pipeline drives the devices.
+    handing-over   the two-step switch is in flight: NO write path is
+                   granted. The `handover` block carries from/to, the
+                   current step, and a token only the orchestrator holds.
+    released       THE PANIC HANDLE (spectra/services/release.py) AND THE
+                   SHIPPED DEFAULT: nobody drives the devices — Home
+                   Assistant and the fixtures' own firmware own the room.
+                   No write path is granted — same as handing-over, but
+                   there is no new writer coming up and no two-step:
+                   release() is a single atomic step straight from a settled
+                   owner. The way back is the NORMAL guarded handover
+                   (begin_handover treats "released" as an ordinary
+                   from-world, so run_handover's readiness gate and
+                   quiesce/activate machinery apply unchanged) — see
                    spectra/services/handover.py's from_world==RELEASED
                    handling: there is nothing to quiesce, so that step is
                    skipped, and a failed activation lands back at released
@@ -34,9 +35,8 @@ cannot express two owners. Its values:
                    state).
 
 Exactly-one-owner is enforced by construction, not convention:
-  - writes_allowed(world) is consulted by both worlds' write choke points
-    (api/ledfx_client._request; spectra/services/fx_seam); handing-over
-    grants neither.
+  - writes_allowed(world) is consulted by the write choke point
+    (spectra/services/fx_seam); handing-over and released grant nothing.
   - Device-layer activation (FxHost with non-dummy devices) requires an
     ActivationGrant minted here, mintable only when the record grants
     SPECTRA the room — and re-validated against the live record at use time.
@@ -46,14 +46,15 @@ Exactly-one-owner is enforced by construction, not convention:
     marked complete, so the new writer cannot start before the old one
     stopped.
 
-A missing or unreadable record means the shipped default: spot-effects owns.
-That asymmetry is deliberate — spot-effects' gate fails OPEN to today's
-behavior, SPECTRA's gates fail CLOSED (they need an affirmative grant).
+A missing or unreadable record — INCLUDING one left behind by the retired
+world, whose `owner` this module no longer knows — means `released`: nobody
+drives the room. SPECTRA's gates fail CLOSED (they need an affirmative
+grant), and the way up from released is the guarded handover.
 
 Failure landings: abort() lands the record back at the from-world from any
 handover step. A handover orphaned by a crash is landed by
-recover_stale_handover() (both worlds call it at startup; age-gated so a
-live orchestrator in the other process is never fought).
+recover_stale_handover() (called at startup; age-gated so a live
+orchestrator in another process is never fought).
 """
 from __future__ import annotations
 
@@ -72,14 +73,23 @@ logger = logging.getLogger(__name__)
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 OWNERSHIP_FILE = _REPO_ROOT / "storage" / "spectra" / "ownership.json"
 
-SPOT_EFFECTS = "spot-effects"
 SPECTRA = "spectra"
 HANDING_OVER = "handing-over"
 RELEASED = "released"
-WORLDS = (SPOT_EFFECTS, SPECTRA)
-# Valid values of OwnershipRecord.owner besides HANDING_OVER (which carries
-# its own `handover` block and is validated separately in load()).
-_SETTLED_OWNERS = WORLDS + (RELEASED,)
+#: Every world that can own the room. SPECTRA is the only one left: the
+#: second world this record once arbitrated is retired (module docstring).
+#: The STATE MACHINE below stays generic over this tuple rather than hard-
+#: coding one name — the never-two-writers ordering it enforces is the
+#: Admiral's architecture decision, and the offline handover proofs
+#: (tests/test_handover.py) exercise it by naming a second world here.
+WORLDS = (SPECTRA,)
+
+
+def _settled_owners() -> tuple[str, ...]:
+    """Valid values of OwnershipRecord.owner besides HANDING_OVER (which
+    carries its own `handover` block and is validated separately in
+    load()). Read through WORLDS at call time, never snapshotted."""
+    return WORLDS + (RELEASED,)
 
 STEP_QUIESCING = "quiescing"
 STEP_ACTIVATING = "activating"
@@ -119,7 +129,7 @@ class Handover:
 
 @dataclass
 class OwnershipRecord:
-    owner: str = SPOT_EFFECTS
+    owner: str = RELEASED
     handover: Optional[Handover] = None
     updated_at: float = 0.0
     history: list[dict] = field(default_factory=list)
@@ -136,9 +146,10 @@ def _default_record() -> OwnershipRecord:
 
 
 def load() -> OwnershipRecord:
-    """Read the record; a missing or unreadable file is the shipped default
-    (spot-effects owns). Never raises — the write gates must always get an
-    answer, and the safe answer is the default owner."""
+    """Read the record; a missing or unreadable file — including one whose
+    `owner` names the retired world — is the shipped default (`released`:
+    nobody drives the room). Never raises: the write gates must always get
+    an answer, and the safe answer grants nothing."""
     try:
         data = json.loads(OWNERSHIP_FILE.read_text())
         owner = data.get("owner")
@@ -150,7 +161,7 @@ def load() -> OwnershipRecord:
                 owner=owner, handover=Handover.from_json(handover),
                 updated_at=float(data.get("updated_at", 0.0)),
                 history=list(data.get("history", [])))
-        if owner not in _SETTLED_OWNERS:
+        if owner not in _settled_owners():
             raise ValueError(f"unknown owner {owner!r}")
         return OwnershipRecord(
             owner=owner, handover=None,
@@ -160,8 +171,8 @@ def load() -> OwnershipRecord:
         return _default_record()
     except Exception as exc:
         logger.error("light ownership: unreadable record %s (%r) — treating "
-                     "as the shipped default (%s owns)",
-                     OWNERSHIP_FILE, exc, SPOT_EFFECTS)
+                     "as the shipped default (%s: nobody drives the room)",
+                     OWNERSHIP_FILE, exc, RELEASED)
         return _default_record()
 
 
@@ -207,8 +218,9 @@ def _transition(mutate: Callable[[OwnershipRecord], None]) -> OwnershipRecord:
 
 def writes_allowed(world: str) -> bool:
     """May `world`'s light write plane run right now? handing-over grants
-    NEITHER world — during the switch nobody writes; the orchestrator's
-    device activation runs under its own step-gated grant instead."""
+    NOTHING — during the switch nobody writes; the orchestrator's device
+    activation runs under its own step-gated grant instead. So does
+    `released`, the shipped default."""
     if world not in WORLDS:
         raise ValueError(f"unknown world {world!r}")
     return load().owner == world
@@ -381,7 +393,7 @@ def abort(token: str, reason: str) -> OwnershipRecord:
 
 
 def release(reason: str) -> OwnershipRecord:
-    """owner=<spot-effects|spectra> → released: THE PANIC HANDLE. One atomic
+    """owner=spectra → released: THE PANIC HANDLE. One atomic
     step, unlike the two-step handover — there is no new writer coming up to
     verify, so there is nothing to gate on. Refuses only mid-handover (every
     transition in this module requires a settled owner first); a genuinely
@@ -391,8 +403,8 @@ def release(reason: str) -> OwnershipRecord:
     the owner's press is his consent and a panic handle must never error on
     a second press.
 
-    The record lands at `released` the instant this returns — both worlds'
-    write_allowed() gates are shed before any device-class cleanup runs (see
+    The record lands at `released` the instant this returns — the
+    writes_allowed() gate is shed before any device-class cleanup runs (see
     spectra/services/release.py). A failed device-class stop afterward is
     logged but never re-opens the write gate; released is the safe landing
     regardless of whether every device actually heard the message."""
@@ -412,10 +424,10 @@ def release(reason: str) -> OwnershipRecord:
 
 def recover_stale_handover(max_age_s: float = HANDOVER_STALE_S) -> bool:
     """Land a crash-orphaned handover back at its from-world. Age-gated:
-    a young handing-over record may be a live orchestrator in the other
-    process — never fight it. Both worlds call this at startup; while the
-    orphan persists both write gates refuse (dark but safe), so landing it
-    restores the old owner's room. Returns True if a landing happened."""
+    a young handing-over record may be a live orchestrator in another
+    process — never fight it. Called at startup; while the orphan persists
+    the write gate refuses (dark but safe), so landing it restores the old
+    owner's room. Returns True if a landing happened."""
     with _Locked():
         record = load()
         if record.owner != HANDING_OVER or record.handover is None:
