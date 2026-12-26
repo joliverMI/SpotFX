@@ -1526,11 +1526,15 @@ ALARM comes sooner — worst-case detection falls from `TICK_S` (30 s) to
 `SAMPLE_S + STALE_RUN_S` (7 s) — but the RESTART lands up to 6 s later,
 because the stale run has to complete before a due ping is withheld. A real
 stall now ends in a restart **69-98 s after it starts, against 63-92 s
-before**, with `WatchdogSec=90` untouched in both. The shortest stall that
-can end the process at all goes from about 30 s to about 66 s: that is the
-whole point, since two of the four trips cleared on the very next tick.
-Pinned by `tests/test_render_dead_man.py::
-test_the_restart_window_a_real_stall_now_falls_in`.
+before**, with `WatchdogSec=90` untouched in both — the authoritative
+figures, pinned by `tests/test_render_dead_man.py::
+test_the_restart_window_a_real_stall_now_falls_in`. HOUS-372-15's own
+replay of master against PR 600 instead puts the shortest stall that can
+end the process at about 30 s on master to about 66 s on PR 600 — a
+blip-driven case under master's once-per-30-s sampling, a different
+quantity from the continuous-stall window above and not pinned by any
+test here — and that pair is still the whole point, since two of the four
+trips cleared on the very next tick.
 
 Proofs: `tests/test_render_dead_man.py` (the bookkeeping on a fake render
 plane with an injected clock; the `set_effect` and silent-loop proofs on a
