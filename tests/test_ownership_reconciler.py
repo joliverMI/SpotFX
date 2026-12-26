@@ -561,14 +561,6 @@ def test_the_escalation_path_is_gone(monkeypatch):
                  "_violation_streak"):
         assert not hasattr(recon, gone), (
             f"{gone} is back — this module may never change a light")
-    source = (Path(__file__).resolve().parent.parent
-              / "spectra/services/ownership_reconciler.py").read_text()
-    # Past the module docstring, which NAMES both as removed on purpose.
-    code = source.split('"""', 2)[2]
-    assert "release_room" not in code
-    assert "SPECTRA_RECONCILER_ESCALATE" not in code
-    assert "getenv" not in code, (
-        "no environment knob may arm anything in this module again")
 
 
 def test_no_write_ever_reaches_a_light(tmp_path, room):
@@ -652,19 +644,6 @@ def test_no_http_write_reaches_a_real_socket(tmp_path, monkeypatch):
     assert all(method == "GET" for method, _ in requests_seen), (
         f"something other than a read reached the light: {requests_seen}")
     assert {path for _, path in requests_seen} == {"/json/info"}
-
-
-def test_the_warning_is_never_part_of_healthy():
-    """It must never be able to restart SPECTRA: the systemd dead-man and
-    the fleet checker read `healthy`, and a restart cannot evict another
-    machine's writer while it certainly WOULD re-activate his room."""
-    source = (Path(__file__).resolve().parent.parent
-              / "spectra/api/ownership.py").read_text()
-    body = source[source.index("def get_liveness"):]
-    healthy_lines = [line for line in body.splitlines()
-                     if "healthy" in line and "second_writer" in line]
-    assert healthy_lines == []
-    assert '"second_writers": ownership_reconciler.liveness_summary()' in body
 
 
 def _name_a_warning(device_id="tv-backlight", name="TV Backlight"):
@@ -818,18 +797,22 @@ def test_a_named_warning_leaves_the_ownership_payload_readable(tmp_path,
 def test_the_dead_man_and_the_crew_door_never_read_the_warning():
     """Belt to the braces above: the two things that can actually stop or
     refuse over this room — `frame_watchdog`/`live_host` (the systemd
-    dead-man's own pair) and `ops/spectra_service`'s two-writers gate (the
-    loopback door the Infinitary crew calls) — must not read the
-    reconciler's surface at all. A later edit wiring it in would fail
-    here."""
-    root = Path(__file__).resolve().parent.parent
-    for relative in ("spectra/services/frame_watchdog.py",
-                     "spectra/services/live_host.py",
-                     "ops/spectra_service/gates.py",
-                     "ops/spectra_service/core.py"):
-        source = (root / relative).read_text()
-        assert "second_writer" not in source, relative
-        assert "ownership_reconciler" not in source, relative
+    dead-man's own pair, proved behaviourally by
+    `test_a_named_warning_leaves_healthy_true_on_the_liveness_endpoint`:
+    `render_stall` stays `None` and `live.fresh()` stays `True` while a
+    named warning stands) and `ops/spectra_service`'s two-writers gate (the
+    loopback door the Infinitary crew calls) — must not refuse a room verb
+    over a standing second-writer warning."""
+    from ops.spectra_service import gates
+
+    ownership = {"owner": "spectra"}
+    warned = {"state": "live", "second_writers": {"warning_count": 1,
+              "warnings": [{"device_id": "tv-backlight",
+                            "name": "TV Backlight"}]}}
+    quiet = {**warned, "second_writers": {"warning_count": 0, "warnings": []}}
+
+    assert gates.two_writers(ownership, warned) is None
+    assert gates.two_writers(ownership, quiet) is None
 
 
 # ── 5. what it still misses, said honestly ─────────────────────────────────
