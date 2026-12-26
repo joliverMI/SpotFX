@@ -84,6 +84,35 @@ already:
   `flare_preview_hold.close_hold()` after a short bounded grace —
   REGARDLESS, because his dark room back within seconds outranks a tidy run.
   Nothing new was invented for it.
+- **…AND A FOURTH, BECAUSE THE FIRST THREE EACH HAD A STAGE'S LIFETIME, NOT
+  A NIGHT'S** (`spectra/services/run_stop.py`, HOUS-372-12, 2026-12-25 —
+  the defect predates it and the live 15feed82 has it too). A calibration
+  night walks several stages inside ONE act — the lever self-test, the pose
+  check, then the queue's readings — and EVERY ONE OF THEM CLEARED
+  `run_abort` WHEN IT STARTED (`lever_selftest` never read it at all;
+  `pose_fingerprint.measure`, `room_mapping.run_mapping` and
+  `commissioning.run_commission` each set it to `None` at the top;
+  `capture_queue.new_run` reset `_stop` after the pose check; and
+  `calibration_runs` never asked between the pose check and the queue). So
+  a stop in an early stage was FORGOTTEN: House counted the rest of the
+  lever test, the whole pose check and both readings still lighting and
+  darkening the room AFTER `abort()` had given it back, with both items
+  recorded `ok`. `run_stop` is the same fact with the lifetime of the
+  NIGHT: a monotonic counter plus a token naming the count a run began at,
+  minted in `night_run.start()`, released in `_finish()`/`_decline()`, read
+  by every stage before it starts and between its own steps. Read that
+  module's docstring before touching any of it — in particular why the
+  stage resets became `run_stop.seed(sess)` rather than being deleted, and
+  why a stopped lever self-test is UNPROVEN (the one verdict
+  `lever_selftest.ensure` never caches). `tests/test_night_stop_holds.py`
+  is the proof, House's own probe included.
+- **AN ITEM A STOPPED NIGHT NEVER REACHED IS RECORDED `stopped`**, in
+  `capture_queue`'s own vocabulary, whether the night was stopped inside
+  the queue (`run_queue`'s per-item gate) or before it ever got there
+  (`calibration_runs._stopped`, which is `_refuse`'s shape with the items
+  filled in). A refusal leaves `entry.items` empty, which is honest for a
+  gate and wrong for a stop: the declared list WAS the plan, so a morning
+  read has to be able to see which measurements are still owed.
 - **LIGHTS ON IF NECESSARY** — `spectra/services/night_power.py`: power
   only (`{"on": …}` keeps the fixture's own brightness, which is Home
   Assistant's — a dim fixture is a RECORDED REQUEST in the night's

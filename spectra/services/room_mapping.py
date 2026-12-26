@@ -123,7 +123,7 @@ from spectra.services import emitters as emitters_mod
 from spectra.services import (capture_settings, fixture_brightness,
                               frame_watchdog,
                               flare_preview_hold, light_field,
-                              mapping_refusals, mapping_session)
+                              mapping_refusals, mapping_session, run_stop)
 from spectra.services.emitters import Emitter
 
 logger = logging.getLogger(__name__)
@@ -1405,7 +1405,24 @@ async def run_mapping(room: RoomMap, deps: RunDeps, *,
         result.reason = ("every carrier in this room is deselected — select "
                          "at least one to map")
         return result
-    sess.run_abort = None
+    # THE RUN WAS ALREADY STOPPED (HOUS-372-12). A reading is the LAST
+    # stage of a night, so by the time one starts the stop may have arrived
+    # during the lever self-test, the pose check, or the gap between the
+    # pose check and the queue — and the reset below used to wipe all
+    # three. Refused before the camera is commanded and before the room
+    # goes dark, so nothing is lit for a night that is already over.
+    #
+    # `refusal="stopped"` is the queue's own word for it, so the item lands
+    # on the record as stopped rather than as some reading that failed.
+    stopped = run_stop.stopped()
+    if stopped:
+        result.reason, result.refusal = stopped, "stopped"
+        return result
+    # NOT A BARE `= None` (HOUS-372-12): a stop belongs to the night, not
+    # to the stage in flight when it arrived. This clears the previous
+    # stage's `run_abort` and re-seeds a live stop, which is what the
+    # per-emitter checks below (`_map_one`'s own caller) already read.
+    run_stop.seed(sess)
 
     # ASK THE CAMERA, THEN READ IT BACK, BEFORE THE ROOM GOES DARK. The
     # request is a request; `sess.lock` is what the device said, and the two
@@ -1884,6 +1901,24 @@ async def _map_one(room: RoomMap, program: "MappingProgram",
             carrier_id=emitter.carrier_id, label=emitter.label)
     await deps.sleep(dark_settle)
     dark_grids, _dark_max = await sess.gather(dark_capture, min_frames=MIN_FRAMES)
+
+    # STOPPED BETWEEN THE DARK REFERENCE AND THE LIGHT (HOUS-372-12). The
+    # dark capture is the longest wait in an emitter's measurement, so it is
+    # where a stop most often lands — and until this check the next thing
+    # that happened was A WRITE THAT LIT HIS ROOM, after `abort()` had
+    # already closed the hold and given the room back. The check below, at
+    # the end, has always caught this and reported it honestly; it just
+    # caught it one light too late.
+    #
+    # THE MEASUREMENT IS LOST EITHER WAY — a lit reading with no light in
+    # it is not a footprint — so nothing is given up by stopping here, and
+    # the result carries the same sentence it would have carried below.
+    if sess.run_abort:
+        return EmitterResult(emitter.emitter_id, False, sess.run_abort,
+                             retried=retry_pass,
+                             dark_frames=len(dark_grids), lit_frames=0,
+                             carrier_id=emitter.carrier_id,
+                             label=emitter.label)
 
     await deps.open_hold(program, 1.0, step="lit",
                          heartbeat_timeout_s=HOLD_HEARTBEAT_S,

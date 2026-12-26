@@ -84,7 +84,8 @@ from typing import Any, Optional
 
 from spectra.models.calibration import MAX_REFERENCES, PoseReference
 from spectra.models.room_map import RoomMap
-from spectra.services import fixture_brightness, light_field, mapping_refusals
+from spectra.services import (fixture_brightness, light_field,
+                              mapping_refusals, run_stop)
 from spectra.services import emitters as emitters_mod
 from spectra.services import room_mapping
 
@@ -296,6 +297,16 @@ async def measure(room: RoomMap, deps: "room_mapping.RunDeps", *,
         out.refusal = mapping_refusals.pose_no_anchors(
             "this room has no carriers assigned yet")
         return out
+    # THE RUN WAS ALREADY STOPPED (HOUS-372-12) — most often in the lever
+    # self-test, which runs immediately before this on the same act. Before
+    # this check a stop there was wiped by the reset below and the whole
+    # pose check went on to light and darken his room after it had been
+    # given back. Refused here, before the plan is resolved and before
+    # anything is activated.
+    stopped = run_stop.stopped()
+    if stopped:
+        out.refusal = stopped
+        return out
 
     try:
         scope = await room_mapping.live_virtual_ids(deps.get_virtuals)
@@ -345,8 +356,12 @@ async def measure(room: RoomMap, deps: "room_mapping.RunDeps", *,
                        room_mapping.LIT_SETTLE_S,
                        room_mapping.DARK_CAPTURE_S,
                        room_mapping.LIT_CAPTURE_S)))
-    if sess is not None:
-        sess.run_abort = None
+    # NOT A BARE `= None` (HOUS-372-12): a stop belongs to the night, not
+    # to the stage in flight when it arrived. This clears the previous
+    # stage's `run_abort` and re-seeds a live stop, so the per-emitter loop
+    # below — which already breaks on `run_abort` — meets it at its first
+    # anchor instead of driving all of them.
+    run_stop.seed(sess)
     try:
         # THE FIXTURES' OWN FIRMWARE BRIGHTNESS, MEASURED AS IS (Home
         # Assistant's, never written — 2026-10-12). It matters MORE here
@@ -359,6 +374,13 @@ async def measure(room: RoomMap, deps: "room_mapping.RunDeps", *,
         async with fixture_brightness.measured_as_is(
                 *await _brightness_guard(plan, quiet)) as as_is:
             for emitter in chosen:
+                # BEFORE EACH ANCHOR, not only after it (HOUS-372-12): the
+                # activation and the brightness reads above can spend real
+                # seconds, and a stop landing in them would otherwise cost
+                # one more lit anchor before the check below saw it.
+                if getattr(sess, "run_abort", None):
+                    out.problems.append(sess.run_abort)
+                    break
                 lit = [v for v in emitter.virtual_ids if v in set(scope)]
                 outcome = await room_mapping._map_one(      # noqa: SLF001
                     scratch, program, emitter, lit, quiet,

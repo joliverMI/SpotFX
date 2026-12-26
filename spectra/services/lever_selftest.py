@@ -156,7 +156,8 @@ from typing import Any, Optional
 from spectra.models.room_map import RoomMap
 from spectra.services import (capture_settings, capture_source,
                               fixture_brightness, light_field,
-                              mapping_refusals, short_exposure, stream_lag)
+                              mapping_refusals, run_stop, short_exposure,
+                              stream_lag)
 from spectra.services import emitters as emitters_mod
 from spectra.services import room_mapping
 
@@ -604,6 +605,22 @@ async def run_selftest(room: RoomMap, deps: "room_mapping.RunDeps", *,
     if refusal:
         out.verdict, out.reason = mapping_refusals.LEVER_UNPROVEN, refusal
         return out
+    # THE RUN WAS ALREADY STOPPED (HOUS-372-12). This test is the FIRST
+    # thing a calibration-grade item drives and the first thing a night's
+    # pose check drives, and before this it never read a stop at all — so a
+    # stop that arrived while the queue was waiting for its session went on
+    # to light his room three more times. Checked here, before the plan is
+    # resolved and before anything is activated, so nothing comes up.
+    #
+    # UNPROVEN, and that is deliberate (House's watch-item 2): a stopped
+    # self-test is a test THAT DID NOT HAPPEN, not a finding about the
+    # camera — and `ensure` caches every verdict but this one, so a night
+    # stopped mid-test can never leave a false verdict behind for the rest
+    # of the session.
+    stopped = run_stop.stopped()
+    if stopped:
+        out.verdict, out.reason = mapping_refusals.LEVER_UNPROVEN, stopped
+        return out
     if not room.carrier_ids:
         out.verdict = mapping_refusals.LEVER_UNPROVEN
         out.reason = "this room has no carriers assigned yet"
@@ -685,9 +702,18 @@ async def run_selftest(room: RoomMap, deps: "room_mapping.RunDeps", *,
     live = activation.scope
     out.problems.extend(activation.failed)
     program = room_mapping.MappingProgram(live)
-    sess.run_abort = None
+    # NOT A BARE `= None` (HOUS-372-12): a stop belongs to the night, not
+    # to the stage that happened to be in flight when it arrived.
+    # `run_stop.seed` clears the previous stage's `run_abort` and re-seeds
+    # a live stop, so the regimes below meet it at their own next capture
+    # boundary.
+    run_stop.seed(sess)
     before = sess.camera_request
     stream_lag_refused = False
+    #: A stop reached this test. Its verdict is already UNPROVEN with the
+    #: stop's own sentence, and `judge` must not be asked to read the
+    #: readings it did or did not get — see the two branches below.
+    stopped_mid_test = False
     try:
         # THE ONE DRIVEN FIXTURE'S OWN BRIGHTNESS, MEASURED AS IS — Home
         # Assistant's, never written (2026-10-12; until then this took it to
@@ -740,13 +766,35 @@ async def run_selftest(room: RoomMap, deps: "room_mapping.RunDeps", *,
                         f"stream lag measured at {out.stream_lag_s:g}s "
                         f"— the dark/lit settles were widened to "
                         f"{dark_settle:g}s/{lit_settle:g}s to absorb it")
-            if not stream_lag_refused:
+            # STOPPED WHILE THE LAG WAS BEING MEASURED (House's
+            # watch-item 2). `stream_lag.measure` honours `run_abort` and
+            # comes back with no number, and the branch above then reads
+            # that as "no real signal" and goes on UNWIDENED — which is
+            # how a late camera could earn a false verdict that then sits
+            # in the session cache all night. A stop is not a lag
+            # measurement: the test did not happen, so it is UNPROVEN and
+            # nothing is cached.
+            stopped = run_stop.stopped()
+            if stopped and not stream_lag_refused:
+                out.verdict = mapping_refusals.LEVER_UNPROVEN
+                out.reason = stopped
+                stopped_mid_test = True
+            if not stream_lag_refused and not stopped:
                 for label, exposure in (("dim", dim), ("bright", bright),
                                         ("repeat", bright)):
                     out.readings.append(await _one_regime(
                         label, exposure, scratch, program, emitter, live,
                         quiet, out, dark_settle=dark_settle,
                         lit_settle=lit_settle))
+                    # A STOP ENDS THE TEST BETWEEN REGIMES TOO, so a stop
+                    # arriving inside the dim regime does not spend the
+                    # bright one and the repeat on his room as well.
+                    stopped = run_stop.stopped()
+                    if stopped:
+                        out.verdict = mapping_refusals.LEVER_UNPROVEN
+                        out.reason = stopped
+                        stopped_mid_test = True
+                        break
                     if not out.readings[-1].ok and label != "repeat":
                         break
         if as_is.note:
@@ -774,6 +822,12 @@ async def run_selftest(room: RoomMap, deps: "room_mapping.RunDeps", *,
                 mapping_refusals.carrier_not_restored(restore.not_restored))
 
     out.seconds = deps.clock() - started
+    if stopped_mid_test:
+        # THE TEST DID NOT HAPPEN. `out.verdict`/`out.reason` already carry
+        # UNPROVEN and the stop's own sentence; judging the partial
+        # readings a stopped test collected would turn "we stopped" into a
+        # claim about his camera, and `ensure` would then cache it.
+        return out
     if stream_lag_refused:
         # THE STREAM ITSELF REFUSED — no regime was commanded, because
         # commanding one at this lag would only have re-measured tonight's
@@ -994,6 +1048,18 @@ async def ensure(room: RoomMap, deps: "room_mapping.RunDeps", *,
     which of his fixtures a self-test that actually RUNS may drive; it is
     not a second thing the verdict is about."""
     sess = deps.session
+    # A STOPPED RUN ASKS FOR NOTHING (HOUS-372-12) — not even the cache.
+    # Returning a held verdict here would let the item it gates go on to
+    # its reading, and running the test would light his room after the
+    # room was given back. UNPROVEN, so nothing is written to the cache
+    # either (House's watch-item 2).
+    stopped = run_stop.stopped()
+    if stopped:
+        verdict = Verdict(session_id=getattr(sess, "id", ""),
+                          pose_id=getattr(sess, "pose_id", ""),
+                          commanded_factor=COMMANDED_FACTOR)
+        verdict.verdict, verdict.reason = mapping_refusals.LEVER_UNPROVEN, stopped
+        return verdict
     want = fingerprint(sess, requested_exposure)
     held = getattr(sess, "lever_verdict", None)
     if isinstance(held, Verdict) and held.fingerprint == want and held.fingerprint:
