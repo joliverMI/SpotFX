@@ -148,6 +148,46 @@ def test_unreadable_saved_changes_are_never_written_over(client):
     assert "cannot be read" in house_plan.problem()
 
 
+@pytest.mark.parametrize("sure", ["missing", None, "guessed"])
+def test_an_export_that_loses_how_sure_a_spot_is_is_not_installed(tmp_path, sure):
+    export = _export()
+    if sure == "missing":
+        del export["lights"][1]["sure"]
+    else:
+        export["lights"][1]["sure"] = sure
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps(export))
+    with pytest.raises(house_plan.HousePlanError):
+        house_plan.install_map(bad)
+    assert not scfg.HOUSE_PLAN_MAP_FILE.exists()
+
+
+@pytest.mark.parametrize("sure", ["measured", "confirmed", "unknown"])
+def test_every_sureness_the_house_map_writes_is_accepted(tmp_path, sure):
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps(_export(sure=sure)))
+    assert house_plan.install_map(good) == "v1"
+
+
+@pytest.mark.parametrize("break_it", [
+    lambda store: store["changes"]["lamp"].pop("turn"),
+    lambda store: store["changes"]["lamp"].update(position="north"),
+    lambda store: store["undo"][0].update(lamp=None),
+])
+def test_a_malformed_saved_entry_is_a_stated_refusal(client, break_it):
+    _install(_export())
+    _put(client, "lamp", 30, 40)
+    store = json.loads(scfg.HOUSE_PLAN_CHANGES_FILE.read_text())
+    break_it(store)
+    written = json.dumps(store)
+    scfg.HOUSE_PLAN_CHANGES_FILE.write_text(written)
+    answer = client.get("/spectra/api/house-plan")
+    assert answer.status_code == 500 and "cannot be read" in answer.json()["detail"]
+    assert "cannot be read" in house_plan.problem()
+    assert client.post("/spectra/api/house-plan/undo").status_code == 500
+    assert scfg.HOUSE_PLAN_CHANGES_FILE.read_text() == written
+
+
 def test_the_status_page_gets_the_reason_presses_do_nothing():
     from spectra.app import create_app
     scfg.HOUSE_PLAN_CHANGES_FILE.write_text("not json")
@@ -170,23 +210,29 @@ def test_the_crew_reads_the_waiting_changes_through_its_service_with_access_off(
     assert system.commands == []
 
 
+#: not this repository's running code; hidden folders are left out as well
+UNSEARCHED = {"tests", "web", "node_modules", "__pycache__", "scratch", "storage", "venv"}
+
+
 def test_nothing_that_drives_a_light_imports_the_plan_store():
     """DJ's fence: a plan position is not a measurement. Only the view's own
     route, the status line and the install script may read the store."""
     allowed = {"spectra/api/house_plan.py", "spectra/app.py", "scripts/install_house_plan_map.py"}
     importers = set()
-    for folder in ("spectra", "fx", "services", "routers", "scripts", "ops"):
-        for path in (REPO / folder).rglob("*.py"):
-            if "node_modules" in path.parts:
+    for path in REPO.rglob("*.py"):
+        relative = path.relative_to(REPO)
+        if any(part in UNSEARCHED or part.startswith(".") for part in relative.parts):
+            continue
+        for node in ast.walk(ast.parse(path.read_bytes())):
+            if isinstance(node, ast.ImportFrom):
+                package = list(relative.parts[:-node.level]) if node.level else []
+                module = ".".join(package + ([node.module] if node.module else []))
+                names = [f"{module}.{a.name}" for a in node.names]
+            elif isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            else:
                 continue
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-                if isinstance(node, ast.ImportFrom):
-                    names = [f"{node.module}.{a.name}" for a in node.names]
-                elif isinstance(node, ast.Import):
-                    names = [a.name for a in node.names]
-                else:
-                    continue
-                if any(n == "spectra.services.house_plan" or n.startswith("spectra.services.house_plan.")
-                       for n in names):
-                    importers.add(path.relative_to(REPO).as_posix())
+            if any(n == "spectra.services.house_plan" or n.startswith("spectra.services.house_plan.")
+                   for n in names):
+                importers.add(relative.as_posix())
     assert importers == allowed
