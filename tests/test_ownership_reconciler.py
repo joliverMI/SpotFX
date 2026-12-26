@@ -203,10 +203,11 @@ def test_a_foreign_address_is_found_and_named_with_it(tmp_path, room):
     assert "crystal" not in result.reasons[0]
 
 
-def test_one_read_of_three_showing_a_foreign_address_counts(tmp_path, room):
+def test_one_read_of_the_pass_showing_a_foreign_address_counts(tmp_path,
+                                                               room):
     """DJ's decision on House's first open point: `lip` follows whichever
     packet came last, so a pass counts a foreign address if ANY of its
-    reads shows one — here the middle read, with SPECTRA's own address
+    reads shows one — here the second read, with SPECTRA's own address
     either side of it."""
     _spectra_owns(tmp_path)
     wled = FakeWLED(LIVE_OURS, LIVE_FOREIGN, LIVE_OURS)
@@ -214,25 +215,26 @@ def test_one_read_of_three_showing_a_foreign_address_counts(tmp_path, room):
 
     result = _run(room.recon.check())
 
-    assert wled.reads == 3
+    assert wled.reads == room.recon.READS_PER_PASS == 6, (
+        "six reads a pass — House's measurement, HOUS-372-19")
     assert result.violated is True
     assert result.findings[0].saw == 1
-    assert result.findings[0].of_reads == 3
+    assert result.findings[0].of_reads == 6
 
 
-def test_a_single_read_would_have_missed_it(tmp_path, room):
+def test_a_single_read_would_have_missed_it(tmp_path, room, monkeypatch):
     """The same fixture, read ONCE, shows this host and looks clean — which
-    is exactly why the pass takes three."""
+    is exactly why the pass takes several. `monkeypatch`, not a hand-rolled
+    try/finally: an earlier version of this test restored the constant to a
+    hard-coded 3 and silently clobbered the module global for every test
+    after it in this file, which is how the six-read change nearly shipped
+    with half the file still running on three."""
     _spectra_owns(tmp_path)
     room.lights(FakeDevice("crystal",
                            FakeWLED(LIVE_OURS, LIVE_FOREIGN, LIVE_OURS)))
 
-    import spectra.services.ownership_reconciler as recon
-    recon.READS_PER_PASS = 1
-    try:
-        result = _run(recon.check())
-    finally:
-        recon.READS_PER_PASS = 3
+    monkeypatch.setattr(room.recon, "READS_PER_PASS", 1)
+    result = _run(room.recon.check())
     assert result.violated is False
 
 
@@ -438,10 +440,12 @@ def test_three_passes_are_needed_as_well_as_the_minute(tmp_path, room):
     assert room.recon.status()["warning_count"] == 1
 
 
-def test_a_warning_clears_when_the_address_stops_showing(tmp_path, room,
-                                                         caplog):
-    """House's ask #5. The clear is a line too — HyperHDR's tail after a
-    lend ends is exactly this shape."""
+def test_a_warning_clears_when_the_other_program_really_stops(tmp_path,
+                                                              room, caplog):
+    """House's ask #5, on HOUS-372-19's terms: the other program REALLY
+    stops, so three clean passes in a row land and the warning clears with
+    its line. The first two clean passes do NOT clear it — that is the
+    whole of the change House asked for."""
     _spectra_owns(tmp_path)
     caplog.set_level("WARNING",
                      logger="spectra.services.ownership_reconciler")
@@ -454,7 +458,16 @@ def test_a_warning_clears_when_the_address_stops_showing(tmp_path, room,
     assert room.recon.status()["warning_count"] == 1
 
     wled.infos = [LIVE_OURS]
-    _run(room.recon._tick())
+    for clean in range(1, room.recon.CLEAR_AFTER_CLEAN_PASSES):
+        _run(room.recon._tick())
+        status = room.recon.status()
+        assert status["warning_count"] == 1, (
+            f"{clean} clean pass(es) must not drop a named warning")
+        assert status["warnings"][0]["clean_passes"] == clean
+        assert status["last_pass"]["clearing"] == {"tv-backlight": clean}
+        assert "on the way out" in status["summary"]
+
+    _run(room.recon._tick())            # the third in a row
 
     status = room.recon.status()
     assert status["warning_count"] == 0
@@ -462,6 +475,126 @@ def test_a_warning_clears_when_the_address_stops_showing(tmp_path, room,
     assert status["warnings_total"] == 1, "the count it happened stands"
     assert "second writer GONE" in caplog.text
     assert status["recent"][-1]["event"] == "cleared"
+    assert "3 passes in a row" in status["recent"][-1]["how"]
+
+
+def test_two_streams_with_occasional_clean_passes_keep_their_warning(
+        tmp_path, room, caplog):
+    """HOUS-372-19's headline ask. With two programs drawing at once `lip`
+    follows whichever packet came last, so a whole pass can land on
+    SPECTRA's own packets by chance. House measured the old rule — clear on
+    ONE clean pass — leaving a named warning up only 67% of the time at
+    30/30 packets a second, vanishing and then needing three more passes to
+    come back. Here every third pass reads clean: the warning must STAY UP
+    and be raised exactly ONCE."""
+    _spectra_owns(tmp_path)
+    caplog.set_level("CRITICAL",
+                     logger="spectra.services.ownership_reconciler")
+    wled = FakeWLED(LIVE_FOREIGN)
+    room.lights(FakeDevice("tv-backlight", wled, name="TV Backlight"))
+
+    _run(room.recon._tick())
+    room.ripen("tv-backlight", passes=room.recon.MIN_BAD_PASSES - 1)
+    _run(room.recon._tick())
+    assert room.recon.status()["warning_count"] == 1
+
+    # 21 more passes, every third one landing entirely on SPECTRA's packets.
+    for pass_index in range(21):
+        wled.infos = [LIVE_OURS if pass_index % 3 == 2 else LIVE_FOREIGN]
+        _run(room.recon._tick())
+        assert room.recon.status()["warning_count"] == 1, (
+            f"the warning dropped on pass {pass_index} — a clean pass every "
+            f"third pass must never reach {room.recon.CLEAR_AFTER_CLEAN_PASSES} "
+            f"in a row")
+
+    status = room.recon.status()
+    assert status["warnings_total"] == 1
+    raised = [e for e in status["recent"] if e["event"] == "raised"]
+    assert len(raised) == 1, "raised once, not once per clean/dirty cycle"
+    assert [e for e in status["recent"] if e["event"] == "cleared"] == []
+    assert caplog.text.count("SECOND WRITER:") == 1
+
+
+def test_an_unripened_finding_is_reset_by_three_clean_passes(tmp_path, room):
+    """The other half of House's change: an un-ripened finding is reset the
+    same way, so it needs a fresh minute rather than banking the passes it
+    had before the other program stopped."""
+    _spectra_owns(tmp_path)
+    wled = FakeWLED(LIVE_FOREIGN)
+    room.lights(FakeDevice("crystal", wled))
+
+    _run(room.recon._tick())
+    _run(room.recon._tick())
+    assert room.recon.status()["watching"][0]["passes"] == 2
+
+    wled.infos = [LIVE_OURS]
+    for _ in range(room.recon.CLEAR_AFTER_CLEAN_PASSES - 1):
+        _run(room.recon._tick())
+        assert room.recon.status()["watching"], (
+            "an un-ripened finding must not be reset on one clean pass "
+            "either — the same chance read drops it")
+    _run(room.recon._tick())
+    assert room.recon.status()["watching"] == []
+
+    wled.infos = [LIVE_FOREIGN]
+    _run(room.recon._tick())
+    watching = room.recon.status()["watching"]
+    assert watching[0]["passes"] == 1, "a fresh finding, not a continued one"
+    assert watching[0]["episodes"] == 2
+
+
+def test_a_long_unread_gap_starts_a_fresh_episode(tmp_path, room, caplog):
+    """House's small one: a light found once, then without power for eight
+    hours, then found again was named with "seen for 28860 s" — a claim
+    about hours nobody could read it. A finding older than EPISODE_GAP_S
+    starts a FRESH episode: a fresh minute to ripen, and a time that leaves
+    the gap out."""
+    _spectra_owns(tmp_path)
+    caplog.set_level("WARNING",
+                     logger="spectra.services.ownership_reconciler")
+    wled = FakeWLED(LIVE_FOREIGN)
+    room.lights(FakeDevice("crystal", wled, name="Crystal"))
+
+    _run(room.recon._tick())
+    room.ripen("crystal", passes=room.recon.MIN_BAD_PASSES - 1)
+    _run(room.recon._tick())
+    assert room.recon.status()["warning_count"] == 1
+
+    # Eight hours of a fixture nobody could read: the reads fail, so the
+    # claim stands untouched the whole time (and never grows).
+    eight_hours_s = 8 * 60 * 60
+    wled.raises = True
+    _run(room.recon._tick())
+    assert room.recon.status()["warning_count"] == 1
+    suspect = room.recon._suspects["crystal"]
+    suspect.first_bad_wall -= eight_hours_s
+    suspect.last_bad_wall -= eight_hours_s
+
+    # It comes back, painted from another address again.
+    wled.raises = False
+    _run(room.recon._tick())
+
+    status = room.recon.status()
+    assert status["warning_count"] == 0, (
+        "the stale episode's claim does not carry over")
+    fresh = status["watching"][0]
+    assert fresh["device_id"] == "crystal"
+    assert fresh["episodes"] == 2
+    assert fresh["passes"] == 1, "a fresh minute, not a continued clock"
+    assert fresh["seen_for_s"] < 1.0, (
+        f"the time shown must leave the gap out, got "
+        f"{fresh['seen_for_s']}s")
+    assert fresh["seen_for_s"] < eight_hours_s
+    ended = [e for e in status["recent"] if e["event"] == "cleared"]
+    assert ended and "went unread" in ended[-1]["how"]
+    assert "went unread" in caplog.text
+
+    # And it can be named again, on its own fresh minute.
+    room.ripen("crystal", passes=room.recon.MIN_BAD_PASSES - 1)
+    _run(room.recon._tick())
+    named = room.recon.status()["warnings"][0]
+    assert named["episodes"] == 2
+    assert named["seen_for_s"] < eight_hours_s
 
 
 def test_a_light_that_went_unread_does_not_clear_a_named_warning(tmp_path,
@@ -832,6 +965,45 @@ def test_a_second_program_on_this_host_is_still_missed(tmp_path, room):
         "signal — update the docstrings that say it has not")
 
 
+def test_the_times_the_surfaces_state_are_the_times_it_enforces(tmp_path,
+                                                                room):
+    """HOUS-372-19 point 3: the status page, the help text and the docs all
+    quote "named within 90 s" and "clears within 90 s". Those two figures
+    are published on the status payload as `name_within_s`/`clear_within_s`
+    so there is one place to read them — and this pins them to what the
+    engine actually does: count the passes it really takes to name a writer
+    and to drop one, and check each equals the published figure over
+    `TICK_S`."""
+    _spectra_owns(tmp_path)
+    wled = FakeWLED(LIVE_FOREIGN)
+    room.lights(FakeDevice("crystal", wled))
+    published = room.recon.status()
+
+    passes_to_name = 0
+    while room.recon.status()["warning_count"] == 0:
+        _run(room.recon._tick())
+        passes_to_name += 1
+        # The minute is satisfied by the clock, as it is in his room; the
+        # PASS COUNT is what this test is measuring.
+        if "crystal" in room.recon._suspects:
+            room.recon._suspects["crystal"].first_bad_wall = (
+                room.recon._suspects["crystal"].last_bad_wall
+                - room.recon.WARN_AFTER_S - 1)
+        assert passes_to_name <= 10, "it never named a plain foreign address"
+
+    assert passes_to_name * room.recon.TICK_S == published["name_within_s"]
+
+    wled.infos = [LIVE_OURS]
+    passes_to_clear = 0
+    while room.recon.status()["warning_count"] == 1:
+        _run(room.recon._tick())
+        passes_to_clear += 1
+        assert passes_to_clear <= 10, "it never dropped a stopped writer"
+
+    assert passes_to_clear * room.recon.TICK_S == published["clear_within_s"]
+    assert published["name_within_s"] == published["clear_within_s"] == 90.0
+
+
 def test_status_reports_a_quiet_room_without_pretending_to_more(tmp_path,
                                                                 room):
     _spectra_owns(tmp_path)
@@ -844,5 +1016,7 @@ def test_status_reports_a_quiet_room_without_pretending_to_more(tmp_path,
     assert status["warning_count"] == 0
     assert status["last_pass"]["checked"] == 1
     assert "report only this host" in status["summary"]
-    assert status["reads_per_pass"] == 3
+    assert status["reads_per_pass"] == 6
     assert status["warn_after_s"] == 60.0
+    assert status["clear_after_clean_passes"] == 3
+    assert status["episode_gap_s"] == 90.0

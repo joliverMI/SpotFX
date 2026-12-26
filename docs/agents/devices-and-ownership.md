@@ -1670,20 +1670,47 @@ card, verbatim: *"Repair it: it warns, and never changes a light"*.
 `live`/`lip` are now read off `json/info`, where WLED actually reports them
 (`fx/VENDOR.md` #8), so the check is no longer dormant; the read is still
 off the loop. Four more properties, each with its own test:
-  * **THREE READS A PASS** (`READS_PER_PASS`, round-robin,
-    `READ_SPACING_S` between rounds, all on the one worker hop). With two
-    programs sending, `lip` follows whichever packet arrived last, so one
-    read can show this host while somebody else is painting too; a pass
-    counts a foreign address if ANY of its reads shows one. A fixture that
-    fails a round is dropped from the rest of that pass — a silent light
-    costs a full timeout each time it is asked and cannot be painting
-    anything anyway.
-  * **SIXTY SECONDS BEFORE IT WARNS** — `WARN_AFTER_S` 60 s across at least
-    `MIN_BAD_PASSES` 3 consecutive 30 s passes, the dark-light watch's own
-    pair and its own reasoning, which also absorbs HyperHDR still sending
-    for a moment after a lend ends. A pass that stops finding the address
-    clears the warning with a line saying so; an UNREADABLE fixture clears
-    nothing.
+  * **SIX READS A PASS** (`READS_PER_PASS`, round-robin, `READ_SPACING_S`
+    between rounds, all on the one worker hop). With two programs sending,
+    `lip` follows whichever packet arrived last, so one read — or a whole
+    pass of them — can show this host while somebody else is painting too;
+    a pass counts a foreign address if ANY of its reads shows one. **Three
+    was not enough** (HOUS-372-19): House drove this engine on a fake clock
+    for 36 simulated hours against two unsynchronised streams and at 30/25
+    packets a second a warning was up only 52% of the time; six reads plus
+    the clearing rule below made it 100%. A fixture that fails a round is
+    dropped from the rest of that pass — a silent light costs a full
+    timeout each time it is asked and cannot be painting anything anyway,
+    and that drop is what keeps the pass bounded. **What a pass costs**:
+    5 x `READ_SPACING_S` = 2.0 s of deliberate waiting plus the reads, so
+    about 3 s of worker-thread wall time every 30 s for his five lights
+    (House measured a three-read pass over the real five at 1.3 s, 0.8 s of
+    it spacing). `wled_offloop.run`'s budget is the hung-call guard above
+    that, never the figure that decides whether a fixture answered.
+  * **SIXTY SECONDS BEFORE IT WARNS, NINETY BEFORE IT CLEARS** —
+    `WARN_AFTER_S` 60 s across at least `MIN_BAD_PASSES` 3 consecutive 30 s
+    passes to NAME one (the dark-light watch's own pair and its own
+    reasoning, which also absorbs HyperHDR still sending for a moment after
+    a lend ends), and `CLEAR_AFTER_CLEAN_PASSES` 3 passes IN A ROW that
+    read the fixture and found only this host to DROP one. **The asymmetry
+    is the point** (HOUS-372-19): clearing on a single clean pass made a
+    named warning vanish on a chance read and then need three more passes
+    to come back — up only 67% of the time at 30/30 packets a second, with
+    a first warning as late as 156 s. HyperHDR's tail after a lend still
+    never warns, since it does not survive three passes with a finding. An
+    UNREADABLE fixture clears nothing and advances no clean run; a pass
+    that stood down, or a lend arriving, drops the claim at once with its
+    own line. Both figures are published as `name_within_s`/`clear_within_s`
+    on the status payload so the page, the help topic and this paragraph
+    quote one source, and `test_the_times_the_surfaces_state_are_the_times_
+    it_enforces` pins them to the passes the engine really takes.
+  * **A NEW EPISODE AFTER A GAP** — a fixture whose last finding is older
+    than `EPISODE_GAP_S` (3 pass intervals) starts a fresh episode: a fresh
+    minute to ripen and a `seen_for_s` that measures this episode only.
+    Without it a light found once, unpowered for eight hours and found
+    again read "seen for 28860 s" — a claim about hours nobody could read
+    it (House, HOUS-372-19). The stale episode ends with its own line when
+    it was already named; `episodes` counts them.
   * **A LENT OR BORROWED FIXTURE IS NOT CLAIMED ABOUT** — every fixture
     `house_fixtures.lend_reasons()` names (the TV strip handed to
     Hyperion/HyperHDR, or any explicit `lent_to`) plus the strip

@@ -94,7 +94,9 @@ export default function StatusPage() {
                     {second.warnings.map((w) => (
                       <li key={w.device_id} title={`${w.device_id}: ${w.reason}`}>
                         ⚠ <strong>{w.name}</strong> — {w.why}
-                        <span style={{ opacity: 0.7 }}> · seen for {fmtDuration(w.seen_for_s)}, last seen {fmtAgo(w.last_seen_age_s)} · nothing is written to the light</span>
+                        <span style={{ opacity: 0.7 }}> · seen for {fmtDuration(w.seen_for_s)}, last seen {fmtAgo(w.last_seen_age_s)}
+                          {w.clean_passes > 0 && ` · on its way out: clean ${w.clean_passes} of ${second.clear_after_clean_passes} passes in a row`}
+                          {' '}· nothing is written to the light</span>
                       </li>
                     ))}
                   </ul>

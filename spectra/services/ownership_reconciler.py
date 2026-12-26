@@ -43,24 +43,54 @@ in it. This module reads, and raises a warning where he can see it. Every
 read is a GET; nothing here ever POSTs to a fixture, and nothing here calls
 `release_room`, the handover, or the house seam.
 
-THREE READS A PASS, and why (House's own open point, HOUS-372-18, decided
-by DJ): with two programs drawing at once `lip` follows whichever packet
-arrived last, so a single read can legitimately show SPECTRA's own address
-while somebody else is painting too. Each pass therefore reads every
-fixture `READS_PER_PASS` times, round-robin with `READ_SPACING_S` between
-rounds, and counts a foreign address if ANY of those reads shows one while
-`live` is true. A fixture that did not answer a round is dropped from the
-remaining rounds of that pass: it cannot be painting anything, and asking a
-silent light twice more only spends the worker thread's time (a silent
-fixture costs up to ~1 s a read — see `wled_offloop`).
+SIX READS A PASS, and why (House's own open point, HOUS-372-18, decided by
+DJ; raised from three to six by House's own measurement, HOUS-372-19): with
+two programs drawing at once `lip` follows whichever packet arrived last,
+so a single read can legitimately show SPECTRA's own address while somebody
+else is painting too. Each pass therefore reads every fixture
+`READS_PER_PASS` times, round-robin with `READ_SPACING_S` between rounds,
+and counts a foreign address if ANY of those reads shows one while `live`
+is true. House drove this engine on a fake clock for 36 simulated hours
+against two unsynchronised streams: at three reads and 30/25 packets a
+second a warning was up only 52% of the time; at six reads, with the
+clearing rule below, 100%.
 
-SIXTY SECONDS BEFORE IT WARNS, and why (House's second open point, same
-decision): HyperHDR may still be sending for a moment after a lend ends, so
-a finding ripens exactly as the dark-light watch's does —
-`WARN_AFTER_S` = 60 s across at least `MIN_BAD_PASSES` = 3 consecutive
-passes at `TICK_S` = 30 s, so a real second writer is named within 90 s
-worst case and a single noisy read never raises anything. A pass that stops
-finding the address clears the warning, with a line saying so.
+WHAT A PASS COSTS, and what bounds it. Six rounds spend
+`READ_SPACING_S * (READS_PER_PASS - 1)` = 2.0 s of deliberate waiting plus
+the reads themselves; House measured a three-read pass over his five real
+WLEDs at 1.3 s (0.8 s of which was that spacing), so six reads is about 3 s
+of wall time on the worker thread, once every `TICK_S` = 30 s. A fixture
+that did not answer a round is dropped from the remaining rounds of that
+pass, which is what keeps the worst case bounded: it cannot be painting
+anything, and a silent fixture costs up to ~1 s a read (see `wled_offloop`)
+so it is asked ONCE, not six times. The outer `wled_offloop.run` budget is
+a guard above all of that, never the figure that decides whether a fixture
+answered.
+
+SIXTY SECONDS BEFORE IT WARNS, NINETY BEFORE IT CLEARS (House's second open
+point, HOUS-372-18, tightened by HOUS-372-19). A finding ripens exactly as
+the dark-light watch's does — `WARN_AFTER_S` = 60 s across at least
+`MIN_BAD_PASSES` = 3 consecutive passes at `TICK_S` = 30 s, so a real
+second writer is NAMED within 90 s worst case and a single noisy read never
+raises anything. Dropping one is deliberately slower and asymmetric:
+`CLEAR_AFTER_CLEAN_PASSES` = 3 passes IN A ROW that read the fixture and
+found only this host, so a warning CLEARS within 90 s of the other program
+actually stopping. ONE CLEAN PASS IS NOT ENOUGH, and that asymmetry is the
+whole point: every read of a pass can land on SPECTRA's own packets by
+chance, and clearing on one of those made a named warning vanish and then
+need three more passes to come back — House measured it up only 67% of the
+time at 30/30 packets a second, with a first warning as late as 156 s.
+HyperHDR's tail after a lend still never warns: it does not survive three
+passes with a finding, let alone sixty seconds of them. An UNREAD pass is
+neither clean nor a finding and touches neither counter.
+
+A NEW EPISODE AFTER A GAP (HOUS-372-19). A fixture whose last finding is
+older than `EPISODE_GAP_S` (three pass intervals) starts a FRESH episode
+rather than continuing the old one: a fresh minute to ripen, and a
+`seen_for_s` that measures this episode only. Without it, a light found
+once, unpowered for eight hours and found again carried "seen for 28860s" —
+a claim about hours in which nobody could read it. The old episode ends
+with its own line when it was already named; `episodes` counts them.
 
 WHAT IT DOES NOT CLAIM, deliberately:
   * A LENT TV STRIP IS NOT A VIOLATION. While `house_fixtures.lend_reasons()`
@@ -76,7 +106,9 @@ WHAT IT DOES NOT CLAIM, deliberately:
   * An UNREACHABLE device is skipped, not flagged. This module PROVES a
     violation; it never assumes one from a missing signal (the same posture
     as the S2 bridge degrading to neutral rather than alarming on its own
-    absence), and the whole pass failing reports no violation too.
+    absence), and the whole pass failing reports no violation too. An
+    unread pass neither clears a warning nor advances a clean run — but
+    enough of them in a row ends the episode, see above.
 
 WHERE IT SHOWS UP (the dark-fixture watch's own terms, by House's ask):
   * `GET /spectra/api/ownership` → `second_writers` — the room bar and
@@ -114,8 +146,15 @@ logger = logging.getLogger(__name__)
 TICK_S = 30.0                  # matches frame_watchdog / write_plane_watchdog cadence
 WARN_AFTER_S = 60.0            # dark_fixture_watch.FAULT_AFTER_S, same reasoning
 MIN_BAD_PASSES = 3             # ... and its MIN_BAD_READS
-READS_PER_PASS = 3             # `lip` follows the LAST packet — see the docstring
+READS_PER_PASS = 6             # `lip` follows the LAST packet — see the docstring
 READ_SPACING_S = 0.4           # between rounds, on the worker thread
+#: Clean passes IN A ROW before a finding is dropped (HOUS-372-19). One is
+#: not enough: with two streams drawing at once, every read of a pass can
+#: land on SPECTRA's own packets by chance.
+CLEAR_AFTER_CLEAN_PASSES = 3
+#: A finding older than this starts a FRESH episode rather than continuing
+#: the old one — see `_mark`. Three pass intervals.
+EPISODE_GAP_S = 3 * TICK_S
 RECENT_EVENTS = 50
 
 #: Addresses that are never a second writer whatever host this is: unset and
@@ -215,6 +254,13 @@ class Suspicion:
     last_bad_wall: float
     passes: int = 1
     warned_wall: Optional[float] = None
+    #: Consecutive passes that READ this fixture and found only this host.
+    #: An unread pass is neither clean nor a finding and does not touch it.
+    clean_passes: int = 0
+    #: Episodes this fixture has had, counting the current one. A gap longer
+    #: than EPISODE_GAP_S starts a new one; `seen_for_s` then measures the
+    #: CURRENT episode, never the hours nobody could read the light.
+    episodes: int = 1
 
     @property
     def seen_for_s(self) -> float:
@@ -238,6 +284,8 @@ class Suspicion:
             "why": self.why,
             "reason": self.reason,
             "passes": self.passes,
+            "clean_passes": self.clean_passes,
+            "episodes": self.episodes,
             "seen_for_s": round(self.seen_for_s, 1),
             "first_seen_age_s": round(now - self.first_bad_wall, 1),
             "last_seen_age_s": round(now - self.last_bad_wall, 1),
@@ -250,6 +298,10 @@ class Suspicion:
 # ── module state ───────────────────────────────────────────────────────────
 
 _suspects: dict[str, Suspicion] = {}
+#: device id -> episodes it has already had, kept across a drop so a light
+#: that is painted, read clean, then painted again does not read as its own
+#: first episode forever.
+_episodes: dict[str, int] = {}
 _events: deque = deque(maxlen=RECENT_EVENTS)
 _warnings_total = 0
 _last_pass: Optional[dict] = None
@@ -259,6 +311,7 @@ _last_pass_wall: Optional[float] = None
 def reset() -> None:
     global _warnings_total, _last_pass, _last_pass_wall
     _suspects.clear()
+    _episodes.clear()
     _events.clear()
     _warnings_total = 0
     _last_pass = None
@@ -453,11 +506,22 @@ async def check() -> ReconcileResult:
 def _mark(finding: Finding, now: float) -> None:
     global _warnings_total
     suspect = _suspects.get(finding.device_id)
+    if suspect is not None and now - suspect.last_bad_wall > EPISODE_GAP_S:
+        # A NEW EPISODE (HOUS-372-19): the last finding is older than three
+        # pass intervals, so the passes between then and now either could
+        # not read this fixture or did not happen at all. Continuing the old
+        # episode would claim "painted from another address for 8 hours"
+        # over hours nobody could see — House's own 28860 s. The old episode
+        # ends here (with its line, if it was named) and this finding starts
+        # a fresh one: a fresh minute to ripen, and a `seen_for_s` that
+        # leaves the gap out.
+        suspect = _end_episode(suspect, now)
     if suspect is None:
         _suspects[finding.device_id] = suspect = Suspicion(
             device_id=finding.device_id, name=finding.name,
             address=finding.address, lip=finding.lip, why=finding.why,
-            reason=finding.reason, first_bad_wall=now, last_bad_wall=now)
+            reason=finding.reason, first_bad_wall=now, last_bad_wall=now,
+            episodes=_episodes_so_far(finding.device_id))
     else:
         # The clock does NOT restart when the foreign ADDRESS changes: the
         # claim is "somebody who is not this host has been painting this
@@ -468,6 +532,8 @@ def _mark(finding: Finding, now: float) -> None:
         suspect.reason = finding.reason
         suspect.last_bad_wall = now
         suspect.passes += 1
+    # Found again: whatever clean run it had is over, not banked.
+    suspect.clean_passes = 0
     if suspect.warned or not suspect.ripe():
         return
     suspect.warned_wall = now
@@ -485,9 +551,27 @@ def _mark(finding: Finding, now: float) -> None:
         suspect.device_id, suspect.why, suspect.reason, suspect.seen_for_s)
 
 
+def _episodes_so_far(device_id: str) -> int:
+    return _episodes.get(device_id, 0) + 1
+
+
+def _end_episode(suspect: Suspicion, now: float) -> None:
+    """Close an episode a long unread gap has made stale, keeping its count,
+    and return None so the caller starts a fresh one."""
+    _episodes[suspect.device_id] = suspect.episodes
+    gap_s = now - suspect.last_bad_wall
+    _clear(suspect.device_id, now,
+           f"it went unread for {gap_s:.0f}s, so that episode's claim is "
+           f"stale — a fresh finding starts a fresh minute")
+    return None
+
+
 def _clear(device_id: str, now: float, how: str) -> None:
     suspect = _suspects.pop(device_id, None)
-    if suspect is None or not suspect.warned:
+    if suspect is None:
+        return
+    _episodes[device_id] = suspect.episodes
+    if not suspect.warned:
         return
     _events.append({"at_wall_ms": int(now * 1000), "event": "cleared",
                     "device_id": device_id, "name": suspect.name,
@@ -509,20 +593,41 @@ def _record_pass(result: ReconcileResult, now: float) -> None:
     # suspicion stands untouched, clock and all (dark_fixture_watch's own
     # "an unknown reading never clears a named fault").
     unknown = set(result.unchecked)
+    clearing: dict[str, int] = {}
     for device_id in [d for d in _suspects if d not in found]:
         if device_id in unknown:
             continue
         if device_id in result.skipped:
+            # Not hysteresis's business: the room's own record now says
+            # somebody else may paint this fixture, so the claim is dropped
+            # at once rather than waited out.
             _clear(device_id, now, f"it is no longer ours to claim — "
                                    f"{result.skipped[device_id]}")
             continue
-        _clear(device_id, now, "it reports only this host again")
+        # ONE CLEAN PASS IS NOT ENOUGH (HOUS-372-19). With two streams
+        # drawing at once, every read of a pass can land on SPECTRA's own
+        # packets by chance — House measured a named warning vanishing on
+        # 33% of hours at 30/30 packets a second, then needing three passes
+        # to come back. A finding is dropped only after
+        # CLEAR_AFTER_CLEAN_PASSES clean passes IN A ROW, and an
+        # un-ripened one is reset the same way, so "named within 90s" holds.
+        suspect = _suspects[device_id]
+        suspect.clean_passes += 1
+        if suspect.clean_passes >= CLEAR_AFTER_CLEAN_PASSES:
+            _clear(device_id, now,
+                   f"it reported only this host on "
+                   f"{suspect.clean_passes} passes in a row")
+        else:
+            clearing[device_id] = suspect.clean_passes
     _last_pass = {
         "gate": None,
         "checked": result.checked,
         "found": sorted(found),
         "skipped": dict(result.skipped),
         "unchecked": sorted(result.unchecked),
+        # Standing findings that read clean THIS pass but have not yet had
+        # enough clean passes in a row to be dropped: device id -> how many.
+        "clearing": clearing,
     }
     _last_pass_wall = now
 
@@ -535,10 +640,17 @@ def summary() -> str:
     ripe = sorted(warnings(), key=lambda s: s.name)
     last = _last_pass or {}
     pending = sorted(s.device_id for s in _suspects.values() if not s.warned)
+    clearing = last.get("clearing") or {}
     clauses = []
     if pending:
         clauses.append(f"{len(pending)} reporting another address, not yet "
                        f"named ({', '.join(pending)})")
+    if clearing:
+        clauses.append(
+            f"{len(clearing)} on the way out ("
+            + ", ".join(f"{did} clean {n} of {CLEAR_AFTER_CLEAN_PASSES} "
+                        f"passes in a row"
+                        for did, n in sorted(clearing.items())) + ")")
     if last.get("unchecked"):
         clauses.append(f"{len(last['unchecked'])} unchecked this pass "
                        f"({', '.join(last['unchecked'])})")
@@ -577,7 +689,16 @@ def status() -> dict:
                             if _last_pass_wall is not None else None),
         "tick_s": TICK_S,
         "warn_after_s": WARN_AFTER_S,
+        "min_bad_passes": MIN_BAD_PASSES,
         "reads_per_pass": READS_PER_PASS,
+        "read_spacing_s": READ_SPACING_S,
+        "clear_after_clean_passes": CLEAR_AFTER_CLEAN_PASSES,
+        "episode_gap_s": EPISODE_GAP_S,
+        #: The times the surfaces state, derived from the rules above rather
+        #: than written down twice: worst case to NAME a second writer, and
+        #: worst case to drop one after it stops.
+        "name_within_s": TICK_S * MIN_BAD_PASSES,
+        "clear_within_s": TICK_S * CLEAR_AFTER_CLEAN_PASSES,
         "summary": summary(),
     }
 
@@ -597,6 +718,7 @@ def liveness_summary() -> dict:
         "watching": [s.device_id for s in _suspects.values() if not s.warned],
         "unchecked": list((_last_pass or {}).get("unchecked") or []),
         "skipped": dict((_last_pass or {}).get("skipped") or {}),
+        "clearing": dict((_last_pass or {}).get("clearing") or {}),
         "last_pass_age_s": (round(now - _last_pass_wall, 1)
                             if _last_pass_wall is not None else None),
         "gate": (_last_pass or {}).get("gate"),
@@ -620,7 +742,8 @@ async def _tick() -> None:
             _clear(device_id, now, f"the check stood down — {result.gate}")
         _suspects.clear()
         _last_pass = {"gate": result.gate, "checked": 0, "found": [],
-                      "skipped": dict(result.skipped), "unchecked": []}
+                      "skipped": dict(result.skipped), "unchecked": [],
+                      "clearing": {}}
         _last_pass_wall = now
         return
     _record_pass(result, now)

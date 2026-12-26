@@ -181,9 +181,15 @@ through HOUS-372-15 on purpose (correcting the endpoint turns a dormant
 detector into one that can raise CRITICAL over his live room, which is a
 decision rather than a refactor), and the Admiral decided it:
 *"Repair it: it warns, and never changes a light"*. It now reads
-`json/info`, three times a pass, skips a lent or voice-borrowed fixture,
+`json/info`, six times a pass, skips a lent or voice-borrowed fixture,
 ripens over 60 s exactly as THIS watch's faults do, and — like this watch —
-never writes anything and is never part of `healthy`.
+never writes anything and is never part of `healthy`. One rule there is
+DELIBERATELY NOT this watch's (HOUS-372-19): it drops a finding only after
+three CLEAN passes in a row, where this watch clears a fault on the first
+read that positively says lit. The reason is the signal, not the taste —
+`lip` names only the last packet's sender, so with two streams drawing a
+whole pass can read clean by chance, which is not a thing a lit/dark read
+can do.
 
 Module-level state, no DI seam for the state itself (the param_watchdog.py
 shape); `tests/conftest.py`'s autouse fixture calls `reset()`, and the

@@ -1083,6 +1083,14 @@ export interface SecondWriter {
   why: string;
   reason: string;
   passes: number;
+  /** Consecutive passes that READ this fixture and found only this host. At
+   * `clear_after_clean_passes` the finding is dropped; an unread pass is
+   * neither clean nor a finding and does not touch it. */
+  clean_passes: number;
+  /** Episodes this fixture has had, counting the current one — a finding
+   * older than `episode_gap_s` starts a fresh one, so `seen_for_s` never
+   * counts hours in which nobody could read the light. */
+  episodes: number;
   seen_for_s: number;
   first_seen_age_s: number;
   last_seen_age_s: number;
@@ -1102,11 +1110,23 @@ export interface SecondWriterStatus {
     found: string[];
     skipped: Record<string, string>;
     unchecked: string[];
+    /** Standing findings that read clean this pass but have not yet had
+     * enough clean passes in a row to be dropped: device id → how many. */
+    clearing: Record<string, number>;
   } | null;
   last_pass_age_s: number | null;
   tick_s: number;
   warn_after_s: number;
+  min_bad_passes: number;
   reads_per_pass: number;
+  read_spacing_s: number;
+  clear_after_clean_passes: number;
+  episode_gap_s: number;
+  /** The two times every surface quotes, derived from the rules above
+   * rather than written down twice: worst case to NAME a second writer,
+   * and worst case to drop one after it stops. Both 90 s today. */
+  name_within_s: number;
+  clear_within_s: number;
   summary: string;
 }
 
