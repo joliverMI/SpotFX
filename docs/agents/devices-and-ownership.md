@@ -859,11 +859,14 @@ detection-unified`) — the read, the streamed-to precondition, the
 persistence threshold and the surfacing are all defect-agnostic. That is a
 shape decision for firstmate/the captain, not one to take in passing.
 
-**ADJACENT FINDING, REPORTED AND NOT FIXED**: `ownership_reconciler.
+**ADJACENT FINDING, REPORTED AND STILL NOT FIXED**: `ownership_reconciler.
 _foreign_wled_sources` reads `wled.get_state()` and tests
 `wled_state.get("live")`, but WLED reports `live` under `json/info` ONLY
-(`fx/VENDOR.md` #8). That foreign-writer check is dead and can never fire.
-Same family, but it is ownership logic and deserves its own card.
+(`fx/VENDOR.md` #8), so that foreign-writer check is dead and can never
+fire. Same family, but it is ownership logic and deserves its own card —
+see "Two-writers prevention build" below for HOUS-372-15's read of it
+(the pass moved off the event loop; the wrong endpoint left alone on
+purpose, as its own decision).
 
 Spec: `tests/test_dark_fixture_watch.py` (real `fx.headless` render host,
 real production `fx.utils.WLED` transport, a real HTTP fixture that can be
@@ -1348,8 +1351,10 @@ read-only diagnosis: `data/spectra-watchdog-1225/report.md`; the house's
 Home Assistant record of the same three trips: HOUS-372-14. Five things
 changed, and all five are the definition of this surface now.
 
-**1. THE FRESHNESS MARK DID NOT SURVIVE A DEACTIVATION — AND THAT WAS THE
-SOURCE.** Nothing per-virtual ever cleared `FrameFreshness.marks`, so a
+**1. THE FRESHNESS MARK DID NOT SURVIVE A DEACTIVATION.** (Written up as
+"AND THAT WAS THE SOURCE" when this landed; corrected below — HOUS-372-15
+found a second, independently proven source, and neither is established as
+the one that fired.) Nothing per-virtual ever cleared `FrameFreshness.marks`, so a
 virtual that went down and came back carried a mark from its PREVIOUS
 activation. `fresh()` read that as "stamped and then stopped" — fatally
 stale, with no grace and no name — for the whole window between
@@ -1433,14 +1438,17 @@ source of exactly the fault shape, not proof of which one fired on
 2026-12-25 — the journal holds no such write, and item 1's naming above is
 what makes the next occurrence say so itself.
 
-**WHAT THE SOURCE IS NOT** (HOUS-372-14, Home Assistant's own record of
-the trips; a FOURTH trip at 23:18:20 landed in a process that started at
-21:48 and never ran the 2026-12-25 rehearsal, so that rehearsal is not
-required either). Three of the four trips follow a kitchen-sconce event by
-1-6 s — the sconces going UNPOWERED (trips 3 and 4) or UNAVAILABLE (trip 1)
-— and trip 2 follows nothing visible at all. Neither sconce event reaches
-the stale-mark fault above, and `tests/test_render_dead_man.py`'s section 7
-keeps the disproof standing on a real `FxHost`:
+**WHAT THE DEACTIVATION FAULT DOES NOT EXPLAIN — AND WHAT THE SCONCES
+ACTUALLY COST** (HOUS-372-14 and HOUS-372-15; a FOURTH trip at 23:18:20
+landed in a process that started at 21:48 and never ran the 2026-12-25
+rehearsal, so that rehearsal is not required either). Three of the four
+trips follow a kitchen-sconce event by 1-6 s — the sconces going UNPOWERED
+(trips 3 and 4) or UNAVAILABLE (trip 1) — and trip 2 follows nothing
+visible at all. **Do not read this section as "the sconces are not
+involved": they are, by a second mechanism, and that one is fixed.** What
+remains true is only that neither sconce event reaches the stale-mark fault
+of item 1, which `tests/test_render_dead_man.py`'s section 7 keeps standing
+on a real `FxHost`:
 
 - **Mains off** is `house_fixtures._push_withheld` -> `device_output.
   set_withheld` plus `house_energy`'s parking, and nothing else —
@@ -1454,21 +1462,88 @@ keeps the disproof standing on a real `FxHost`:
   device stops one segment's packets, not the render loop: the external
   virtual spanning it keeps stamping at full rate.
 
-So the 2026-12-25 source is **not fully accounted for**. What IS proven
-reachable, and is the fix above, is the eviction: a write that activates a
-device's OWN virtual deactivates every external virtual on that device
-(`Device.add_segments_batch`, deviation #29) and the reverse evicts it
-back, so `tv-mapper` — the one virtual spanning the TV backlight and both
-sconces — goes down and comes back on an ordinary scene or device write.
-Items 1-3 and 5 are what make the next occurrence name itself rather than
-needing another core dump.
+**THE SECOND SOURCE, PROVEN AND FIXED (HOUS-372-15): A SILENT LIGHT FROZE
+THE WHOLE EVENT LOOP.** `ownership_reconciler._foreign_wled_sources()` ran
+every 30 s — the dead-man's own period — and awaited `wled.get_state()` for
+each WLED IN TURN. That call ends in `WLED._wled_request`, an `async def`
+that calls `requests.get` directly, so it ran ON THE LOOP;
+`fx/devices/wled.py::read_info`'s docstring had warned of exactly this
+since the identity probe was written. A fixture that is unpowered or off
+the network costs ~0.5 s to connect and up to ~0.5 s more to give up, and
+the costs ADD. **A kitchen sconce going unpowered at bedtime is precisely
+that silent light** — which is why three of four trips sit 1-6 s behind a
+sconce event. Measured, offline, against real sockets that accept the
+connection and never answer (`tests/test_wled_reads_off_loop.py`, House's
+own figures reproduced): one silent light 0.5 s, five silent lights
+**2.51 s with the loop running nothing at all** — no HTTP answer, no
+WebSocket frame, no trigger tick, no timer — while every render thread kept
+drawing. House measured the live shape of the same thing on 2026-12-25:
+Spectra's answers ran at a 0.05 s median over 459 samples with three
+outliers of 1.09/1.29/1.30 s about 31 s apart, and the Home Assistant mains
+report that brackets trip 4 took 1.92 s, the slowest of 116 house calls
+that evening. **The fix** is `spectra/services/wled_offloop.py`: every
+`fx.utils.WLED` call under `spectra/` now runs the UNMODIFIED vendored
+transport on a pool thread, as `live_host.read_emission` and
+`house_fixtures` already did. Five callers were on the loop and all five
+moved — the reconciler's pass (one hop for the whole pass),
+`night_exit._read_wled`, `night_power`'s read AND its set (where a silent
+light delayed a STOP during a night, with his switch waiting on the
+`finally`), `night_held_dark.quiesce_in_scope_device_before_power_off`'s
+`release_realtime`, and `fixture_brightness.read_one`, which is the
+costliest of the family at `WLED_BRIGHTNESS_TIMEOUT_S` (3 s, `fx/VENDOR.md`
+#34) per fixture. Still on the loop and deliberately out of scope:
+the vendored driver's own activation and teardown reads (`fx/devices/
+wled.py`'s `_contact`/`async_initialize`/`add_postamble`/
+`_async_release_realtime`, `fx/devices/__init__.py`'s `get_config` and
+`flush_sync_settings`) — activation is already a known slow path and
+changing it means changing the vendored pipeline.
+
+**THE HONEST LIMIT ON THAT SECOND SOURCE, measured rather than assumed.**
+The freeze is real and its cost is real, but it is NOT established that it
+is what tripped the dead-man. `frame_watchdog` and `GET /api/liveness` both
+read `live.fresh()` ON THIS LOOP, and the render thread's
+`VirtualUpdateEvent`s queue up in `loop._ready` during a hold
+(`fx/events.py::Events.fire_event` dispatches with `call_soon_threadsafe`);
+CPython drains that queue before the expired timer that resumes the
+sampler, so **by the time anything on the loop looks, the marks read fresh
+again**. The offline rig shows exactly that: 5 silent lights, 2.51 s held,
+10 stale freshness reads taken by an OFF-LOOP observer at wall-clock time
+and **zero** taken on the loop. House's own report hedges the same way ("a
+live hold above 2 s" was not shown; the evening's were 1.3 s). So:
+**the 2026-12-25 source is still not fully accounted for.** What IS proven
+reachable as the fault SHAPE, and is closed by item 1, is the eviction: a
+write that activates a device's OWN virtual deactivates every external
+virtual on that device (`Device.add_segments_batch`, deviation #29) and the
+reverse evicts it back, so `tv-mapper` — the one virtual spanning the TV
+backlight and both sconces — goes down and comes back on an ordinary scene
+or device write. The loop freeze is proven as a FREEZE and fixed as one; it
+is not proven to be a source of that shape. Items 1-3 and 5 are what make
+the next occurrence name itself rather than needing another core dump.
+
+**WHAT THE HYSTERESIS COSTS A REAL STALL, stated precisely** (HOUS-372-15's
+reading of PR 600, which the "sooner" above does not by itself say). The
+ALARM comes sooner — worst-case detection falls from `TICK_S` (30 s) to
+`SAMPLE_S + STALE_RUN_S` (7 s) — but the RESTART lands up to 6 s later,
+because the stale run has to complete before a due ping is withheld. A real
+stall now ends in a restart **69-98 s after it starts, against 63-92 s
+before**, with `WatchdogSec=90` untouched in both — the authoritative
+figures, pinned by `tests/test_render_dead_man.py::
+test_the_restart_window_a_real_stall_now_falls_in`. HOUS-372-15's own
+replay of master against PR 600 instead puts the shortest stall that can
+end the process at about 30 s on master to about 66 s on PR 600 — a
+blip-driven case under master's once-per-30-s sampling, a different
+quantity from the continuous-stall window above and not pinned by any
+test here — and that pair is still the whole point, since two of the four
+trips cleared on the very next tick.
 
 Proofs: `tests/test_render_dead_man.py` (the bookkeeping on a fake render
 plane with an injected clock; the `set_effect` and silent-loop proofs on a
-real headless `FxHost` over vendored dummy devices in a fresh interpreter).
-Before diagnosing a watchdog restart: read the CRITICAL line, then `GET
-/api/show-log`'s `watchdog` bucket, then `GET /spectra/api/liveness`'s
-`render_stall` — all three now name the virtual.
+real headless `FxHost` over vendored dummy devices in a fresh interpreter)
+and `tests/test_wled_reads_off_loop.py` (the loop freeze and its fix, over
+real sockets that accept and never answer). Before diagnosing a watchdog
+restart: read the CRITICAL line, then `GET /api/show-log`'s `watchdog`
+bucket, then `GET /spectra/api/liveness`'s `render_stall` — all three now
+name the virtual.
 
 ### A TAKE AND A RELEASE ARE SCOPED TO THE FIXTURES THEY ACTUALLY DRIVE
 
@@ -1567,7 +1642,17 @@ forever once proven true at handover time: while spectra owns, no FOREIGN
 realtime source may hold her WLEDs, read via each device's own
 `wled.get_state()` `live`/`lip`. That probe survived the cleanup precisely
 because it is writer-agnostic: it catches any rogue process painting a
-strip, which is the guarantee this incident asked for. Its companion
+strip, which is the guarantee this incident asked for. **Its pass runs on a
+worker thread** (`spectra/services/wled_offloop.py`, HOUS-372-15) — one hop
+for the whole pass, because on the loop it froze this process for seconds
+whenever a fixture was unpowered; see "THE SECOND SOURCE" under the
+render-plane dead-man above. **Its endpoint is still wrong and is still
+open**: WLED reports `live`/`lip` under `json/info` ONLY (`fx/VENDOR.md`
+#8), so reading them off `json/state` means the check cannot presently see
+a foreign writer at all. Named in `dark_fixture_watch.py`'s own "ADJACENT
+FINDING" note and left for its own card on purpose — fixing the endpoint
+turns a dormant detector into one that can raise CRITICAL over his live
+room, which is a decision rather than a refactor. Its companion
 predicate (`ledfx.service` must be inactive) and the second reconciler
 (`services/spectra_liveness_reconciler.py`, which ran only while
 spot-effects owned) are gone with the program.

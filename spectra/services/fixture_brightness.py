@@ -49,6 +49,9 @@ import logging
 from dataclasses import dataclass, field
 from typing import Optional
 
+from fx.utils import WLED_BRIGHTNESS_TIMEOUT_S
+from spectra.services import wled_offloop
+
 logger = logging.getLogger(__name__)
 
 #: WLED's master brightness is 0-255. Full is what a comparable capture
@@ -117,7 +120,16 @@ async def read_one(device) -> FixtureBrightness:
             reason=f"a {kind} fixture has no master brightness this app can "
                    f"read")
     try:
-        return FixtureBrightness(device_id, "read", int(await helper.get_brightness()))
+        # OFF THE EVENT LOOP (HOUS-372-15). This one is the most expensive
+        # of the family: `get_brightness` runs at WLED_BRIGHTNESS_TIMEOUT_S
+        # (3 s, fx/VENDOR.md #34) rather than the transport's 0.5 s, so a
+        # saturated or unpowered fixture held the loop for seconds here —
+        # over every fixture in turn, at a night's plan time.
+        return FixtureBrightness(
+            device_id, "read",
+            int(await wled_offloop.call(
+                helper.get_brightness,
+                timeout_s=WLED_BRIGHTNESS_TIMEOUT_S + 1.0)))
     except Exception as exc:                            # noqa: BLE001
         logger.info("fixture_brightness: could not read %s: %s", device_id, exc)
         return FixtureBrightness(

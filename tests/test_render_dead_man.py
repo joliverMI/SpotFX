@@ -817,6 +817,112 @@ def test_a_real_stall_is_caught_SOONER_than_before_not_later():
     assert worst_case_now <= 7.0
 
 
+def _watchdog_sec() -> float:
+    """`WatchdogSec` straight out of the unit file `test_the_unit_budget_is_
+    untouched` already pins — read, never a literal, so this test and that
+    one can never disagree about what systemd was actually told."""
+    unit = (Path(__file__).resolve().parent.parent
+            / "deploy" / "spectra.service").read_text()
+    for line in unit.splitlines():
+        if line.strip().startswith("WatchdogSec="):
+            return float(line.strip().split("=", 1)[1])
+    raise AssertionError("deploy/spectra.service has no WatchdogSec=")
+
+
+def _last_ping_before_a_permanent_stall(
+        monkeypatch, tmp_path, stall_start: float,
+        horizon_s: float) -> float | None:
+    """DRIVE `_tick()` for real, once per `SAMPLE_S` across `horizon_s` of
+    simulated time, re-stamping the one virtual's freshness mark every
+    sample up to and including `stall_start` and never again — the render
+    thread's last good frame. Returns the simulated-clock instant of the
+    LAST `WATCHDOG=1` ping `_tick()` actually emits before the plane stops
+    pinging for good, or None if it never pings at all."""
+    clock = Clock(now=0.0)
+    stack = _stack([FakeVirtual("crystal-mapper")],
+                   marks={"crystal-mapper": 0.0}, clock=clock)
+    pings = _drive_watchdog(monkeypatch, stack, clock, tmp_path=tmp_path)
+
+    last_ping_at = None
+    seen = 0
+    samples = int(horizon_s / frame_watchdog.SAMPLE_S) + 1
+    for _ in range(samples):
+        if clock.now <= stall_start:
+            stack.freshness.marks["crystal-mapper"] = clock.now
+        frame_watchdog._tick()
+        if len(pings) > seen:
+            seen = len(pings)
+            last_ping_at = clock.now
+        clock.now += frame_watchdog.SAMPLE_S
+    return last_ping_at
+
+
+def test_the_restart_window_a_real_stall_now_falls_in(tmp_path, monkeypatch):
+    """HOUS-372-15's reading of this branch, which "sooner" alone does not
+    say: the ALARM comes sooner and the RESTART lands LATER. Proved by
+    DRIVING the real `_tick()` over a real continuous stall — never by
+    reimplementing its withholding logic as a formula, which could share
+    the very off-by-one it claims to catch.
+
+    For every candidate stall start across one full TICK_S, a fixed clock
+    drives `_tick()` every SAMPLE_S with the virtual's freshness mark
+    stamped up to the stall and never after, and the LAST `WATCHDOG=1`
+    `_tick()` actually emits — not a derived instant — is what the restart
+    (that ping plus the unit's own `WatchdogSec`) is counted from.
+    `STALE_RUN_S` monkeypatched to 0 stands in for "before": a single stale
+    sample withholds the ping at once, exactly as it did before this
+    branch, driven through the same real `_tick()` rather than a second
+    formula."""
+    tick = frame_watchdog.TICK_S
+    run = frame_watchdog.STALE_RUN_S
+    watchdog_sec = _watchdog_sec()
+    horizon_s = 2 * tick + run + frame_watchdog.SAMPLE_S
+    starts = [i * frame_watchdog.SAMPLE_S
+             for i in range(int(tick / frame_watchdog.SAMPLE_S))]
+
+    now_windows = []
+    for start in starts:
+        last_ping = _last_ping_before_a_permanent_stall(
+            monkeypatch, tmp_path, start, horizon_s)
+        assert last_ping is not None, (
+            f"a stall starting at {start}s never pinged even once")
+        now_windows.append(last_ping + watchdog_sec - start)
+
+    monkeypatch.setattr(frame_watchdog, "STALE_RUN_S", 0.0)
+    before_windows = []
+    for start in starts:
+        last_ping = _last_ping_before_a_permanent_stall(
+            monkeypatch, tmp_path, start, horizon_s)
+        assert last_ping is not None, (
+            f"a stall starting at {start}s never pinged even once "
+            f"(STALE_RUN_S=0)")
+        before_windows.append(last_ping + watchdog_sec - start)
+
+    assert (round(min(before_windows)), round(max(before_windows))) == (63, 92)
+    assert (round(min(now_windows)), round(max(now_windows))) == (69, 98)
+    assert min(now_windows) > min(before_windows), (
+        "the point of the run requirement: the SHORTEST stall that can end "
+        "the process gets longer, so a two-second blip stops being one "
+        "coin-flip from restarting his house")
+    assert max(now_windows) - max(before_windows) <= run, (
+        "and the cost is bounded by the run itself — a real stall is never "
+        "more than STALE_RUN_S later than it used to be")
+
+
+def test_the_stall_sentence_says_since_the_virtual_came_up():
+    """HOUS-372-15's wording slip. `FrameFreshness` now DROPS a mark on
+    VIRTUAL_PAUSE, so "never stamped" means since this virtual's own
+    re-activation — on a stack that has been up for hours, saying "since the
+    stack came up" sends the next reader looking at the wrong event."""
+    clock = Clock()
+    stack = _stack([FakeVirtual("tv-mapper", effect=FakeEffect())],
+                   marks={}, clock=clock)
+    stack.freshness.activations["tv-mapper"] = clock.now - 30.0
+    sentence = LiveLights.describe_stall(stack.render_stall())
+    assert "never stamped since the virtual came up" in sentence
+    assert "since the stack came up" not in sentence
+
+
 def test_an_active_never_drawing_virtual_is_named_before_it_counts(
         tmp_path, monkeypatch, caplog):
     """House's second check, answered exactly as the captain's item 3

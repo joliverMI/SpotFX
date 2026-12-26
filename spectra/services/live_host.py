@@ -724,7 +724,13 @@ class LiveLights:
         parts = []
         for entry in stall["stale"]:
             if entry["never_stamped"]:
-                age = (f"never stamped since the stack came up, unstamped "
+                # "since the VIRTUAL came up", not since the stack did
+                # (HOUS-372-15's wording correction): FrameFreshness now
+                # drops a mark on VIRTUAL_PAUSE, so this case is a virtual
+                # that has not drawn since ITS OWN re-activation — which on
+                # a stack that has been up for hours is a very different
+                # claim from the one this line used to make.
+                age = (f"never stamped since the virtual came up, unstamped "
                        f"for {entry['unstamped_for_s']}s")
             else:
                 age = f"last flush {entry['age_s']}s ago"
@@ -1135,8 +1141,8 @@ class LiveLights:
                 "active": active,
                 "last_flush_age_s": round(age, 3) if age is not None else None,
                 "fresh": fresh,
-                # Additive (2026-12-25): "never stamped since the stack came
-                # up" and "stamped and then stopped" are DIFFERENT faults
+                # Additive (2026-12-25): "never stamped since the virtual
+                # came up" and "stamped and then stopped" are DIFFERENT faults
                 # and the endpoint used to show one number for both. `fresh`
                 # itself is unchanged and deliberately keeps NO grace — the
                 # endpoint may be stricter than the systemd dead-man, never
