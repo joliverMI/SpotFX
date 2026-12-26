@@ -26,7 +26,13 @@ worth knowing cold:
    SWITCH, phase 4 — ships OFF, so adding house lighting never silently
    changed a music take before someone turned it on). `house.gate()`
    answers this in one call; check it before assuming anything here
-   acts.
+   acts. **The order it asks its questions in is load-bearing**: a night
+   run's redarken (`show_output.night_redarken_active()`) is asked about
+   BEFORE ownership, because a redarken puts the engine on paper and
+   ownership would answer REFUSED — and refused lifts every house-mode
+   level and off-state through `set_base({}, {})` (HOUS-372-7 item 1,
+   measured on the real lights). STANDBY is the only right answer for a
+   hold that never takes the room.
 2. **ONE SETTINGS WRITER FOR A FULL PATCH**: `house.apply_settings_patch(body)`
    is the exact merge `PUT /api/house/settings` has always done
    (voice_looks and energy sub-merges keep every OTHER field as he set

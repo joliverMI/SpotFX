@@ -119,13 +119,47 @@ def ownership_refusal() -> Optional[str]:
 #: ordered chain, so they can never disagree about what is actually
 #: holding the room this tick (the source tags are deliberately coarser
 #: than the sentences: two different checks can share a sentence).
+#: The one sentence every night-run standdown is reported with, named so
+#: `house.gate()` can answer with it WITHOUT re-wording the fact (HOUS-372-7
+#: item 1 — see `night_redarken_active()` below).
+NIGHT_STANDDOWN = "a night run is in progress"
+
 _STANDDOWN_SENTENCES = {
     "preview": "a preview is holding the room",
     "colour_preview": "a colour preview is holding the room",
     "camera_run": "a camera run is measuring the room",
-    "night_held_dark": "a night run is in progress",
-    "night_run": "a night run is in progress",
+    "night_held_dark": NIGHT_STANDDOWN,
+    "night_run": NIGHT_STANDDOWN,
 }
+
+
+def night_redarken_active() -> bool:
+    """IS A NIGHT RUN HOLDING THIS ROOM DARK RIGHT NOW — the quiet
+    redarken's own window, true from the moment `darken()` suspends the
+    output layer until the night's terminal state lands.
+
+    `holding()` alone covers the instant the snapshot lands and the gap
+    right after a crash; `is_redarken_window_active()` alone covers the
+    post-`restore()` gap, where the snapshot is already gone. Either one is
+    reason enough to defer to this redarken (read
+    `night_held_dark.is_redarken_window_active()`'s own docstring).
+
+    PUBLIC BECAUSE `house.gate()` MUST ASK IT AHEAD OF `ownership_refusal()`
+    (HOUS-372-7 item 1). A redarken puts the engine on paper, so ownership
+    reads REFUSED while the night runs — and a refusal sends the house
+    layer down `_go_inactive()` -> `_let_go()` -> `set_base({}, {})`, which
+    lifts every house-mode level and every switched-off state in the house.
+    On 2026-12-25's rehearsal that ran the crystal at ~2,300 mA against
+    Evening's ~1,250 for 30 s, and on a real night a fixture the mode holds
+    OFF could come on in a sleeping house. The night is a STANDBY, not a
+    refusal: it never takes the room, so the mode's look must stay standing
+    underneath it exactly as it does under a preview."""
+    try:
+        from spectra.services import night_held_dark
+        return bool(night_held_dark.holding()
+                    or night_held_dark.is_redarken_window_active())
+    except Exception:                                    # noqa: BLE001
+        return False
 
 
 def _standdown_source() -> Optional[str]:
@@ -160,18 +194,12 @@ def _standdown_source() -> Optional[str]:
     # above): nothing here says what a preview or a colour-set preview
     # happening to land mid-redarken is actually measuring, so those keep
     # the documented whole-room fallback unchanged.
-    try:
-        from spectra.services import night_held_dark
-        # `holding()` alone covers the instant the snapshot lands (item 3,
-        # `save_snapshot()` runs before `_active` even exists) and the gap
-        # right after a crash before `recover_orphaned_redarken()` runs;
-        # `is_redarken_window_active()` alone covers the post-`restore()`
-        # gap, where the snapshot is already gone. Either one is reason
-        # enough to defer to this redarken's own scope.
-        if night_held_dark.holding() or night_held_dark.is_redarken_window_active():
-            return "night_held_dark"
-    except Exception:                                    # noqa: BLE001
-        pass
+    # Both halves of this predicate, and why either one alone is enough,
+    # are `night_redarken_active()`'s own docstring above — the same
+    # function `house.gate()` reads, so the two can never disagree about
+    # whether a night is holding the room.
+    if night_redarken_active():
+        return "night_held_dark"
     try:
         from spectra.services import capture_runs
         run = capture_runs.current_run()

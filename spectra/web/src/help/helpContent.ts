@@ -3609,7 +3609,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         title: 'Now — what the house is doing',
         keywords: 'now panel resting music paused not applied reason clear mode levels caps',
         body: [
-          'RESTING: the mode\'s look is on the room. MUSIC: music is playing and the show has the room; the mode returns once the music has stayed stopped for its quiet time. PAUSED: a preview, a camera run or a night run is holding the room — the mode writes nothing until that ends, then comes back. NOT APPLIED: SPECTRA does not hold the room (or the engine is not live) — the reason is shown, and nothing is written.',
+          'RESTING: the mode\'s look is on the room. MUSIC: music is playing and the show has the room; the mode returns once the music has stayed stopped for its quiet time. PAUSED: a preview, a camera run or a night run is holding the room — the mode writes nothing more until that ends, but the levels and off fixtures it has already set STAY in force underneath, and a night run only darkens the fixtures it is measuring. NOT APPLIED: SPECTRA does not hold the room (or the engine is not live) — the reason is shown, and nothing is written.',
           'It also lists the levels, frame-rate caps and Hue looks actually in force, and any problem (a scene that cannot fire, a pinned Force Scene the mode is waiting behind). Clear mode takes the look off the room; like any press, it holds until Home Assistant\'s lighting mode next changes.',
         ],
       },

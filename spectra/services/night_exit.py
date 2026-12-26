@@ -54,6 +54,35 @@ run itself drove that is still lit afterwards is named as a PROBLEM. Two
 different facts that look identical from a light meter, and a report that
 conflated them would send the morning backstop after the wrong list.
 
+A THIRD SUCH FACT, FROM THE SAME LIGHT METER (HOUS-372-7 item 4): a night
+on a room SPECTRA KEEPS never takes it. It redarkens exactly the fixtures
+it measures and puts their own effects back on the way out, so every one
+of them is lit again — by the live show — the moment the restore lands.
+Reported as a PROBLEM, that night would open three false alarms (both
+sconces and the TV backlight, on 2026-12-25's rehearsal) every time it
+ran, and the one real stuck light would sit in the middle of them. So a
+lit run fixture is named BACK ON THE SHOW when the night's own record
+says the room was kept AND its restore landed (`room_kept_on_show`) —
+landed, not merely attempted: `night_held_dark.restore()` claims a
+restore the instant it owns the snapshot, before anything is actually put
+back, so an attempt that then raised is not evidence the show is
+driving those fixtures again. UNEXPLAINED in every other case — a night
+that took the room, or a redarken whose restore did not land.
+
+AND "BACK ON THE SHOW" MEANS THE SHOW THE MODE ACTUALLY ASKS FOR
+(HOUS-372-9, House's review of PR 598). The house mode's own base state is
+part of that show: a fixture the mode holds OFF is one the show must be
+giving nothing at all, kept room or not. Excusing it because the room was
+kept hid the likeliest stuck light there is — a sconce the mode has off,
+powered up and lit for the readings and left on, at 1 AM, in a sleeping
+house. `verified` cannot catch it: `restore()` sets that when nothing
+raised, not from a reading of a light. So `mode_off_devices` (the devices
+whose `show_output.base_snapshot()["states"]` reads "dark") keeps the
+UNEXPLAINED alarm even on a kept, verified-restored room, and only a
+fixture the mode actually has ON reads BACK ON THE SHOW. Reading that base
+at exit time is only meaningful BECAUSE of item 1's own fix: before it, a
+night lifted the whole base and this would have read empty every time.
+
 THE HOUSE'S OWN ENVELOPE IS NOT TAKEN ON TRUST EITHER. His Home Assistant
 "Dark Music" scene darkens everything except the SPECTRA fixtures, fired and
 restored by the house side around the run — this module fires nothing and
@@ -79,6 +108,10 @@ VERDICT_UNKNOWN = "unknown"
 BY_DESIGN = "by_design"          # the Dark-mode shield exempts it
 BY_RUN = "run_fixture"           # the night run drove it and it did not let go
 OUTSIDE_RUN = "outside_run"      # neither — the room's own resumed show
+#: HOUS-372-7 item 4 — the night REDARKENED a room SPECTRA keeps and has
+#: already put it back on its live show, so a fixture the night darkened
+#: being lit again is the restore having worked, not a failure to let go.
+BACK_ON_SHOW = "back_on_show"
 
 
 @dataclass
@@ -142,6 +175,11 @@ class ExitReport:
         if by_design:
             line += (f" {len(by_design)} of the lit ones are Dark-mode "
                      f"shielded and lit by design ({', '.join(by_design)}).")
+        back_on_show = [f.device_id for f in self.fixtures
+                        if f.attribution == BACK_ON_SHOW]
+        if back_on_show:
+            line += (f" {len(back_on_show)} are back on the show SPECTRA "
+                     f"kept on this room ({', '.join(back_on_show)}).")
         if self.problems:
             line += f" {len(self.problems)} unexplained."
         return line
@@ -217,7 +255,9 @@ async def build(*, device_entries: list[dict], devices_by_id: dict,
                 run_device_ids: set[str],
                 shielded_devices: dict[str, list[str]],
                 host: Any = None,
-                read_hue: Optional[Any] = None) -> ExitReport:
+                read_hue: Optional[Any] = None,
+                room_kept_on_show: bool = False,
+                mode_off_devices: Optional[Any] = None) -> ExitReport:
     """Read every fixture in `device_entries` back and judge it.
 
     `run_device_ids` are the fixtures the night run itself drove;
@@ -226,9 +266,32 @@ async def build(*, device_entries: list[dict], devices_by_id: dict,
     the only thing that can be asked a firmware state, exactly as
     `fixture_brightness` and `night_power` both read through.
 
+    `room_kept_on_show` (HOUS-372-7 item 4) says this night REDARKENED a
+    room SPECTRA keeps and its restore actually LANDED, not merely that a
+    restore was attempted — the show is driving those fixtures again by
+    the time this reads them. Then a lit run fixture is the restore having
+    worked, named BACK ON THE SHOW; the UNEXPLAINED alarm is kept for
+    every other case, which is exactly where a stuck light can still hide:
+    a night that TOOK the room (nothing should be driving its fixtures
+    afterwards) and a redarken whose restore did NOT land
+    (`night_run.build_exit` passes False whenever any of `redarkened`,
+    `restored` or `verified` is false). It is a fact about the night,
+    never a per-fixture excuse: a fixture outside the run is judged
+    exactly as before.
+
+    `mode_off_devices` (HOUS-372-9) are the devices the house mode holds
+    OFF — `show_output.base_snapshot()["states"] == "dark"`. One of those
+    found LIT keeps the UNEXPLAINED alarm even on a kept, verified-restored
+    room, because the mode's own answer for that fixture is "nothing at
+    all": there is no show for it to be back on. Narrow on purpose — it
+    changes only the run fixtures this night drove. A lit fixture the night
+    never touched is still `outside_run` whatever the mode says about it,
+    and the Dark-mode shield still outranks both.
+
     Never raises for a fixture that will not answer: an unreadable one is
     reported UNKNOWN, which is a third thing and never folded into dark."""
     report = ExitReport()
+    mode_off = {str(d) for d in (mode_off_devices or ())}
 
     hue_by_device: dict[str, list[dict]] = {}
     if host is not None:
@@ -295,11 +358,28 @@ async def build(*, device_entries: list[dict], devices_by_id: dict,
                            f"show. Turning it off is Home Assistant's to do; "
                            f"it is on the standing_lit_under_dark list for "
                            f"exactly this reason.")
+            elif fx.in_run and room_kept_on_show and did not in mode_off:
+                fx.attribution = BACK_ON_SHOW
+                fx.why += (" — BACK ON THE SHOW: this night never took the "
+                           "room. SPECTRA kept it, darkened this fixture for "
+                           "the measurements and put its own effect back, so "
+                           "it is lit by the room's live show exactly as it "
+                           "was before the run. Nothing is owed here.")
             elif fx.in_run:
                 fx.attribution = BY_RUN
-                fx.why += (" — UNEXPLAINED: this is a fixture the night run "
-                           "drove, and it should have been handed back with "
-                           "the room. Something did not let go.")
+                if did in mode_off:
+                    fx.why += (" — UNEXPLAINED: the house mode holds this "
+                               "fixture OFF, so the show it would be back "
+                               "on gives it nothing at all. The night drove "
+                               "it for the readings and it is still lit. "
+                               "This is the stuck light the report exists "
+                               "to find, and a kept room is no excuse for "
+                               "it.")
+                else:
+                    fx.why += (" — UNEXPLAINED: this is a fixture the night "
+                               "run drove, and it should have been handed "
+                               "back with the room. Something did not let "
+                               "go.")
                 report.problems.append(f"{fx.name or did}: {fx.why}")
             else:
                 fx.attribution = OUTSIDE_RUN

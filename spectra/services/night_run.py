@@ -1966,18 +1966,62 @@ async def build_exit(run: NightRun):
     self-taken night has already given the room back by this point and the
     live stack is down, so the handles taken before the release are the only
     thing left that can ask a fixture what it is emitting. Falls back to the
-    live stack, which is exactly what every night did before this."""
-    from spectra.services import night_exit
+    live stack, which is exactly what every night did before this.
+
+    IT TELLS THE REPORT WHETHER THE ROOM WAS KEPT (HOUS-372-7 item 4), from
+    this night's OWN record and all three parts of it: `redarkened` says
+    the night never took the room, `restored` says a restore was attempted
+    on it, and `verified` says that attempt actually landed —
+    `night_held_dark.restore()` sets `restored=True` the moment it claims
+    the snapshot, BEFORE it touches a single effect or device, and leaves
+    it True even when the restore raises; `verified` is the field that
+    turns False then. All three true and a lit run fixture is the restore
+    having worked; any false and the UNEXPLAINED alarm stands, which is
+    the whole point of keeping it — a redarken whose restore did not land
+    leaves fixtures half-restored or the engine still on paper, and is
+    exactly the night that owes somebody an explanation. Read here rather
+    than inside `night_exit` because this record is the night's, and
+    `build_exit` is already the one seam that wires the live room to it.
+
+    AND IT TELLS THE REPORT WHICH FIXTURES THE MODE HOLDS OFF (HOUS-372-9,
+    House's review of PR 598) — `show_output.base_snapshot()["states"]`,
+    read here for the same reason the record is: this is the seam that
+    knows the live room. A kept room is no excuse for one of those being
+    LIT; `verified` cannot catch it, because `restore()` sets that when
+    nothing raised rather than from a reading of a light, and a sconce the
+    mode has off that was powered up for the readings and left on is the
+    likeliest stuck light of all at 1 AM. READING THIS AT EXIT TIME IS ONLY
+    MEANINGFUL BECAUSE OF ITEM 1'S OWN FIX: until the gate stopped
+    answering "refused" under a night, every night lifted the whole base
+    and this would have read empty."""
+    from spectra.services import night_exit, show_output
     from spectra.services.live_host import live
     inst = run.instruments
     if inst is None:
         inst = await capture_instruments(run)
     entries = inst.entries or await _device_listing()
+    redarken = run.redarken or {}
+    try:
+        states = show_output.base_snapshot()["states"]
+        mode_off = {d for d, state in states.items() if state == "dark"}
+    except Exception:                                   # noqa: BLE001
+        # An unreadable base is not evidence the mode holds nothing off —
+        # but it is also not a licence to invent an alarm, and the report
+        # must still be produced. Fall back to naming no fixture mode-off,
+        # which leaves every attribution exactly as it was before this
+        # argument existed.
+        logger.exception("night run %s: the house base could not be read "
+                         "for the exit report", run.id)
+        mode_off = set()
     return await night_exit.build(
         device_entries=entries, devices_by_id=inst.devices_by_id,
         run_device_ids={str(f.get("id")) for f in run.fixtures},
         shielded_devices=shielded_devices(entries),
-        host=inst.host if inst.host is not None else getattr(live, "host", None))
+        host=inst.host if inst.host is not None else getattr(live, "host", None),
+        room_kept_on_show=bool(redarken.get("redarkened")
+                               and redarken.get("restored")
+                               and redarken.get("verified")),
+        mode_off_devices=mode_off)
 
 
 # ── the crash ──────────────────────────────────────────────────────────────

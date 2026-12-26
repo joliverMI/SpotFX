@@ -24,6 +24,11 @@ Off, gate() answers ("off", ...): HA's word is still recorded and mapped,
 the status still names the mode, and nothing reaches a fixture.
 
 A preview, a camera run or a night run holding the room puts the layer on
+STANDBY — and a NIGHT RUN IS ASKED ABOUT BEFORE OWNERSHIP IS (HOUS-372-7
+item 1): a night's quiet redarken never takes the room, it puts the engine
+on paper over a room SPECTRA keeps, so `ownership_refusal()` answers
+"the engine is on paper" and the old order made this layer REFUSE and let
+the whole mode go. See `gate()` and `show_output.night_redarken_active()`.
 STANDBY (`show_output.standdown_reason()`): no writes at all, frame-rate caps
 lifted, the per-device output layer suspended by the Light Show's supervisor
 — except under a colour-set preview on its own, which keeps the base levels
@@ -767,6 +772,21 @@ def gate() -> tuple[Optional[str], Optional[str]]:
         return "off", SWITCHED_OFF
     try:
         from spectra.services import show_output
+        # A NIGHT RUN'S OWN REDARKEN IS ASKED ABOUT BEFORE OWNERSHIP
+        # (HOUS-372-7 item 1, the 2026-12-25 rehearsal). The quiet
+        # redarken never takes the room — it puts the engine on paper over
+        # a room SPECTRA keeps — so `ownership_refusal()` answers
+        # "SPECTRA's engine is on paper" for the length of the night. Read
+        # in the old order that made the gate say REFUSED, and a refusal
+        # runs `_tick_locked` -> `_go_inactive` -> `_let_go` ->
+        # `set_base({}, {})`: every house-mode level and every switched-off
+        # state in the house lifted, for a night that was only ever meant
+        # to darken the fixtures it measures. A night is a STANDBY here,
+        # and standby is the one branch that writes nothing AND keeps the
+        # base installed. `show_output.night_redarken_active()` carries the
+        # full finding.
+        if show_output.night_redarken_active():
+            return "standby", _house_words(show_output.NIGHT_STANDDOWN)
         refusal = show_output.ownership_refusal()
         if refusal:
             return "refused", _house_words(refusal)
