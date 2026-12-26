@@ -123,7 +123,8 @@ config value is the only place that prefix needs to live.
 
 ## The menu
 
-`status`, `logs`, `health`, `files`, `runs`, `storage` (read);
+`status`, `logs`, `health`, `files`, `runs`, `storage`,
+`house_plan_read` (read);
 `restart spectra|spotfx`, `deploy <commit>`, `rollback <run>`,
 `room take|release`, `api`, `script` (live);
 `music`, `kiosk`, `hold` (his tap);

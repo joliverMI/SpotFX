@@ -109,6 +109,11 @@ export default function StatusPage() {
                 </span>
               )}
             </div>
+            {st.house_plan_problem && (
+              <div><div className="k">House plan <HelpLink topic="live-house-plan" /></div>
+                ⚠ plan not readable — {st.house_plan_problem}
+              </div>
+            )}
             <div><div className="k">Music bridge</div>
               {st.bridge_connected ? 'connected (read-only)' : 'down — Energy holds at 0.5 neutral'}
             </div>

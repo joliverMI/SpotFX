@@ -1598,3 +1598,21 @@ Spec: `docs/SPECTRA_SPEC.md` §103; tests
 goes RED on the defect it was written for) and
 `tests/test_calibration_diff.py`.
 
+## The House plan (Devices → Live → House plan)
+
+Where each light HANGS, seen from above. Not the room map: a plan position is
+not a measurement and nothing that drives a light reads it (a test holds that
+fence).
+
+- Data and rules: `spectra/services/house_plan.py` (its header). The map file
+  is the private house-map tool's export, in gitignored `storage/spectra/`;
+  it describes the house and never enters this public repository, fixtures
+  included.
+- A new export is put in place with `scripts/install_house_plan_map.py`, the
+  one copy of the check, backup and replace.
+- Waiting changes are read off this machine's service (`house_plan_read`) to
+  be carried into the house map.
+- Drawing: `spectra/web/src/live/housePlan.ts` (third position table) and
+  `HousePlanView.tsx`. Heights are three bands, sizes are drawing
+  conventions, and a Hue fixture's bulbs share one colour.
+

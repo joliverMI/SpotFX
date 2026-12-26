@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { apiDel, apiGet, apiPost, apiPostForm, apiPut, spotfxDel, spotfxGet, spotfxPost } from './api/client';
 import { onSpectraMessage } from './api/spectraWs';
 import { seedShowClockFromStatus } from './lib/showClock';
+import type { HousePlanData, Spot } from './live/housePlan';
 import type { LiveLayout } from './live/positions';
 import type { RoomPlacement, RoomPose, RoomView } from './live/roomMap';
 import type { CurvePoint } from './components/CurveEditor';
@@ -885,6 +886,19 @@ export const putRoomViewPlacements = (poseId: string, placements: Record<string,
   apiPut<{ pose_id: string; placements: Record<string, RoomPlacement> }>(
     `/room-view/placements/${encodeURIComponent(poseId)}`, { placements });
 
+/** The Live view's House plan: the house map export and his changes to it. */
+export function useHousePlan() {
+  return useQuery({
+    queryKey: ['spectra-house-plan'],
+    queryFn: () => apiGet<HousePlanData>('/house-plan'),
+  });
+}
+
+/** One press: every light given moves together and undoes together. */
+export const putHousePlanChanges = (changes: Record<string, Spot>) =>
+  apiPut<HousePlanData>('/house-plan/changes', { changes });
+export const undoHousePlan = () => apiPost<HousePlanData>('/house-plan/undo');
+
 export const pauseDevicePreview = () => apiPost<DevicePreviewStatus>('/device-preview/pause');
 export const resumeDevicePreview = () => apiPost<DevicePreviewStatus>('/device-preview/resume');
 
@@ -973,6 +987,8 @@ export function useLightShowSequencePush() {
 /* ── status ── */
 
 export interface AppStatus {
+  /** Why the House plan cannot be shown or saved; null when it can. */
+  house_plan_problem?: string | null;
   app: string;
   increment: string;
   scenes: number;

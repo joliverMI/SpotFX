@@ -267,6 +267,16 @@ def _isolated_capture_health(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_house_plan(tmp_path, monkeypatch):
+    """The House plan's two files (spectra/services/house_plan.py) — module
+    globals with no DI seam, read by the app's /api/status too. Without this a
+    test reads, or writes, the real house map and his real changes."""
+    from spectra import config as scfg
+    monkeypatch.setattr(scfg, "HOUSE_PLAN_MAP_FILE", tmp_path / "house_plan_map.json")
+    monkeypatch.setattr(scfg, "HOUSE_PLAN_CHANGES_FILE", tmp_path / "house_plan_changes.json")
+
+
+@pytest.fixture(autouse=True)
 def _isolated_tv_probe(tmp_path, monkeypatch):
     """The TV probe's stored results (spectra/services/tv_probe.py,
     data/tv-display-plan/plan.html PR 0.1) — no DI seam, module-level
