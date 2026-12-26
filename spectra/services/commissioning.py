@@ -967,8 +967,10 @@ async def _measure_lag(deps: room_mapping.RunDeps, program: CommissionProgram,
 
     AT THIS READ'S OWN SIZE, which is the half the lever self-test cannot
     supply: that test measures at the map's 320x180 and this read runs at
-    `READ_PROFILE`, and the field record has the same camera at the same
-    size giving 0.044 s one evening and 1.533 s another. So it is measured
+    `READ_PROFILE`, and the frame size is part of what the lag IS — a
+    320x180 answer does not describe a 1080p read; the kiosk's own field
+    record measured 1.4-2.1 s at 1920x1080
+    (`data/kiosk-exposure-lever-no-response/report.md`). So it is measured
     here, after the frame size has been negotiated, off the frames that
     actually arrived at it (`stream_lag.measure` carries how).
 
