@@ -667,6 +667,171 @@ def test_the_warning_is_never_part_of_healthy():
     assert '"second_writers": ownership_reconciler.liveness_summary()' in body
 
 
+def _name_a_warning(device_id="tv-backlight", name="TV Backlight"):
+    """Put a NAMED warning into the module's state directly — the exact
+    shape `_mark` leaves behind once a finding has ripened, without waiting
+    out the 60 s for it."""
+    from spectra.services import ownership_reconciler as recon
+
+    now = 1_000_000.0
+    recon._suspects[device_id] = recon.Suspicion(
+        device_id=device_id, name=name, address="10.0.0.9",
+        lip="192.168.1.50", why="%s is painted from 192.168.1.50" % name,
+        reason="live=true lip=192.168.1.50 on 3 of 3 read(s) of json/info",
+        first_bad_wall=now - 90, last_bad_wall=now, passes=3,
+        warned_wall=now - 30)
+    assert recon.status()["warning_count"] == 1
+    return recon
+
+
+def _healthy_stack():
+    """A render plane the dead-man and the liveness endpoint both call
+    healthy: one active virtual, stamped a moment ago."""
+    import time as _time
+    from spectra.services.live_host import LiveLights
+
+    class _Thread:
+        @staticmethod
+        def is_alive():
+            return True
+
+    class _Effect:
+        type = "melt"
+        is_active = True
+        pixels = None
+
+    class _Virtual:
+        def __init__(self, vid):
+            self.id = vid
+            self._active = True
+            self._paused = False
+            self._active_effect = _Effect()
+            self._thread = _Thread()
+
+        @property
+        def active(self):
+            return self._active
+
+        @property
+        def active_effect(self):
+            return self._active_effect
+
+    class _Registry(dict):
+        restore_failures: dict = {}
+
+    virtual = _Virtual("crystal-mapper")
+    stack = LiveLights()
+    stack.host = type("FakeHost", (), {
+        "virtuals": _Registry({virtual.id: virtual}),
+        "devices": _Registry(),
+    })()
+    stack.freshness.marks = {virtual.id: _time.monotonic()}
+    stack.expected_active_ids = {virtual.id}
+    return stack
+
+
+def _liveness(stack, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from spectra.app import create_app
+    from spectra.services import live_host
+    import spectra.api.ownership as ownership_api
+
+    monkeypatch.setattr(lo, "OWNERSHIP_FILE", tmp_path / "ownership.json")
+    lo._save(lo.OwnershipRecord(owner=lo.SPECTRA))
+    monkeypatch.setattr(live_host, "live", stack)
+    monkeypatch.setattr(ownership_api, "live", stack)
+    return TestClient(create_app()).get("/api/liveness")
+
+
+def test_a_named_warning_leaves_healthy_true_on_the_liveness_endpoint(
+        tmp_path, monkeypatch):
+    """THE PROPERTY THAT KEEPS IT FROM RESTARTING SPECTRA, proven through
+    the real endpoint rather than by reading the source: a NAMED
+    second-writer warning rides on the payload and `healthy` stays true
+    (200, not 503). The systemd dead-man and the fleet's external checker
+    read that bit, and SPECTRA re-activating is a visible, un-undoable
+    event in his room — while a restart could not evict another machine's
+    writer anyway."""
+    recon = _name_a_warning()
+    stack = _healthy_stack()
+    assert stack.fresh() is True and stack.render_stall() is None
+
+    response = _liveness(stack, tmp_path, monkeypatch)
+    body = response.json()
+
+    assert body["healthy"] is True and response.status_code == 200
+    assert body["second_writers"]["warning_count"] == 1
+    assert body["second_writers"]["warnings"][0]["lip"] == "192.168.1.50"
+    # And the dead-man's OWN view is untouched by the warning: the one
+    # predicate it withholds pings over still reads a healthy plane.
+    assert body["render_stall"] is None
+    assert recon.status()["warning_count"] == 1, "the warning still stands"
+
+
+def test_the_warning_changes_nothing_else_on_the_payload(tmp_path,
+                                                         monkeypatch):
+    """The same room, read twice — once quiet, once with a warning named.
+    Every field the dead-man or the fleet checker reads is identical; only
+    `second_writers` differs."""
+    stack = _healthy_stack()
+    quiet = _liveness(stack, tmp_path, monkeypatch).json()
+
+    _name_a_warning()
+    stack = _healthy_stack()
+    warned = _liveness(stack, tmp_path, monkeypatch).json()
+
+    watched = ("healthy", "state", "owner", "render_stall", "activation_gaps",
+               "contract")
+    for key in watched:
+        assert quiet.get(key) == warned.get(key), key
+    assert quiet["second_writers"]["warning_count"] == 0
+    assert warned["second_writers"]["warning_count"] == 1
+
+
+def test_a_named_warning_leaves_the_ownership_payload_readable(tmp_path,
+                                                               monkeypatch):
+    """The room bar polls `GET /api/ownership` every 4 s — the warning must
+    arrive there as an ordinary 200 beside `dark_fixtures`, not as an
+    error."""
+    _name_a_warning()
+    from fastapi.testclient import TestClient
+
+    from spectra.app import create_app
+    from spectra.services import live_host
+    import spectra.api.ownership as ownership_api
+
+    stack = _healthy_stack()
+    monkeypatch.setattr(lo, "OWNERSHIP_FILE", tmp_path / "ownership.json")
+    lo._save(lo.OwnershipRecord(owner=lo.SPECTRA))
+    monkeypatch.setattr(live_host, "live", stack)
+    monkeypatch.setattr(ownership_api, "live", stack)
+
+    response = TestClient(create_app()).get("/api/ownership")
+    body = response.json()
+
+    assert response.status_code == 200
+    assert body["second_writers"]["warning_count"] == 1
+    assert "dark_fixtures" in body
+
+
+def test_the_dead_man_and_the_crew_door_never_read_the_warning():
+    """Belt to the braces above: the two things that can actually stop or
+    refuse over this room — `frame_watchdog`/`live_host` (the systemd
+    dead-man's own pair) and `ops/spectra_service`'s two-writers gate (the
+    loopback door the Infinitary crew calls) — must not read the
+    reconciler's surface at all. A later edit wiring it in would fail
+    here."""
+    root = Path(__file__).resolve().parent.parent
+    for relative in ("spectra/services/frame_watchdog.py",
+                     "spectra/services/live_host.py",
+                     "ops/spectra_service/gates.py",
+                     "ops/spectra_service/core.py"):
+        source = (root / relative).read_text()
+        assert "second_writer" not in source, relative
+        assert "ownership_reconciler" not in source, relative
+
+
 # ── 5. what it still misses, said honestly ─────────────────────────────────
 
 def test_a_second_program_on_this_host_is_still_missed(tmp_path, room):
