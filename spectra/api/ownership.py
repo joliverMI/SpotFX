@@ -153,6 +153,7 @@ from spectra.services import flare_preview_hold
 from spectra.services import frame_watchdog
 from spectra.services import fx_seam
 from spectra.services import handover as handover_svc
+from spectra.services import ownership_reconciler
 from spectra.services import param_watchdog
 from spectra.services import release as release_svc
 from spectra.services.live_host import (NEVER_STAMPED_GRACE_S,
@@ -234,6 +235,16 @@ def _record_json() -> dict:
         # tv-backlight reports); this is the continuous half, on its own
         # cadence, and the room bar renders both.
         "dark_fixtures": dark_fixture_watch.status(),
+        # THE SECOND-WRITER WARNING (spectra/services/ownership_reconciler.py,
+        # repaired HOUS-372-18): one of SPECTRA's own WLEDs reporting that
+        # realtime data is arriving from an address that is NOT this host,
+        # while this record says SPECTRA owns the room. It warns and NEVER
+        # changes a light — no release, no write, no restart (the Admiral,
+        # HOUS-372-18: "Repair it: it warns, and never changes a light"). A
+        # lent or voice-borrowed fixture is skipped, and a second program on
+        # SPECTRA's OWN computer is still missed, because it shares this
+        # host's address — see that module's docstring.
+        "second_writers": ownership_reconciler.status(),
         # A Hue area whose entertainment session is NOT started because it
         # holds a bulb Spectra may not light (fx/hue_scope.py — a generic
         # safety net; empty in the ordinary case, since every bulb in his
@@ -628,6 +639,15 @@ async def get_liveness():
             # read that and a restart cannot fix a switched-off light while
             # it certainly would darken the ones that work.
             "dark_fixtures": dark_fixture_watch.liveness_summary(),
+            # Additive (2026-12-26, HOUS-372-18 — the repaired ownership
+            # reconciler, spectra/services/ownership_reconciler.py): one of
+            # SPECTRA's own WLEDs reporting realtime data from an address
+            # that is not this host's, while the record says SPECTRA owns.
+            # Informational only; NEVER part of `healthy` — the systemd
+            # dead-man and the fleet checker read that, and restarting
+            # SPECTRA cannot evict another machine's writer while it
+            # certainly would re-activate (and visibly change) his room.
+            "second_writers": ownership_reconciler.liveness_summary(),
             # Additive (2026-10-06): a Hue area NOT streamed because it
             # holds a bulb off the allow-list — starting its session would
             # switch that bulb on (fx/devices/hue.py, deviation #52).

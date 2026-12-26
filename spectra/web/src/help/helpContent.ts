@@ -1157,6 +1157,19 @@ export const HELP_SECTIONS: HelpSection[] = [
         ],
       },
       {
+        id: 'second-writer-warning',
+        title: 'A light painted from another address while SPECTRA owns the room',
+        keywords: 'second writer two writers rogue another program another computer machine foreign address ip lip live json info realtime override wled strip painted over fighting flicker hyperhdr hyperion lent lend tv strip voice borrow warning critical log never changes a light no release 60 seconds three reads escalate removed',
+        body: [
+          'WHAT YOU SEE: the Status page line "Lights painted from another address", and GET /spectra/api/ownership under `second_writers` (a compact copy on GET /spectra/api/liveness). It names the light, the address the light says its data is coming from, and how long it has been saying so. A CRITICAL line goes in the SPECTRA service log when it is named, and a line when it stops.',
+          'WHAT IT MEANS: while the record says SPECTRA owns the room, every one of her WLEDs should report realtime data arriving from this computer and nowhere else. A WLED reports two things under its own json/info — whether realtime data is arriving at all (`live`), and the address of whoever sent the last packet (`lip`). An address that is not this computer\'s means something else is painting that strip too, so the two are fighting over the same light: that is the 2026-08-13 two-writers shape, which went unnoticed for 28 minutes.',
+          'IT NEVER CHANGES A LIGHT. This is a warning, not a repair: it never writes to a fixture, never restarts anything, and never releases the room. An earlier build had a switched-off escalation that would drop the room to released on a sustained finding — that path is REMOVED, because releasing the room is itself a change to every light in it. It is also never counted as "unhealthy" on the liveness endpoint, so it can never restart SPECTRA. Fixing it means stopping the other program; nothing here will do that for you.',
+          'WHAT IT MISSES, PLAINLY: this is an ADDRESS check, so it only catches a writer on ANOTHER computer. A second program running on SPECTRA\'s own computer sends from this same address, so the light reports this computer in `lip` and the read looks exactly like SPECTRA\'s own stream — that writer is still missed, and the 2026-08-13 incident\'s own second writer was one of those. Earlier notes claimed this check "catches any rogue process"; it does not.',
+          'WHAT IT WILL NOT ACCUSE: a TV strip while it is lent out — because TV Music is off, a video source is playing, or someone set an explicit loan — is skipped, since the room\'s own rules say Hyperion/HyperHDR may paint it then; so is the strip the voice overlay has borrowed back, because its hand-back is already in flight. The SAME strip painted from another address while it is NOT lent is named: that is HyperHDR drawing over SPECTRA\'s stream. A light that does not answer is listed as unchecked, never accused.',
+          'HOW LONG IT TAKES: every 30 s, each fixture is asked three times a few tenths of a second apart (with two programs sending, `lip` follows whichever packet came last, so one read can show this computer\'s address even while somebody else is painting too). A finding has to hold for a full minute across at least three of those passes before it is named — about a minute and a half worst case — which also absorbs HyperHDR still sending for a moment after a loan ends. It clears itself as soon as the light reports only this computer again.',
+        ],
+      },
+      {
         id: 'hue-scope-stream',
         title: 'A Hue area left out of the show (it holds a bulb Spectra may not light)',
         keywords: 'hue scope allow-list allow list excluded bulbs music group entertainment area session start switched on turned on restart not streamed left out refused home assistant hue_scope.json hue app remove bulb',

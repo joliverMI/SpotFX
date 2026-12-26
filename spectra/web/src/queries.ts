@@ -1067,6 +1067,49 @@ export interface DarkFixtureStatus {
   summary: string;
 }
 
+/** GET /spectra/api/ownership → `second_writers` (the server's own
+ * `ownership_reconciler.status()`, repaired HOUS-372-18): one of SPECTRA's
+ * own WLEDs reporting that realtime data is arriving from an address that
+ * is NOT this host, while the record says SPECTRA owns the room. It WARNS
+ * and never changes a light — no release, no write, no restart. A lent or
+ * voice-borrowed fixture is skipped, and a second program on SPECTRA's own
+ * computer is still missed because it shares this host's address. */
+export interface SecondWriter {
+  device_id: string;
+  name: string;
+  address: string | null;
+  /** The foreign address the fixture reported in `lip`. */
+  lip: string;
+  why: string;
+  reason: string;
+  passes: number;
+  seen_for_s: number;
+  first_seen_age_s: number;
+  last_seen_age_s: number;
+  warned: boolean;
+  warned_age_s: number | null;
+}
+
+export interface SecondWriterStatus {
+  warnings: SecondWriter[];
+  warning_count: number;
+  watching: SecondWriter[];
+  warnings_total: number;
+  recent: Record<string, unknown>[];
+  last_pass: {
+    gate: string | null;
+    checked: number;
+    found: string[];
+    skipped: Record<string, string>;
+    unchecked: string[];
+  } | null;
+  last_pass_age_s: number | null;
+  tick_s: number;
+  warn_after_s: number;
+  reads_per_pass: number;
+  summary: string;
+}
+
 export interface OwnershipRecord {
   owner: string;
   handover: {
@@ -1079,6 +1122,9 @@ export interface OwnershipRecord {
   history: { at: number; event: string; detail: string }[];
   activation: ActivationReport | null;
   dark_fixtures: DarkFixtureStatus;
+  /** Optional so an older server (or a harness mock) simply shows nothing
+   * here, rather than the page failing over a missing key. */
+  second_writers?: SecondWriterStatus;
   /** A Hue area whose entertainment session is NOT started because it holds
    * a bulb Spectra may not light (fx/hue_scope.py) — device id → sentence. */
   hue_stream_refusals?: Record<string, string>;

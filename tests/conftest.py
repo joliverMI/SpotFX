@@ -835,6 +835,21 @@ def _isolated_dark_fixture_watch():
 
 
 @pytest.fixture(autouse=True)
+def _isolated_ownership_reconciler():
+    """spectra/services/ownership_reconciler.py (the second-writer warning,
+    repaired HOUS-372-18) is module-global state with no DI seam — same
+    shape as dark_fixture_watch above. A suspicion started by one test's
+    pass would otherwise ripen into a NAMED warning inside an unrelated
+    later test, and a warning count leaks straight onto the ownership and
+    liveness payloads every API test reads. Autouse so no individual test
+    needs to know."""
+    from spectra.services import ownership_reconciler
+    ownership_reconciler.reset()
+    yield
+    ownership_reconciler.reset()
+
+
+@pytest.fixture(autouse=True)
 def _isolated_activation_report():
     """spectra/services/activation_report.py (the take-back/resume
     activation report, 2026-08-21) is module-global state with no DI seam
