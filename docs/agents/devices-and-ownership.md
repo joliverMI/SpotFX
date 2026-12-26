@@ -1467,8 +1467,9 @@ on a real `FxHost`:
 **THE SECOND SOURCE, PROVEN AND FIXED (HOUS-372-15): A SILENT LIGHT FROZE
 THE WHOLE EVENT LOOP.** `ownership_reconciler._foreign_wled_sources()` ran
 every 30 s — the dead-man's own period — and awaited the WLED read (then
-`get_state()`, now `get_info()` — HOUS-372-18) for each WLED IN TURN. That call ends in `WLED._wled_request`, an `async def`
-that calls `requests.get` directly, so it ran ON THE LOOP;
+`get_state()`, now `get_info()` — HOUS-372-18) for each WLED IN TURN. That
+call ends in `WLED._wled_request`, an `async def` that calls `requests.get`
+directly, so it ran ON THE LOOP;
 `fx/devices/wled.py::read_info`'s docstring had warned of exactly this
 since the identity probe was written. A fixture that is unpowered or off
 the network costs ~0.5 s to connect and up to ~0.5 s more to give up, and

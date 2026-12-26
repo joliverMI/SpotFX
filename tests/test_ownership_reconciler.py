@@ -14,7 +14,7 @@ this host's. House's own six asks are each a test below —
   * nothing is written to any light      → `test_no_write_ever_reaches_a_light`
 
 plus the endpoint it reads (`json/info`, never `json/state`), the
-three-reads-a-pass rule, the 60 s ripening, the voice borrow, and the
+six-reads-a-pass rule, the 60 s ripening, the voice borrow, and the
 REMOVED escalation.
 
 WHAT THIS FILE NO LONGER CLAIMS, and why: an earlier version of this
@@ -68,7 +68,7 @@ def _spectra_owns(tmp_path) -> None:
 
 class FakeWLED:
     """Answers `get_info()` with a script of bodies — one per read — so the
-    three-reads-a-pass rule can be proven. `get_state()` is present and
+    six-reads-a-pass rule can be proven. `get_state()` is present and
     RAISES: the repaired check must never touch `json/state`, where WLED
     reports neither `live` nor `lip` (`fx/VENDOR.md` #8)."""
 
@@ -121,7 +121,7 @@ def room(monkeypatch):
     from spectra.services import ownership_reconciler as recon
 
     monkeypatch.setattr(fx_utils, "get_local_ip", lambda: "10.0.0.5")
-    # No real sleeping between the three reads: the rule under test is "any
+    # No real sleeping between the reads: the rule under test is "any
     # read showing it counts", not the wall time between them.
     monkeypatch.setattr(recon, "READ_SPACING_S", 0.0)
 
