@@ -98,6 +98,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from spectra.services import wled_offloop
+
 logger = logging.getLogger(__name__)
 
 VERDICT_DARK = "dark"
@@ -205,15 +207,23 @@ def _wled(device):
 
 
 async def _read_wled(device) -> tuple[str, str, dict]:
-    """(verdict, why, readback) for one WLED, from the firmware itself."""
+    """(verdict, why, readback) for one WLED, from the firmware itself.
+
+    BOTH READS RUN OFF THE EVENT LOOP (HOUS-372-15): `get_state` and
+    `get_info` are blocking `requests` calls wearing an `async def`, and
+    this report is built at the END of a night run — the moment the house
+    is being handed back — over every fixture in turn. A fixture that is
+    unpowered or off the network costs up to ~1 s each, which on the loop
+    is a stop delayed for every one of them. See
+    `spectra/services/wled_offloop.py`."""
     helper = _wled(device)
     if helper is None:
         return (VERDICT_UNKNOWN,
                 "this fixture is a WLED whose driver has not resolved its "
                 "address, so its firmware could not be asked", {})
     try:
-        state = await helper.get_state()
-        info = await helper.get_info()
+        state = await wled_offloop.call(helper.get_state)
+        info = await wled_offloop.call(helper.get_info)
     except Exception as exc:                            # noqa: BLE001
         logger.info("night_exit: could not read %s back: %s",
                     getattr(device, "id", "?"), exc)

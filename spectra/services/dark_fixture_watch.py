@@ -170,14 +170,18 @@ throttle was invented next to a knob that works. Its trade, named:
 `tv-backlight` also slows every other fixture on the same copy-mapped
 virtual (the sibling-capping problem open PR #58 is about).
 
-ADJACENT FINDING, REPORTED AND NOT FIXED HERE (it is ownership logic, out
+ADJACENT FINDING, REPORTED AND STILL NOT FIXED (it is ownership logic, out
 of this task's scope, and deserves its own card): `ownership_reconciler.
 _foreign_wled_sources` reads `wled.get_state()` and tests
 `wled_state.get("live")` — but WLED reports `live` under `json/info` ONLY,
 never under `json/state` (`fx/VENDOR.md` #8, verified against real devices
 2026-08-14). That check is therefore dead: it can never see a foreign
 realtime writer. Same family as this defect — a surface reporting fine
-because it is asking the wrong endpoint.
+because it is asking the wrong endpoint. STILL OPEN after HOUS-372-15
+(2026-12-26) moved that same pass off the event loop and left the endpoint
+alone on purpose: correcting it turns a dormant detector into one that can
+raise CRITICAL over his live room, which is a decision rather than a
+refactor, and the two changes should not ride together.
 
 Module-level state, no DI seam for the state itself (the param_watchdog.py
 shape); `tests/conftest.py`'s autouse fixture calls `reset()`, and the

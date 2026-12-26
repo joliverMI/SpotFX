@@ -80,6 +80,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import Optional
 
+from spectra.services import wled_offloop
+
 logger = logging.getLogger(__name__)
 
 #: Only WLED exposes an on/off this code can read and set over its own API.
@@ -138,7 +140,11 @@ def _is_tv_strip(device_id: str) -> bool:
 
 async def read_one(device) -> FixturePower:
     """One fixture's power state. Never raises: a fixture that cannot be
-    asked is a reported state, not a failed night."""
+    asked is a reported state, not a failed night.
+
+    OFF THE EVENT LOOP (HOUS-372-15): `get_power_state` is a blocking
+    `requests.get` wearing an `async def`, and this runs over every fixture
+    in turn, twice a night. See `spectra/services/wled_offloop.py`."""
     device_id = str(getattr(device, "id", "") or "")
     helper = _wled(device)
     if helper is None:
@@ -148,8 +154,9 @@ async def read_one(device) -> FixturePower:
             reason=f"a {kind} fixture has no power switch this app can read "
                    f"or set over its own API")
     try:
-        return FixturePower(device_id, STATE_READ,
-                            on=bool(await helper.get_power_state()))
+        return FixturePower(
+            device_id, STATE_READ,
+            on=bool(await wled_offloop.call(helper.get_power_state)))
     except Exception as exc:                            # noqa: BLE001
         logger.info("night_power: could not read %s: %s", device_id, exc)
         return FixturePower(
@@ -246,10 +253,14 @@ async def owned(devices, readings: Optional[list[FixturePower]] = None):
             result.actions[r.device_id] = "left_alone"
             continue
         try:
-            await helper.set_power_state(True)
+            # OFF THE EVENT LOOP, write as well as read (HOUS-372-15): a
+            # controller that takes the connection and never answers costs
+            # this budget twice over, and the restore below is what hands
+            # his switch back.
+            await wled_offloop.call(lambda: helper.set_power_state(True))
             # READ IT BACK. A fixture that accepted the write and stayed off
             # must not be counted as lit.
-            if not bool(await helper.get_power_state()):
+            if not bool(await wled_offloop.call(helper.get_power_state)):
                 raise RuntimeError("the fixture still reads off after being "
                                    "told to turn on")
         except Exception as exc:                        # noqa: BLE001
@@ -287,7 +298,8 @@ async def owned(devices, readings: Optional[list[FixturePower]] = None):
                                  "stream before restoring its power",
                                  device_id)
             try:
-                await helper.set_power_state(original)
+                await wled_offloop.call(
+                    lambda: helper.set_power_state(original))
                 result.restored.append(device_id)
             except Exception as exc:                    # noqa: BLE001
                 logger.exception("night_power: could not restore %s",

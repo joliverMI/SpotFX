@@ -177,7 +177,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from spectra import config as scfg
-from spectra.services import mapping_refusals
+from spectra.services import mapping_refusals, wled_offloop
 
 logger = logging.getLogger(__name__)
 
@@ -554,7 +554,11 @@ async def quiesce_in_scope_device_before_power_off(device_id: str) -> bool:
         from fx import device_output
         wled = getattr(device, "wled", None)
         if wled is not None:
-            await wled.release_realtime()
+            # OFF THE EVENT LOOP (HOUS-372-15): one more blocking
+            # `requests.post` wearing an `async def`, on the same
+            # night-stop path as `night_power`'s own restore, which calls
+            # this immediately before putting his switch back.
+            await wled_offloop.call(wled.release_realtime)
         current = dict(device_output.withheld())
         current[device_id] = "night-mode-off"
         device_output.set_withheld(current)

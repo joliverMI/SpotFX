@@ -817,6 +817,68 @@ def test_a_real_stall_is_caught_SOONER_than_before_not_later():
     assert worst_case_now <= 7.0
 
 
+def test_the_restart_window_a_real_stall_now_falls_in():
+    """HOUS-372-15's reading of this branch, which "sooner" alone does not
+    say: the ALARM comes sooner and the RESTART lands up to STALE_RUN_S
+    later. Worked from the unit's own numbers rather than asserted:
+
+      before: pings every TICK_S, ONE sample each, a single stale sample
+              withholds it. Last ping at t=0, stall at s in (0, 30): the
+              t=30 ping is withheld and the kill lands at WatchdogSec (90).
+              Restart after the stall began: 90 - s, i.e. 60-90 s.
+      now:    pings still every TICK_S, but withheld only once the plane
+              has read stale for a continuous STALE_RUN_S. A stall at
+              s <= 24 still costs the t=30 ping -> 66-90 s; one at
+              s in (24, 30) does not (its run is not complete at t=30), so
+              the t=60 ping goes instead -> 90-96 s.
+
+    So 66-96 s against 60-90 s, with WatchdogSec untouched — and the
+    SHORTEST stall that can end the process at all goes from about 30 s to
+    about 66 s, which is what makes a blip survivable."""
+    tick = frame_watchdog.TICK_S
+    run = frame_watchdog.STALE_RUN_S
+    watchdog_sec = 90.0                 # deploy/spectra.service, pinned above
+
+    def restart_after_stall(start_s: float, *, with_run: bool) -> float:
+        """When the kill lands, counted from the moment the plane stalled.
+        Pings are due at every multiple of TICK_S; the first one the stall
+        can actually withhold is the first due AFTER it has ripened."""
+        ripe = start_s + (run if with_run else 0.0)
+        due = tick
+        while due < ripe:               # this ping still went out
+            due += tick
+        return (due - tick) + watchdog_sec - start_s
+
+    before = [restart_after_stall(s / 10, with_run=False)
+              for s in range(1, int(tick * 10))]
+    now = [restart_after_stall(s / 10, with_run=True)
+           for s in range(1, int(tick * 10))]
+
+    assert (round(min(before)), round(max(before))) == (60, 90)
+    assert (round(min(now)), round(max(now))) == (66, 96)
+    assert min(now) > min(before), (
+        "the point of the run requirement: the SHORTEST stall that can end "
+        "the process gets longer, so a two-second blip stops being one "
+        "coin-flip from restarting his house")
+    assert max(now) - max(before) <= run, (
+        "and the cost is bounded by the run itself — a real stall is never "
+        "more than STALE_RUN_S later than it used to be")
+
+
+def test_the_stall_sentence_says_since_the_virtual_came_up():
+    """HOUS-372-15's wording slip. `FrameFreshness` now DROPS a mark on
+    VIRTUAL_PAUSE, so "never stamped" means since this virtual's own
+    re-activation — on a stack that has been up for hours, saying "since the
+    stack came up" sends the next reader looking at the wrong event."""
+    clock = Clock()
+    stack = _stack([FakeVirtual("tv-mapper", effect=FakeEffect())],
+                   marks={}, clock=clock)
+    stack.freshness.activations["tv-mapper"] = clock.now - 30.0
+    sentence = LiveLights.describe_stall(stack.render_stall())
+    assert "never stamped since the virtual came up" in sentence
+    assert "since the stack came up" not in sentence
+
+
 def test_an_active_never_drawing_virtual_is_named_before_it_counts(
         tmp_path, monkeypatch, caplog):
     """House's second check, answered exactly as the captain's item 3
