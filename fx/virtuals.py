@@ -666,7 +666,13 @@ class Virtual:
         Sets the active effect for the virtual device.
 
         Args:
-            effect: The effect to set as the active effect.
+            effect: The effect to set as the active effect. None is
+                      REFUSED and changes nothing (SpotFX deviation #113):
+                      `Registry.create()` answers None for an effect type
+                      that is not registered, and attaching it would leave
+                      an ACTIVE virtual with no rendering effect — a state
+                      the render loop goes permanently silent in and the
+                      render-plane dead-man kills the process over.
             fallback: If not None, the current active effect is set as the fallback effect
                       and a fallback timer triggered for fallback seconds
                       If None, the new effect is set and any existing fallback timer is cleared
@@ -716,6 +722,33 @@ class Virtual:
             RuntimeError: If an error occurs while setting the active effect.
 
         """
+        # SpotFX deviation #113 (2026-12-25 watchdog kill — data/spectra-
+        # watchdog-1225/report.md §5.1/§8 item 4): REFUSE A NONE EFFECT
+        # BEFORE TOUCHING ANYTHING. `Registry.create()` answers None, with
+        # a warning and no raise, for an effect type that is not in the
+        # registry, and three callers hand its result straight to this
+        # method (fx/facade.py's effect write, spectra/services/
+        # night_held_dark.py's _black_out/_restore_effects). The vendored
+        # code cleared the active effect, attached the None, warned
+        # "Skipping activation" and returned — leaving an ACTIVE virtual
+        # holding NO rendering effect: its render thread keeps pacing, the
+        # gate in thread_function() below never assembles, no
+        # VirtualUpdateEvent is ever fired again, and SPECTRA's render-plane
+        # dead-man kills the whole process 30-90 s later (spectra/services/
+        # frame_watchdog.py). Changing NOTHING is the only safe answer: the
+        # virtual keeps driving whatever it was driving, and the caller's
+        # own read-back (fx/facade.py `_verify_effect_took`) still reports
+        # the write did not take. NOT a raise — `set_fallback()` calls this
+        # from the RENDER THREAD with no handler, so an exception here would
+        # kill the very thread this exists to protect.
+        if effect is None:
+            _LOGGER.error(
+                "Virtual %s: REFUSED set_effect(None) — nothing changed, the "
+                "virtual keeps its current effect. A None effect means the "
+                "requested type is not in the effects registry; attaching it "
+                "would leave an active virtual rendering nothing.", self.id)
+            return
+
         with self.lock:
             if not self._devices:
                 error = f"Virtual {self.id}: Cannot activate, no configured device segments"
@@ -780,12 +813,9 @@ class Virtual:
             self.flush_pending_clear_frame()
 
             self._active_effect = effect
-            if self._active_effect is None:
-                _LOGGER.warning(
-                    "No effect was set (effect is None). Skipping activation for virtual '%s'.",
-                    self.id,
-                )
-                return
+            # Deviation #113: the None case is refused at the top of this
+            # method, before anything is cleared — reaching here with None
+            # would be the exact fault that deviation exists to prevent.
             self._active_effect.activate(self)
             if program is not None:
                 program.begin(self, self._active_effect)

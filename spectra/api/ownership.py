@@ -72,6 +72,13 @@
       .md): a stable address whose handler traverses the real render/write
       path, reporting PER-VIRTUAL FRAME-FLUSH FRESHNESS (stamps fed by the
       render loop's own VirtualUpdateEvent, fired after assemble+flush).
+      Since 2026-12-25 it also carries `render_stall` +
+      `never_stamped_grace_s` (both additive, both informational): the
+      systemd dead-man's OWN named view of which ACTIVE virtuals are
+      stale, how old each stamp is, and WHY. See `live_host.
+      liveness_stall_virtual_ids()` for the one-directional invariant
+      between the two predicates — this endpoint may be STRICTER than
+      the dead-man, never laxer.
       Stable address, shared process today and standalone after the split:
           /spectra/api/liveness
       (spectra/app.py mounts this router under /spectra in main.py; the
@@ -148,7 +155,8 @@ from spectra.services import fx_seam
 from spectra.services import handover as handover_svc
 from spectra.services import param_watchdog
 from spectra.services import release as release_svc
-from spectra.services.live_host import STALE_AFTER_S, live
+from spectra.services.live_host import (NEVER_STAMPED_GRACE_S,
+                                        STALE_AFTER_S, live)
 
 logger = logging.getLogger(__name__)
 
@@ -510,6 +518,14 @@ async def get_liveness():
                    for d in live.host.devices.values()}
 
     activation_gaps = live.activation_gaps() if live.active else {}
+    # THE DEAD-MAN'S OWN VIEW (2026-12-25 watchdog kill, report §8 items 1-2).
+    # `render_stall` is the SAME computation the systemd dead-man withholds
+    # pings over (`live_host.render_stall()`), named: which ACTIVE virtuals
+    # are stale, how old each stamp is, whether it ever stamped at all, and
+    # WHY — read off the live virtual. Before this, the one surface that
+    # could have diagnosed the fault live showed a bare `fresh: false` per
+    # virtual and the trip log named nothing at all.
+    render_stall = live.render_stall() if live.active else None
     mapping_hold = None
     if live.active and record.owner == light_ownership.SPECTRA:
         mapping_hold = frame_watchdog.mapping_hold(
@@ -529,8 +545,18 @@ async def get_liveness():
         # declared virtual that never came up is a loud failure here too,
         # continuously — not just at the one-shot handover verification
         # that first reported success on it.
-        healthy = live.active and not activation_gaps and all(
-            v["fresh"] for v in virtuals.values() if v["active"])
+        # ONE FRESHNESS PREDICATE, shared with the systemd dead-man
+        # (2026-12-25, report §8 item 2): `render_stall is None` IS
+        # `live.fresh()`, so this endpoint and `frame_watchdog` can never
+        # give two different answers about the same room. The per-virtual
+        # `fresh` flags above stay STRICT and ungraced — they are the raw
+        # facts, and `virtuals[].never_stamped` + `render_stall.warming`
+        # are what say "up but not drawing YET". `activation_gaps` is the
+        # additional, stricter condition the dead-man deliberately does not
+        # share (see live_host.activation_gaps' own docstring): a
+        # config-declared virtual that never came up is reported here and
+        # must never restart-loop the service.
+        healthy = live.active and not activation_gaps and render_stall is None
     elif record.owner == light_ownership.HANDING_OVER:
         state = "switching"
         healthy = False
@@ -549,9 +575,23 @@ async def get_liveness():
             "state": state,
             "healthy": healthy,
             "stale_after_s": STALE_AFTER_S,
+            # Additive (2026-12-25): the bounded window a virtual that has
+            # NEVER stamped since the stack came up gets before it counts
+            # against the systemd dead-man. `virtuals[].fresh` and the
+            # `healthy` bit below keep NO grace — this endpoint is allowed
+            # to be stricter than the dead-man, never laxer.
+            "never_stamped_grace_s": NEVER_STAMPED_GRACE_S,
             "virtuals": virtuals,
             "devices": devices,
             "activation_gaps": activation_gaps,
+            # Additive (2026-12-25, the render-plane dead-man): null while
+            # the render plane is healthy (and while the stack is down);
+            # otherwise the named stall the dead-man is acting on. NEVER
+            # relaxes `healthy` — it can only ever be non-null over a state
+            # the freshness term above already reports as unhealthy, which
+            # is the one-directional invariant
+            # `live_host.liveness_stall_virtual_ids()` pins.
+            "render_stall": render_stall,
             # Additive: null, or the healthy mapping hold in force — the
             # virtuals a capture brought up (`stand_ins`) and the carriers
             # that took off the air (`off_air`), which are left out of
