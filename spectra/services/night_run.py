@@ -1453,8 +1453,6 @@ async def start(trigger: dict) -> NightRun:
     that this caller and the preflight share ONE gate chain, and a split
     that moved `evaluate_start()` out of sight would have moved that proof's
     subject out of sight with it. That test reads `_take_and_run` too."""
-    global current, _task
-
     gate = await evaluate_start()
     if not gate.ok:
         # A DECLINE IS A RECORD. `_decline` is the only thing on this path
