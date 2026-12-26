@@ -538,7 +538,7 @@ and the id shape. Five things to know:
 The plan's §8 (`/home/javi/fleet-spotfx/.lavish/room-light-field-plan.html`),
 built 2026-08-31. Gray-code his stored `tv-mapper` composition, decode where
 every pixel is, and judge a comparison **frozen in the plan before any run**.
-Six things to know before touching any of it:
+Seven things to know before touching any of it:
 
 - **THE READ NOW HAPPENS AT 1920x1080, NOT 320x180 (2026-09-01,
   owner-approved).** Everything in the next bullet about "no pose fixes
@@ -703,8 +703,35 @@ Six things to know before touching any of it:
   ones** — different acts, not a change of mind: a map's emitters are
   independent measurements; a gray-code STACK is ONE measurement against
   one dark and one full reference, so the room coming back to life halfway
-  through would put the show's own light into the middle of it. ~35 s,
-  inside the hold's own 3-minute ceiling.
+  through would put the show's own light into the middle of it. ~35 s at a
+  prompt stream; since 2026-12-25 the pass declares its OWN hold ceiling
+  (`commissioning.pass_ceiling_s`, through `room_mapping.run_ceiling_s`)
+  rather than taking the preview's 180 s default, because a widened settle
+  can take one pass past it — see the next bullet.
+- **THE SETTLE IS MEASURED, NOT FIXED (2026-12-25, House's HOUS-372-8
+  review).** `_capture` waited a fixed `SETTLE_S = 0.6` before every
+  picture. His kiosk camera's DELIVERED STREAM is often 1.1-1.5 s behind
+  the room at the reading's own frame size (1.4-2.1 s measured at 1080p on
+  Sep 23, 1.533 s on Dec 23), so the dark reference still showed the
+  previous pattern and the run
+  COMPLETED, storing a confident wrong answer — Sep 24's two sconce
+  readings, verdict `fail`, 19 of 88 and 10 of 88 pixels seen. Three things
+  follow and all three are load-bearing: the lag is measured ONCE PER RUN
+  **at this read's own frame size** (`commissioning._measure_lag`; the
+  lever self-test's answer is about the map's 320x180 and does not
+  describe a 1080p read), **before the first reference capture** (the dark
+  and full pair is what the resolution report, the ambient track and every
+  difference are taken against), and **inside the pass's own hold** (a
+  release between measuring and reading would let the show's light back
+  in). Past `capture_settings.STREAM_LAG_REFUSAL_S` (4 s), or with no
+  number at all, the run REFUSES by name
+  (`mapping_refusals.commission_stream_lag`, `result.refusal ==
+  "stream_lag"`) — where the lever self-test proceeds unwidened on "no
+  number", because its next act judges the camera and commissioning's next
+  act is a reading that gets STORED. The live loop is shared:
+  `spectra/services/stream_lag.py`. Worst-case dark time per sconce is
+  ~128 s (from ~26 s), which is what `NOMINAL_PASS_S` was raised to 150 for
+  — the night's planned-end bound, never the hold ceiling.
 
 Everything else is reused rather than rebuilt: the mapping session (frames,
 exposure lock, refusals — plus a full-resolution ring it turns on for the
@@ -1108,8 +1135,8 @@ claim cannot quietly go missing.
 
 ### THE STREAM'S OWN LAG — a settle tuned for a fast stream is noise on a slow one
 
-**`spectra/services/capture_settings.py`'s SIX section and `lever_selftest.
-_measure_stream_lag` are the binding statement.** 2026-09-23, the kiosk's
+**`spectra/services/capture_settings.py`'s SIX section and `stream_lag.
+measure` are the binding statement.** 2026-09-23, the kiosk's
 own follow-on defect after the short-exposure fix above:
 `data/kiosk-exposure-lever-no-response/report.md`. His kiosk camera had been
 raised to a held 1920x1080/5fps stream (PR #285, correctly — commissioning
@@ -1131,12 +1158,15 @@ the report's own Q5:
   "run 3" made with `brightness`, made here with a lamp.
   `capture_settings.stream_lag_crossing` is the PURE half (samples in,
   seconds out, or `None` for "could not measure" — never a guessed zero);
-  `lever_selftest._measure_stream_lag` is the live half, reading
-  `session.grids` (the same timestamped ring `observed_fps` already reads)
-  directly rather than calling `gather()` repeatedly — a plain read has no
-  side effect on anything else watching the session, where a poll loop
-  built on `gather()` would fight the regime loop that runs right after it
-  for the same frames.
+  the live half reads `session.grids` (the same timestamped ring
+  `observed_fps` already reads) directly rather than calling `gather()`
+  repeatedly — a plain read has no side effect on anything else watching
+  the session, where a poll loop built on `gather()` would fight the
+  regime loop that runs right after it for the same frames. That live half
+  was `lever_selftest._measure_stream_lag` itself until 2026-12-25, when it
+  moved into the shared `stream_lag.measure` so the commissioning read
+  could reuse it at its own frame size (see below) — `_measure_stream_lag`
+  is now a thin wrapper that picks the emitter and calls it.
 - **THE SETTLES ARE WIDENED, NEVER NARROWED**: `capture_settings.
   widen_settle(base, lag) = max(base, 1.5 x lag)`, applied to
   `DARK_SETTLE_S`/`LIT_SETTLE_S` for the three regime captures only — never
@@ -1371,6 +1401,36 @@ things:
   deliberately NOT invented here — named in `TagRegistration`'s docstring as
   an open question for whoever knows which one he printed, not left as an
   oversight.
+- **AND TWO THINGS THAT MEASUREMENT GOT WRONG (2026-12-26, House's
+  HOUS-372-10 review of the above).** Both were in the shared
+  `stream_lag.measure`, so both touched the lever self-test too.
+  **NOISE PASSED FOR THE LIGHT ARRIVING:** the window ended at the first
+  answer `stream_lag_crossing` gave, and that function takes its PLATEAU
+  from the samples handed to it — so early on, when every post-write sample
+  is still of the dark room, halfway to their plateau is a hair above the
+  baseline and one faintly brighter frame answered with a near-zero lag.
+  Measured on the test Harness, a 0.001 grey-level wobble took 35 of 40
+  readings of a true 1.339 s lag too short. The fix is both halves of one
+  thing: keep every post-write sample AS IT ARRIVES (the ring is only
+  `GRID_RING`/fps = 4 s at 30 fps, against a 6 s window, so a series re-read
+  at the end is missing exactly the early samples) and read the crossing
+  ONCE AT THE END. That is why `LAG_PROBE_S` (10.3 s) is now the ordinary
+  cost of a run and not its worst case. **It also retires the claim that
+  this camera's lag varies at one frame size** — the short readings
+  (0.044 s, 0.191 s, each with disagreeing bright repeats) were probably
+  this artefact, and the Dec 23 "drift" may be too; `CAPTURE_CLIENT_HOST.md`
+  carries the correction.
+  **AND A STOP WAS NOT NOTICED:** the measurement outlasts the 4 s
+  `abort()` waits before handing the room back and never read `run_abort`,
+  so a stop 0.5 s into a reading had the sconce go full white at 4.3 s and
+  the room re-darkened from 5.8 s to 8.9 s — writing to a room the night had
+  already given back. The pre-roll is now POLLED rather than slept through,
+  the window checks between polls, both return with no number, and
+  `_measure_lag` raises `RunAborted` on it. Relatedly, `_run_target` now
+  releases the probe's hold on **any** exception out of it, not the one
+  refusal it used to name: the per-pass `finally` belongs to a loop a
+  raising probe never reaches, so a bug there left his room dark under the
+  pattern lamp until the sweep.
 - **RUNS GO THROUGH `capture_runs` — the one seam — and acquire nothing.**
   `calibration_runs.run_calibration` checks the pose, then drives the
   declared items through `capture_queue.run_queue`, so the exposure lock,
@@ -1381,7 +1441,19 @@ things:
   by `capture_queue.parse_items` — the ONE validator**; a second dialect
   that read almost the same would be the drift this codebase keeps learning
   about. **THE NEVER-TAKES-HIS-ROOM BOUNDARY IS UNMOVED** and no piece of
-  the design needed an exception to it.
+  the design needed an exception to it. **AND THE DECLARED ITEMS INHERIT THE
+  CALIBRATION'S PINNED REGIME (2026-12-25, House's HOUS-372-8 review).** They
+  did not until then: `check_pose` reads `cal.camera` directly, so the POSE
+  CHECK always ran in the declared regime while the items ran in whatever
+  each of them named — which for Calibration One, storing exposure 250 with
+  two items carrying none, meant the pose check at 250 and the reading at
+  the `short_exposure` ceiling. One act, two regimes, and a footprint is
+  `lit - dark` in a camera's OWN byte scale, which is the whole of why
+  `PinnedCamera` exists. `calibration_runs._with_pinned_camera` now fills
+  each of the four levers the item left unset, PER LEVER and never
+  overriding one the item names (the exposure comparison declares two
+  regimes on purpose); `cal.items` on disk is untouched and `entry.declared`
+  records what actually ran.
 - **THE FINGERPRINT IS ANCHORED ON WHAT CAMERA GEOMETRY ALONE DETERMINES** —
   where a handful of KNOWN FIXTURES land their own light in the frame,
   measured by briefly driving them through `room_mapping._map_one` against a

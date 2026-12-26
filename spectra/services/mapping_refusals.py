@@ -516,6 +516,55 @@ def stream_lag_too_high(lag_s: Optional[float], bound_s: Optional[float] = None
         f"Nothing was written.")
 
 
+def commission_stream_lag(lag_s: Optional[float], bound_s: Optional[float] = None,
+                          *, measured: bool = True) -> str:
+    """THE SAME FINDING AS `stream_lag_too_high`, on the COMMISSIONING
+    READ's own stream and with its own consequence — House's HOUS-372-8
+    review, 2026-12-25.
+
+    `_capture` waited a fixed `commissioning.SETTLE_S` before every picture
+    while this camera's delivered stream was often 1.1-1.5s behind the
+    room, so a reading could COMPLETE and store a wrong result: Sep 24's
+    two sconce readings stored verdict `fail` (19 of 88 and 10 of 88 pixels
+    seen) and their "full" pictures multiply out to one lit frame in four.
+    The run now measures the lag at its own read size and widens every
+    settle to absorb it — and past the bound, or with no number at all, it
+    REFUSES here instead.
+
+    WHY COMMISSIONING REFUSES ON "no number" WHERE THE LEVER SELF-TEST
+    PROCEEDS: the lever's next act is three more measurements that JUDGE
+    the camera, so a no-signal camera gets a better sentence from them than
+    a transport diagnosis would be. Commissioning's next act is a reading
+    that gets STORED, and a stored reading taken through an unmeasured lag
+    is precisely the Sep 24 pair."""
+    from spectra.services import capture_settings
+    bound = (bound_s if bound_s is not None
+             else capture_settings.STREAM_LAG_REFUSAL_S)
+    if not measured or lag_s is None:
+        measured_phrase = (
+            f"never showed a lamp stepping from black to lit inside a "
+            f"{capture_settings.STREAM_LAG_SAMPLE_WINDOW_S:g}s window, so "
+            f"how far behind the room it is could not be measured at all. "
+            f"That is either a stream slower than the window itself or a "
+            f"composition this pose cannot see; either way there is no "
+            f"number to widen the settles by")
+    else:
+        measured_phrase = (
+            f"took {lag_s:g}s to show a lamp stepping from black to lit, "
+            f"longer than the {bound:g}s this protocol's settles can "
+            f"absorb")
+    return (
+        f"this camera's delivered stream {measured_phrase}. A reading taken "
+        f"on this schedule would difference pictures of DIFFERENT scenes — "
+        f"its dark reference still showing the previous pattern and its lit "
+        f"captures mostly the step before — and it would COMPLETE, storing "
+        f"a confident wrong answer rather than refusing. So nothing was "
+        f"read and nothing was judged; the room is back as it was. This is "
+        f"a property of the HELD STREAM (a slow frame size, or a UVC mode "
+        f"with a long frame interval), not of the room or the pose — see "
+        f"`spectra/services/stream_lag.py`.")
+
+
 def _lever_pair(verdict: dict) -> tuple[str, str]:
     readings = verdict.get("readings") or []
     words = []

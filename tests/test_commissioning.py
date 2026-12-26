@@ -28,7 +28,7 @@ import pytest
 
 from spectra.services import capture_settings
 from spectra.services import commission_compare as cc
-from spectra.services import commissioning, gray_code
+from spectra.services import commissioning, gray_code, mapping_session
 
 W, H = 320, 180
 
@@ -102,14 +102,54 @@ def _truth_layout(total: int, tv: int, sconce: int):
 
 # ── the fakes ──────────────────────────────────────────────────────────────
 
+class _TimedGrid:
+    """One arrived frame as the GRIDS ring holds it: a timestamp and
+    something `stream_lag.grid_mean` can reduce. The real ring holds the
+    64x36 downsample of every frame that arrives; a 1x1 array of that
+    frame's own mean is the same scalar by a shorter road, and the mean is
+    all `capture_settings.stream_lag_crossing` ever reads."""
+
+    __slots__ = ("at_s", "grid")
+
+    def __init__(self, at_s: float, value: float):
+        self.at_s = at_s
+        self.grid = np.full((1, 1), float(value))
+
+
+class _GridRing:
+    """The GRIDS RING, as the live session holds it: a MUTATING object, not
+    a list that was copied once. `stream_lag.measure` reads
+    `session.grids` once and then re-`list()`s it as the clock moves — a
+    snapshot taken at the top would answer every poll with the frames that
+    had arrived before the room was ever written to, which is a fake that
+    passes a broken run."""
+
+    def __init__(self, clock, fps, grid_mean):
+        self._clock, self._fps, self._mean = clock, fps, grid_mean
+
+    def __iter__(self):
+        """Every frame that has ARRIVED by now, newest last and bounded the
+        way the real ring is (`mapping_session.GRID_RING`) — generated on
+        read, because in this harness a frame exists exactly when the clock
+        has passed its arrival time."""
+        count = int(self._clock() * self._fps) + 1
+        first = max(0, count - mapping_session.GRID_RING)
+        for k in range(first, count):
+            at = k / self._fps
+            yield _TimedGrid(at, self._mean(at))
+
+    def __len__(self):
+        return len(list(iter(self)))
+
+
 class FakeSession(capture_settings.SessionCameraDouble):
     """A phone that is connected, locked, and renders whatever the run last
     wrote — including WHEN each fixture's light arrives, so the latency row
-    is measuring something real rather than a stub. `render(elapsed_ms)` is
-    supplied by the harness so a test can corrupt the room, or delay one
-    fixture, without touching the run."""
+    is measuring something real rather than a stub. `render(at_s)` is
+    supplied by the harness so a test can corrupt the room, delay one
+    fixture, or show the whole room LATE, without touching the run."""
 
-    def __init__(self, render, clock, *, fps=30.0):
+    def __init__(self, render, clock, *, fps=30.0, grid_mean=None):
         self.pose_id = "pose-test"
         self.run_abort = None
         self.keep_full_frames = False
@@ -117,6 +157,13 @@ class FakeSession(capture_settings.SessionCameraDouble):
         self._render = render
         self._clock = clock
         self._fps = fps
+        #: WHAT THE GRIDS RING ANSWERS WITH, or None for a double that has
+        #: no such ring at all. Left None by default on purpose: every
+        #: test written before the stream-lag measurement existed must stay
+        #: byte-identical, which is exactly what "this session cannot say"
+        #: buys (`stream_lag.measure`'s `supported=False`).
+        self.grids = (None if grid_mean is None
+                      else _GridRing(clock, fps, grid_mean))
         self.lock = type("L", (), {"exposure_locked": True,
                                    "white_balance_locked": True,
                                    "exposure_mode": "manual",
@@ -134,13 +181,9 @@ class FakeSession(capture_settings.SessionCameraDouble):
             at = start + k / self._fps
             out.append(type("TF", (), {
                 "at_s": at,
-                "frame": self._render(
-                    (at - self._write_at) * 1000.0).astype(np.uint8)})())
+                "frame": self._render(at).astype(np.uint8)})())
         return out
 
-    #: when the run last landed a write, in the harness's own clock — what
-    #: a fixture's arrival delay is measured from
-    _write_at = 0.0
     #: the harness's clock, moved on by however long a gather covered
     _advance = staticmethod(lambda seconds: None)
 
@@ -159,7 +202,8 @@ class Harness:
 
     def __init__(self, *, tv=60, sconce=8, dead=None, corrupt=None,
                  layout=None, fps=30.0, device_delay_ms=None,
-                 radius_px=2.0):
+                 radius_px=2.0, stream_lag_s=None, noise=0.0, noise_seed=0,
+                 abort_at=None, abort_reason="the room was handed back"):
         self.virtuals = _his_room(tv, sconce)
         self.total = tv + 2 * sconce
         self.layout = layout or _truth_layout(self.total, tv, sconce)
@@ -171,23 +215,58 @@ class Harness:
         self.corrupt = corrupt          # callable(lit set) -> lit set
         self.writes: list[dict] = []
         self.closed = 0
+        #: the steps opened in the CURRENT hold session, cleared on close
+        self.holds: list[str] = []
+        #: the `max_duration_s` each hold session was opened with
+        self.ceilings: list = []
         self.activated: list[str] = []
         self.deactivated: list[str] = []
         self.t = 0.0
         #: how long after a write each fixture's light actually appears —
         #: the thing row 5 measures. Zero for all of them by default.
         self.device_delay_ms = dict(device_delay_ms or {})
+        #: HOW LATE THE DELIVERED STREAM IS — the whole room, not one
+        #: fixture. `device_delay_ms` above models a FIXTURE whose light
+        #: appears late; this models a CAMERA whose pictures are of the
+        #: room as it was this long ago, which is the kiosk Brio's own
+        #: measured 1.1-1.5s (`docs/CAPTURE_CLIENT_HOST.md`). Both
+        #: directions matter: a lagging stream shows the previous LIT
+        #: pattern after a dark write just as it shows the dark room after
+        #: a lit one, which a per-fixture arrival delay cannot express.
+        #: None (the default) is no ring and no lag at all, so every test
+        #: written before this existed is byte-identical.
+        self.stream_lag_s = stream_lag_s
+        #: A REAL CAMERA'S OWN WOBBLE, on each frame's mean — the grey
+        #: levels a sensor reports differently for an unchanged scene. It
+        #: is tiny on purpose: the defect of 2026-12-26 is that a 0.001
+        #: level was enough to pass for the light arriving, because the
+        #: crossing was read while the only post-write samples were still
+        #: of the dark room. Zero (the default) is the noise-free camera
+        #: every other test in this file uses.
+        self.noise = float(noise)
+        self._noise_rng = np.random.default_rng(noise_seed)
+        #: WHEN THE RUN IS STOPPED, in the harness's own clock — `abort_at`
+        #: seconds in, the session starts reporting `run_abort`, exactly as
+        #: `night_run.abort()` does to a live one.
+        self.abort_at = abort_at
+        self.abort_reason = abort_reason
+        #: EVERY write, with when it landed — a lagging camera is showing
+        #: one of the EARLIER ones, so "the last write" is not enough.
+        self.write_log: list[tuple[float, list[dict]]] = []
         self._blobs: dict = {}
         self._frame_cache: dict = {}
+        self._mean_cache: dict = {}
         self._write_seq = 0
-        self.session = FakeSession(self.render, lambda: self.t, fps=fps)
+        self.session = FakeSession(
+            self.render, lambda: self.t, fps=fps,
+            grid_mean=(None if stream_lag_s is None else self.frame_mean))
         self.session._advance = self._advance_clock
         self.composition = None
 
     # the lamp -> the camera
-    def _lit_indices(self) -> set[int]:
+    def _lit_indices(self, writes=None) -> set[int]:
         lit: set[int] = set()
-        for write in self.writes:
+        for write in (self.writes if writes is None else writes):
             if write.get("effect_type") != commissioning.PATTERN_EFFECT_TYPE:
                 continue
             pattern = (write.get("config") or {}).get("pattern") or ""
@@ -207,27 +286,66 @@ class Harness:
                 return seg.device_id
         return ""
 
-    def render(self, elapsed_ms: float = 1e9) -> np.ndarray:
-        """The room as the camera sees it `elapsed_ms` after the last write:
-        a fixture whose light has not arrived yet is still dark.
+    def _shown_at(self, at_s: float) -> tuple[int, float]:
+        """WHICH WRITE a frame stamped `at_s` is a picture of, and how long
+        after that write the pictured moment was — the two numbers a
+        lagging stream makes different from "the last write, just now".
+
+        Returns (index into `write_log`, elapsed seconds), or (-1, 0.0) for
+        a frame of a room nothing had been written to yet."""
+        shown = float(at_s) - float(self.stream_lag_s or 0.0)
+        for i in range(len(self.write_log) - 1, -1, -1):
+            at, _writes = self.write_log[i]
+            if at <= shown:
+                return i, shown - at
+        return -1, 0.0
+
+    def render(self, at_s: float = 1e9) -> np.ndarray:
+        """The room as the camera's frame STAMPED `at_s` shows it: the write
+        that was in effect at the pictured moment, with any fixture whose
+        own light had not arrived by then still dark.
 
         Cached per (write, set of arrived fixtures) so a fast camera in a
         test renders three distinct pictures rather than three hundred
         identical ones."""
+        index, elapsed = self._shown_at(at_s)
+        elapsed_ms = elapsed * 1000.0
         arrived = tuple(sorted(d for d, ms in
                                [(d, self.device_delay_ms.get(d, 0.0))
                                 for d in self.composition.devices]
                                if ms <= elapsed_ms))
-        key = (self._write_seq, arrived)
+        key = (index, arrived)
         got = self._frame_cache.get(key)
         if got is None:
-            lit = {i for i in self._lit_indices()
+            writes = self.write_log[index][1] if index >= 0 else []
+            lit = {i for i in self._lit_indices(writes)
                    if self._device_of(i) in arrived}
             got = gray_code.render_frame(
                 self.layout, lit, width=W, height=H,
                 radius_px=self.radius_px, dead=self.dead, blobs=self._blobs)
             self._frame_cache[key] = got
         return got
+
+    def frame_mean(self, at_s: float) -> float:
+        """What the GRIDS ring holds for the frame stamped `at_s` — one
+        scalar, cached per distinct picture so the stream-lag poll loop
+        costs arithmetic rather than a render per sample."""
+        index, elapsed = self._shown_at(at_s)
+        arrived = tuple(sorted(d for d, ms in
+                               [(d, self.device_delay_ms.get(d, 0.0))
+                                for d in self.composition.devices]
+                               if ms <= elapsed * 1000.0))
+        key = (index, arrived)
+        got = self._mean_cache.get(key)
+        if got is None:
+            got = float(self.render(at_s).mean())
+            self._mean_cache[key] = got
+        if not self.noise:
+            return got
+        # PER FRAME, never per cached picture: the wobble is the camera
+        # reporting one unchanged scene differently each time it is read,
+        # which is the whole of what fooled the crossing.
+        return got + float(self._noise_rng.normal(0.0, self.noise))
 
     # the deps
     def deps(self):
@@ -236,16 +354,26 @@ class Harness:
         async def get_virtuals():
             return self.virtuals
 
-        async def open_hold(program, intensity, *, step, heartbeat_timeout_s):
+        async def open_hold(program, intensity, *, step, heartbeat_timeout_s,
+                            max_duration_s=None):
+            if not self.holds:
+                # The hold's own ceiling is read on the FIRST open of a
+                # session only (`flare_preview_hold.open_program_hold`), so
+                # that is the one this harness records.
+                self.ceilings.append(max_duration_s)
+            self.holds.append(step)
             await program.execute(step, FakeCtx(self._take))
             return {"held": True, "step": step}
 
         async def close_hold():
             self.closed += 1
+            self.holds = []
             return {"reverted": True}
 
         async def sleep(seconds):
             self.t += float(seconds)
+            if self.abort_at is not None and self.t >= self.abort_at:
+                self.session.run_abort = self.abort_reason
 
         async def activate(vid):
             self.activated.append(vid)
@@ -277,7 +405,7 @@ class Harness:
         self.writes = writes
         self._write_seq += 1
         self.t += 0.01
-        self.session._write_at = self.t
+        self.write_log.append((self.t, list(writes)))
 
     def run(self, **kw):
         comp = commissioning.resolve_composition(
@@ -641,3 +769,270 @@ def test_a_resolvable_run_carries_the_same_measurement(tmp_path):
     assert len(contrast) == gray_code.bits_needed(h.total)
     assert all(c["median_strength"] > gray_code.BIT_CONFIDENCE
                for c in contrast)
+
+
+# ── A CAMERA THAT SHOWS THE ROOM LATE (HOUS-372-8, 2026-12-25) ────────────
+#
+# House's review of the rehearsal that measured nothing: `_capture` waited a
+# FIXED 0.6s before every picture while this camera's delivered stream was
+# often 1.1-1.5s behind the room, so a reading could "complete" and store a
+# wrong result — Sep 24's two sconce results stored verdict FAIL for exactly
+# that reason (19 of 88 and 10 of 88 pixels seen, and their "full" pictures
+# multiply out to one lit frame in four).
+#
+# The room below is 16 pixels so a test can render it; the DEFECT does not
+# care about the count, because the thing that breaks is the settle against
+# the lag, and both are seconds. Every one of these lags must read 16 of 16.
+
+_LAGGY = (0.0, 0.3, 1.15, 1.339, 1.533)
+
+
+def _sixteen(**kw):
+    """A 16-pixel copy of his composition — the same five segments across
+    the same three fixtures, four pixels a sconce."""
+    return Harness(tv=8, sconce=4, **kw)
+
+
+@pytest.mark.parametrize("lag", _LAGGY)
+def test_a_lagging_camera_still_reads_every_pixel(lag):
+    h = _sixteen(stream_lag_s=lag)
+    result = h.run(layout=h.layout, instrument={})
+    assert result.ok, result.reason
+    numbers = _rows(result)["Pixel count seen"]["numbers"]
+    assert (numbers["seen"], numbers["total"]) == (16, 16), (
+        f"a camera {lag}s behind the room read "
+        f"{numbers['seen']} of {numbers['total']}")
+    assert _rows(result)["Pixel count seen"]["verdict"] == cc.PASS
+    assert _rows(result)["Pixel ordering"]["verdict"] == cc.PASS
+    assert result.table["verdict"] != "fail"
+
+
+@pytest.mark.parametrize("lag", _LAGGY)
+def test_the_measured_lag_is_on_the_record_and_widened_the_settles(lag):
+    """The number itself travels, like every other measurement this run
+    takes: what the stream's lag was, what settle it bought, and the bound
+    it was judged against."""
+    h = _sixteen(stream_lag_s=lag)
+    result = h.run(layout=h.layout, instrument={})
+    assert result.ok, result.reason
+    assert result.stream_lag["measured"] is True
+    assert result.stream_lag["lag_s"] == pytest.approx(lag, abs=0.15)
+    assert result.stream_lag["bound_s"] == capture_settings.STREAM_LAG_REFUSAL_S
+    assert result.stream_lag["settle_s"] == pytest.approx(
+        capture_settings.widen_settle(commissioning.SETTLE_S,
+                                      result.stream_lag["lag_s"]), abs=1e-3)
+    widened = result.stream_lag["settle_s"] > commissioning.SETTLE_S
+    assert widened == (capture_settings.STREAM_LAG_SETTLE_MARGIN * lag
+                       > commissioning.SETTLE_S)
+    assert any("behind the room" in n for n in result.notes) == widened
+
+
+def test_the_lag_is_measured_before_the_first_reference_capture():
+    """ORDER IS THE WHOLE FIX. The dark and full references are the two
+    captures the resolution report and the ambient track are opened on, so
+    a lag learned AFTER them would already have corrupted the pair every
+    later capture is differenced against."""
+    h = _sixteen(stream_lag_s=1.339)
+    result = h.run(layout=h.layout, instrument={})
+    assert result.ok, result.reason
+    assert [c["label"] for c in result.captures][:2] == ["run1/dark",
+                                                         "run1/full"]
+    # and every capture of the stack paid the widened settle, the first
+    # reference included
+    settle = result.stream_lag["settle_s"]
+    assert settle > commissioning.SETTLE_S
+    assert all(c["settle_s"] == pytest.approx(settle, abs=1e-3)
+               for c in result.captures)
+
+
+def test_the_probe_shares_the_passs_own_hold_and_its_ceiling():
+    """The measurement is part of the pass's ONE continuous hold, not a
+    second one: releasing the room between measuring the lag and using it
+    would let the show's own light back in, and the lag would then describe
+    a room the stack was not read in."""
+    h = _sixteen(stream_lag_s=1.15)
+    result = h.run(layout=h.layout, instrument={})
+    assert result.ok, result.reason
+    assert h.closed == 1
+    # the hold was opened with a ceiling of this pass's own, derived from
+    # what the widened settles actually cost
+    assert h.ceilings and h.ceilings[0] is not None
+    assert h.ceilings[0] >= result.seconds
+
+
+def test_a_lag_past_the_bound_refuses_by_name_and_judges_nothing():
+    """Over `STREAM_LAG_REFUSAL_S` the protocol's settles cannot absorb it
+    at all, so the run refuses rather than widening into a multi-minute
+    dark — the lever self-test's own bound, on the reading's own stream."""
+    h = _sixteen(stream_lag_s=capture_settings.STREAM_LAG_REFUSAL_S + 0.5)
+    result = h.run(layout=h.layout, instrument={})
+    assert not result.ok
+    assert result.refusal == "stream_lag"
+    assert "delivered stream" in result.reason
+    assert f"{capture_settings.STREAM_LAG_REFUSAL_S:g}s" in result.reason
+    assert result.table == {} and result.decodes == []
+    assert result.verdict == "refused"
+    assert result.stream_lag["measured"] is True
+    assert result.stream_lag["lag_s"] > capture_settings.STREAM_LAG_REFUSAL_S
+    # NOT ONE PICTURE OF THE STACK WAS TAKEN, and the room was put back
+    assert result.captures == []
+    assert h.closed == 1
+    assert set(h.activated) == set(h.deactivated) == {
+        "sconce-kitchen-left", "sconce-kitchen-right", "tv-backlight"}
+
+
+def test_a_lag_too_long_to_measure_at_all_refuses_rather_than_reading():
+    """Past the sample window nothing crosses inside it, so there is no
+    number — and a reading taken on an unmeasured lag is exactly the stored
+    wrong result this exists to prevent."""
+    h = _sixteen(
+        stream_lag_s=capture_settings.STREAM_LAG_SAMPLE_WINDOW_S + 1.0)
+    result = h.run(layout=h.layout, instrument={})
+    assert not result.ok
+    assert result.refusal == "stream_lag"
+    assert result.stream_lag["measured"] is False
+    assert result.captures == []
+    assert result.table == {}
+
+
+def test_a_session_with_no_grids_reads_exactly_as_it_always_did():
+    """Every other test in this file hands the run a session with no grids
+    ring at all. That must stay a no-op — nothing measured, nothing asked
+    of the camera, nothing widened — rather than a refusal about a stream
+    the double never claimed to describe."""
+    h = Harness()
+    assert getattr(h.session, "grids", None) is None
+    result = h.run(layout=h.layout, instrument={})
+    assert result.ok, result.reason
+    assert result.stream_lag == {"supported": False}
+    assert all(c["settle_s"] == pytest.approx(commissioning.SETTLE_S)
+               for c in result.captures)
+
+
+# ── A CAMERA WITH NOISE, AND A STOP (HOUS-372-10, 2026-12-26) ─────────────
+#
+# House's review of the fix above found two things wrong with it, and both
+# are here.
+#
+# NOISE PASSED FOR THE LIGHT ARRIVING. The window used to end at the first
+# answer `stream_lag_crossing` gave, and that function takes its plateau
+# from the samples it is handed — so early in the window, when every
+# post-write sample is still of the DARK room, halfway to their plateau is
+# a hair above the baseline and one faintly brighter frame answered with a
+# near-zero lag. The settle was then not widened at all. Measured on this
+# Harness with a 0.001 grey-level wobble: 35 of 40 readings of a true
+# 1.339 s lag came back too short, and 29 of 40 runs refused. The lever
+# check's own Dec 23 records show the same shape on the real camera — 0.191
+# and 0.044 s, with repeats that disagree, thirty-seven seconds before
+# 1.533 s with repeats that agree.
+#
+# A STOP WAS NOT NOTICED. The measurement outlasts the 4 s `abort()` waits
+# before handing the room back, and never looked at `run_abort`: a stop
+# 0.5 s into a reading had the sconce go full white at 4.3 s and the room
+# re-darkened from 5.8 to 8.9 s, after the night gave it back at 4.5 s.
+
+#: The wobble House measured this against: one thousandth of a grey level
+#: on each frame's own mean, which is far below anything a reading cares
+#: about and was still enough to break the measurement.
+_NOISE = 0.001
+#: His own records' slowest-but-measurable reading, and the one House ran
+#: the noisy sweep at.
+_TRUE_LAG = 1.339
+#: The rate the kiosk actually delivers, not the harness's own convenient
+#: 30 — a slower stream puts FEWER samples in the window, which is the
+#: harder case for a plateau.
+_REAL_FPS = 4.33
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_camera_noise_no_longer_passes_for_the_light_arriving(seed):
+    """Every noisy run reads 16 of 16, and the lag it measured is the real
+    one rather than the first wobble above the dark room."""
+    h = _sixteen(stream_lag_s=_TRUE_LAG, fps=_REAL_FPS,
+                 noise=_NOISE, noise_seed=seed)
+    result = h.run(layout=h.layout, instrument={})
+    assert result.ok, result.reason
+    numbers = _rows(result)["Pixel count seen"]["numbers"]
+    assert (numbers["seen"], numbers["total"]) == (16, 16), (
+        f"seed {seed}: a noisy camera {_TRUE_LAG}s behind the room read "
+        f"{numbers['seen']} of {numbers['total']}")
+    # the measurement itself, not just its consequence: one frame interval
+    # of slack at this rate, never a near-zero answer off the dark room
+    assert result.stream_lag["lag_s"] == pytest.approx(
+        _TRUE_LAG, abs=1.0 / _REAL_FPS + 0.05), (
+        f"seed {seed}: measured {result.stream_lag['lag_s']}s")
+    assert result.stream_lag["settle_s"] > commissioning.SETTLE_S
+
+
+def test_the_whole_window_is_watched_and_early_samples_are_kept():
+    """WHY the fix needs both halves. The grids ring is bounded
+    (`mapping_session.GRID_RING`), so at this harness's default 30 fps it
+    holds only 4 s against a 6 s window: a series re-read from the ring at
+    the end would be missing exactly the early samples the crossing is
+    looked for among. Kept as they arrive, the answer is the real lag."""
+    assert (mapping_session.GRID_RING / 30.0
+            < capture_settings.STREAM_LAG_SAMPLE_WINDOW_S), (
+        "this proof needs a ring shorter than the sample window")
+    h = _sixteen(stream_lag_s=_TRUE_LAG, fps=30.0, noise=_NOISE)
+    result = h.run(layout=h.layout, instrument={})
+    assert result.ok, result.reason
+    assert result.stream_lag["lag_s"] == pytest.approx(_TRUE_LAG, abs=0.1)
+
+
+def test_a_stop_during_the_lag_measurement_is_honoured_at_once():
+    """A stop 0.5 s in: the hold closes there and then, the lit step is
+    never written, and nothing re-darkens the room afterwards — the room
+    the night is handing back stays handed back."""
+    h = _sixteen(stream_lag_s=_TRUE_LAG, abort_at=0.5)
+    result = h.run(layout=h.layout, instrument={})
+    assert not result.ok
+    assert result.refusal == "aborted"
+    assert h.abort_reason in result.reason
+    # the hold was released, once, and the probe's own dark step is the
+    # ONLY thing ever written: no full-white sconce, and no re-darken after
+    assert h.closed == 1
+    assert len(h.write_log) == 1
+    lit = [w for _at, writes in h.write_log for w in writes
+           if w.get("effect_type") == commissioning.PATTERN_EFFECT_TYPE]
+    assert lit == [], "the lit step must never have been written"
+    assert h.write_log[0][0] <= 0.5, "and nothing was written after the stop"
+    # nothing was read and nothing claimed
+    assert result.captures == [] and result.table == {}
+    assert set(h.activated) == set(h.deactivated) == {
+        "sconce-kitchen-left", "sconce-kitchen-right", "tv-backlight"}
+
+
+def test_a_stop_inside_the_sample_window_is_honoured_too():
+    """The other half of the same loop: the pre-roll is past, the lit step
+    HAS been written, and the stop still ends the run at once rather than
+    watching out the remaining window and then reading a stack."""
+    pre_roll = (capture_settings.STREAM_LAG_REFUSAL_S
+                + capture_settings.STREAM_LAG_BASELINE_S)
+    h = _sixteen(stream_lag_s=_TRUE_LAG, abort_at=pre_roll + 0.5)
+    result = h.run(layout=h.layout, instrument={})
+    assert not result.ok and result.refusal == "aborted"
+    assert h.closed == 1
+    assert result.captures == []
+    # it stopped inside the window, not after it
+    assert h.t < pre_roll + capture_settings.STREAM_LAG_SAMPLE_WINDOW_S
+
+
+def test_an_unexpected_error_in_the_measurement_still_releases_the_room():
+    """Not a refusal and not a stop — a bug. The hold the probe opened is
+    still this run's to release, because the per-pass `finally` that would
+    have done it belongs to a loop a raising probe never reaches."""
+    h = _sixteen(stream_lag_s=_TRUE_LAG)
+
+    async def boom(*_a, **_k):
+        raise RuntimeError("the measurement broke")
+
+    real = commissioning.stream_lag.measure
+    commissioning.stream_lag.measure = boom
+    try:
+        with pytest.raises(RuntimeError, match="the measurement broke"):
+            h.run(layout=h.layout, instrument={})
+    finally:
+        commissioning.stream_lag.measure = real
+    assert h.closed == 1, "the room was left dark under the pattern lamp"
+    assert set(h.activated) == set(h.deactivated) == {
+        "sconce-kitchen-left", "sconce-kitchen-right", "tv-backlight"}

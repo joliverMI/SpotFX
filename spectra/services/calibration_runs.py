@@ -87,8 +87,7 @@ from typing import Optional
 
 from spectra.models.calibration import (Calibration, CalibrationRun,
                                         EmitterMeasurement, ItemOutcomeRecord,
-                                        PinnedCamera, PoseFingerprint,
-                                        declaration_snapshot)
+                                        PinnedCamera, PoseFingerprint)
 from spectra.models import calibration as cal_model
 from spectra.services import (amendment, calibration_store, capture_queue,
                               capture_runs, lever_selftest, light_field,
@@ -383,6 +382,16 @@ async def _run_declared(cal: Calibration, entry: CalibrationRun,
     between them is WHAT WAS DECLARED and, for an amendment, the one extra
     gate — so a gate added here is added to both, which is the same
     discipline `capture_runs` keeps one level down."""
+    # THE CALIBRATION'S OWN PINNED REGIME, HANDED TO ITS ITEMS — the fix
+    # House's HOUS-372-8 review asked for, 2026-12-25. Calibration One
+    # stores exposure 250 and its two items carry none, so the pose check
+    # ran at 250 (`check_pose` reads `cal.camera` directly) and the reading
+    # itself ran at whatever `short_exposure.cap` commanded, which is the
+    # 500 ceiling. One act, two regimes, and a footprint is `lit - dark` in
+    # a camera's OWN byte scale — which is the whole of why `PinnedCamera`
+    # exists and why `_camera_record` below has always CLAIMED "every item
+    # of a calibration run is given them". It does now.
+    declared = [_with_pinned_camera(cal, i) for i in declared]
     entry.declared = [dict(i) for i in declared]
 
     room = light_field.get_room(cal.room_id)
@@ -658,6 +667,36 @@ def _first_lever(queue_run) -> dict:
         if lever.get("verdict"):
             return lever
     return {}
+
+
+#: THE FOUR LEVERS a calibration pins, in `capture_queue.QueueItem`'s own
+#: field names — which are `PinnedCamera`'s names too, deliberately: a queue
+#: file is a list of button presses and both take the same arguments, so
+#: nothing here converts or renames anything.
+PINNED_LEVERS = ("exposure_time", "gain", "white_balance", "focus")
+
+
+def _with_pinned_camera(cal: Calibration, item: dict) -> dict:
+    """One declared item, with any lever it does not name of its own filled
+    in from this calibration's pinned regime.
+
+    PER LEVER, AND THE ITEM ALWAYS WINS. A declaration that names its own
+    integration time is a deliberate exception (the exposure COMPARISON
+    declares two items at two regimes on purpose), so this fills gaps and
+    never overrides — and `None` means "not pinned", so an item that wants
+    converge-then-freeze under a pinned calibration is a thing this build
+    cannot express either way, exactly as before.
+
+    NOT AN EDIT TO THE DECLARATION. `cal.items` on disk is untouched; this
+    is what the RUN was given, which is what `entry.declared` then records
+    — so the lineage says what actually ran rather than what was stored."""
+    out = dict(item)
+    for name in PINNED_LEVERS:
+        if out.get(name) is None:
+            pinned = getattr(cal.camera, name, None)
+            if pinned is not None:
+                out[name] = pinned
+    return out
 
 
 def _camera_record(cal: Calibration, queue_run) -> dict:

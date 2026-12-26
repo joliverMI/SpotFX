@@ -942,7 +942,7 @@ def test_an_unscoped_self_test_on_two_carriers_brings_up_nothing():
 # still passing unchanged (none of them sets `.grids` at all).
 
 class _TimedGrid:
-    """A frame shaped enough for `lever_selftest._grid_mean` to read: a
+    """A frame shaped enough for `stream_lag.grid_mean` to read: a
     timestamp and something `np.asarray(...).mean()` can reduce."""
 
     def __init__(self, at_s: float, value: float):

@@ -120,7 +120,7 @@ from spectra.services import commission_compare as compare
 from spectra.services import emitters as emitters_mod
 from spectra.services import (ambient_stability, capture_settings,
                               fixture_brightness, flare_preview_hold,
-                              short_exposure,
+                              short_exposure, stream_lag,
                               gray_code, mapping_refusals, mapping_session,
                               room_mapping)
 
@@ -138,7 +138,37 @@ WRITE_TRANSITION_MS = room_mapping.WRITE_TRANSITION_MS
 #: The plan's own budget: "~22 captures at ~1.5 s". A capture is a settle
 #: (the write has to actually land, through the same per-device delay every
 #: other write goes through) plus a window of frames to average.
+#:
+#: IT IS THE FLOOR, NOT THE WAIT. Since 2026-12-25 every capture waits
+#: `capture_settings.widen_settle(SETTLE_S, lag)` for a lag measured at this
+#: read's OWN frame size (`_measure_lag`) — House's HOUS-372-8 review: a
+#: fixed 0.6 s against a stream 1.1-1.5 s behind the room is what let two
+#: sconce readings "complete" and store verdict `fail` on Sep 24.
 SETTLE_S = 0.6
+#: THE LONGEST SETTLE THIS RUN CAN EVER WAIT — the widening of a lag sitting
+#: exactly on the refusal bound. Anything past the bound refuses instead
+#: (`mapping_refusals.commission_stream_lag`), so this is a real ceiling and
+#: not merely a typical value: it is what the hold ceiling below is derived
+#: from, before the lag has been measured and could be asked. NAMED
+#: `WIDEST_SETTLE_S` rather than MAX_SETTLE_S because `room_mapping` already
+#: owns a `MAX_SETTLE_S` and it is a different idea (the bound on a caller's
+#: settle OVERRIDE, `clamp_settle`), which this run has none of.
+WIDEST_SETTLE_S = capture_settings.widen_settle(
+    SETTLE_S, capture_settings.STREAM_LAG_REFUSAL_S)
+#: WHAT THE LAG MEASUREMENT ITSELF COSTS: the dark pre-roll (see
+#: `_measure_lag` for why it is the refusal bound and not SETTLE_S), the
+#: baseline window, and the WHOLE sample window. Paid ONCE per run, never
+#: per target or per pass.
+#:
+#: NOT A WORST CASE SINCE 2026-12-26 but the ordinary cost, and the change
+#: is the point: the window used to end at the first answer the crossing
+#: gave, which on a camera with any noise at all was a near-zero lag read
+#: off the still-dark room (`stream_lag.measure` carries the measurement).
+#: The whole window is what makes the number real, so ~10 s per run is what
+#: a trustworthy number costs.
+LAG_PROBE_S = (capture_settings.STREAM_LAG_REFUSAL_S
+               + capture_settings.STREAM_LAG_BASELINE_S
+               + capture_settings.STREAM_LAG_SAMPLE_WINDOW_S)
 #: WHAT ONE PASS ROUGHLY COSTS, for the night run's planned-end bound and
 #: for nothing else (spectra/services/night_run.price_items).
 #:
@@ -154,7 +184,17 @@ SETTLE_S = 0.6
 #: IT IS NEVER USED FOR THE HOLD CEILING. Each run still derives its own
 #: ceiling from its own real plan; this is only ever compared against how
 #: much of the night is left.
-NOMINAL_PASS_S = 60.0
+#:
+#: RAISED FROM 60 TO 150 ON 2026-12-25, with the widened settles. 60 s was
+#: already the whole of a sconce at House's measured 1.1-1.5 s lag (17
+#: pictures x a 1.7-2.3 s settle plus the 0.9 s windows is 45-55 s, and the
+#: probe is on top), and at a lag sitting on the refusal bound a sconce is
+#: about 128 s. Under-pricing this bound is the one direction that costs
+#: something real — the night would START an item it cannot finish before
+#: 05:30 — where over-pricing only declines one it might have fitted, and
+#: says so. So this is the WORST CASE the protocol now permits, rounded up,
+#: and it stays deliberately generous.
+NOMINAL_PASS_S = 150.0
 CAPTURE_S = 0.9
 #: Frames a capture must actually have. Below this the run refuses rather
 #: than decoding a stack built from single frames.
@@ -794,6 +834,16 @@ class RunResult:
     #: capture window this run used. A decode is only as good as the frame
     #: it was read from, so the frame is part of the record.
     camera: dict = field(default_factory=dict)
+    #: THE DELIVERED STREAM'S OWN LAG, measured at this read's frame size
+    #: before the first picture, and the settle it bought
+    #: (`_measure_lag`). `{"supported": False}` for a session that has no
+    #: frames ring to measure from — which is NOT a clean claim, the same
+    #: "did not say" distinction `stream_lag.measure` draws. Recorded on the
+    #: result for the same reason the exposure ceiling below is: a decode is
+    #: only as good as the schedule it was read on, and a stored reading
+    #: that cannot say how far behind the room its camera was cannot be
+    #: compared with the next one.
+    stream_lag: dict = field(default_factory=dict)
     #: THE SHORT-EXPOSURE CEILING this run was held to
     #: (`short_exposure.Ceiling.as_dict`) — the longest integration time it
     #: was allowed to command, the frame rate that bound was derived from,
@@ -820,6 +870,7 @@ class RunResult:
                 "decodes": self.decodes, "agreement": self.agreement,
                 "table": self.table, "captures": self.captures,
                 "exposure_ceiling": dict(self.exposure_ceiling),
+                "stream_lag": dict(self.stream_lag),
                 "resolution": self.resolution, "ambient": self.ambient,
                 "witness": self.witness,
                 "targets": self.targets,
@@ -831,7 +882,9 @@ class RunResult:
 async def _capture(deps: room_mapping.RunDeps, program: CommissionProgram,
                    step: str, label: str, result: RunResult, *,
                    watch_arrival: bool = False,
-                   capture_s: float = CAPTURE_S
+                   capture_s: float = CAPTURE_S,
+                   settle_s: float = SETTLE_S,
+                   max_duration_s: Optional[float] = None
                    ) -> tuple[Optional[np.ndarray], list, float]:
     """One capture: land the step, let it settle, average a window of
     full-resolution frames. Returns (average, timed frames, write time).
@@ -840,30 +893,162 @@ async def _capture(deps: room_mapping.RunDeps, program: CommissionProgram,
     settle — the only way to see WHEN each fixture's light appeared, which
     is what row 5 measures. The average still comes from the settled tail,
     so the reference frame it produces is identical either way: watching
-    the arrival costs frames, never accuracy."""
+    the arrival costs frames, never accuracy.
+
+    `settle_s` IS THE WHOLE OF THE 2026-12-25 FIX and defaults to the
+    shipped `SETTLE_S`, so a caller that passes nothing behaves exactly as
+    every caller did before: a run widens it by the lag it MEASURED
+    (`_measure_lag`) rather than by a number anybody chose. It is used
+    identically on both branches — a watched capture's settled tail is the
+    same tail — so the reference pair cannot end up on a different schedule
+    from the stack it is differenced against."""
     sess = deps.session
     held = await deps.open_hold(program, 1.0, step=step,
-                                heartbeat_timeout_s=HOLD_HEARTBEAT_S)
+                                heartbeat_timeout_s=HOLD_HEARTBEAT_S,
+                                max_duration_s=max_duration_s)
     if not (held or {}).get("held"):
         raise HoldRefused(mapping_refusals.hold_refusal(
             str((held or {}).get("reason") or "no writes")))
     write_at = deps.clock()
     if watch_arrival:
-        timed = await sess.gather_full(SETTLE_S + capture_s,
+        timed = await sess.gather_full(settle_s + capture_s,
                                        min_frames=MIN_FRAMES)
-        settled = [t for t in timed if t.at_s >= write_at + SETTLE_S]
+        settled = [t for t in timed if t.at_s >= write_at + settle_s]
     else:
-        await deps.sleep(SETTLE_S)
+        await deps.sleep(settle_s)
         timed = await sess.gather_full(capture_s, min_frames=MIN_FRAMES)
         settled = timed
     result.captures.append({"label": label, "frames": len(settled),
                             "watched": len(timed),
                             "capture_s": round(capture_s, 3),
+                            "settle_s": round(settle_s, 3),
                             "at_s": round(write_at, 3)})
     if len(settled) < MIN_FRAMES:
         return None, timed, write_at
     stack = np.stack([t.frame.astype(np.float64) for t in settled], axis=0)
     return stack.mean(axis=0), timed, write_at
+
+
+def pass_ceiling_s(captures: int, capture_s: float = CAPTURE_S) -> float:
+    """HOW LONG ONE PASS MAY HOLD THE ROOM, derived the same way a mapping
+    run's is (`room_mapping.run_ceiling_s`: the estimate x its 1.5 margin,
+    floored at the preview's own three minutes, capped at fifteen).
+
+    DERIVED FROM THE WORST CASE, not from the lag actually measured, and
+    that is forced rather than lazy: the hold reads its ceiling on its FIRST
+    open (`flare_preview_hold.open_program_hold`) and the first open of a
+    pass is the lag PROBE's own dark step — before there is a measurement
+    to ask. So the number assumes every capture pays `WIDEST_SETTLE_S`, which
+    is the longest wait a run can reach before it refuses instead.
+
+    WHY A RUN NOW DECLARES ONE AT ALL, where before 2026-12-25 it took the
+    preview's unchanged 180 s default: at a lag on the refusal bound one
+    sconce is ~128 s and his whole tv-mapper composition ~169 s, so the
+    default stopped being comfortably clear of the longest legitimate pass
+    — and a ceiling that fires mid-stack drops his room with the pattern
+    lamp still on it."""
+    return room_mapping.run_ceiling_s(
+        LAG_PROBE_S + max(0, int(captures)) * (WIDEST_SETTLE_S + capture_s))
+
+
+async def _measure_lag(deps: room_mapping.RunDeps, program: CommissionProgram,
+                       result: RunResult, *, max_duration_s: float) -> float:
+    """HOW FAR BEHIND THE ROOM THIS CAMERA'S DELIVERED STREAM IS, measured
+    ONCE per run at THIS READ'S OWN FRAME SIZE, and the settle it buys.
+
+    THE DEFECT (House, HOUS-372-8, 2026-12-25). `_capture` waited a fixed
+    `SETTLE_S` before every picture. This camera's stream is often 1.1-1.5 s
+    behind the room, so the dark reference still showed the previous pattern
+    and each "full" capture was mostly frames of the step before — and the
+    run COMPLETED, storing a confident wrong answer. Sep 24's two sconce
+    readings are what that looks like in the record: verdict `fail`, 19 of
+    88 and 10 of 88 pixels seen, and "full" pictures that multiply out to
+    one lit frame in four.
+
+    AT THIS READ'S OWN SIZE, which is the half the lever self-test cannot
+    supply: that test measures at the map's 320x180 and this read runs at
+    `READ_PROFILE`, and the frame size is part of what the lag IS — a
+    320x180 answer does not describe a 1080p read; the kiosk's own field
+    record measured 1.4-2.1 s at 1920x1080
+    (`data/kiosk-exposure-lever-no-response/report.md`). So it is measured
+    here, after the frame size has been negotiated, off the frames that
+    actually arrived at it (`stream_lag.measure` carries how).
+
+    BEFORE THE FIRST PICTURE OF THE STACK, not at the `full` step that
+    already watches an arrival: the dark and full references are what the
+    resolution report, the ambient track and every later difference are
+    taken against, so a lag learned after them would already have corrupted
+    the pair.
+
+    AND INSIDE THE PASS'S OWN HOLD. Releasing the room between measuring
+    the lag and reading on it would let the show's own light back in, and
+    the number would then describe a room the stack was not read in.
+
+    THE DARK PRE-ROLL IS THE REFUSAL BOUND, not `SETTLE_S`, and this is the
+    one place this run needs more patience than the lever self-test: the
+    BASELINE must not be read while the delivered stream still shows
+    whatever was lit before the probe, and the longest lag this protocol
+    accepts is exactly how long that can last.
+
+    Returns the settle every capture of this run will wait. Raises
+    `RunAborted` when the run was stopped while it was measuring,
+    `StreamLagRefused` when there is no number or it is past the bound, and
+    `HoldRefused` when the room would not be held at all. EVERY ONE of
+    those leaves through `_run_target`'s own release — the probe opens the
+    pass's hold, and the per-pass `finally` that would close it belongs to
+    a loop a raising probe never reaches."""
+    sess = deps.session
+    lag, supported, had_signal, held = await stream_lag.measure(
+        program, deps, dark_step="dark", lit_step="full",
+        dark_settle_s=capture_settings.STREAM_LAG_REFUSAL_S,
+        heartbeat_timeout_s=HOLD_HEARTBEAT_S,
+        max_duration_s=max_duration_s)
+    # A STOP WINS OVER EVERY OTHER READING OF THIS CALL, and it is asked
+    # first for that reason: `measure` returns "no number" for a stop and
+    # for a lamp that never lit alike, and only `run_abort` tells them
+    # apart. Without this the run went on writing to a room the night had
+    # already handed back — see `stream_lag.measure`'s own note.
+    if sess.run_abort:
+        raise RunAborted(sess.run_abort)
+    if not supported:
+        # NOT A CLEAN CLAIM, and it says so rather than reporting a zero:
+        # this session has no frames ring to measure from, which only a test
+        # double built before the measurement existed does. Unwidened, which
+        # is byte-identical to every run before 2026-12-25.
+        result.stream_lag = {"supported": False}
+        return SETTLE_S
+    if not held:
+        raise HoldRefused(mapping_refusals.hold_refusal("no writes"))
+    measured = lag is not None
+    result.stream_lag = {
+        "supported": True, "measured": measured,
+        "lag_s": round(float(lag), 3) if measured else None,
+        "had_signal": bool(had_signal),
+        "bound_s": capture_settings.STREAM_LAG_REFUSAL_S,
+        "settle_s": SETTLE_S}
+    if not measured or float(lag) > capture_settings.STREAM_LAG_REFUSAL_S:
+        raise StreamLagRefused(mapping_refusals.commission_stream_lag(
+            lag, measured=measured))
+    settle = capture_settings.widen_settle(SETTLE_S, float(lag))
+    result.stream_lag["settle_s"] = round(settle, 3)
+    if settle > SETTLE_S:
+        result.notes.append(
+            f"This camera's delivered stream is {float(lag):g}s behind the "
+            f"room at this read's own frame size, so every picture of this "
+            f"run waited {settle:g}s rather than the shipped {SETTLE_S:g}s "
+            f"to absorb it — {settle - SETTLE_S:.3g}s more darkness per "
+            f"picture, which is what a reading of the right scene costs "
+            f"here. On the shipped schedule this stack would have "
+            f"differenced pictures of DIFFERENT scenes and still "
+            f"completed.")
+    return settle
+
+
+class StreamLagRefused(Exception):
+    """The delivered stream is too far behind the room for this protocol's
+    settles to absorb, or its lag could not be measured at all — already
+    worded (`mapping_refusals.commission_stream_lag`). A refusal, never a
+    verdict: nothing is read and nothing is judged."""
 
 
 class HoldRefused(Exception):
@@ -879,7 +1064,9 @@ class CameraRefused(Exception):
 
 async def _one_pass(deps: room_mapping.RunDeps, program: CommissionProgram,
                     composition: Composition, result: RunResult,
-                    label: str, capture_s: float = CAPTURE_S
+                    label: str, capture_s: float = CAPTURE_S,
+                    settle_s: float = SETTLE_S,
+                    max_duration_s: Optional[float] = None
                     ) -> tuple[Optional[gray_code.Decode], dict]:
     """ONE full gray-code stack in ONE continuous hold: dark, full, every
     bit and its inverse, and a CLOSING DARK. The hold is closed by the
@@ -907,12 +1094,14 @@ async def _one_pass(deps: room_mapping.RunDeps, program: CommissionProgram,
     bits = gray_code.bits_needed(total)
 
     dark, _, _ = await _capture(deps, program, "dark", f"{label}/dark", result,
-                                capture_s=capture_s)
+                                capture_s=capture_s, settle_s=settle_s,
+                                max_duration_s=max_duration_s)
     if sess.run_abort:
         raise RunAborted(sess.run_abort)
     full, full_timed, full_at = await _capture(
         deps, program, "full", f"{label}/full", result, watch_arrival=True,
-        capture_s=capture_s)
+        capture_s=capture_s, settle_s=settle_s,
+        max_duration_s=max_duration_s)
     if dark is None or full is None:
         raise NotEnoughFrames(
             f"not enough frames arrived for the {label} reference captures "
@@ -987,7 +1176,8 @@ async def _one_pass(deps: room_mapping.RunDeps, program: CommissionProgram,
             step_label = f"{label}/bit{bit}{'-inv' if invert else ''}"
             frame, _, _ = await _capture(
                 deps, program, "pattern", step_label, result,
-                capture_s=capture_s)
+                capture_s=capture_s, settle_s=settle_s,
+                max_duration_s=max_duration_s)
             if sess.run_abort:
                 raise RunAborted(sess.run_abort)
             if frame is None:
@@ -1014,7 +1204,8 @@ async def _one_pass(deps: room_mapping.RunDeps, program: CommissionProgram,
     # comparison measures the run's own settings instead of the room.
     end_dark, _, _ = await _capture(deps, program, "dark",
                                     f"{label}/dark-end", result,
-                                    capture_s=capture_s)
+                                    capture_s=capture_s, settle_s=settle_s,
+                                    max_duration_s=max_duration_s)
     if sess.run_abort:
         raise RunAborted(sess.run_abort)
     if end_dark is not None:
@@ -1179,7 +1370,42 @@ async def _run_target(deps: room_mapping.RunDeps, scope: list[str],
     ambients: list[dict] = []
     latency_by_device: dict[str, float] = {}
     resolution_ms = 1e9
+    # THIS PASS'S HOLD CEILING, and the probe's own first open is what hands
+    # it over — see `pass_ceiling_s` for why it is the worst case.
+    ceiling = pass_ceiling_s(3 + 2 * gray_code.bits_needed(comp.total),
+                             capture_s)
     try:
+        # THE STREAM'S OWN LAG, MEASURED ONCE PER RUN, before the first
+        # picture of the first target and reused by every target and repeat
+        # after it: what it measures is a property of this camera's HELD
+        # STREAM, not of the lamp that happened to step for it, and a second
+        # probe per sconce would spend the room's dark time to re-learn the
+        # same fact. `_measure_lag` carries the whole argument.
+        if not result.stream_lag:
+            try:
+                settle_s = await _measure_lag(deps, program, result,
+                                              max_duration_s=ceiling)
+            except BaseException:
+                # THE PROBE OPENED THIS PASS'S HOLD and the per-pass
+                # `finally` that would close it is inside a loop this never
+                # entered, so this is the one place that owes the room its
+                # release. ANY exception, not a named few: a stop
+                # (`RunAborted`), a refusal (`StreamLagRefused`), a room
+                # that would not be held, a cancellation, and an
+                # unexpected error all leave his room dark under the
+                # pattern lamp until the sweep otherwise — which is what
+                # the shape before 2026-12-26 did for everything except
+                # the one refusal it named.
+                try:
+                    await deps.close_hold()
+                except Exception:                      # noqa: BLE001
+                    logger.warning(
+                        "commissioning: releasing the hold after the lag "
+                        "measurement failed; the hold sweep owns it from "
+                        "here", exc_info=True)
+                raise
+        else:
+            settle_s = float(result.stream_lag.get("settle_s") or SETTLE_S)
         for pass_no in range(repeats):
             # A whole-composition run keeps its original capture labels
             # exactly ("run1/dark"), so nothing already reading them moves;
@@ -1190,8 +1416,9 @@ async def _run_target(deps: room_mapping.RunDeps, scope: list[str],
             sub.resolution = {}
             sub.ambient = {}
             try:
-                decode, latency = await _one_pass(deps, program, comp, sub,
-                                                  pass_label, capture_s)
+                decode, latency = await _one_pass(
+                    deps, program, comp, sub, pass_label, capture_s,
+                    settle_s=settle_s, max_duration_s=ceiling)
             finally:
                 # ONE CONTINUOUS HOLD PER PASS, released before the next one
                 # opens — and released whatever happened inside it.
@@ -1590,6 +1817,11 @@ async def run_commission(mapper_id: str, deps: room_mapping.RunDeps, *,
                     result, result.repeats, resolved_instrument, capture_s))
         if as_is.note:
             result.notes.append(as_is.note)
+    except StreamLagRefused as exc:
+        # NOT ONE PICTURE OF THE STACK WAS TAKEN. The measurement itself is
+        # on the result (`result.stream_lag`), so the record says what the
+        # refusal was measured from rather than only that it happened.
+        result.reason, result.refusal = str(exc), "stream_lag"
     except CameraRefused as exc:
         result.reason, result.refusal = str(exc), "camera"
     except (RunAborted, HoldRefused) as exc:

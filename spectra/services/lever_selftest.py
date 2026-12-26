@@ -153,12 +153,10 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
-import numpy as np
-
 from spectra.models.room_map import RoomMap
 from spectra.services import (capture_settings, capture_source,
                               fixture_brightness, light_field,
-                              mapping_refusals, short_exposure)
+                              mapping_refusals, short_exposure, stream_lag)
 from spectra.services import emitters as emitters_mod
 from spectra.services import room_mapping
 
@@ -899,19 +897,6 @@ async def _one_regime(label: str, exposure: int, scratch: RoomMap, program,
     return reading
 
 
-def _grid_mean(grids: list) -> float:
-    """One scalar out of however many grids a moment delivered — the mean
-    pixel value across all of them. Pure arithmetic; `0.0` for nothing at
-    all, which is a real value a dark room can legitimately produce and is
-    never mistaken for "could not measure" here (that judgement belongs to
-    `capture_settings.stream_lag_crossing`, which reasons about the whole
-    SERIES, not one moment)."""
-    if not grids:
-        return 0.0
-    return float(np.mean([np.asarray(g, dtype=np.float64).mean()
-                          for g in grids]))
-
-
 async def _measure_stream_lag(program, emitter, live: list,
                               deps: "room_mapping.RunDeps"
                               ) -> tuple[Optional[float], bool, bool]:
@@ -937,12 +922,12 @@ async def _measure_stream_lag(program, emitter, live: list,
     1.4-2.2 s lag across exposure, gain, brightness and contrast writes
     alike.
 
-    READS `session.grids` DIRECTLY (the same timestamped ring
-    `CameraNegotiation.observed_fps` and `MappingSession.gather` already
-    read from) rather than calling `gather()` repeatedly: a plain read has
-    no side effect on anything else watching this session, where a poll
-    loop built on `gather()` would compete with the regime loop that runs
-    right after it for the same frames. Returns `(lag_s, supported,
+    THE LOOP ITSELF IS `stream_lag.measure`, shared with the commissioning
+    read, which needs the same measurement at its own much larger frame
+    size (House's HOUS-372-8 review). This function is the LEVER's half of
+    it: which emitter to light, and this run's own settles and ceiling.
+    That module carries why the measurement reads `session.grids` directly
+    rather than calling `gather()`. Returns `(lag_s, supported,
     had_signal)`:
 
       * `supported=False` means this session exposes no such ring (every
@@ -962,41 +947,26 @@ async def _measure_stream_lag(program, emitter, live: list,
         the caller does not: it proceeds unwidened and lets the ordinary
         three-regime judgement name what this actually is (most likely
         `no_signal`)."""
-    sess = deps.session
-    grids = getattr(sess, "grids", None)
-    if grids is None:
+    # ASKED BEFORE THE PROGRAM IS TOUCHED, exactly as it was before this
+    # loop moved into `stream_lag`: a session that cannot answer leaves the
+    # program's own selection alone, so a double built before this
+    # measurement existed is byte-identical to one that never had it.
+    if getattr(deps.session, "grids", None) is None:
         return None, False, False
     lit_vids = [v for v in emitter.virtual_ids if v in set(live)]
     ranges = [r for r in emitter.ranges if r.virtual_id in set(lit_vids)]
     program.select(lit_vids, ranges)
-    held = await deps.open_hold(
-        program, 1.0, step="dark", heartbeat_timeout_s=room_mapping.HOLD_HEARTBEAT_S,
+    lag, supported, had_signal, _held = await stream_lag.measure(
+        program, deps, dark_step="dark", lit_step="lit",
+        dark_settle_s=room_mapping.DARK_SETTLE_S,
+        heartbeat_timeout_s=room_mapping.HOLD_HEARTBEAT_S,
         max_duration_s=room_mapping.RUN_CEILING_FLOOR_S)
-    if not (held or {}).get("held"):
-        return None, True, False
-    await deps.sleep(room_mapping.DARK_SETTLE_S)
-    await deps.sleep(capture_settings.STREAM_LAG_BASELINE_S)
-    write_at = deps.clock()
-    baseline_from = write_at - capture_settings.STREAM_LAG_BASELINE_S
-    baseline = _grid_mean([g.grid for g in list(grids)
-                          if getattr(g, "at_s", None) is not None
-                          and baseline_from <= g.at_s <= write_at])
-    await deps.open_hold(
-        program, 1.0, step="lit", heartbeat_timeout_s=room_mapping.HOLD_HEARTBEAT_S,
-        max_duration_s=room_mapping.RUN_CEILING_FLOOR_S)
-    deadline = write_at + capture_settings.STREAM_LAG_SAMPLE_WINDOW_S
-    lag: Optional[float] = None
-    had_signal = False
-    while deps.clock() < deadline:
-        await deps.sleep(capture_settings.STREAM_LAG_POLL_S)
-        samples = [(g.at_s, _grid_mean([g.grid])) for g in list(grids)
-                  if getattr(g, "at_s", None) is not None]
-        after = [v for t, v in samples if t >= write_at]
-        had_signal = bool(after) and max(after) > baseline
-        lag = capture_settings.stream_lag_crossing(samples, write_at, baseline)
-        if lag is not None:
-            break
-    return lag, True, had_signal
+    # A REFUSED HOLD STAYS WHAT IT ALWAYS WAS HERE — "no number, no signal",
+    # which this test proceeds unwidened on. It is the room's own refusal
+    # and the three regimes below meet it again a moment later with their
+    # own sentence; the commissioning read, whose next act is a reading that
+    # gets stored, is the caller that distinguishes it.
+    return lag, supported, had_signal
 
 
 # ── the preflight ──────────────────────────────────────────────────────────

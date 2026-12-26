@@ -504,12 +504,14 @@ def test_the_pose_s_margin_survives_a_refused_hold():
     calls = {"n": 0}
     inner = deps.open_hold
 
-    async def refusing_open(program, intensity, *, step, heartbeat_timeout_s):
+    async def refusing_open(program, intensity, *, step, heartbeat_timeout_s,
+                            max_duration_s=None):
         calls["n"] += 1
         if calls["n"] > 2:                     # dark and full land; then no
             return {"held": False, "reason": "nothing was rendering"}
         return await inner(program, intensity, step=step,
-                           heartbeat_timeout_s=heartbeat_timeout_s)
+                           heartbeat_timeout_s=heartbeat_timeout_s,
+                           max_duration_s=max_duration_s)
 
     patched = room_mapping.RunDeps(
         session=deps.session, get_virtuals=deps.get_virtuals,

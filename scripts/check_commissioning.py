@@ -246,7 +246,8 @@ class Room:
         async def get_virtuals():
             return room.virtuals
 
-        async def open_hold(program, intensity, *, step, heartbeat_timeout_s):
+        async def open_hold(program, intensity, *, step, heartbeat_timeout_s,
+                            max_duration_s=None):
             await program.execute(step, Ctx(room))
             return {"held": True, "step": step}
 
