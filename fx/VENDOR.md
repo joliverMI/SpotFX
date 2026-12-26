@@ -4109,3 +4109,32 @@ against that commit.
      kept, marked removed, rather than renumbered, so an earlier reference
      to "#112" in a commit message or another doc still resolves to
      something.
+113. `virtuals.py` (`Virtual.set_effect`, vendored, on top of #29/#63/#68):
+     A NONE EFFECT IS REFUSED BEFORE ANYTHING IS TOUCHED. The 2026-12-25
+     watchdog kill (`data/spectra-watchdog-1225/report.md` §5.1 and §8
+     item 4 — `spectra.service` SIGABRT-ed by its systemd watchdog with
+     every render thread alive in the core dump) rests on a virtual that
+     was `.active` with no rendering effect: the render thread keeps
+     pacing, `thread_function`'s gate never assembles, no
+     `VirtualUpdateEvent` is fired again, and SPECTRA's render-plane
+     dead-man (`spectra/services/frame_watchdog.py`) withholds its pings
+     until systemd kills the process. `set_effect(None)` is one reachable
+     way into exactly that state, and `utils.py Registry.create()` answers
+     None — with a warning and no raise — for any effect type not in the
+     registry; three callers hand its result straight to `set_effect`
+     (`facade.py`'s `_effects_put` type-switch and colour-key branches,
+     `spectra/services/night_held_dark.py`'s `_black_out`/
+     `_restore_effects`). The vendored method cleared the active effect,
+     attached the None, logged `"No effect was set (effect is None).
+     Skipping activation"` at WARNING and returned, so the virtual was
+     left stranded. It now refuses at the TOP of the method, before the
+     transition/clear branches run: nothing changes, the virtual keeps
+     driving whatever it was driving, and the refusal is an ERROR naming
+     the virtual. Deliberately NOT a raise: `set_fallback()` calls
+     `set_effect` from the RENDER THREAD with no handler, so an exception
+     here would kill the very thread the change exists to protect — and
+     every API caller already reads the live instance back
+     (`facade.py _verify_effect_took`) and reports a write that did not
+     take. The dead inner None branch is gone with it. Evidence:
+     `tests/test_render_dead_man.py`'s section 4 (a real headless `FxHost`
+     over a vendored dummy device, in a fresh interpreter).

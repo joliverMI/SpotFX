@@ -1333,6 +1333,113 @@ empty `expected_active_ids` — pre-existing, fails identically on pristine
 master here; `test_take_back_partial.py` stubs `room_topology.
 genuinely_driven_virtual_ids` for exactly that reason.
 
+### THE RENDER-PLANE DEAD-MAN, and the 2026-12-25 watchdog kill
+
+`spectra.service` is `Type=notify` with `WatchdogSec=90` (`deploy/
+spectra.service`), fed by `spectra/services/frame_watchdog.py`: it sends
+`WATCHDOG=1` ONLY while every ACTIVE virtual has flushed a frame recently
+(`live_host.fresh()`), and **cessation is the actuation signal** — a stall
+stops the pings and systemd restarts the service. On 2026-12-25 it killed
+the live process at 21:48 EST after tripping three times in 82 minutes, and
+the core dump of the killed process showed every render thread alive and
+pacing in `time.sleep()`, the asyncio loop idle and no lock contention. The
+render plane was running; the dead-man's own bookkeeping was wrong. Full
+read-only diagnosis: `data/spectra-watchdog-1225/report.md`; the house's
+Home Assistant record of the same three trips: HOUS-372-14. Five things
+changed, and all five are the definition of this surface now.
+
+**1. THE FRESHNESS MARK DID NOT SURVIVE A DEACTIVATION — AND THAT WAS THE
+SOURCE.** Nothing per-virtual ever cleared `FrameFreshness.marks`, so a
+virtual that went down and came back carried a mark from its PREVIOUS
+activation. `fresh()` read that as "stamped and then stopped" — fatally
+stale, with no grace and no name — for the whole window between
+`Virtual.activate()` setting `_active` True and the first new frame. That
+window is not milliseconds: `activate()` marks the virtual active BEFORE
+`activate_segments()` has brought a single device's driver up, and the
+render thread starts after that. The house's record fits exactly: trip 1
+came 6 s after the porch rail, both kitchen sconces and the crystal went
+unavailable-and-back; trip 3 came 9 s after Bedtime switched the sconce
+dimmer off; trip 2 had no HA-visible trigger at all, which SPECTRA's own
+scene/colour writes (and `facade._verify_effect_took`'s re-activation
+repair) explain. `FrameFreshness` now also listens to fx's own
+`VIRTUAL_PAUSE` event: a deactivation DROPS the mark and a re-activation
+stamps `freshness.activations[vid]`. The virtual is then "never stamped
+since it came up", which is the one case the grace below exists for.
+
+**2. "NEVER STAMPED" IS NO LONGER `inf`.** `ages.get(vid, float("inf"))`
+gave a virtual with no stamp zero grace and no name.
+`live_host.NEVER_STAMPED_GRACE_S` (10 s) is a bounded window, measured FROM
+THE ACTIVATION fx reported (so sampling cannot re-arm it, and a virtual
+that never draws still trips a fixed time after it came up), with a named
+WARNING while it holds. **"Stamped and then stopped" keeps `STALE_AFTER_S`
+(2.0 s) exactly** — that half is not softened, and neither limit was
+raised: raising `WatchdogSec` or `STALE_AFTER_S` is the report's one
+explicitly-not-recommended fix, because both hide the bookkeeping fault.
+
+**3. THE TRIP NAMES WHAT IT SAW, AND THE RECORD SURVIVES THE KILL.** The old
+CRITICAL line carried `evaluate()`'s generic sentence and nothing else — no
+virtual id, no age, no count — which is why diagnosing this needed an 827 MB
+core dump. `live_host.render_stall()` is now the one computation behind the
+log, the endpoint and the record: per stale virtual its id, its age (or
+`never_stamped`), how long it has been unstamped, and a REASON read off the
+live virtual (`LiveLights.virtual_stall_reason` — no effect instance, a
+deactivated effect under it, paused, render thread gone, or alive-but-not-
+flushing). Every trip is also written to `fire_history`'s durable
+`"watchdog"` bucket (the param orphan watchdog's own precedent), so the
+next recurrence is a five-minute diagnosis off `GET /api/show-log`.
+
+**4. ONE FRESHNESS PREDICATE, SHARED WITH THE ENDPOINT.** `GET /spectra/api/
+liveness`'s `healthy` bit now reads `render_stall is None` — literally
+`live.fresh()` — instead of its own re-derived `all(v["fresh"] ...)`, and
+carries `render_stall` + `never_stamped_grace_s` as additive keys.
+`virtuals[].fresh` stays STRICT and ungraced (it is the raw fact) and gains
+`never_stamped` + a `reason`. **The one remaining difference between the two
+predicates is deliberate and one-directional**, and `live_host.
+liveness_stall_virtual_ids()` plus `activation_gaps()`'s own docstring are
+where it is written down: the endpoint ALSO reports `activation_gaps`
+(`expected_active_ids` — what the config wanted at activation time), which
+a restart does not reliably fix and which must never restart-loop the
+service. So the endpoint may be STRICTER than the dead-man, never laxer.
+Note the report's §5.2 reads this the other way; master's `healthy` already
+required every active virtual fresh, so the two agreed on the freshness
+term before this change — what was missing is that the identity was neither
+documented nor pinned, and the grace window is exactly the kind of edit
+that would have broken it silently.
+
+**5. HYSTERESIS, NOT A LONGER LEASH.** The predicate used to be sampled ONCE
+every `TICK_S` (30 s) and a single stale sample withheld a ping, so a
+two-second blip was one coin-flip from restarting his house at bedtime —
+which is precisely what happened (two of the three trips cleared on the
+very next tick; the liveness poll nine seconds before the kill answered
+200). The plane is now sampled every `SAMPLE_S` (1 s) and pings are
+withheld only after a CONTINUOUS `STALE_RUN_S` (6 s); one fresh sample
+resets the run. **Real detection got FASTER, not slower**: worst case falls
+from 30 s to 7 s, and `WatchdogSec` is untouched. The run requirement
+applies to the render stall ALONE — an ownership fault (a live stack while
+the record says `released`: a rogue writer) still stops the pings on the
+first sample.
+
+**AND A SOURCE, CLOSED AT ITS SOURCE** (`fx/VENDOR.md` #113): `Virtual.
+set_effect(None)` used to clear the active effect, attach the None, log
+"Skipping activation" at WARNING and return — leaving an ACTIVE virtual
+with NO rendering effect, permanently silent and fatal to the process a
+minute later. `utils.py Registry.create()` answers None, with a warning and
+no raise, for an effect type that is not registered, and three callers hand
+its result straight in (`facade._effects_put`'s two branches, `spectra/
+services/night_held_dark.py`'s `_black_out`/`_restore_effects`). It is now
+refused at the top of the method: nothing changes and the virtual keeps
+driving what it was driving. **Honest limit**: that is a PROVEN REACHABLE
+source of exactly the fault shape, not proof of which one fired on
+2026-12-25 — the journal holds no such write, and item 1's naming above is
+what makes the next occurrence say so itself.
+
+Proofs: `tests/test_render_dead_man.py` (the bookkeeping on a fake render
+plane with an injected clock; the `set_effect` and silent-loop proofs on a
+real headless `FxHost` over vendored dummy devices in a fresh interpreter).
+Before diagnosing a watchdog restart: read the CRITICAL line, then `GET
+/api/show-log`'s `watchdog` bucket, then `GET /spectra/api/liveness`'s
+`render_stall` — all three now name the virtual.
+
 ### A TAKE AND A RELEASE ARE SCOPED TO THE FIXTURES THEY ACTUALLY DRIVE
 
 2026-09-07, the Admiral verbatim: "you turned off the bathroom light... be

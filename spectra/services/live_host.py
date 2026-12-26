@@ -211,27 +211,101 @@ def _read_wled_blocking(wled, read_state: bool,
 
 class FrameFreshness:
     """Per-virtual monotonic stamp of the last displayed frame, fed by the
-    render loop's own VIRTUAL_UPDATE events."""
+    render loop's own VIRTUAL_UPDATE events — plus, since 2026-12-25, the
+    per-virtual ACTIVATION stamp fed by the same loop's VIRTUAL_PAUSE
+    events.
+
+    WHY THE ACTIVATION STAMP EXISTS (the 2026-12-25 watchdog kill, and the
+    house's own Home Assistant record of it — three trips in one process,
+    two of them clearing on the very next 30 s tick, with every render
+    thread alive in the core dump). A freshness mark SURVIVES a
+    deactivation: nothing per-virtual ever cleared it, so a virtual that
+    went down and came back carried its OLD mark and read
+    "stamped-and-then-stopped" — fatally stale with no grace — for the
+    whole window between `Virtual.activate()` setting `_active` True and
+    its first new frame. That window is not short: `activate()` marks the
+    virtual active BEFORE `activate_segments()` registers a single device,
+    and that call can activate a driver (a WLED that just dropped off the
+    network, a Hue area) before the render thread is even started. The
+    house's record puts trip 1 six seconds after the porch rail, both
+    kitchen sconces and the crystal went unavailable-and-back, and trip 3
+    nine seconds after Bedtime switched the sconce dimmer off — both
+    exactly the churn that deactivates and re-activates virtuals. A mark
+    from a PREVIOUS activation is not evidence about the current one, so
+    it is dropped here and the virtual becomes "never stamped (since it
+    came up)", which is the case NEVER_STAMPED_GRACE_S exists for."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic):
         self._clock = clock
         self.marks: dict[str, float] = {}
-        self._remove: Optional[Callable] = None
+        #: monotonic time each virtual last BECAME active, as fx itself
+        #: reported it. Absent for a virtual that has not changed state
+        #: since this stack came up.
+        self.activations: dict[str, float] = {}
+        self._remove: list[Callable] = []
 
     def attach(self, host: FxHost) -> None:
         def on_update(event) -> None:
             self.marks[event.virtual_id] = self._clock()
 
-        self._remove = host.events.add_listener(on_update, Event.VIRTUAL_UPDATE)
+        def on_pause(event) -> None:
+            # VirtualPauseEvent(virtual_id, paused=not _active): fx fires it
+            # from BOTH activate() and deactivate().
+            vid = event.virtual_id
+            self.marks.pop(vid, None)
+            if getattr(event, "paused", False):
+                self.activations.pop(vid, None)     # down: it owes no frame
+            else:
+                self.activations[vid] = self._clock()
+
+        self._remove = [
+            host.events.add_listener(on_update, Event.VIRTUAL_UPDATE),
+            host.events.add_listener(on_pause, Event.VIRTUAL_PAUSE),
+        ]
 
     def detach(self) -> None:
-        if callable(self._remove):
-            self._remove()
-        self._remove = None
+        for remove in self._remove:
+            if callable(remove):
+                remove()
+        self._remove = []
+
+    def now(self) -> float:
+        """The same monotonic clock `ages()` measures against — read by the
+        render-stall diagnosis so its own never-stamped window and the ages
+        it reports can never come from two different clocks (a test injects
+        one clock and must see it everywhere)."""
+        return self._clock()
 
     def ages(self) -> dict[str, float]:
         now = self._clock()
         return {vid: now - mark for vid, mark in self.marks.items()}
+
+
+@dataclass(frozen=True)
+class StaleVirtual:
+    """One ACTIVE virtual the render-plane dead-man is unhappy about, NAMED.
+
+    `age_s` is seconds since its last flushed frame, or None when it has
+    never stamped at all since it came up (what used to be scored
+    `float("inf")`). `unstamped_for_s` is how long it has been active with
+    nothing drawn — counted from the activation fx reported, which is the
+    clock NEVER_STAMPED_GRACE_S runs against. `reason` is read off the live
+    virtual itself, so
+    the trip log says WHICH shape of §5.1 it was instead of needing a core
+    dump."""
+    virtual_id: str
+    age_s: Optional[float]
+    never_stamped: bool
+    unstamped_for_s: Optional[float]
+    reason: str
+
+    def as_json(self) -> dict:
+        return {"virtual_id": self.virtual_id,
+                "age_s": None if self.age_s is None else round(self.age_s, 3),
+                "never_stamped": self.never_stamped,
+                "unstamped_for_s": (None if self.unstamped_for_s is None
+                                    else round(self.unstamped_for_s, 3)),
+                "reason": self.reason}
 
 
 class LiveLights:
@@ -279,6 +353,13 @@ class LiveLights:
         self.audio_paused_since: Optional[float] = None
         self.audio_pause_reason: Optional[str] = None
         self.audio_resume_error: Optional[str] = None
+        #: THE NEVER-STAMPED CLOCK (2026-12-25): when each ACTIVE virtual
+        #: with no freshness stamp at all started owing one — fx's own
+        #: reported activation where there is one, else the first moment
+        #: this diagnosis saw it. Entries are dropped the moment a virtual
+        #: stamps or stops being active, so this never holds anything about
+        #: a healthy plane.
+        self._unstamped_since: dict[str, float] = {}
 
     @property
     def active(self) -> bool:
@@ -443,6 +524,8 @@ class LiveLights:
         self.audio_resume_error = None
         self.freshness.detach()
         self.freshness.marks.clear()
+        self.freshness.activations.clear()
+        self._unstamped_since.clear()
         if self.host is not None:
             host, self.host = self.host, None
             if hold_last_frame:
@@ -466,12 +549,212 @@ class LiveLights:
             return []
         return [v.id for v in self.host.virtuals.values() if v.active]
 
-    def fresh(self, stale_after_s: float = STALE_AFTER_S) -> bool:
-        """Every ACTIVE virtual flushed a frame within stale_after_s. Vacuously
-        true with no active virtuals (nothing claims to be driving lights)."""
+    #: THE "NEVER STAMPED" GRACE (2026-12-25 watchdog kill, report §8 item
+    #: 3 — data/spectra-watchdog-1225/report.md). `ages.get(vid,
+    #: float("inf"))` gave a virtual that has not stamped SINCE THE STACK
+    #: CAME UP zero grace and no name, and `fx.virtuals.Virtual.activate()`
+    #: marks `_active` True BEFORE its render thread exists (and before
+    #: `activate_segments` has registered a single device), so EVERY
+    #: activation opens a window in which a perfectly healthy virtual reads
+    #: infinitely stale. "Stamped and then stopped" and "never stamped" are
+    #: different faults: the first keeps STALE_AFTER_S exactly, the second
+    #: gets this bounded window — measured from the activation fx itself
+    #: reported (FrameFreshness.activations), falling back to the first
+    #: moment the diagnosis saw the virtual active-and-unstamped when there
+    #: is no such event — plus a loud, NAMED log. Measuring from the
+    #: activation is what keeps sampling from re-arming it: a virtual that
+    #: never draws trips a FIXED time after it came up however often the
+    #: predicate is read. Deliberately well inside frame_watchdog.TICK_S so
+    #: a plane that never stamps at all is still fatal within the unit's
+    #: own WatchdogSec budget — this is a grace window, never a longer
+    #: leash (the report's "explicitly not recommended": raising
+    #: WatchdogSec or STALE_AFTER_S).
+    NEVER_STAMPED_GRACE_S: float = 10.0
+
+    @staticmethod
+    def virtual_stall_reason(virtual) -> str:
+        """WHY this virtual is not stamping, read off the live object.
+
+        The 2026-12-25 kill needed an 827 MB core dump because the trip log
+        named nothing; this is the sentence that replaces it. Every branch
+        is one of the shapes `fx/virtuals.py`'s render gate can refuse on
+        (`_active_effect` absent, the effect deactivated under it, the
+        virtual paused, the thread gone) — a `.active` virtual with no
+        rendering effect is a defect in its own right (report §8 item 4),
+        and this is what makes it SAYABLE. Never raises: a diagnosis that
+        throws is worse than a vague one."""
+        try:
+            if virtual is None:
+                return ("missing from the live host — the stack no longer "
+                        "holds this virtual at all")
+            effect = getattr(virtual, "active_effect", None)
+            thread = getattr(virtual, "_thread", None)
+            if effect is None:
+                return ("active with no effect instance — the render loop's "
+                        "gate never assembles, so no frame and no "
+                        "VirtualUpdateEvent is ever fired (fx/virtuals.py "
+                        "thread_function)")
+            if getattr(effect, "is_active", True) is False:
+                return (f"active but holds a DEACTIVATED effect "
+                        f"'{getattr(effect, 'type', '?')}' — the render gate "
+                        f"refuses it, so nothing is flushed")
+            if getattr(virtual, "_paused", False):
+                return ("active but PAUSED — the loop renders and then "
+                        "withholds the flush and the stamp "
+                        "(fx.virtuals.Virtuals.pause_all)")
+            if thread is not None and not thread.is_alive():
+                return ("active but its render thread is GONE — nothing is "
+                        "pacing this virtual any more")
+            if thread is None:
+                return ("active but no render thread was ever started on it")
+            return ("render thread is alive but stopped flushing frames — "
+                    "a wedged flush or a device layer that never returns")
+        except Exception as exc:                          # noqa: BLE001
+            return f"stall reason unreadable ({type(exc).__name__}: {exc})"
+
+    def _stale_virtuals(self, stale_after_s: float,
+                        grace_s: float) -> tuple[list[StaleVirtual],
+                                                 list[StaleVirtual], int]:
+        """(fatally stale, within-grace never-stamped, active count).
+
+        ONE place decides what "stale" means, so the systemd dead-man
+        (`fresh()`), the liveness endpoint and the trip log can never drift
+        apart — the 2026-12-25 report's §8 item 2."""
+        active = self.active_virtual_ids()
+        if not active:
+            self._unstamped_since.clear()
+            return [], [], 0
         ages = self.freshness.ages()
-        return all(ages.get(vid, float("inf")) <= stale_after_s
-                   for vid in self.active_virtual_ids())
+        now = self.freshness.now()
+        virtuals = getattr(self.host, "virtuals", None)
+        fatal: list[StaleVirtual] = []
+        warming: list[StaleVirtual] = []
+        for vid in active:
+            age = ages.get(vid)
+            if age is not None and age <= stale_after_s:
+                self._unstamped_since.pop(vid, None)
+                continue
+            virtual = virtuals.get(vid) if virtuals is not None else None
+            reason = self.virtual_stall_reason(virtual)
+            if age is not None:
+                # STAMPED AND THEN STOPPED: today's limit, unchanged.
+                self._unstamped_since.pop(vid, None)
+                fatal.append(StaleVirtual(vid, age, False, None, reason))
+                continue
+            # NEVER STAMPED SINCE IT CAME UP: a bounded window instead of
+            # float("inf"). The window runs from the ACTIVATION fx itself
+            # reported (freshness.activations, fed by VIRTUAL_PAUSE) when
+            # there is one, so a virtual that is genuinely dead still trips
+            # a fixed time after it came up however often it is sampled;
+            # otherwise from the first moment this diagnosis saw it, which
+            # is the best clock available for a virtual that was already
+            # active when the stack came up.
+            activated_at = self.freshness.activations.get(vid)
+            if activated_at is None:
+                # No activation stamp: it was already active when this stack
+                # came up (or fx fired no event), so the best clock there is
+                # is the first moment WE saw it unstamped.
+                since = self._unstamped_since.setdefault(vid, now)
+            else:
+                # fx told us when it came up. Read it STRAIGHT, never through
+                # `_unstamped_since` — a setdefault would pin the window to a
+                # PREVIOUS activation's time and make the next re-activation
+                # fatal on its very first sample, which is the whole fault
+                # this grace exists to fix.
+                since = activated_at
+                self._unstamped_since[vid] = activated_at
+            waited = max(0.0, now - since)
+            entry = StaleVirtual(vid, None, True, waited, reason)
+            # `>=`, so grace_s=0.0 means NO grace at all — master's exact
+            # behaviour, which is what the naming tests and any caller that
+            # wants the strict predicate ask for.
+            (fatal if waited >= grace_s else warming).append(entry)
+        # A virtual that stopped being active owes us no stamp.
+        for vid in list(self._unstamped_since):
+            if vid not in active:
+                self._unstamped_since.pop(vid, None)
+        return fatal, warming, len(active)
+
+    def render_stall(self, stale_after_s: float = STALE_AFTER_S,
+                     grace_s: Optional[float] = None) -> Optional[dict]:
+        """THE DEAD-MAN'S OWN VIEW, named — or None when the render plane is
+        healthy (which includes a stack that is down, and a stack with no
+        active virtuals: nothing claims to be driving lights).
+
+        This is what `frame_watchdog` logs, records and withholds pings
+        over, and what `GET /api/liveness` carries as `render_stall`. The
+        one shape, from the one computation."""
+        if self.host is None:
+            return None
+        grace = (self.NEVER_STAMPED_GRACE_S if grace_s is None
+                 else grace_s)
+        fatal, warming, active_count = self._stale_virtuals(stale_after_s,
+                                                            grace)
+        if not fatal:
+            return None
+        return {
+            "active_count": active_count,
+            "stale_after_s": stale_after_s,
+            "never_stamped_grace_s": grace,
+            "stale": [sv.as_json() for sv in sorted(
+                fatal, key=lambda s: s.virtual_id)],
+            "warming": [sv.as_json() for sv in sorted(
+                warming, key=lambda s: s.virtual_id)],
+        }
+
+    def render_warming(self, stale_after_s: float = STALE_AFTER_S,
+                       grace_s: Optional[float] = None) -> list[dict]:
+        """Active virtuals that have never stamped and are STILL INSIDE the
+        grace window — healthy-for-now, and worth seeing, because an
+        activation that never finishes shows up here first."""
+        if self.host is None:
+            return []
+        grace = (self.NEVER_STAMPED_GRACE_S if grace_s is None
+                 else grace_s)
+        _, warming, _ = self._stale_virtuals(stale_after_s, grace)
+        return [sv.as_json() for sv in sorted(warming,
+                                              key=lambda s: s.virtual_id)]
+
+    @staticmethod
+    def describe_stall(stall: Optional[dict]) -> str:
+        """One line naming every stale virtual, its age and the active count
+        — the sentence the 2026-12-25 CRITICAL log did not have."""
+        if not stall:
+            return "render plane healthy"
+        parts = []
+        for entry in stall["stale"]:
+            if entry["never_stamped"]:
+                age = (f"never stamped since the stack came up, unstamped "
+                       f"for {entry['unstamped_for_s']}s")
+            else:
+                age = f"last flush {entry['age_s']}s ago"
+            parts.append(f"{entry['virtual_id']} ({age}; {entry['reason']})")
+        warming = ", ".join(e["virtual_id"] for e in stall.get("warming", []))
+        tail = (f"; still inside the start-up grace: {warming}"
+                if warming else "")
+        return (f"{stall['active_count']} active virtual(s), "
+                f"{len(stall['stale'])} stale: " + "; ".join(parts) + tail)
+
+    def liveness_stall_virtual_ids(self) -> set[str]:
+        """THE ONE-DIRECTIONAL RECONCILIATION (report §8 item 2). Every
+        virtual id that makes `GET /api/liveness` answer unhealthy for a
+        render-plane reason: the active-and-unfresh set the endpoint's own
+        `healthy` bit is built from. The invariant it exists to pin is that
+        anything the DEAD-MAN treats as fatal is in here — the endpoint may
+        be stricter than the dead-man (it also reports `activation_gaps`,
+        the config-declared virtuals that never came up, which a restart
+        does not reliably fix and which must never restart-loop the
+        service), but it may NEVER be laxer."""
+        return {vid for vid, row in self.liveness().items()
+                if row["active"] and not row["fresh"]}
+
+    def fresh(self, stale_after_s: float = STALE_AFTER_S) -> bool:
+        """Every ACTIVE virtual flushed a frame within stale_after_s, with a
+        bounded start-up grace for one that has NEVER stamped (see
+        NEVER_STAMPED_GRACE_S). Vacuously true with no active virtuals
+        (nothing claims to be driving lights). `render_stall()` is the same
+        answer with the names attached."""
+        return self.render_stall(stale_after_s) is None
 
     async def wait_fresh(self, timeout_s: float = 10.0,
                          stale_after_s: float = STALE_AFTER_S) -> bool:
@@ -493,7 +776,28 @@ class LiveLights:
         a virtual absent from active_virtual_ids() is silently EXCLUDED
         from those (vacuously true) — exactly how the crystal darkfault's
         partial activation went unnoticed. A non-empty return is a LOUD
-        failure for the caller to raise, never a success."""
+        failure for the caller to raise, never a success.
+
+        THE DELIBERATE DIFFERENCE FROM `fresh()`/`render_stall()`, stated
+        (2026-12-25 watchdog kill, report §8 item 2 — the two predicates
+        read two different sets and nothing said so):
+
+          * this reads `expected_active_ids` — WHAT THE CONFIG WANTED at
+            activation time. A declared virtual that never came up is a gap
+            HERE and is NOT a dead-man trip: a restart does not reliably
+            raise a light that would not rise, and restart-looping the
+            service over one dark fixture is worse than the gap.
+          * `fresh()` reads `active_virtual_ids()` — WHAT CLAIMS TO BE
+            DRIVING LIGHTS NOW. A virtual that became active after
+            activation (a scene or house write landing on a device virtual,
+            or fx's own write repair) is in that set and not in this one.
+
+        The difference is one-directional ON PURPOSE and the invariant is
+        pinned by `liveness_stall_virtual_ids()`: the endpoint may be
+        STRICTER than the systemd dead-man, never laxer. Anything the
+        dead-man would kill the process over also makes `GET /api/liveness`
+        answer 503, and the endpoint now carries the dead-man's own named
+        view as `render_stall`."""
         if self.host is None:
             return {vid: "live stack not active"
                    for vid in self.expected_active_ids}
@@ -825,11 +1129,23 @@ class LiveLights:
         out = {}
         for virtual in self.host.virtuals.values():
             age = ages.get(virtual.id)
-            out[virtual.id] = {
-                "active": bool(virtual.active),
+            active = bool(virtual.active)
+            fresh = age is not None and age <= stale_after_s
+            row = {
+                "active": active,
                 "last_flush_age_s": round(age, 3) if age is not None else None,
-                "fresh": age is not None and age <= stale_after_s,
+                "fresh": fresh,
+                # Additive (2026-12-25): "never stamped since the stack came
+                # up" and "stamped and then stopped" are DIFFERENT faults
+                # and the endpoint used to show one number for both. `fresh`
+                # itself is unchanged and deliberately keeps NO grace — the
+                # endpoint may be stricter than the systemd dead-man, never
+                # laxer (see liveness_stall_virtual_ids).
+                "never_stamped": age is None,
             }
+            if active and not fresh:
+                row["reason"] = self.virtual_stall_reason(virtual)
+            out[virtual.id] = row
         return out
 
     # ── audio pause (house lighting phase 3) ────────────────────────────────
@@ -948,5 +1264,10 @@ class LiveLights:
                 self.melbank.ingest(block)
             await asyncio.sleep(AUDIO_PUMP_SLEEP_S)
 
+
+#: Module-level alias of LiveLights.NEVER_STAMPED_GRACE_S (the class
+#: carries the one definition and the reasoning), so callers can import
+#: it beside STALE_AFTER_S.
+NEVER_STAMPED_GRACE_S = LiveLights.NEVER_STAMPED_GRACE_S
 
 live = LiveLights()
