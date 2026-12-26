@@ -62,9 +62,12 @@ Reported as a PROBLEM, that night would open three false alarms (both
 sconces and the TV backlight, on 2026-12-25's rehearsal) every time it
 ran, and the one real stuck light would sit in the middle of them. So a
 lit run fixture is named BACK ON THE SHOW when the night's own record
-says the room was kept AND its restore landed (`room_kept_on_show`), and
-UNEXPLAINED in every other case — a night that took the room, or a
-redarken whose restore did not land.
+says the room was kept AND its restore landed (`room_kept_on_show`) —
+landed, not merely attempted: `night_held_dark.restore()` claims a
+restore the instant it owns the snapshot, before anything is actually put
+back, so an attempt that then raised is not evidence the show is
+driving those fixtures again. UNEXPLAINED in every other case — a night
+that took the room, or a redarken whose restore did not land.
 
 THE HOUSE'S OWN ENVELOPE IS NOT TAKEN ON TRUST EITHER. His Home Assistant
 "Dark Music" scene darkens everything except the SPECTRA fixtures, fired and
@@ -249,15 +252,17 @@ async def build(*, device_entries: list[dict], devices_by_id: dict,
     `fixture_brightness` and `night_power` both read through.
 
     `room_kept_on_show` (HOUS-372-7 item 4) says this night REDARKENED a
-    room SPECTRA keeps and its restore LANDED — the show is driving those
-    fixtures again by the time this reads them. Then a lit run fixture is
-    the restore having worked, named BACK ON THE SHOW; the UNEXPLAINED
-    alarm is kept for every other case, which is exactly where a stuck
-    light can still hide: a night that TOOK the room (nothing should be
-    driving its fixtures afterwards) and a redarken whose restore did NOT
-    land (`night_run.build_exit` passes False for both). It is a fact
-    about the night, never a per-fixture excuse: a fixture outside the run
-    is judged exactly as before.
+    room SPECTRA keeps and its restore actually LANDED, not merely that a
+    restore was attempted — the show is driving those fixtures again by
+    the time this reads them. Then a lit run fixture is the restore having
+    worked, named BACK ON THE SHOW; the UNEXPLAINED alarm is kept for
+    every other case, which is exactly where a stuck light can still hide:
+    a night that TOOK the room (nothing should be driving its fixtures
+    afterwards) and a redarken whose restore did NOT land
+    (`night_run.build_exit` passes False whenever any of `redarkened`,
+    `restored` or `verified` is false). It is a fact about the night,
+    never a per-fixture excuse: a fixture outside the run is judged
+    exactly as before.
 
     Never raises for a fixture that will not answer: an unreadable one is
     reported UNKNOWN, which is a third thing and never folded into dark."""

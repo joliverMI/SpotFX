@@ -1969,13 +1969,18 @@ async def build_exit(run: NightRun):
     live stack, which is exactly what every night did before this.
 
     IT TELLS THE REPORT WHETHER THE ROOM WAS KEPT (HOUS-372-7 item 4), from
-    this night's OWN record and from both halves of it: `redarkened` says
-    the night never took the room, and `restored` says its own effects are
-    back on those fixtures. Both true and a lit run fixture is the restore
-    having worked; either false and the UNEXPLAINED alarm stands, which is
+    this night's OWN record and all three parts of it: `redarkened` says
+    the night never took the room, `restored` says a restore was attempted
+    on it, and `verified` says that attempt actually landed —
+    `night_held_dark.restore()` sets `restored=True` the moment it claims
+    the snapshot, BEFORE it touches a single effect or device, and leaves
+    it True even when the restore raises; `verified` is the field that
+    turns False then. All three true and a lit run fixture is the restore
+    having worked; any false and the UNEXPLAINED alarm stands, which is
     the whole point of keeping it — a redarken whose restore did not land
-    is exactly the night that owes somebody an explanation. Read here
-    rather than inside `night_exit` because this record is the night's, and
+    leaves fixtures half-restored or the engine still on paper, and is
+    exactly the night that owes somebody an explanation. Read here rather
+    than inside `night_exit` because this record is the night's, and
     `build_exit` is already the one seam that wires the live room to it."""
     from spectra.services import night_exit
     from spectra.services.live_host import live
@@ -1990,7 +1995,8 @@ async def build_exit(run: NightRun):
         shielded_devices=shielded_devices(entries),
         host=inst.host if inst.host is not None else getattr(live, "host", None),
         room_kept_on_show=bool(redarken.get("redarkened")
-                               and redarken.get("restored")))
+                               and redarken.get("restored")
+                               and redarken.get("verified")))
 
 
 # ── the crash ──────────────────────────────────────────────────────────────

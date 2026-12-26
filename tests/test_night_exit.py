@@ -288,11 +288,16 @@ def test_a_kept_room_changes_nothing_for_a_fixture_outside_the_run(tmp_path):
     assert "Home Assistant's act" in report.fixtures[0].why
 
 
-def test_the_night_record_decides_it_and_needs_both_halves(tmp_path):
+def test_the_night_record_decides_it_and_needs_all_three_parts(tmp_path):
     """THE WIRING, from the record `night_run` actually keeps. `redarkened`
     alone says the night never took the room; `restored` alone says a
-    redarken it did not open was put back. Only both together mean the
-    show is driving those fixtures again by the time this reads them."""
+    restore was only ATTEMPTED — `night_held_dark.restore()` sets it True
+    the instant it claims the snapshot, before anything is actually put
+    back, and leaves it True even when the restore itself raises. Only
+    `verified` says that attempt landed, so all three together are what
+    mean the show is driving those fixtures again by the time this reads
+    them; a restore that was attempted but did not land must still open
+    the alarm, exactly like a redarken that never happened."""
     from spectra.services import night_run
 
     async def main():
@@ -304,7 +309,11 @@ def test_the_night_record_decides_it_and_needs_both_halves(tmp_path):
                     devices_by_id={d.id: d for d in host.devices.values()},
                     host=None)
                 for label, redarken in (
-                        ("kept", {"redarkened": True, "restored": True}),
+                        ("kept", {"redarkened": True, "restored": True,
+                                  "verified": True}),
+                        ("restored but not verified",
+                         {"redarkened": True, "restored": True,
+                          "verified": False}),
                         ("not restored", {"redarkened": True,
                                           "restored": False}),
                         ("took the room", {})):
@@ -319,6 +328,11 @@ def test_the_night_record_decides_it_and_needs_both_halves(tmp_path):
     reports = _run(main())
     assert reports["kept"].fixtures[0].attribution == night_exit.BACK_ON_SHOW
     assert reports["kept"].problems == []
+    assert (reports["restored but not verified"].fixtures[0].attribution
+            == night_exit.BY_RUN)
+    assert reports["restored but not verified"].problems, \
+        "a restore that was attempted but never landed is the stuck " \
+        "light itself"
     assert reports["not restored"].fixtures[0].attribution == night_exit.BY_RUN
     assert reports["not restored"].problems, \
         "a redarken whose restore did not land is the stuck light itself"

@@ -114,11 +114,16 @@ already:
   night opened one false alarm per measured fixture (three on 2026-12-25's
   rehearsal — both sconces and the TV backlight) every time it ran, with
   any real stuck light buried among them. `night_run.build_exit` now reads
-  BOTH halves of the night's own `redarken` record (`redarkened` and
-  `restored`) into `night_exit.build(room_kept_on_show=...)`, and a lit run
-  fixture is named `back_on_show` only when both are true. The alarm is
-  kept everywhere a stuck light can still hide: a night that TOOK the room,
-  and a redarken whose restore did NOT land.
+  ALL THREE parts of the night's own `redarken` record (`redarkened`,
+  `restored` AND `verified`) into `night_exit.build(room_kept_on_show=...)`,
+  and a lit run fixture is named `back_on_show` only when all three are
+  true — `restored` alone is not evidence the show is back:
+  `night_held_dark.restore()` sets it True the moment it claims the
+  snapshot, before it touches a single effect, and leaves it True even
+  when the restore itself raises; `verified` is the field that says the
+  restore actually landed. The alarm is kept everywhere a stuck light can
+  still hide: a night that TOOK the room, and a redarken whose restore did
+  NOT land.
 - **THE EXPORT IS TWO LISTS AND THE SECOND ONE IS THE LESSON.** `fixtures`
   is what the night took; `standing_lit_under_dark` is computed LIVE from
   `dark_light._shielded_set` at request time, never hardcoded, so his
