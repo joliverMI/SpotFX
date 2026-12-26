@@ -1135,8 +1135,8 @@ claim cannot quietly go missing.
 
 ### THE STREAM'S OWN LAG — a settle tuned for a fast stream is noise on a slow one
 
-**`spectra/services/capture_settings.py`'s SIX section and `lever_selftest.
-_measure_stream_lag` are the binding statement.** 2026-09-23, the kiosk's
+**`spectra/services/capture_settings.py`'s SIX section and `stream_lag.
+measure` are the binding statement.** 2026-09-23, the kiosk's
 own follow-on defect after the short-exposure fix above:
 `data/kiosk-exposure-lever-no-response/report.md`. His kiosk camera had been
 raised to a held 1920x1080/5fps stream (PR #285, correctly — commissioning
@@ -1158,12 +1158,15 @@ the report's own Q5:
   "run 3" made with `brightness`, made here with a lamp.
   `capture_settings.stream_lag_crossing` is the PURE half (samples in,
   seconds out, or `None` for "could not measure" — never a guessed zero);
-  `lever_selftest._measure_stream_lag` is the live half, reading
-  `session.grids` (the same timestamped ring `observed_fps` already reads)
-  directly rather than calling `gather()` repeatedly — a plain read has no
-  side effect on anything else watching the session, where a poll loop
-  built on `gather()` would fight the regime loop that runs right after it
-  for the same frames.
+  the live half reads `session.grids` (the same timestamped ring
+  `observed_fps` already reads) directly rather than calling `gather()`
+  repeatedly — a plain read has no side effect on anything else watching
+  the session, where a poll loop built on `gather()` would fight the
+  regime loop that runs right after it for the same frames. That live half
+  was `lever_selftest._measure_stream_lag` itself until 2026-12-25, when it
+  moved into the shared `stream_lag.measure` so the commissioning read
+  could reuse it at its own frame size (see below) — `_measure_stream_lag`
+  is now a thin wrapper that picks the emitter and calls it.
 - **THE SETTLES ARE WIDENED, NEVER NARROWED**: `capture_settings.
   widen_settle(base, lag) = max(base, 1.5 x lag)`, applied to
   `DARK_SETTLE_S`/`LIT_SETTLE_S` for the three regime captures only — never

@@ -87,8 +87,7 @@ from typing import Optional
 
 from spectra.models.calibration import (Calibration, CalibrationRun,
                                         EmitterMeasurement, ItemOutcomeRecord,
-                                        PinnedCamera, PoseFingerprint,
-                                        declaration_snapshot)
+                                        PinnedCamera, PoseFingerprint)
 from spectra.models import calibration as cal_model
 from spectra.services import (amendment, calibration_store, capture_queue,
                               capture_runs, lever_selftest, light_field,

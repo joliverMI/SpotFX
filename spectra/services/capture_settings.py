@@ -693,8 +693,11 @@ def frames_in(capture_s: float, fps: float) -> int:
 # So this is MEASURED, once per run, before the lever self-test's own three
 # captures: step the one driven emitter black->lit and watch how long the
 # delivered stream takes to show it (`stream_lag_crossing`, pure — the live
-# half is `lever_selftest._measure_stream_lag`). `widen_settle` folds the
-# answer into the two capture settles; a lag past `STREAM_LAG_REFUSAL_S` is
+# half is `stream_lag.measure`, shared since 2026-12-25 by the lever
+# self-test's `lever_selftest._measure_stream_lag` and the commissioning
+# read's `commissioning._measure_lag`, each at its own frame size).
+# `widen_settle` folds the answer into the two capture settles; a lag past
+# `STREAM_LAG_REFUSAL_S` is
 # longer than the protocol can absorb, and the run refuses BY NAME rather
 # than measuring through it.
 
