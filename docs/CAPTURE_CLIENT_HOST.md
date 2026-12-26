@@ -339,10 +339,25 @@ set it.
 **And what the hold does NOT buy: the stream's own lag.** *(2026-12-25,
 House's HOUS-372-8 review.)* Holding the size stops the camera being
 REOPENED for one; it does not make the delivered stream current. This
-kiosk's frames have arrived 0.044 s behind the room one evening and 1.533 s
-behind it another AT THE SAME SIZE, and `_ffmpeg_args` opens the camera at
-`capture_size` whatever the hold is — so the hold is not a lag fix and must
-not be read as one. Until 2026-12-25 a commissioning read waited a fixed
+kiosk's frames have been measured 1.4-2.1 s behind the room at 1920x1080
+(`data/kiosk-exposure-lever-no-response/report.md`) and 1.533 s behind it
+on Dec 23, and `_ffmpeg_args` opens the camera at `capture_size` whatever
+the hold is — so the hold is not a lag fix and must not be read as one.
+
+> **A CORRECTION, 2026-12-26 (House's HOUS-372-10 review).** This paragraph
+> first said the lag "varies between evenings at one size", citing a 0.044 s
+> reading against the 1.533 s one. **That was wrong, and the short readings
+> were probably the measurement rather than the camera.** Until 2026-12-26
+> the loop stopped at the first crossing it could compute, which on a camera
+> with any noise at all is a near-zero answer read off the still-dark room
+> (`stream_lag.measure` carries the detail). The Dec 23 lever check is the
+> evidence: 0.191 s and 0.044 s, each with a BRIGHT repeat that disagreed
+> with itself (10.76 then 55.87; 10.16 then 15.12), thirty-seven seconds
+> before 1.533 s with repeats that agreed (75.79, 75.73). Treat the LONG
+> readings as this camera's lag; the Dec 23 "drift" may be the same artefact
+> rather than autofocus. Nothing about measuring at the read's own size
+> depends on the retracted claim — that rests on the frame size being part
+> of what the lag IS, not on it varying at one size. Until 2026-12-25 a commissioning read waited a fixed
 0.6 s before every picture, which at a 1.1-1.5 s lag meant its dark
 reference still showed the previous pattern: the run COMPLETED and stored a
 wrong result (Sep 24's two sconce readings, verdict `fail`, 19 of 88 and 10

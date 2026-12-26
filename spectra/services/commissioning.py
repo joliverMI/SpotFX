@@ -155,10 +155,17 @@ SETTLE_S = 0.6
 #: settle OVERRIDE, `clamp_settle`), which this run has none of.
 WIDEST_SETTLE_S = capture_settings.widen_settle(
     SETTLE_S, capture_settings.STREAM_LAG_REFUSAL_S)
-#: WHAT THE LAG MEASUREMENT ITSELF COSTS, at worst: the dark pre-roll (see
+#: WHAT THE LAG MEASUREMENT ITSELF COSTS: the dark pre-roll (see
 #: `_measure_lag` for why it is the refusal bound and not SETTLE_S), the
-#: baseline window, and a crossing that only shows up at the very end of
-#: the sample window. Paid ONCE per run, never per target or per pass.
+#: baseline window, and the WHOLE sample window. Paid ONCE per run, never
+#: per target or per pass.
+#:
+#: NOT A WORST CASE SINCE 2026-12-26 but the ordinary cost, and the change
+#: is the point: the window used to end at the first answer the crossing
+#: gave, which on a camera with any noise at all was a near-zero lag read
+#: off the still-dark room (`stream_lag.measure` carries the measurement).
+#: The whole window is what makes the number real, so ~10 s per run is what
+#: a trustworthy number costs.
 LAG_PROBE_S = (capture_settings.STREAM_LAG_REFUSAL_S
                + capture_settings.STREAM_LAG_BASELINE_S
                + capture_settings.STREAM_LAG_SAMPLE_WINDOW_S)
@@ -982,13 +989,25 @@ async def _measure_lag(deps: room_mapping.RunDeps, program: CommissionProgram,
     accepts is exactly how long that can last.
 
     Returns the settle every capture of this run will wait. Raises
+    `RunAborted` when the run was stopped while it was measuring,
     `StreamLagRefused` when there is no number or it is past the bound, and
-    `HoldRefused` when the room would not be held at all."""
+    `HoldRefused` when the room would not be held at all. EVERY ONE of
+    those leaves through `_run_target`'s own release — the probe opens the
+    pass's hold, and the per-pass `finally` that would close it belongs to
+    a loop a raising probe never reaches."""
+    sess = deps.session
     lag, supported, had_signal, held = await stream_lag.measure(
         program, deps, dark_step="dark", lit_step="full",
         dark_settle_s=capture_settings.STREAM_LAG_REFUSAL_S,
         heartbeat_timeout_s=HOLD_HEARTBEAT_S,
         max_duration_s=max_duration_s)
+    # A STOP WINS OVER EVERY OTHER READING OF THIS CALL, and it is asked
+    # first for that reason: `measure` returns "no number" for a stop and
+    # for a lamp that never lit alike, and only `run_abort` tells them
+    # apart. Without this the run went on writing to a room the night had
+    # already handed back — see `stream_lag.measure`'s own note.
+    if sess.run_abort:
+        raise RunAborted(sess.run_abort)
     if not supported:
         # NOT A CLEAN CLAIM, and it says so rather than reporting a zero:
         # this session has no frames ring to measure from, which only a test
@@ -1361,8 +1380,28 @@ async def _run_target(deps: room_mapping.RunDeps, scope: list[str],
         # probe per sconce would spend the room's dark time to re-learn the
         # same fact. `_measure_lag` carries the whole argument.
         if not result.stream_lag:
-            settle_s = await _measure_lag(deps, program, result,
-                                          max_duration_s=ceiling)
+            try:
+                settle_s = await _measure_lag(deps, program, result,
+                                              max_duration_s=ceiling)
+            except BaseException:
+                # THE PROBE OPENED THIS PASS'S HOLD and the per-pass
+                # `finally` that would close it is inside a loop this never
+                # entered, so this is the one place that owes the room its
+                # release. ANY exception, not a named few: a stop
+                # (`RunAborted`), a refusal (`StreamLagRefused`), a room
+                # that would not be held, a cancellation, and an
+                # unexpected error all leave his room dark under the
+                # pattern lamp until the sweep otherwise — which is what
+                # the shape before 2026-12-26 did for everything except
+                # the one refusal it named.
+                try:
+                    await deps.close_hold()
+                except Exception:                      # noqa: BLE001
+                    logger.warning(
+                        "commissioning: releasing the hold after the lag "
+                        "measurement failed; the hold sweep owns it from "
+                        "here", exc_info=True)
+                raise
         else:
             settle_s = float(result.stream_lag.get("settle_s") or SETTLE_S)
         for pass_no in range(repeats):
@@ -1404,17 +1443,6 @@ async def _run_target(deps: room_mapping.RunDeps, scope: list[str],
                     latency_by_device = _device_latencies(latency, decode,
                                                           comp)
                     resolution_ms = float(latency.get("resolution_ms", 1e9))
-    except StreamLagRefused:
-        # THE PROBE'S OWN HOLD IS STILL OPEN and the per-pass `finally` that
-        # would have closed it is inside a loop this never entered, so this
-        # is the one place that owes the room its release.
-        try:
-            await deps.close_hold()
-        except Exception:                              # noqa: BLE001
-            logger.warning("commissioning: releasing the hold after the "
-                           "stream-lag refusal failed; the hold sweep owns "
-                           "it from here", exc_info=True)
-        raise
     except (CameraCannotResolve, NotEnoughFrames, AmbientDrifted) as exc:
         entry["reason"] = str(exc)
         entry["refusal"] = ("resolution"

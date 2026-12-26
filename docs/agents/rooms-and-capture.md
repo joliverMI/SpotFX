@@ -711,8 +711,9 @@ Seven things to know before touching any of it:
 - **THE SETTLE IS MEASURED, NOT FIXED (2026-12-25, House's HOUS-372-8
   review).** `_capture` waited a fixed `SETTLE_S = 0.6` before every
   picture. His kiosk camera's DELIVERED STREAM is often 1.1-1.5 s behind
-  the room at the same frame size (0.044 s one evening, 1.533 s another),
-  so the dark reference still showed the previous pattern and the run
+  the room at the reading's own frame size (1.4-2.1 s measured at 1080p on
+  Sep 23, 1.533 s on Dec 23), so the dark reference still showed the
+  previous pattern and the run
   COMPLETED, storing a confident wrong answer — Sep 24's two sconce
   readings, verdict `fail`, 19 of 88 and 10 of 88 pixels seen. Three things
   follow and all three are load-bearing: the lag is measured ONCE PER RUN
@@ -1397,6 +1398,36 @@ things:
   deliberately NOT invented here — named in `TagRegistration`'s docstring as
   an open question for whoever knows which one he printed, not left as an
   oversight.
+- **AND TWO THINGS THAT MEASUREMENT GOT WRONG (2026-12-26, House's
+  HOUS-372-10 review of the above).** Both were in the shared
+  `stream_lag.measure`, so both touched the lever self-test too.
+  **NOISE PASSED FOR THE LIGHT ARRIVING:** the window ended at the first
+  answer `stream_lag_crossing` gave, and that function takes its PLATEAU
+  from the samples handed to it — so early on, when every post-write sample
+  is still of the dark room, halfway to their plateau is a hair above the
+  baseline and one faintly brighter frame answered with a near-zero lag.
+  Measured on the test Harness, a 0.001 grey-level wobble took 35 of 40
+  readings of a true 1.339 s lag too short. The fix is both halves of one
+  thing: keep every post-write sample AS IT ARRIVES (the ring is only
+  `GRID_RING`/fps = 4 s at 30 fps, against a 6 s window, so a series re-read
+  at the end is missing exactly the early samples) and read the crossing
+  ONCE AT THE END. That is why `LAG_PROBE_S` (10.3 s) is now the ordinary
+  cost of a run and not its worst case. **It also retires the claim that
+  this camera's lag varies at one frame size** — the short readings
+  (0.044 s, 0.191 s, each with disagreeing bright repeats) were probably
+  this artefact, and the Dec 23 "drift" may be too; `CAPTURE_CLIENT_HOST.md`
+  carries the correction.
+  **AND A STOP WAS NOT NOTICED:** the measurement outlasts the 4 s
+  `abort()` waits before handing the room back and never read `run_abort`,
+  so a stop 0.5 s into a reading had the sconce go full white at 4.3 s and
+  the room re-darkened from 5.8 s to 8.9 s — writing to a room the night had
+  already given back. The pre-roll is now POLLED rather than slept through,
+  the window checks between polls, both return with no number, and
+  `_measure_lag` raises `RunAborted` on it. Relatedly, `_run_target` now
+  releases the probe's hold on **any** exception out of it, not the one
+  refusal it used to name: the per-pass `finally` belongs to a loop a
+  raising probe never reaches, so a bug there left his room dark under the
+  pattern lamp until the sweep.
 - **RUNS GO THROUGH `capture_runs` — the one seam — and acquire nothing.**
   `calibration_runs.run_calibration` checks the pose, then drives the
   declared items through `capture_queue.run_queue`, so the exposure lock,
