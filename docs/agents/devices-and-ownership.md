@@ -1687,8 +1687,8 @@ off the loop. Four more properties, each with its own test:
     (House measured a three-read pass over the real five at 1.3 s, 0.8 s of
     it spacing). `wled_offloop.run`'s budget is the hung-call guard above
     that, never the figure that decides whether a fixture answered.
-  * **SIXTY SECONDS BEFORE IT WARNS, NINETY BEFORE IT CLEARS** —
-    `WARN_AFTER_S` 60 s across at least `MIN_BAD_PASSES` 3 consecutive 30 s
+  * **THREE PASSES TO NAME IT, THREE CLEAN ONES TO DROP IT** —
+    `WARN_AFTER_S` 60 s across at least `MIN_BAD_PASSES` 3 consecutive
     passes to NAME one (the dark-light watch's own pair and its own
     reasoning, which also absorbs HyperHDR still sending for a moment after
     a lend ends), and `CLEAR_AFTER_CLEAN_PASSES` 3 passes IN A ROW that
@@ -1700,10 +1700,16 @@ off the loop. Four more properties, each with its own test:
     never warns, since it does not survive three passes with a finding. An
     UNREADABLE fixture clears nothing and advances no clean run; a pass
     that stood down, or a lend arriving, drops the claim at once with its
-    own line. Both figures are published as `name_within_s`/`clear_within_s`
-    on the status payload so the page, the help topic and this paragraph
-    quote one source, and `test_the_times_the_surfaces_state_are_the_times_
-    it_enforces` pins them to the passes the engine really takes. **A
+    own line. **The PASS COUNTS are published, not a second-precise
+    ceiling** (HOUS-372-20): `run_supervised` sleeps `TICK_S` AFTER each
+    pass, so passes land `TICK_S` plus the pass's own cost apart — House
+    measured a six-read pass over his five WLEDs at 3.0 s, making three
+    passes about 99 s, not 90, so publishing 90 as a worst case was
+    publishing a number the engine does not keep. The payload now carries
+    `name_within_passes`/`clear_within_passes` (exact and enforced,
+    pinned by `test_the_pass_counts_the_surfaces_state_are_the_ones_it_
+    enforces`), `pass_sleep_s`, the measured `last_pass.took_s`, and a
+    hedged phrase for the page and the help topic to quote. **A
     VANISHED device clears the same way, not as a clean run**: a review
     round on this same PR caught that a device gone entirely from
     `live.host.devices` (a reconfiguration, `/rooms`, any activation that
@@ -1716,13 +1722,27 @@ off the loop. Four more properties, each with its own test:
     we have stopped streaming to is no longer a claim we make".
     `test_a_vanished_device_drops_its_warning_at_once` and
     `test_a_detached_wled_controller_drops_its_warning_at_once` pin it.
-  * **A NEW EPISODE AFTER A GAP** — a fixture whose last finding is older
-    than `EPISODE_GAP_S` (3 pass intervals) starts a fresh episode: a fresh
-    minute to ripen and a `seen_for_s` that measures this episode only.
-    Without it a light found once, unpowered for eight hours and found
-    again read "seen for 28860 s" — a claim about hours nobody could read
-    it (House, HOUS-372-19). The stale episode ends with its own line when
-    it was already named; `episodes` counts them.
+  * **A NEW EPISODE AFTER A GAP, MEASURED FROM THE LAST READ** — a fixture
+    that has not been READ AT ALL (clean or found) for longer than
+    `EPISODE_GAP_S` (5 minutes, about nine real passes) starts a fresh
+    episode: a fresh minute to ripen and a `seen_for_s` that measures this
+    episode only. Without it a light found once, unpowered for eight hours
+    and found again read "seen for 28860 s" — a claim about hours nobody
+    could read it (House, HOUS-372-19). The stale episode ends with its own
+    line when it was already named, worded as an **episode ENDED** rather
+    than a second writer **GONE**, since nothing there says the other
+    program left; `episodes` counts them. **The clock is
+    `Suspicion.last_read_wall`, never `last_bad_wall`** (HOUS-372-20): at
+    the original 3-pass-interval bar measured from the last FINDING, two
+    CLEAN passes at a real 33 s a pass plus the next finding added up to a
+    99 s "gap", ended an episode the clean-pass rule had just deliberately
+    held, and logged "it went unread for 99s" about a light read clean
+    twice. A clean pass is a read and stamps that clock; an unread pass
+    leaves it alone. `test_two_clean_passes_at_the_real_cadence_do_not_end_
+    the_episode` and its `_two_unread_passes_` twin drive the module's
+    `clock` seam at 33 s a pass, which is why a test could finally see it:
+    3 × 30 is 90 and 3 × 33 is 99, so every earlier test stepping an exact
+    `TICK_S` was blind to a rule that breaks at 99.
   * **A LENT OR BORROWED FIXTURE IS NOT CLAIMED ABOUT** — every fixture
     `house_fixtures.lend_reasons()` names (the TV strip handed to
     Hyperion/HyperHDR, or any explicit `lent_to`) plus the strip

@@ -145,6 +145,24 @@ def room(monkeypatch):
             suspect.passes = (recon.MIN_BAD_PASSES if passes is None
                               else passes)
 
+        def fake_clock(self, step_s):
+            """Drive the module's wall clock by hand, `step_s` per pass.
+
+            HOUS-372-20: `run_supervised` sleeps TICK_S AFTER each pass, so
+            real passes come TICK_S + the pass's own cost apart — House
+            measured 3.0 s over his five WLEDs, so 33 s, not 30. Tests that
+            stepped exactly 30 s could not see a rule that breaks at 99 s.
+            Returns a `tick()` that advances the clock and runs one pass."""
+            at = [1_000_000.0]
+            monkeypatch.setattr(recon, "clock", lambda: at[0])
+
+            def tick():
+                result = _run(recon._tick())
+                at[0] += step_s
+                return result
+
+            return tick
+
     return Room()
 
 
@@ -515,6 +533,169 @@ def test_two_streams_with_occasional_clean_passes_keep_their_warning(
     assert caplog.text.count("SECOND WRITER:") == 1
 
 
+# ── passes at the REAL cadence, not an exact TICK_S (HOUS-372-20) ─────────
+
+#: What a pass really costs HIM: `run_supervised` sleeps TICK_S AFTER each
+#: pass and House measured a six-read pass over his five WLEDs at 3.0 s, so
+#: passes land about 33 s apart, not 30. Every rule expressed in SECONDS has
+#: to hold at this spacing, and the ones below did not.
+REAL_PASS_INTERVAL_S = 33.0
+
+
+def test_two_clean_passes_at_the_real_cadence_do_not_end_the_episode(
+        tmp_path, room, caplog):
+    """HOUS-372-20's fault, as House played it through this engine: named,
+    two CLEAN passes, found again — F F F F C C F at 33 s a pass. The gap
+    was measured from the last FINDING, so those two clean passes plus the
+    next finding made 99 s, cleared the 90 s bar and ended the episode,
+    logging "second writer GONE ... it went unread for 99s" about a light
+    that had just been read clean twice. The warning must stay up, be
+    raised once, and nothing may say GONE."""
+    _spectra_owns(tmp_path)
+    caplog.set_level("WARNING",
+                     logger="spectra.services.ownership_reconciler")
+    wled = FakeWLED(LIVE_FOREIGN)
+    room.lights(FakeDevice("tv-backlight", wled, name="TV Backlight"))
+    tick = room.fake_clock(REAL_PASS_INTERVAL_S)
+
+    for _ in range(4):                      # F F F F — named by the third
+        tick()
+    assert room.recon.status()["warning_count"] == 1
+
+    wled.infos = [LIVE_OURS]                # C C — held by the hysteresis
+    tick()
+    tick()
+    assert room.recon.status()["warning_count"] == 1
+
+    wled.infos = [LIVE_FOREIGN]             # F — the other program is back
+    tick()
+
+    status = room.recon.status()
+    assert status["warning_count"] == 1, (
+        "two clean passes at 33s a pass must not end the episode — they are "
+        "reads, and the clean-pass rule had just deliberately held this")
+    named = status["warnings"][0]
+    assert named["episodes"] == 1, "one episode, never interrupted"
+    assert named["clean_passes"] == 0, "found again, so the clean run is over"
+    assert status["warnings_total"] == 1
+    assert len([e for e in status["recent"] if e["event"] == "raised"]) == 1
+    assert "GONE" not in caplog.text
+    assert "episode ENDED" not in caplog.text
+
+
+def test_two_unread_passes_at_the_real_cadence_do_not_end_the_episode(
+        tmp_path, room, caplog):
+    """The same shape with U U instead of C C — F F F F U U F — which House
+    also measured ending the episode at 33 s a pass. Two missed reads are
+    nothing like the hours the episode rule exists for: EPISODE_GAP_S is
+    five minutes, about nine real passes."""
+    _spectra_owns(tmp_path)
+    caplog.set_level("WARNING",
+                     logger="spectra.services.ownership_reconciler")
+    wled = FakeWLED(LIVE_FOREIGN)
+    room.lights(FakeDevice("tv-backlight", wled, name="TV Backlight"))
+    tick = room.fake_clock(REAL_PASS_INTERVAL_S)
+
+    for _ in range(4):
+        tick()
+    assert room.recon.status()["warning_count"] == 1
+
+    wled.raises = True                      # U U — asked, no answer
+    tick()
+    tick()
+    assert room.recon.status()["warning_count"] == 1
+    assert room.recon.status()["last_pass"]["unchecked"] == ["tv-backlight"]
+
+    wled.raises = False
+    tick()
+
+    status = room.recon.status()
+    assert status["warning_count"] == 1
+    assert status["warnings"][0]["episodes"] == 1
+    assert status["warnings_total"] == 1
+    assert len([e for e in status["recent"] if e["event"] == "raised"]) == 1
+    assert "GONE" not in caplog.text
+    assert "episode ENDED" not in caplog.text
+
+
+def test_the_episode_gap_is_measured_from_the_last_read_not_the_last_finding(
+        tmp_path, room):
+    """The rule behind both tests above, stated once: a CLEAN pass is a
+    read, so it pushes the episode clock forward exactly as a finding does.
+    Before HOUS-372-20 only a finding did, which is why clean passes
+    accumulated into a "gap"."""
+    _spectra_owns(tmp_path)
+    wled = FakeWLED(LIVE_FOREIGN)
+    room.lights(FakeDevice("crystal", wled))
+    tick = room.fake_clock(REAL_PASS_INTERVAL_S)
+
+    tick()
+    at_finding = room.recon._suspects["crystal"].last_read_wall
+
+    wled.infos = [LIVE_OURS]
+    tick()
+    suspect = room.recon._suspects["crystal"]
+    assert suspect.last_read_wall > at_finding, (
+        "a clean pass is a read and must move the episode clock")
+    assert suspect.last_read_wall > suspect.last_bad_wall, (
+        "the read clock is ahead of the last finding, which is the whole "
+        "distinction HOUS-372-20 asked for")
+
+    wled.raises = True
+    unread_at = suspect.last_read_wall
+    tick()
+    assert room.recon._suspects["crystal"].last_read_wall == unread_at, (
+        "an unread pass is not a read and must NOT move the episode clock")
+
+
+def test_an_episode_still_ends_after_a_real_gap_at_the_real_cadence(
+        tmp_path, room, caplog):
+    """The rule still does its job at 33 s a pass: a light nobody can read
+    for longer than EPISODE_GAP_S starts a fresh episode when it comes back,
+    so the hours never end up inside its clock.
+
+    The episode ends ON THE NEXT FINDING, not during the silence, and that
+    is deliberate: an unread pass is not evidence of anything, so there is
+    nothing to say while the light is quiet. The warning therefore STANDS,
+    untouched, for the whole gap — which is the behaviour the dark-light
+    watch has too — and is only restated as a fresh episode once there is a
+    new reading to restate it from."""
+    _spectra_owns(tmp_path)
+    caplog.set_level("WARNING",
+                     logger="spectra.services.ownership_reconciler")
+    wled = FakeWLED(LIVE_FOREIGN)
+    room.lights(FakeDevice("crystal", wled, name="Crystal"))
+    tick = room.fake_clock(REAL_PASS_INTERVAL_S)
+
+    for _ in range(4):
+        tick()
+    assert room.recon.status()["warning_count"] == 1
+
+    # Twelve unread passes — about 400 s, past EPISODE_GAP_S's 300 s.
+    wled.raises = True
+    unread_passes = 12
+    for _ in range(unread_passes):
+        tick()
+    assert room.recon.status()["warning_count"] == 1, (
+        "silence says nothing, so the standing claim is untouched")
+    assert "episode ENDED" not in caplog.text
+
+    # It answers again, still painted from the other address.
+    wled.raises = False
+    tick()
+
+    assert room.recon.status()["warning_count"] == 0
+    fresh = room.recon.status()["watching"][0]
+    assert fresh["episodes"] == 2 and fresh["passes"] == 1
+    assert fresh["seen_for_s"] < 1.0, "the gap is outside the fresh clock"
+    assert "episode ENDED" in caplog.text
+    assert "GONE" not in caplog.text
+    assert unread_passes * REAL_PASS_INTERVAL_S > room.recon.EPISODE_GAP_S > (
+        3 * REAL_PASS_INTERVAL_S), (
+        "the bar must sit well above a few real passes and still inside a "
+        "handful of minutes")
+
+
 def test_an_unripened_finding_is_reset_by_three_clean_passes(tmp_path, room):
     """The other half of House's change: an un-ripened finding is reset the
     same way, so it needs a fresh minute rather than banking the passes it
@@ -569,6 +750,9 @@ def test_a_long_unread_gap_starts_a_fresh_episode(tmp_path, room, caplog):
     suspect = room.recon._suspects["crystal"]
     suspect.first_bad_wall -= eight_hours_s
     suspect.last_bad_wall -= eight_hours_s
+    # `last_read_wall` is the clock the episode gap reads (HOUS-372-20) —
+    # eight hours of a fixture nobody could read moves THIS one.
+    suspect.last_read_wall -= eight_hours_s
 
     # It comes back, painted from another address again.
     wled.raises = False
@@ -585,9 +769,13 @@ def test_a_long_unread_gap_starts_a_fresh_episode(tmp_path, room, caplog):
         f"the time shown must leave the gap out, got "
         f"{fresh['seen_for_s']}s")
     assert fresh["seen_for_s"] < eight_hours_s
-    ended = [e for e in status["recent"] if e["event"] == "cleared"]
-    assert ended and "went unread" in ended[-1]["how"]
-    assert "went unread" in caplog.text
+    # NOT reported as a clear, and deliberately not worded as one
+    # (HOUS-372-20): nothing here says the second writer went away.
+    ended = [e for e in status["recent"] if e["event"] == "episode-ended"]
+    assert ended and "could not be read at all" in ended[-1]["how"]
+    assert "episode ENDED" in caplog.text
+    assert "GONE" not in caplog.text
+    assert [e for e in status["recent"] if e["event"] == "cleared"] == []
 
     # And it can be named again, on its own fresh minute.
     room.ripen("crystal", passes=room.recon.MIN_BAD_PASSES - 1)
@@ -1030,15 +1218,18 @@ def test_a_second_program_on_this_host_is_still_missed(tmp_path, room):
         "signal — update the docstrings that say it has not")
 
 
-def test_the_times_the_surfaces_state_are_the_times_it_enforces(tmp_path,
-                                                                room):
-    """HOUS-372-19 point 3: the status page, the help text and the docs all
-    quote "named within 90 s" and "clears within 90 s". Those two figures
-    are published on the status payload as `name_within_s`/`clear_within_s`
-    so there is one place to read them — and this pins them to what the
-    engine actually does: count the passes it really takes to name a writer
-    and to drop one, and check each equals the published figure over
-    `TICK_S`."""
+def test_the_pass_counts_the_surfaces_state_are_the_ones_it_enforces(
+        tmp_path, room):
+    """HOUS-372-19 point 3, corrected by HOUS-372-20: the surfaces quote
+    what it takes to name a second writer and to drop one. The PASS COUNTS
+    are exact and enforced, and are published as
+    `name_within_passes`/`clear_within_passes` so there is one place to
+    read them; this pins them to what the engine actually does. The TIME is
+    deliberately NOT published as a second-precise ceiling any more —
+    `run_supervised` sleeps `TICK_S` AFTER each pass, so passes come
+    `TICK_S` plus the pass's own cost apart (House measured 3.0 s over his
+    five real WLEDs, making three passes about 99 s, not 90), and claiming
+    90 s was a ceiling the engine does not keep."""
     _spectra_owns(tmp_path)
     wled = FakeWLED(LIVE_FOREIGN)
     room.lights(FakeDevice("crystal", wled))
@@ -1056,7 +1247,7 @@ def test_the_times_the_surfaces_state_are_the_times_it_enforces(tmp_path,
                 - room.recon.WARN_AFTER_S - 1)
         assert passes_to_name <= 10, "it never named a plain foreign address"
 
-    assert passes_to_name * room.recon.TICK_S == published["name_within_s"]
+    assert passes_to_name == published["name_within_passes"]
 
     wled.infos = [LIVE_OURS]
     passes_to_clear = 0
@@ -1065,8 +1256,17 @@ def test_the_times_the_surfaces_state_are_the_times_it_enforces(tmp_path,
         passes_to_clear += 1
         assert passes_to_clear <= 10, "it never dropped a stopped writer"
 
-    assert passes_to_clear * room.recon.TICK_S == published["clear_within_s"]
-    assert published["name_within_s"] == published["clear_within_s"] == 90.0
+    assert passes_to_clear == published["clear_within_passes"]
+    assert published["name_within_passes"] == 3
+    assert published["clear_within_passes"] == 3
+    # The phrase hedges and names the passes; it never states a ceiling.
+    for phrase in (published["name_within"], published["clear_within"]):
+        assert phrase.startswith("about ")
+        assert "3 passes" in phrase
+    assert "name_within_s" not in published, (
+        "a second-precise worst case is exactly what HOUS-372-20 asked us "
+        "to stop publishing — the pass's own cost rides on every sleep")
+    assert "clear_within_s" not in published
 
 
 def test_status_reports_a_quiet_room_without_pretending_to_more(tmp_path,
@@ -1084,4 +1284,5 @@ def test_status_reports_a_quiet_room_without_pretending_to_more(tmp_path,
     assert status["reads_per_pass"] == 6
     assert status["warn_after_s"] == 60.0
     assert status["clear_after_clean_passes"] == 3
-    assert status["episode_gap_s"] == 90.0
+    assert status["episode_gap_s"] == 300.0
+    assert status["last_pass"]["took_s"] >= 0.0

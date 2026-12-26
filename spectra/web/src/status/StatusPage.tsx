@@ -96,6 +96,12 @@ export default function StatusPage() {
                         ⚠ <strong>{w.name}</strong> — {w.why}
                         <span style={{ opacity: 0.7 }}> · seen for {fmtDuration(w.seen_for_s)}, last seen {fmtAgo(w.last_seen_age_s)}
                           {w.clean_passes > 0 && ` · on its way out: clean ${w.clean_passes} of ${second.clear_after_clean_passes} passes in a row`}
+                          {/* Not a clean pass and not a finding: nobody can
+                            * see this light at all, so the claim stands as
+                            * it was. Worth saying, or "last seen" looks
+                            * like the other program is still going. */}
+                          {w.last_read_age_s > second.pass_sleep_s * 2 &&
+                            ` · but not read at all for ${fmtDuration(w.last_read_age_s)} — this says nothing new`}
                           {' '}· nothing is written to the light</span>
                       </li>
                     ))}

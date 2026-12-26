@@ -59,7 +59,8 @@ WHAT A PASS COSTS, and what bounds it. Six rounds spend
 `READ_SPACING_S * (READS_PER_PASS - 1)` = 2.0 s of deliberate waiting plus
 the reads themselves; House measured a three-read pass over his five real
 WLEDs at 1.3 s (0.8 s of which was that spacing), so six reads is about 3 s
-of wall time on the worker thread, once every `TICK_S` = 30 s. A fixture
+of wall time on the worker thread — House then measured the six-read pass
+itself at 3.0 s, confirming that — once every `TICK_S` = 30 s. A fixture
 that did not answer a round is dropped from the remaining rounds of that
 pass, which is what keeps the worst case bounded: it cannot be painting
 anything, and a silent fixture costs up to ~1 s a read (see `wled_offloop`)
@@ -67,15 +68,14 @@ so it is asked ONCE, not six times. The outer `wled_offloop.run` budget is
 a guard above all of that, never the figure that decides whether a fixture
 answered.
 
-SIXTY SECONDS BEFORE IT WARNS, NINETY BEFORE IT CLEARS (House's second open
-point, HOUS-372-18, tightened by HOUS-372-19). A finding ripens exactly as
-the dark-light watch's does — `WARN_AFTER_S` = 60 s across at least
-`MIN_BAD_PASSES` = 3 consecutive passes at `TICK_S` = 30 s, so a real
-second writer is NAMED within 90 s worst case and a single noisy read never
-raises anything. Dropping one is deliberately slower and asymmetric:
+THREE PASSES TO NAME IT, THREE CLEAN ONES TO DROP IT (House's second open
+point, HOUS-372-18, tightened by HOUS-372-19 and HOUS-372-20). A finding
+ripens exactly as the dark-light watch's does — `WARN_AFTER_S` = 60 s
+across at least `MIN_BAD_PASSES` = 3 consecutive passes — so a real second
+writer is NAMED on its third pass and a single noisy read never raises
+anything. Dropping one is deliberately slower and asymmetric:
 `CLEAR_AFTER_CLEAN_PASSES` = 3 passes IN A ROW that read the fixture and
-found only this host, so a warning CLEARS within 90 s of the other program
-actually stopping. ONE CLEAN PASS IS NOT ENOUGH, and that asymmetry is the
+found only this host. ONE CLEAN PASS IS NOT ENOUGH, and that asymmetry is the
 whole point: every read of a pass can land on SPECTRA's own packets by
 chance, and clearing on one of those made a named warning vanish and then
 need three more passes to come back — House measured it up only 67% of the
@@ -84,13 +84,39 @@ HyperHDR's tail after a lend still never warns: it does not survive three
 passes with a finding, let alone sixty seconds of them. An UNREAD pass is
 neither clean nor a finding and touches neither counter.
 
-A NEW EPISODE AFTER A GAP (HOUS-372-19). A fixture whose last finding is
-older than `EPISODE_GAP_S` (three pass intervals) starts a FRESH episode
+THE PASS COUNTS ARE THE PROMISE; THE SECONDS ARE NOT (HOUS-372-20). Three
+passes is NOT exactly 90 s, and this module no longer publishes 90 as a
+worst case. `run_supervised` sleeps `TICK_S` AFTER each pass, so passes
+land `TICK_S` plus the pass's own cost apart — House measured a six-read
+pass over his five WLEDs at 3.0 s, making three passes about 99 s. What
+goes out on the status payload is therefore `name_within_passes` /
+`clear_within_passes` (exact, enforced, and pinned by a test that counts
+the passes the engine really takes), `pass_sleep_s`, the measured
+`last_pass.took_s`, and a hedged phrase — "about a minute and a half (3
+passes)" — so a reader can compute the real cadence instead of trusting a
+constant that was wrong by 9 s.
+
+A NEW EPISODE AFTER A GAP (HOUS-372-19, corrected by HOUS-372-20). A
+fixture that has not been READ AT ALL — clean or found — for longer than
+`EPISODE_GAP_S` (5 minutes, about nine real passes) starts a FRESH episode
 rather than continuing the old one: a fresh minute to ripen, and a
 `seen_for_s` that measures this episode only. Without it, a light found
 once, unpowered for eight hours and found again carried "seen for 28860s" —
 a claim about hours in which nobody could read it. The old episode ends
-with its own line when it was already named; `episodes` counts them.
+with its own line when it was already named, worded as an ENDED episode
+rather than a second writer GONE, because nothing here says the other
+program left; `episodes` counts them.
+
+MEASURED FROM THE LAST READ, NOT THE LAST FINDING, and that distinction is
+the whole of HOUS-372-20's fault. The bar used to be three pass intervals
+measured from the last finding — so at a real 33 s a pass, two CLEAN passes
+plus the next finding added up to a 99 s "gap", ended an episode the
+clean-pass rule had just deliberately held, and logged "second writer GONE
+... it went unread for 99s" about a light that had been read clean twice.
+A clean pass is a read; it is the OPPOSITE of unread. It now stamps
+`last_read_wall` exactly as a finding does, an unread pass leaves that
+stamp alone, and the bar sits five minutes out so a couple of missed reads
+can never end a warning.
 
 WHAT IT DOES NOT CLAIM, deliberately:
   * A LENT TV STRIP IS NOT A VIOLATION. While `house_fixtures.lend_reasons()`
@@ -151,6 +177,14 @@ from spectra.services import wled_offloop
 
 logger = logging.getLogger(__name__)
 
+#: The wall clock every stamp in this module reads. A module attribute, so
+#: a test can drive passes at the REAL cadence — `TICK_S` plus the pass's
+#: own cost, about 33 s in his room — without sleeping through it. That
+#: seam is not cosmetic: HOUS-372-20's fault (two clean passes adding up to
+#: a 99 s "gap" and ending an episode) was invisible to tests that stepped
+#: exactly `TICK_S`, because 3 x 30 is 90 and 3 x 33 is 99.
+clock = time.time
+
 TICK_S = 30.0                  # matches frame_watchdog / write_plane_watchdog cadence
 WARN_AFTER_S = 60.0            # dark_fixture_watch.FAULT_AFTER_S, same reasoning
 MIN_BAD_PASSES = 3             # ... and its MIN_BAD_READS
@@ -160,9 +194,15 @@ READ_SPACING_S = 0.4           # between rounds, on the worker thread
 #: not enough: with two streams drawing at once, every read of a pass can
 #: land on SPECTRA's own packets by chance.
 CLEAR_AFTER_CLEAN_PASSES = 3
-#: A finding older than this starts a FRESH episode rather than continuing
-#: the old one — see `_mark`. Three pass intervals.
-EPISODE_GAP_S = 3 * TICK_S
+#: How long a fixture must go WITHOUT BEING READ AT ALL before the next
+#: finding starts a fresh episode rather than continuing the old one — see
+#: `_mark`. Measured from the last pass that READ the light, clean or
+#: found, never from the last finding (HOUS-372-20: measured from the last
+#: finding at 3 pass intervals, two clean passes plus a finding made a 99 s
+#: "gap" and ended an episode the clean-pass rule had just held). Five
+#: minutes is about nine real passes, so a couple of missed reads can never
+#: end a warning.
+EPISODE_GAP_S = 300.0
 RECENT_EVENTS = 50
 
 #: Addresses that are never a second writer whatever host this is: unset and
@@ -246,6 +286,10 @@ class ReconcileResult:
     #: detached) and must be dropped at once, not waited out; see
     #: `_record_pass`.
     enumerated: set[str] = field(default_factory=set)
+    #: What the read itself cost, in seconds. Published so the cadence can
+    #: be READ rather than assumed: passes come `TICK_S` + this apart, which
+    #: is how 3 passes is a little over 90 s in his room, not exactly 90.
+    took_s: float = 0.0
     #: Why this pass asserted nothing at all (SPECTRA does not own the room,
     #: the live stack is down, there is no WLED to ask). A gated pass is not
     #: evidence that a second writer left: every standing claim is DROPPED,
@@ -266,6 +310,11 @@ class Suspicion:
     reason: str
     first_bad_wall: float
     last_bad_wall: float
+    #: The last pass that READ this fixture — clean or found. The episode
+    #: gap is measured from here, never from `last_bad_wall`: a clean pass
+    #: is a read, and a light being read clean is the opposite of unread.
+    #: An unread pass, and a pass that did not enumerate it, leave it alone.
+    last_read_wall: float = 0.0
     passes: int = 1
     warned_wall: Optional[float] = None
     #: Consecutive passes that READ this fixture and found only this host.
@@ -289,7 +338,7 @@ class Suspicion:
                 and self.seen_for_s >= WARN_AFTER_S)
 
     def to_json(self, now: Optional[float] = None) -> dict:
-        now = time.time() if now is None else now
+        now = clock() if now is None else now
         return {
             "device_id": self.device_id,
             "name": self.name,
@@ -298,6 +347,7 @@ class Suspicion:
             "why": self.why,
             "reason": self.reason,
             "passes": self.passes,
+            "last_read_age_s": round(now - self.last_read_wall, 1),
             "clean_passes": self.clean_passes,
             "episodes": self.episodes,
             "seen_for_s": round(self.seen_for_s, 1),
@@ -484,6 +534,7 @@ async def _foreign_wled_sources() -> ReconcileResult:
     # may be asked READS_PER_PASS times, with the spacing between rounds.
     budget_s = (wled_offloop.BUDGET_S * len(devices) * READS_PER_PASS
                 + READ_SPACING_S * READS_PER_PASS + 1.0)
+    started = time.monotonic()
     try:
         raw, unchecked = await wled_offloop.run(
             _foreign_sources_blocking, devices, local_ip, timeout_s=budget_s)
@@ -494,7 +545,8 @@ async def _foreign_wled_sources() -> ReconcileResult:
                        "reporting no violation", exc)
         return ReconcileResult(violated=False, skipped=skipped,
                                unchecked=[d for d, _, _ in devices],
-                               enumerated=enumerated)
+                               enumerated=enumerated,
+                               took_s=time.monotonic() - started)
     findings = [Finding(device_id=device_id, name=name,
                         address=addresses.get(device_id), lip=lip,
                         saw=saw, of_reads=of_reads)
@@ -508,7 +560,8 @@ async def _foreign_wled_sources() -> ReconcileResult:
         skipped=skipped,
         unchecked=unchecked,
         checked=len(devices) - len(unchecked),
-        enumerated=enumerated)
+        enumerated=enumerated,
+        took_s=time.monotonic() - started)
 
 
 async def check() -> ReconcileResult:
@@ -527,21 +580,29 @@ async def check() -> ReconcileResult:
 def _mark(finding: Finding, now: float) -> None:
     global _warnings_total
     suspect = _suspects.get(finding.device_id)
-    if suspect is not None and now - suspect.last_bad_wall > EPISODE_GAP_S:
-        # A NEW EPISODE (HOUS-372-19): the last finding is older than three
-        # pass intervals, so the passes between then and now either could
-        # not read this fixture or did not happen at all. Continuing the old
-        # episode would claim "painted from another address for 8 hours"
-        # over hours nobody could see — House's own 28860 s. The old episode
-        # ends here (with its line, if it was named) and this finding starts
-        # a fresh one: a fresh minute to ripen, and a `seen_for_s` that
-        # leaves the gap out.
+    if suspect is not None and now - suspect.last_read_wall > EPISODE_GAP_S:
+        # A NEW EPISODE (HOUS-372-19): this fixture has not been READ for
+        # longer than EPISODE_GAP_S, so the passes between then and now
+        # could not reach it at all. Continuing the old episode would claim
+        # "painted from another address for 8 hours" over hours nobody
+        # could see — House's own 28860 s. The old episode ends here (with
+        # its line, if it was named) and this finding starts a fresh one: a
+        # fresh minute to ripen, and a `seen_for_s` that leaves the gap out.
+        #
+        # MEASURED FROM THE LAST READ, NOT THE LAST FINDING (HOUS-372-20).
+        # Real passes come a little over TICK_S apart (the sleep plus the
+        # pass itself — House measured 3.0 s over his five lights), so at
+        # the old 3-pass-interval bar two CLEAN passes and then a finding
+        # added up to a 99 s "gap" and ended an episode the clean-pass rule
+        # had just deliberately held — and said "it went unread" about a
+        # light that had been read twice.
         suspect = _end_episode(suspect, now)
     if suspect is None:
         _suspects[finding.device_id] = suspect = Suspicion(
             device_id=finding.device_id, name=finding.name,
             address=finding.address, lip=finding.lip, why=finding.why,
             reason=finding.reason, first_bad_wall=now, last_bad_wall=now,
+            last_read_wall=now,
             episodes=_episodes_so_far(finding.device_id))
     else:
         # The clock does NOT restart when the foreign ADDRESS changes: the
@@ -553,8 +614,10 @@ def _mark(finding: Finding, now: float) -> None:
         suspect.reason = finding.reason
         suspect.last_bad_wall = now
         suspect.passes += 1
-    # Found again: whatever clean run it had is over, not banked.
+    # Found again: whatever clean run it had is over, not banked. A finding
+    # is also a READ, so it stamps the episode clock.
     suspect.clean_passes = 0
+    suspect.last_read_wall = now
     if suspect.warned or not suspect.ripe():
         return
     suspect.warned_wall = now
@@ -577,30 +640,46 @@ def _episodes_so_far(device_id: str) -> int:
 
 
 def _end_episode(suspect: Suspicion, now: float) -> None:
-    """Close an episode a long unread gap has made stale, keeping its count,
-    and return None so the caller starts a fresh one."""
+    """Close an episode a long gap with no READ AT ALL has made stale,
+    keeping its count, and return None so the caller starts a fresh one.
+
+    NOT a clear, and deliberately not worded as one (HOUS-372-20): nothing
+    here says the second writer went away — we simply could not see this
+    fixture for long enough that the old episode's clock would be a claim
+    about time nobody measured. `_clear`'s own "GONE" headline would be a
+    lie here, so this path names itself."""
     _episodes[suspect.device_id] = suspect.episodes
-    gap_s = now - suspect.last_bad_wall
+    gap_s = now - suspect.last_read_wall
     _clear(suspect.device_id, now,
-           f"it went unread for {gap_s:.0f}s, so that episode's claim is "
-           f"stale — a fresh finding starts a fresh minute")
+           f"it could not be read at all for {gap_s:.0f}s "
+           f"({gap_s / TICK_S:.0f}+ passes), so that episode's clock is no "
+           f"longer a claim anyone measured — this finding starts a fresh "
+           f"episode, with a fresh minute to earn its name",
+           event="episode-ended",
+           headline="second writer episode ENDED (not cleared — the light "
+                    "could not be read)")
     return None
 
 
-def _clear(device_id: str, now: float, how: str) -> None:
+def _clear(device_id: str, now: float, how: str, *,
+           event: str = "cleared",
+           headline: str = "second writer GONE") -> None:
+    """Drop a standing claim. `event`/`headline` are overridden by
+    `_end_episode` alone: every other caller here really is saying the
+    second writer is no longer being seen, and "GONE" is true of those."""
     suspect = _suspects.pop(device_id, None)
     if suspect is None:
         return
     _episodes[device_id] = suspect.episodes
     if not suspect.warned:
         return
-    _events.append({"at_wall_ms": int(now * 1000), "event": "cleared",
+    _events.append({"at_wall_ms": int(now * 1000), "event": event,
                     "device_id": device_id, "name": suspect.name,
                     "lip": suspect.lip, "how": how,
                     "seen_for_s": round(suspect.seen_for_s, 1)})
     logger.warning(
-        "second writer GONE: %s (%s) — %s after %.0fs",
-        suspect.name, device_id, how, suspect.seen_for_s)
+        "%s: %s (%s) — %s after %.0fs",
+        headline, suspect.name, device_id, how, suspect.seen_for_s)
 
 
 def _record_pass(result: ReconcileResult, now: float) -> None:
@@ -642,6 +721,9 @@ def _record_pass(result: ReconcileResult, now: float) -> None:
         # CLEAR_AFTER_CLEAN_PASSES clean passes IN A ROW, and an
         # un-ripened one is reset the same way, so "named within 90s" holds.
         suspect = _suspects[device_id]
+        # A clean pass IS a read — it is the opposite of unread — so it
+        # stamps the episode clock (HOUS-372-20).
+        suspect.last_read_wall = now
         suspect.clean_passes += 1
         if suspect.clean_passes >= CLEAR_AFTER_CLEAN_PASSES:
             _clear(device_id, now,
@@ -658,8 +740,23 @@ def _record_pass(result: ReconcileResult, now: float) -> None:
         # Standing findings that read clean THIS pass but have not yet had
         # enough clean passes in a row to be dropped: device id -> how many.
         "clearing": clearing,
+        "took_s": round(result.took_s, 2),
     }
     _last_pass_wall = now
+
+
+def _about(passes: int) -> str:
+    """The time `passes` passes take, said the way the help text says it —
+    a phrase, not a number nobody can hold the engine to. The pass's own
+    cost rides on top of each sleep, so this deliberately rounds UP and
+    hedges rather than publishing `TICK_S * passes` as a ceiling."""
+    took = (_last_pass or {}).get("took_s") or 0.0
+    seconds = passes * (TICK_S + took)
+    if seconds < 90:
+        return f"about {seconds / 60:.1f} minutes ({passes} passes)"
+    if seconds < 150:
+        return f"about a minute and a half ({passes} passes)"
+    return f"about {seconds / 60:.0f} minutes ({passes} passes)"
 
 
 def warnings() -> list[Suspicion]:
@@ -704,7 +801,7 @@ def summary() -> str:
 def status() -> dict:
     """Full shape for GET /spectra/api/ownership. INFORMATIONAL — no caller
     may fold this into `healthy`, see the module docstring."""
-    now = time.time()
+    now = clock()
     ripe = sorted(warnings(), key=lambda s: s.name)
     watching = sorted((s for s in _suspects.values() if not s.warned),
                       key=lambda s: s.name)
@@ -724,11 +821,19 @@ def status() -> dict:
         "read_spacing_s": READ_SPACING_S,
         "clear_after_clean_passes": CLEAR_AFTER_CLEAN_PASSES,
         "episode_gap_s": EPISODE_GAP_S,
-        #: The times the surfaces state, derived from the rules above rather
-        #: than written down twice: worst case to NAME a second writer, and
-        #: worst case to drop one after it stops.
-        "name_within_s": TICK_S * MIN_BAD_PASSES,
-        "clear_within_s": TICK_S * CLEAR_AFTER_CLEAN_PASSES,
+        # WHAT THE SURFACES STATE, in one place. The PASS COUNTS are exact
+        # and enforced; the TIME is not, and is no longer published as a
+        # second-precise worst case (HOUS-372-20). `run_supervised` sleeps
+        # TICK_S AFTER each pass, so passes come TICK_S + the pass's own
+        # cost apart — House measured 3.0 s over his five real WLEDs, which
+        # makes three passes about 99 s, not 90. `last_pass.took_s` is the
+        # measured half of that, so a reader can compute the real cadence
+        # instead of trusting a constant.
+        "name_within_passes": MIN_BAD_PASSES,
+        "clear_within_passes": CLEAR_AFTER_CLEAN_PASSES,
+        "pass_sleep_s": TICK_S,
+        "name_within": _about(MIN_BAD_PASSES),
+        "clear_within": _about(CLEAR_AFTER_CLEAN_PASSES),
         "summary": summary(),
     }
 
@@ -736,7 +841,7 @@ def status() -> dict:
 def liveness_summary() -> dict:
     """Compact, additive slice for GET /spectra/api/liveness. INFORMATIONAL
     ONLY — never part of `healthy`, see the module docstring."""
-    now = time.time()
+    now = clock()
     ripe = sorted(warnings(), key=lambda s: s.name)
     return {
         "warning_count": len(ripe),
@@ -761,7 +866,7 @@ def liveness_summary() -> dict:
 async def _tick() -> None:
     global _last_pass, _last_pass_wall
     result = await check()
-    now = time.time()
+    now = clock()
     if result.gate is not None:
         # Nothing was asserted this pass, so nothing may be concluded from
         # it. Drop every standing claim rather than leaving a warning on his
@@ -773,7 +878,7 @@ async def _tick() -> None:
         _suspects.clear()
         _last_pass = {"gate": result.gate, "checked": 0, "found": [],
                       "skipped": dict(result.skipped), "unchecked": [],
-                      "clearing": {}}
+                      "clearing": {}, "took_s": round(result.took_s, 2)}
         _last_pass_wall = now
         return
     _record_pass(result, now)

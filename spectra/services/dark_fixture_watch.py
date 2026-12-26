@@ -191,6 +191,18 @@ read that positively says lit. The reason is the signal, not the taste —
 whole pass can read clean by chance, which is not a thing a lit/dark read
 can do.
 
+AND ONE THING WORTH KNOWING ABOUT *THIS* WATCH'S OWN FIGURE, found while
+fixing that one (HOUS-372-20, NOT fixed here — flagged only): the "≤ 90 s
+worst case" this docstring and `docs/SPECTRA_TIMING_CONVENTIONS.md` quote
+is three sweep intervals, but `run_supervised` below sleeps
+`SWEEP_INTERVAL_S` AFTER each sweep, so real sweeps land that interval
+PLUS the sweep's own cost apart and three of them take a little over 90 s.
+It bit the reconciler, where a 3-pass-interval rule measured in seconds
+broke at a measured 33 s a pass. Here it is a claim about wording only —
+nothing in this module compares a duration against 3 x `SWEEP_INTERVAL_S`
+— so it was left alone rather than widened into another module's
+behaviour. Read the 90 as "about a minute and a half".
+
 Module-level state, no DI seam for the state itself (the param_watchdog.py
 shape); `tests/conftest.py`'s autouse fixture calls `reset()`, and the
 `Deps` dataclass is the injection seam for everything a sweep reads.
