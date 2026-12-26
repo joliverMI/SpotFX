@@ -10,6 +10,9 @@
  *   roomMap.ts     the other table for the same renderer: each pixel where
  *                  one camera saw its light, a glow of that light under it,
  *                  and a tray of what nobody has placed.
+ *   housePlan.ts   the third table: each light where it hangs in the house,
+ *                  seen from above. HousePlanView.tsx is that whole view,
+ *                  with its own canvas, so nothing below knows about it.
  *   stage.ts       the renderer and the smoothing between frames.
  *   linkMeter.ts   fps / delay / kbit/s from the stream's own headers.
  *   this file      the page around them: the toolbar, the click targets,
@@ -44,12 +47,14 @@ import {
   useRoomView, useRoomViewPoses,
 } from '../queries';
 import type { DevicePreviewStatus } from '../types';
+import HousePlanView from './HousePlanView';
 import { LinkMeter } from './linkMeter';
 import type { LinkReading } from './linkMeter';
 import { layoutPositions, withHeldOverlay } from './positions';
 import type { StageFixture, StagePlan } from './positions';
 import { decodeRoomView, roomMapPositions, STAGE_H, STAGE_W } from './roomMap';
 import type { RoomPlacement, RoomPlan, RoomView, TrayPiece } from './roomMap';
+import type { LiveStage } from './stage';
 import { useLiveStageCanvas } from './useLiveStageCanvas';
 
 const SMOOTH_KEY = 'spectra-live-smooth';
@@ -57,6 +62,8 @@ const VIEW_KEY = 'spectra-live-view';
 const POSE_KEY = 'spectra-live-pose';
 const FIT_KEY = 'spectra-live-fit';
 const CONSUMER = 'live-view';
+const VIEWS = ['layout', 'room', 'plan'] as const;
+type View = typeof VIEWS[number];
 const TRAY_REASON: Record<string, string> = {
   unseen: 'not seen from this view', unmapped: 'not mapped',
 };
@@ -94,9 +101,9 @@ export default function LiveView({ popout = false, forceCanvas = false }: {
   const queryClient = useQueryClient();
   const { data: layout, error, refetch } = useDevicePreviewLayout();
   // `?view=room` (the Rooms page's link) opens the map whatever was open last.
-  const [view, setView] = useState<'layout' | 'room'>(() => {
-    const asked = new URLSearchParams(window.location.search).get('view');
-    return (asked ?? stored(VIEW_KEY)) === 'room' ? 'room' : 'layout';
+  const [view, setView] = useState<View>(() => {
+    const asked = new URLSearchParams(window.location.search).get('view') ?? stored(VIEW_KEY);
+    return VIEWS.find((v) => v === asked) ?? 'layout';
   });
   const [poseChoice, setPoseChoice] = useState<string | null>(() => stored(POSE_KEY));
   const [fit, setFit] = useState(() => stored(FIT_KEY) !== '0');
@@ -120,6 +127,7 @@ export default function LiveView({ popout = false, forceCanvas = false }: {
   const meter = useMemo(() => new LinkMeter(), []);
 
   const room = view === 'room';
+  const house = view === 'plan';
   const posesQuery = useRoomViewPoses(room);
   const poses = posesQuery.data?.poses ?? [];
   const poseId = poses.find((p) => p.pose_id === poseChoice)?.pose_id ?? poses[0]?.pose_id ?? null;
@@ -129,8 +137,8 @@ export default function LiveView({ popout = false, forceCanvas = false }: {
   const handMap = roomView && hand.pose === roomView.pose_id ? hand.map : roomView?.hand;
 
   const layoutPlan = useMemo(
-    () => (layout && !room ? withHeldOverlay(layoutPositions(layout, !phone), layout) : null),
-    [layout, phone, room]);
+    () => (layout && view === 'layout' ? withHeldOverlay(layoutPositions(layout, !phone), layout) : null),
+    [layout, phone, view]);
   const roomPlan = useMemo(
     () => (layout && roomView && decoded
       ? withHeldOverlay(
@@ -158,8 +166,9 @@ export default function LiveView({ popout = false, forceCanvas = false }: {
   const live = !paused && !tabHidden && connected;
 
   const { canvasRef, stageRef, mode } = useLiveStageCanvas({
-    plan, live, smooth, forceCanvas, onStale: refetch,
+    plan, live, smooth, forceCanvas, active: !house, onStale: refetch,
   });
+  const houseStageRef = useRef<LiveStage | null>(null);
 
   // The link meter: fps/delay/kbit-s text, on its own 500ms tick (the
   // stage's own stale-layout refetch is the hook's concern now).
@@ -172,7 +181,7 @@ export default function LiveView({ popout = false, forceCanvas = false }: {
       const el = meterRef.current;
       if (!el) return;
       if (!liveRef.current) { el.textContent = '—'; return; }
-      meter.read(performance.now(), stageRef.current?.holdMs() ?? 0, reading);
+      meter.read(performance.now(), (stageRef.current ?? houseStageRef.current)?.holdMs() ?? 0, reading);
       const delay = reading.delayMs === null ? '— ms' : `${Math.round(reading.delayMs)} ms`;
       el.textContent = `${reading.fps.toFixed(0)} fps · ${delay} · ${reading.kbps.toFixed(0)} kbit/s`;
     }, 500);
@@ -237,7 +246,7 @@ export default function LiveView({ popout = false, forceCanvas = false }: {
     window.open('/spectra/live', 'spectra-live', 'popup,width=1180,height=780');
   };
 
-  const chooseView = (next: 'layout' | 'room') => {
+  const chooseView = (next: View) => {
     setView(next);
     remember(VIEW_KEY, next);
     setSelected(null);
@@ -349,7 +358,7 @@ export default function LiveView({ popout = false, forceCanvas = false }: {
     if (f.placement) savePlacements({ [f.key]: { ...f.placement, ...change } });
   };
 
-  const openSettings = (fixture: StageFixture) => {
+  const openSettings = (fixture: { deviceId: string }) => {
     const to = `/devices?device=${encodeURIComponent(fixture.deviceId)}`;
     if (popout) window.open(`/spectra${to}`, '_blank');
     else navigate(to);
@@ -377,13 +386,17 @@ export default function LiveView({ popout = false, forceCanvas = false }: {
          className={`live-view${fullscreen ? ' live-fullscreen' : ''}${popout ? ' live-popout' : ''}`}>
       <div className="live-toolbar">
         <div className="live-views" role="group" aria-label="View">
-          <button type="button" className={room ? '' : 'active'} onClick={() => chooseView('layout')}
+          <button type="button" className={view === 'layout' ? 'active' : ''} onClick={() => chooseView('layout')}
                   title="Every fixture in its own shape, tidily arranged.">
             Layout
           </button>
           <button type="button" className={room ? 'active' : ''} onClick={() => chooseView('room')}
                   title="Every fixture where a camera saw its light, over a glow of that light.">
             Room map
+          </button>
+          <button type="button" className={house ? 'active' : ''} onClick={() => chooseView('plan')}
+                  title="Every light where it hangs in the house, seen from above.">
+            House plan
           </button>
         </div>
         <span className="live-meter" title="What this browser is getting: frames a second · how old the picture is when drawn · data rate">
@@ -460,6 +473,12 @@ export default function LiveView({ popout = false, forceCanvas = false }: {
         </div>
       )}
 
+      {house ? (
+        <HousePlanView layout={layout} live={live} smooth={smooth} forceCanvas={forceCanvas}
+                       stageOut={houseStageRef} onStale={refetch}
+                       notice={notice} paused={paused} onResume={togglePause}
+                       onSettings={openSettings} />
+      ) : (
       <div className={`live-stage-wrap${room ? ' live-room' : ''}`}>
         <div className="live-stage" ref={stageBoxRef}
              style={{ '--live-ar': plan ? plan.width / plan.height : room ? 16 / 9 : 2 } as React.CSSProperties}>
@@ -508,6 +527,7 @@ export default function LiveView({ popout = false, forceCanvas = false }: {
           )}
         </div>
       </div>
+      )}
 
       {room && roomView && (
         <div className="live-room-caption">
@@ -518,7 +538,7 @@ export default function LiveView({ popout = false, forceCanvas = false }: {
       )}
 
       {error && <div className="empty-note">Could not read the layout: {(error as Error).message}</div>}
-      {layout && !room && fixtures.length === 0 && (
+      {layout && view === 'layout' && fixtures.length === 0 && (
         <div className="empty-note">No in-use fixture to draw yet.</div>
       )}
 
@@ -589,7 +609,7 @@ export default function LiveView({ popout = false, forceCanvas = false }: {
         </div>
       )}
 
-      <div className="live-list" hidden={room}>
+      <div className="live-list" hidden={view !== 'layout'}>
         {fixtures.map((f) => (
           <button key={f.key} type="button"
                   className={selected === f.key ? 'active' : ''}

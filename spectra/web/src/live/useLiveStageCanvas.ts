@@ -111,11 +111,13 @@ export function useLiveStageCanvas(
 
   useEffect(() => {
     stageRef.current?.setPlan(plan ?? EMPTY_PLAN);
-  }, [plan, mode]);
+    // `canvasEl`: a canvas that mounts again (the Live view changing view)
+    // gets a new stage with the same `mode`.
+  }, [plan, mode, canvasEl]);
 
   useEffect(() => {
     stageRef.current?.setSmooth(smooth);
-  }, [smooth]);
+  }, [smooth, canvasEl]);
 
   useEffect(() => {
     liveRef.current = live;

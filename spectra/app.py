@@ -47,6 +47,7 @@ from spectra.api import light_show as light_show_api
 from spectra.api import house as house_api
 from spectra.api import house_audio as house_audio_api
 from spectra.api import second_account as second_account_api
+from spectra.api import house_plan as house_plan_api
 from spectra.api import video_recorder as video_recorder_api
 from spectra.api import (av_sync, device_preview, devices as devices_api,
                          feedback, fire_history,
@@ -161,6 +162,7 @@ def create_app() -> FastAPI:
     app.include_router(night_run_api.router)
     app.include_router(rooms.router)
     app.include_router(room_view_api.router)
+    app.include_router(house_plan_api.router)
     app.include_router(room_effects_api.router)
     app.include_router(light_show_api.router)
     app.include_router(house_api.router)
@@ -183,8 +185,8 @@ def create_app() -> FastAPI:
         import sys as _sys
 
         from fx import light_ownership
-        from spectra.services import (color_journey, engine, scene_store,
-                                      sequencer_store)
+        from spectra.services import (color_journey, engine, house_plan,
+                                      scene_store, sequencer_store)
         room = color_journey.load_room()
         seq = sequencer_store.load_config()
         return {
@@ -199,6 +201,7 @@ def create_app() -> FastAPI:
             "bridge_connected": engine.bridge.connected,
             "engine_dark": engine.executor.mode == "recording",
             "light_ownership": light_ownership.load().owner,
+            "house_plan_problem": house_plan.problem(),
             "room_journey_degrees_per_min": room.journey.degrees_per_min,
             "room_wheel_position_deg": room.wheel_position_deg,
         }

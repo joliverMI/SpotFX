@@ -3278,7 +3278,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         body: [
           'Devices → Live draws every fixture the room uses on one stage: the crystal as its real hexagon of 976 cells, the TV strip as a frame, each sconce as a line, the Hue bulbs as discs, single pixels as dots. It is lit by the same live feed as the top strip, at up to 30 pictures a second, and drawn at your screen\'s own rate. An unlit pixel still shows as a dim dot, so a dark fixture keeps its shape.',
           'A Hue bulb currently HELD (by a house mode or the Hue Hold toggle) is the one exception: it draws the colour it is actually held at over the bridge, not the room\'s live render underneath the hold — so a held bulb can look different from its un-held neighbours on the same stage, correctly.',
-          'It has two views. LAYOUT is a tidy arrangement, not a floor plan: Spectra knows how each fixture is wired, not where it hangs, and only the crystal\'s lattice is exact. ROOM MAP puts each fixture where a camera saw its light — see "Room map" below.',
+          'It has three views. LAYOUT is a tidy arrangement, not a floor plan: Spectra knows how each fixture is wired, not where it hangs, and only the crystal\'s lattice is exact. ROOM MAP puts each fixture where a camera saw its light — see "Room map" below. HOUSE PLAN puts each light where it hangs in the house, seen from above — see "House plan" below.',
           'It shows every in-use fixture, not only the favourites picked for the top strip. A virtual that feeds several fixtures (one strip effect copied onto the TV backlight and both sconces) is drawn as each of them.',
           'If nothing is driving the lights (the room is released, or being handed over) the shapes still draw, dark, with a note saying why.',
         ],
@@ -3317,6 +3317,27 @@ export const HELP_SECTIONS: HelpSection[] = [
           'Under the room map, "Not placed" lists every piece with no position in this camera view. "Not mapped" means nothing has measured it from here (the Hue lamps, or part of a strip a mapping run did not cover). "Not seen from this view" means a mapping run lit it and the camera saw nothing — its light is outside the picture.',
           'To place one: click it, then click the picture where it is. A group (ten lamps, six blocks) asks for each in turn and names the one it wants; Skip passes over one, Done stops. A hand-placed strip is drawn as that part of the fixture\'s own shape, and you can turn it.',
           'Your placements are saved for this camera view only, and nothing else is changed: not the room map, not the device. They stay until you undo them; if a strip is later mapped again in different pieces, a placement made for one of the old pieces no longer applies. A fixture that is not placed is still in the Layout view and still lit in the room — only this picture leaves it out.',
+        ],
+      },
+      {
+        id: 'live-house-plan',
+        title: 'House plan — every light where it hangs in the house',
+        keywords: 'house plan floor plan map rooms furniture placement place position height low middle high arrange move arrows swap ends solo undo suggestion suggested dashed looks right not placed no spot yet waiting order sweep west east porch upright level plan not readable',
+        body: [
+          'Devices → Live → House plan draws the rooms and furniture from the house map, seen from above with north up, and each light where it hangs, lit by the same live feed. An open passage between two rooms has no wall. A spot is good to about 6 inches.',
+          'It is not the room map. Room map shows where each light shines in a camera\'s picture; House plan shows where the light itself is. Nothing here reaches a camera measurement, a mapping run or an effect.',
+          'A light nobody has placed is not drawn: it is listed under "No spot yet". A device you add in Edit appears there by itself. A dashed outline is a suggestion: it stays unlit and does not count until you accept it.',
+          'Each light says who placed it, when you pick it or point at it. A change you make here is kept by Spectra, with a backup and undo, and reads "waiting for the house map" until the house map has it. A turn stays in Spectra, because the house map does not record which way a light faces.',
+          'If the screen says the plan is not readable, the house map file Spectra was given is damaged or of a newer format. The Status page says why.',
+        ],
+        table: [
+          ['Whole house, or a room', 'Which part to look at. A room with lights still to place says how many. An upper level is a view of its own.'],
+          ['Place all, or a name under "No spot yet"', 'Tap the plan where the light is. A light placed as a line asks for its start, then each corner, then Finish; a strip can be drawn as a line instead of one spot. Skip passes over one.'],
+          ['Click a light', 'Its row appears under the plan: Move, the arrows (3 inches a press), Height (Low, Middle, High), Solo, Take off the plan and Open settings. A line has Swap ends and Draw again; the crystal and the TV backlight can be turned 15° at a time.'],
+          ['✥ Arrange', 'Drag a light to where it belongs. With a light focused, the arrow keys move it 3 inches.'],
+          ['Looks right', 'Accepts a suggested spot, one light or all of them.'],
+          ['Undo', 'Takes back your last press, up to 40 of them.'],
+          ['▶ Show the order, west to east · ▶ Low to high', 'Lights the plan on this screen in that order, using the lights you placed. No lamp changes.'],
         ],
       },
       {

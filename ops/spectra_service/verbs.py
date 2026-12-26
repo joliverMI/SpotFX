@@ -197,6 +197,16 @@ def files(service, context, request):
     raise Refused("files takes list, show or find")
 
 
+def house_plan_read(service, context, request):
+    """The house plan view's waiting changes, for House to carry onto the house
+    map: the House crew cannot reach SPECTRA's own API port."""
+    status_code, body = service.system.http(
+        "GET", service.config["spectra_url"] + "/api/house-plan")
+    if status_code != 200 or not isinstance(body, dict):
+        raise Failed(f"SPECTRA did not answer with the house plan (status {status_code})")
+    return service.clean(body)
+
+
 def runs(service, context, request):
     """The run records, so a rollback can be asked for by name."""
     if request.get("run"):
@@ -719,6 +729,7 @@ MENU = {
     "health": (health, READ),
     "files": (files, READ),
     "runs": (runs, READ),
+    "house_plan_read": (house_plan_read, READ),
     "restart": (restart, LIVE),
     "deploy": (deploy, LIVE),
     "rollback": (rollback, LIVE),

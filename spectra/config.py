@@ -152,6 +152,12 @@ ROOM_EFFECTS_FILE = SPECTRA_STORAGE / "room_effects.json"
 #: only store — everything else it draws is read from ROOM_MAPS_FILE and
 #: COMMISSIONING_FILE and never written back.
 ROOM_VIEW_FILE = SPECTRA_STORAGE / "room_view.json"
+#: The HOUSE PLAN view (spectra/services/house_plan.py). The map is the
+#: house-map tool's own export, only ever replaced whole; the changes are
+#: what he edited on that view and the map does not hold yet. Both describe
+#: his house, so both stay under storage/ and out of this public repository.
+HOUSE_PLAN_MAP_FILE = SPECTRA_STORAGE / "house_plan_map.json"
+HOUSE_PLAN_CHANGES_FILE = SPECTRA_STORAGE / "house_plan_changes.json"
 #: The commissioning ground-truth test's judged results (the frozen table,
 #: bounded) — spectra/services/commissioning.py.
 COMMISSIONING_FILE = SPECTRA_STORAGE / "commissioning.json"
