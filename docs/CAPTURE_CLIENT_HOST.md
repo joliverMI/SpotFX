@@ -357,18 +357,20 @@ the hold is — so the hold is not a lag fix and must not be read as one.
 > readings as this camera's lag; the Dec 23 "drift" may be the same artefact
 > rather than autofocus. Nothing about measuring at the read's own size
 > depends on the retracted claim — that rests on the frame size being part
-> of what the lag IS, not on it varying at one size. Until 2026-12-25 a commissioning read waited a fixed
-0.6 s before every picture, which at a 1.1-1.5 s lag meant its dark
-reference still showed the previous pattern: the run COMPLETED and stored a
-wrong result (Sep 24's two sconce readings, verdict `fail`, 19 of 88 and 10
-of 88 pixels seen). It now measures the lag once per run AT THIS READ'S OWN
-SIZE and waits `1.5x` it before every picture
-(`spectra/services/stream_lag.py`, `commissioning._measure_lag`), and past
-4 s it refuses by name instead. **For this host that means a longer dark:**
-one sconce goes from about 26 s to about 55 s at a 1.15 s lag and about
-64 s at 1.533 s, and 128 s is the worst case the protocol now permits
-before it refuses. The thermals/sustained-capture open question above is
-asked against those numbers now, not the old ones.
+> of what the lag IS, not on it varying at one size.
+
+Until 2026-12-25 a commissioning read waited a fixed 0.6 s before every
+picture, which at a 1.1-1.5 s lag meant its dark reference still showed the
+previous pattern: the run COMPLETED and stored a wrong result (Sep 24's two
+sconce readings, verdict `fail`, 19 of 88 and 10 of 88 pixels seen). It now
+measures the lag once per run AT THIS READ'S OWN SIZE and waits `1.5x` it
+before every picture (`spectra/services/stream_lag.py`,
+`commissioning._measure_lag`), and past 4 s it refuses by name instead.
+**For this host that means a longer dark:** one sconce goes from about 26 s
+to about 55 s at a 1.15 s lag and about 64 s at 1.533 s, and 128 s is the
+worst case the protocol now permits before it refuses. The
+thermals/sustained-capture open question above is asked against those
+numbers now, not the old ones.
 
 ### Dependencies: install the CLIENT's, not the server's
 
