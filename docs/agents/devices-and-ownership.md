@@ -1703,7 +1703,19 @@ off the loop. Four more properties, each with its own test:
     own line. Both figures are published as `name_within_s`/`clear_within_s`
     on the status payload so the page, the help topic and this paragraph
     quote one source, and `test_the_times_the_surfaces_state_are_the_times_
-    it_enforces` pins them to the passes the engine really takes.
+    it_enforces` pins them to the passes the engine really takes. **A
+    VANISHED device clears the same way, not as a clean run**: a review
+    round on this same PR caught that a device gone entirely from
+    `live.host.devices` (a reconfiguration, `/rooms`, any activation that
+    rebuilds the registry without it), or one whose WLED controller has
+    detached, lands in none of `found`/`unchecked`/`skipped` — so it was
+    accumulating clean passes it was never actually asked for, a false
+    all-clear. `ReconcileResult.enumerated` now carries every id the pass
+    could even consider, and `_record_pass` drops any standing suspect
+    outside it at once, mirroring `dark_fixture_watch.py`'s own "a fixture
+    we have stopped streaming to is no longer a claim we make".
+    `test_a_vanished_device_drops_its_warning_at_once` and
+    `test_a_detached_wled_controller_drops_its_warning_at_once` pin it.
   * **A NEW EPISODE AFTER A GAP** — a fixture whose last finding is older
     than `EPISODE_GAP_S` (3 pass intervals) starts a fresh episode: a fresh
     minute to ripen and a `seen_for_s` that measures this episode only.
