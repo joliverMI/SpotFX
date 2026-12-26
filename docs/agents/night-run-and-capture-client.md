@@ -124,6 +124,22 @@ already:
   restore actually landed. The alarm is kept everywhere a stuck light can
   still hide: a night that TOOK the room, and a redarken whose restore did
   NOT land.
+- **AND A FIXTURE THE MODE HOLDS OFF IS NEVER "BACK ON THE SHOW"
+  (HOUS-372-9, House's review of PR 598).** `verified` cannot catch the
+  likeliest stuck light of all — a sconce the house mode has OFF, powered
+  up for the readings and left on at 1 AM — because `restore()` sets
+  `verified` when nothing RAISED, not from a reading of a light. The mode's
+  own base state is part of the show a kept room goes back to, and for
+  those fixtures that show is "nothing at all". So `build_exit` also passes
+  `mode_off_devices` — the devices whose
+  `show_output.base_snapshot()["states"]` reads "dark" — and one of them
+  found LIT keeps `run_fixture` and the UNEXPLAINED alarm even on a kept,
+  verified-restored room, with its own sentence naming the mode's off.
+  Narrow on purpose: it changes only the run fixtures this night drove (a
+  lit fixture outside the run is still `outside_run`), and the Dark-mode
+  shield still outranks both. **Reading that base at exit time is only
+  meaningful because of item 1 above** — before that fix every night lifted
+  the whole base and this would have read empty.
 - **THE EXPORT IS TWO LISTS AND THE SECOND ONE IS THE LESSON.** `fixtures`
   is what the night took; `standing_lit_under_dark` is computed LIVE from
   `dark_light._shielded_set` at request time, never hardcoded, so his

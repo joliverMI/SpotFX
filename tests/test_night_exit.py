@@ -83,7 +83,7 @@ def _entries(host):
 
 
 async def _build(host, *, run_ids=(), shielded=None, read_hue=None,
-                 room_kept_on_show=False):
+                 room_kept_on_show=False, mode_off=None):
     return await night_exit.build(
         device_entries=_entries(host),
         devices_by_id={d.id: d for d in host.devices.values()},
@@ -91,7 +91,8 @@ async def _build(host, *, run_ids=(), shielded=None, read_hue=None,
         shielded_devices=dict(shielded or {}),
         host=host if read_hue is not None else None,
         read_hue=read_hue,
-        room_kept_on_show=room_kept_on_show)
+        room_kept_on_show=room_kept_on_show,
+        mode_off_devices=set(mode_off or ()))
 
 
 # ── RED WHEN LYING ─────────────────────────────────────────────────────────
@@ -338,6 +339,99 @@ def test_the_night_record_decides_it_and_needs_all_three_parts(tmp_path):
         "a redarken whose restore did not land is the stuck light itself"
     assert reports["took the room"].fixtures[0].attribution == night_exit.BY_RUN
     assert reports["took the room"].problems
+
+
+def test_a_lit_run_fixture_the_mode_holds_off_keeps_the_alarm_on_a_kept_room(
+        tmp_path):
+    """HOUS-372-9, House's review of PR 598, THROUGH THE REAL SEAM: the
+    night's record says the room was kept and the restore verified, and the
+    fixture reads lit at 78 % — but the house mode holds it OFF, so the
+    show it would be "back on" gives it nothing at all. House named this
+    the likeliest stuck light at 1 AM: a sconce the mode has off, powered
+    up for the readings and left on. `verified` cannot catch it, because
+    `restore()` sets that when nothing RAISED, not from a reading of a
+    light.
+
+    Driven through `night_run.build_exit` with a REAL
+    `show_output.set_base`, because the base read is half of what is under
+    test — a version that only passed `mode_off_devices` straight into
+    `build` would prove nothing about where that set comes from."""
+    from spectra.services import night_run, show_output
+
+    async def main():
+        with FakeWledServer(on=True, bri=200, live=True) as server:
+            async with room(tmp_path, server=server) as host:
+                inst = night_run.Instruments(
+                    entries=_entries(host),
+                    devices_by_id={d.id: d for d in host.devices.values()},
+                    host=None)
+                run = night_run.NightRun(
+                    id="mode-off-exit", state=night_run.STATE_COMPLETE,
+                    fixtures=[{"id": "strip", "name": "strip"}],
+                    redarken={"redarkened": True, "restored": True,
+                              "verified": True})
+                run.instruments = inst
+                # The mode holds this fixture off — the same base the house
+                # layer installs, which (since HOUS-372-7 item 1) is still
+                # standing when a night ends.
+                show_output.set_base({}, {"strip": "dark"})
+                kept_off = await night_run.build_exit(run)
+                # And the ordinary case, same night, same reading: the mode
+                # has this fixture ON, so it really is back on the show.
+                show_output.set_base({}, {})
+                kept_on = await night_run.build_exit(run)
+                return kept_off, kept_on
+
+    kept_off, kept_on = _run(main())
+
+    fixture = kept_off.fixtures[0]
+    assert fixture.verdict == night_exit.VERDICT_EMITTING
+    assert fixture.attribution == night_exit.BY_RUN, \
+        "a fixture the mode holds OFF was excused because the room was kept"
+    assert "UNEXPLAINED" in fixture.why
+    assert "holds this fixture OFF" in fixture.why
+    assert kept_off.problems and "strip" in kept_off.problems[0]
+    assert "1 unexplained" in kept_off.summary
+
+    assert kept_on.fixtures[0].attribution == night_exit.BACK_ON_SHOW
+    assert kept_on.problems == []
+
+
+def test_the_mode_off_carve_out_does_not_reach_a_fixture_outside_the_run(
+        tmp_path):
+    """Narrow on purpose. The mode holding a fixture off says nothing new
+    about a fixture the night never drove: that one is still `outside_run`,
+    named with the same words, because the house's own darkening envelope
+    is Home Assistant's act and was never this seam's to alarm on."""
+    async def main():
+        with FakeWledServer(on=True, bri=128) as server:
+            async with room(tmp_path, server=server) as host:
+                return await _build(host, run_ids=set(),
+                                    room_kept_on_show=True,
+                                    mode_off={"strip"})
+
+    report = _run(main())
+    assert report.fixtures[0].attribution == night_exit.OUTSIDE_RUN
+    assert report.problems == []
+
+
+def test_the_shield_still_outranks_the_mode_off_carve_out(tmp_path):
+    """And the Dark-mode shield keeps the precedence it already had: a
+    shielded fixture is BY DESIGN whatever else is true of it. Stated as a
+    test rather than left implicit, because HOUS-372-9 added a second
+    reason a lit run fixture can be a problem and the ordering is the only
+    thing that decides which sentence a reader gets."""
+    async def main():
+        with FakeWledServer(on=True, bri=255) as server:
+            async with room(tmp_path, server=server) as host:
+                return await _build(host, run_ids={"strip"},
+                                    shielded={"strip": ["strip"]},
+                                    room_kept_on_show=True,
+                                    mode_off={"strip"})
+
+    report = _run(main())
+    assert report.fixtures[0].attribution == night_exit.BY_DESIGN
+    assert report.problems == []
 
 
 # ── HUE, READ AT THE BULB ──────────────────────────────────────────────────
