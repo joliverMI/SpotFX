@@ -445,6 +445,16 @@ class NightRun:
     exit_report: dict = field(default_factory=dict)
     #: Aborted nights only: who touched what.
     abort: dict = field(default_factory=dict)
+    #: THE TERMINAL DECISION `abort()` already knows the instant it is
+    #: called — `end_state` and `detail`, staged here BEFORE its first
+    #: await so `_finish()`'s own fallback (reached the instant `_work()`'s
+    #: task sees its capture resolve, with none of `abort()`'s remaining
+    #: awaits ahead of it) can apply the SAME outcome instead of defaulting
+    #: to STATE_COMPLETE. Never read outside `abort()`/`_finish()` and
+    #: deliberately NOT in `as_dict()` — it names a decision still in
+    #: flight, not a fact about the night yet; `run.state` itself still
+    #: only flips once the room is actually back, exactly as before.
+    pending_stop: dict = field(default_factory=dict)
     #: WHICH CALIBRATION THIS NIGHT RAN, and how its one lineage entry
     #: landed — `night_calibration.record()`. Empty for a plain item-list
     #: night. A LINK AND A VERDICT, never a copy of the lineage: the
@@ -1971,8 +1981,18 @@ async def _finish(run: NightRun) -> None:
     # every night on a host with no River configured.
     await close_night_window(run, night_window.WHY_FINISHED)
     if run.state == STATE_RUNNING:
-        run.state = STATE_COMPLETE
-        run.detail = run.detail or "The night's declared queue finished."
+        if run.pending_stop:
+            # `abort()` STAGED this before its own remaining awaits and
+            # reached here first — apply ITS decision, not the ordinary
+            # default, so a night it stopped never reads as having quietly
+            # completed. `abort()`'s own later pass fills in `run.abort`
+            # with the fields only it ever learns (see there).
+            run.state = run.pending_stop["end_state"]
+            run.detail = run.pending_stop["detail"]
+            run.pending_stop = {}
+        else:
+            run.state = STATE_COMPLETE
+            run.detail = run.detail or "The night's declared queue finished."
     run.ended = run.ended or time.time()
     # STAMPED AND SAVED BEFORE THE EXIT REPORT, which takes a real network
     # read of every fixture: the house restores its own envelope off this
@@ -2433,6 +2453,21 @@ async def abort(trigger: dict, *, grace_s: float = ABORT_GRACE_S,
         told_run = True
     stopped_queue = capture_queue.stop()
 
+    # THE DECISION IS STAGED HERE, NOW — before this function's first await,
+    # in the same breath as the stop above, with nothing between them a
+    # concurrent task could observe separately. `_work()`'s own task can
+    # reach `_finish()`'s fallback the instant its capture resolves, with
+    # none of the awaits still ahead of this call (the grace loop below,
+    # `close_hold`, `give_room_back`, `restore_held_room`,
+    # `close_night_window`) — so without this, `_finish()` could stamp
+    # STATE_COMPLETE on a night this call has already stopped. This does
+    # NOT touch `run.state`/`run.ended`/the record itself: the house
+    # restores off `run.state`, and it still only flips once the room is
+    # actually back, exactly as it always has — see `pending_stop`.
+    run = current
+    if run is not None and run.state == STATE_RUNNING:
+        run.pending_stop = {"end_state": end_state, "detail": detail}
+
     # Give the run in flight its chance to land its own revert, bounded.
     deadline = clock() + max(0.0, grace_s)
     while runs_mod.running() is not None and clock() < deadline:
@@ -2441,7 +2476,6 @@ async def abort(trigger: dict, *, grace_s: float = ABORT_GRACE_S,
 
     reverted = await flare_preview_hold.close_hold()
 
-    run = current
     # THE ROOM, THEN THE PAPERWORK — and in a self-taken night the room is
     # not his again until it is RELEASED, not merely until the hold reverts.
     # So the give-back goes here, between the stop and the stamp, and it
@@ -2477,6 +2511,14 @@ async def abort(trigger: dict, *, grace_s: float = ABORT_GRACE_S,
         run.state = end_state
         run.detail = detail
         run.ended = time.time()
+        run.pending_stop = {}
+    # `run.abort` IS BUILT HERE EITHER WAY — whether this call's own check
+    # just above just stamped `run.state`, or `_finish()` got there first
+    # off the decision staged at the top of this call (`run.state` already
+    # reads `end_state`, `run.abort` still empty): the fields below are
+    # only ever known this late, and filling them in never re-decides the
+    # state that is already on the record.
+    if run is not None and run.state == end_state and not run.abort:
         run.abort = {"trigger": dict(trigger), "told_run": told_run,
                      "stopped_queue": stopped_queue,
                      "run_landed_itself": landed,

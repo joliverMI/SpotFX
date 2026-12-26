@@ -54,7 +54,7 @@ from spectra.services import (calibration_runs, calibration_store,
                               lever_selftest, mapping_refusals, night_run,
                               pose_fingerprint, room_mapping, run_stop)
 from tests.test_night_calibration import (  # noqa: F401
-    MORNING, _camera, _cal, _items, _night, _no_waiting, _own_file,
+    EVENT, MORNING, _camera, _cal, _items, _night, _no_waiting, _own_file,
     _quiet_room, _room, _run)
 
 #: The three moments of a night a stop can land in, as House named them.
@@ -306,6 +306,92 @@ def test_a_stop_that_beats_abort_to_the_stamp_still_reads_ended_by_morning(
     assert run.abort, (
         "abort() lost the race to its own stamp and never recorded its "
         "trigger/told_run/stopped_queue detail")
+    assert run.abort["trigger"]["event"] == mapping_refusals.MORNING_ROUTINE
+    assert entry.refusal == "stopped"
+    assert [item.status for item in entry.items] == \
+        [capture_queue.STATUS_STOPPED, capture_queue.STATUS_STOPPED], (
+        [item.status for item in entry.items])
+
+
+def test_a_night_that_races_ahead_of_abort_still_reads_ended_by_morning(
+        monkeypatch):
+    """HOUS-372-12, ROUND 4 — the OPPOSITE interleaving from the test just
+    above. There, `abort()` got the head start into its own awaits and
+    `_work()`'s task caught up; here, `_work()`'s task gets the head start
+    PRODUCTION actually gives it — it resumes the instant its capture
+    resolves, with no polling delay at all, while `abort()` is still stuck
+    in its own grace-loop poll (`ABORT_POLL_S` granularity) with `close_hold`,
+    `give_room_back`, `restore_held_room` and `close_night_window` still
+    ahead of it. `_work()` can therefore reach `_finish()`'s own fallback
+    stamp (`if run.state == STATE_RUNNING: run.state = STATE_COMPLETE`)
+    before `abort()` ever touches `run.state` at all — unless `abort()`'s own
+    terminal decision is staged before its first await, in the same breath
+    as `run_stop.stop()`, so anything able to observe the stop has already
+    ALSO landed it. The night must still read his morning routine ended it,
+    not that it quietly completed."""
+    stop_latched = asyncio.Event()
+    real_stop = run_stop.stop
+
+    def spying_stop(detail):
+        result = real_stop(detail)
+        stop_latched.set()
+        return result
+
+    monkeypatch.setattr(run_stop, "stop", spying_stop)
+
+    _camera(monkeypatch)
+    cal = _cal(_room())
+
+    # A CAPTURE GENUINELY IN FLIGHT, from `abort()`'s own grace loop's point
+    # of view — so the loop polls for real rather than exiting on its first
+    # check — released only once it has polled at least twice, which is
+    # already more than enough turns for `_work()`'s own task (woken by the
+    # spy above, with nothing of its own left to await under this file's
+    # fakes) to have run all the way through `_finish()`.
+    still_capturing = {"value": True}
+    monkeypatch.setattr(capture_runs, "running",
+                        lambda: "lever-self-test" if still_capturing["value"]
+                        else None)
+    polls = {"n": 0}
+
+    async def counted_sleep(seconds):
+        polls["n"] += 1
+        if polls["n"] >= 2:
+            still_capturing["value"] = False
+        await asyncio.sleep(0)
+
+    real_wait_for_session = capture_queue.wait_for_session
+    abort_task_box: dict = {}
+
+    async def racing_wait_for_session(wait_s, **kwargs):
+        abort_task_box["task"] = asyncio.create_task(
+            night_run.abort(MORNING, sleep=counted_sleep))
+        await stop_latched.wait()
+        return await real_wait_for_session(wait_s, **kwargs)
+
+    monkeypatch.setattr(capture_queue, "wait_for_session",
+                        racing_wait_for_session)
+
+    night_run.save_declaration("tonight", calibration_id=cal.id)
+
+    async def _drive():
+        run = await night_run.start(EVENT)
+        if night_run._task is not None:
+            await night_run._task
+        if abort_task_box.get("task") is not None:
+            await abort_task_box["task"]
+        return run
+
+    run = _run(_drive())
+    entry = calibration_store.load(cal.id).runs[-1]
+
+    assert run.state == night_run.STATE_ENDED_BY_MORNING, (
+        run.state, run.detail)
+    assert run.detail == mapping_refusals.night_ended_by_morning()
+    assert run.abort, (
+        "abort() never recorded its own trigger/told_run/stopped_queue "
+        "detail — its terminal decision lost the race to _finish()'s "
+        "fallback stamp")
     assert run.abort["trigger"]["event"] == mapping_refusals.MORNING_ROUTINE
     assert entry.refusal == "stopped"
     assert [item.status for item in entry.items] == \
