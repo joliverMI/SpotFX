@@ -1966,18 +1966,31 @@ async def build_exit(run: NightRun):
     self-taken night has already given the room back by this point and the
     live stack is down, so the handles taken before the release are the only
     thing left that can ask a fixture what it is emitting. Falls back to the
-    live stack, which is exactly what every night did before this."""
+    live stack, which is exactly what every night did before this.
+
+    IT TELLS THE REPORT WHETHER THE ROOM WAS KEPT (HOUS-372-7 item 4), from
+    this night's OWN record and from both halves of it: `redarkened` says
+    the night never took the room, and `restored` says its own effects are
+    back on those fixtures. Both true and a lit run fixture is the restore
+    having worked; either false and the UNEXPLAINED alarm stands, which is
+    the whole point of keeping it — a redarken whose restore did not land
+    is exactly the night that owes somebody an explanation. Read here
+    rather than inside `night_exit` because this record is the night's, and
+    `build_exit` is already the one seam that wires the live room to it."""
     from spectra.services import night_exit
     from spectra.services.live_host import live
     inst = run.instruments
     if inst is None:
         inst = await capture_instruments(run)
     entries = inst.entries or await _device_listing()
+    redarken = run.redarken or {}
     return await night_exit.build(
         device_entries=entries, devices_by_id=inst.devices_by_id,
         run_device_ids={str(f.get("id")) for f in run.fixtures},
         shielded_devices=shielded_devices(entries),
-        host=inst.host if inst.host is not None else getattr(live, "host", None))
+        host=inst.host if inst.host is not None else getattr(live, "host", None),
+        room_kept_on_show=bool(redarken.get("redarkened")
+                               and redarken.get("restored")))
 
 
 # ── the crash ──────────────────────────────────────────────────────────────

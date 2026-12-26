@@ -82,14 +82,16 @@ def _entries(host):
             for d in host.devices.values()]
 
 
-async def _build(host, *, run_ids=(), shielded=None, read_hue=None):
+async def _build(host, *, run_ids=(), shielded=None, read_hue=None,
+                 room_kept_on_show=False):
     return await night_exit.build(
         device_entries=_entries(host),
         devices_by_id={d.id: d for d in host.devices.values()},
         run_device_ids=set(run_ids),
         shielded_devices=dict(shielded or {}),
         host=host if read_hue is not None else None,
-        read_hue=read_hue)
+        read_hue=read_hue,
+        room_kept_on_show=room_kept_on_show)
 
 
 # ── RED WHEN LYING ─────────────────────────────────────────────────────────
@@ -220,6 +222,108 @@ def test_the_shield_exemption_beats_the_run_attribution(tmp_path):
     report = _run(main())
     assert report.fixtures[0].attribution == night_exit.BY_DESIGN
     assert report.problems == []
+
+
+# ── A ROOM SPECTRA KEEPS (HOUS-372-7 item 4) ───────────────────────────────
+
+def test_a_run_fixture_lit_again_on_a_kept_room_is_back_on_the_show(tmp_path):
+    """ITEM 4. A night on a room SPECTRA KEEPS never takes it: it redarkens
+    the fixtures it measures and puts their own effects back on the way
+    out, so every one of them is lit — by the live show — the moment the
+    restore lands. Reported as a PROBLEM, 2026-12-25's rehearsal would
+    have opened three false alarms (both sconces and the TV backlight)
+    every night it ran."""
+    async def main():
+        with FakeWledServer(on=True, bri=200, live=True) as server:
+            async with room(tmp_path, server=server) as host:
+                return await _build(host, run_ids={"strip"},
+                                    room_kept_on_show=True)
+
+    report = _run(main())
+    fixture = report.fixtures[0]
+    assert fixture.verdict == night_exit.VERDICT_EMITTING
+    assert fixture.attribution == night_exit.BACK_ON_SHOW
+    assert "BACK ON THE SHOW" in fixture.why
+    assert "UNEXPLAINED" not in fixture.why
+    assert "did not let go" not in fixture.why
+    assert report.problems == [], \
+        "a fixture back on the show SPECTRA kept was called unexplained"
+    assert "back on the show" in report.summary
+    assert "unexplained" not in report.summary
+
+
+def test_the_alarm_stays_when_the_room_was_not_kept_on_the_show(tmp_path):
+    """AND THE ALARM IS KEPT WHERE A STUCK LIGHT CAN STILL HIDE. The same
+    reading, the same run fixture — but this night either took the room
+    (nothing should be driving it afterwards) or redarkened it and its
+    restore did NOT land. `night_run.build_exit` passes False for both, and
+    both are exactly the night that owes somebody an explanation."""
+    async def main():
+        with FakeWledServer(on=True, bri=200, live=True) as server:
+            async with room(tmp_path, server=server) as host:
+                return await _build(host, run_ids={"strip"},
+                                    room_kept_on_show=False)
+
+    report = _run(main())
+    fixture = report.fixtures[0]
+    assert fixture.attribution == night_exit.BY_RUN
+    assert "UNEXPLAINED" in fixture.why and "did not let go" in fixture.why
+    assert report.problems and "strip" in report.problems[0]
+    assert "1 unexplained" in report.summary
+
+
+def test_a_kept_room_changes_nothing_for_a_fixture_outside_the_run(tmp_path):
+    """It is a fact about the NIGHT, not a per-fixture excuse: a lit
+    fixture the night never drove is named exactly as before, because the
+    house's own darkening envelope is still Home Assistant's act and still
+    not taken on trust."""
+    async def main():
+        with FakeWledServer(on=True, bri=128) as server:
+            async with room(tmp_path, server=server) as host:
+                return await _build(host, run_ids=set(),
+                                    room_kept_on_show=True)
+
+    report = _run(main())
+    assert report.fixtures[0].attribution == night_exit.OUTSIDE_RUN
+    assert "Home Assistant's act" in report.fixtures[0].why
+
+
+def test_the_night_record_decides_it_and_needs_both_halves(tmp_path):
+    """THE WIRING, from the record `night_run` actually keeps. `redarkened`
+    alone says the night never took the room; `restored` alone says a
+    redarken it did not open was put back. Only both together mean the
+    show is driving those fixtures again by the time this reads them."""
+    from spectra.services import night_run
+
+    async def main():
+        out = {}
+        with FakeWledServer(on=True, bri=200, live=True) as server:
+            async with room(tmp_path, server=server) as host:
+                inst = night_run.Instruments(
+                    entries=_entries(host),
+                    devices_by_id={d.id: d for d in host.devices.values()},
+                    host=None)
+                for label, redarken in (
+                        ("kept", {"redarkened": True, "restored": True}),
+                        ("not restored", {"redarkened": True,
+                                          "restored": False}),
+                        ("took the room", {})):
+                    run = night_run.NightRun(
+                        id="exit-wiring", state=night_run.STATE_COMPLETE,
+                        fixtures=[{"id": "strip", "name": "strip"}],
+                        redarken=dict(redarken))
+                    run.instruments = inst
+                    out[label] = await night_run.build_exit(run)
+        return out
+
+    reports = _run(main())
+    assert reports["kept"].fixtures[0].attribution == night_exit.BACK_ON_SHOW
+    assert reports["kept"].problems == []
+    assert reports["not restored"].fixtures[0].attribution == night_exit.BY_RUN
+    assert reports["not restored"].problems, \
+        "a redarken whose restore did not land is the stuck light itself"
+    assert reports["took the room"].fixtures[0].attribution == night_exit.BY_RUN
+    assert reports["took the room"].problems
 
 
 # ── HUE, READ AT THE BULB ──────────────────────────────────────────────────
