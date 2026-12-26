@@ -85,6 +85,22 @@ class Spot(BaseModel):
         return self
 
 
+class _Stored(Spot):
+    @model_validator(mode="before")
+    @classmethod
+    def _whole(cls, value):
+        # A press writes every field; a default filled in here would hide one
+        # the file has lost, and the code reading the raw entry would fail.
+        if not isinstance(value, dict) or not value.keys() >= Spot.model_fields.keys():
+            raise ValueError("a saved spot lacks a field")
+        return value
+
+
+class _Store(BaseModel):
+    changes: dict[str, _Stored]
+    undo: list[dict[str, _Stored]]
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -109,11 +125,15 @@ class _Light(BaseModel):
     position: Optional[Point] = None
     run: Optional[list[Point]] = Field(default=None, min_length=2)
     height_band: Optional[Literal["low", "middle", "high"]] = None
+    #: no default: an export that lost it would turn every guess into a real spot
+    sure: Optional[Literal["measured", "confirmed", "approximate", "guess", "unknown"]]
 
     @model_validator(mode="after")
     def _placed_somewhere(self):
         if self.placed and self.position is None and self.run is None:
             raise ValueError("a placed light has a position or a run")
+        if self.placed and self.sure is None:
+            raise ValueError("a placed light says how sure its spot is")
         return self
 
 
@@ -158,9 +178,10 @@ def _load_store() -> dict:
         return {"format": 1, "changes": {}, "undo": []}
     except (OSError, ValueError) as exc:
         raise HousePlanError(f"the saved plan changes cannot be read: {exc}") from exc
-    if not (isinstance(data, dict) and isinstance(data.get("changes"), dict)
-            and isinstance(data.get("undo"), list)):
-        raise HousePlanError("the saved plan changes are not in the expected shape")
+    try:
+        _Store.model_validate(data)
+    except ValueError as exc:
+        raise HousePlanError(f"the saved plan changes cannot be read: {exc}") from exc
     return data
 
 
