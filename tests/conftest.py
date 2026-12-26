@@ -943,6 +943,29 @@ def _isolated_capture_queue(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_run_stop():
+    """spectra/services/run_stop.py's one-night latch token (`current`) is a
+    bare module global with no DI seam — same shape as capture_queue.current
+    above. A test that mints a token via `night_run.start()` and then calls
+    `abort()` directly, without ever awaiting the background task that would
+    normally call `_finish()`/`run_stop.end()` (every dependency on that path
+    is a plain async function with no real suspension, so the task never
+    gets scheduled before teardown — see tests/test_night_self_take.py),
+    leaves a token installed that the same test's own `abort()` has already
+    made `.stopped`-truthy. A night left `current` by one test would make
+    `run_stop.stopped()` read true in a later, unrelated test — including a
+    bare `lever_selftest.run_selftest`, `pose_fingerprint.measure`,
+    `room_mapping.run_mapping`, `commissioning.run_commission`, or
+    `calibration_runs.run_calibration`/`run_amendment` call outside of any
+    night — which is exactly the kind of leak nobody can find. Autouse so no
+    individual test needs to know this latch exists."""
+    from spectra.services import run_stop
+    run_stop.end()
+    yield
+    run_stop.end()
+
+
+@pytest.fixture(autouse=True)
 def _isolated_device_timing(tmp_path, monkeypatch):
     """Two no-DI-seam globals in one fixture, same class as
     _isolated_fire_history: the per-device settings STORE

@@ -38,10 +38,20 @@ Who writes it: `night_run.abort()`, THE ONE STOP ENDPOINT, which already
 owns `session.run_abort` and `capture_queue.stop()`; this is its third
 limb and it is set in the same breath as the other two.
 
+Who mints a token: `night_run.start()`, ONCE per night, the only act this
+latch protects. A pressed calibration started outside a night (`POST
+/calibrations/{cal_id}/run`, `calibration_runs._run_declared`) mints no
+token of its own — it is scoped to his captain's requirement, a stop
+during a NIGHT, not a general-purpose latch for every caller of the stages
+below, so a pressed calibration's stages run exactly as before this
+module existed: `stopped()` reads "" with no token installed.
+
 Who reads it: the stages that light his room — `lever_selftest`,
 `pose_fingerprint`, `room_mapping`, `commissioning` — before they start and
 between their own steps, `capture_queue.run_queue` before every item, and
-`calibration_runs` between the pose check and the queue.
+`calibration_runs` between the pose check and the queue. Every one of
+those reads is live for a pressed calibration too, but harmless without a
+token: "" comes back whether or not a night is running, same as before.
 """
 from __future__ import annotations
 
@@ -97,12 +107,14 @@ def stop(detail: str) -> int:
 
 
 def begin() -> Token:
-    """Mint and install this run's token. Called ONCE per act, at its
-    start, by whoever owns the act — `night_run.start()` for a night,
-    `calibration_runs._run_declared` for a pressed calibration.
+    """Mint and install this run's token. Called ONCE per night, at its
+    start, by `night_run.start()` — the only act this latch protects. A
+    pressed calibration started outside a night never calls this, so it
+    mints no token and is not latch-protected: `stopped()` reads "" for it,
+    same as before this module existed.
 
     It overwrites whatever was installed, which is the second half of the
-    no-leak property: even an act that forgot to `end` cannot refuse the
+    no-leak property: even a night that forgot to `end` cannot refuse the
     next one."""
     global current
     current = Token(count=_count)
