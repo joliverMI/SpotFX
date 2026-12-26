@@ -859,11 +859,14 @@ detection-unified`) — the read, the streamed-to precondition, the
 persistence threshold and the surfacing are all defect-agnostic. That is a
 shape decision for firstmate/the captain, not one to take in passing.
 
-**ADJACENT FINDING, REPORTED AND NOT FIXED**: `ownership_reconciler.
+**ADJACENT FINDING, REPORTED AND STILL NOT FIXED**: `ownership_reconciler.
 _foreign_wled_sources` reads `wled.get_state()` and tests
 `wled_state.get("live")`, but WLED reports `live` under `json/info` ONLY
-(`fx/VENDOR.md` #8). That foreign-writer check is dead and can never fire.
-Same family, but it is ownership logic and deserves its own card.
+(`fx/VENDOR.md` #8), so that foreign-writer check is dead and can never
+fire. Same family, but it is ownership logic and deserves its own card —
+see "Two-writers prevention build" below for HOUS-372-15's read of it
+(the pass moved off the event loop; the wrong endpoint left alone on
+purpose, as its own decision).
 
 Spec: `tests/test_dark_fixture_watch.py` (real `fx.headless` render host,
 real production `fx.utils.WLED` transport, a real HTTP fixture that can be
@@ -1522,7 +1525,7 @@ reading of PR 600, which the "sooner" above does not by itself say). The
 ALARM comes sooner — worst-case detection falls from `TICK_S` (30 s) to
 `SAMPLE_S + STALE_RUN_S` (7 s) — but the RESTART lands up to 6 s later,
 because the stale run has to complete before a due ping is withheld. A real
-stall now ends in a restart **66-96 s after it starts, against 60-90 s
+stall now ends in a restart **69-98 s after it starts, against 63-92 s
 before**, with `WatchdogSec=90` untouched in both. The shortest stall that
 can end the process at all goes from about 30 s to about 66 s: that is the
 whole point, since two of the four trips cleared on the very next tick.
