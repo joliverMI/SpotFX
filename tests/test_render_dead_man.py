@@ -898,3 +898,284 @@ def test_liveness_and_the_dead_man_answer_the_same_room_the_same_way(
     # and the deliberate one-way difference is real, not vacuous
     assert rows[-1][1] is True and rows[-1][2] is False, rows[-1]
 
+
+
+# ── 7. THE TWO HOUS-372-14 SEQUENCES ──────────────────────────────────────
+#
+# Home Assistant's record of the four trips puts a kitchen-sconce event
+# 1-6 s before three of them: trip 1 (both sconces + the crystal went
+# UNAVAILABLE at 20:25:25, trip 20:25:31), trip 3 (both sconces went
+# UNPOWERED at 21:46:56, trip 21:47:02) and trip 4 (sconces unpowered
+# 23:18:19, trip 23:18:20, in a process that started at 21:48 and never ran
+# the 2026-12-25 rehearsal). Trip 2 has no such event at all.
+#
+# So: does either sconce event reach the deactivate/re-activate path this
+# branch fixes? These run the REAL seams on a real headless FxHost over the
+# live `tv-mapper` shape — ONE external virtual spanning the TV backlight
+# and both sconces — because that is the virtual a sconce event can touch.
+# Fresh interpreter, same reason as section 4.
+#
+#   (a) MAINS OFF is `house_fixtures._push_withheld` ->
+#       `device_output.set_withheld` plus `house_energy`'s parking, and
+#       NOTHING else: `_transition(TARGET_UNPOWERED)` writes to no device
+#       ("the withheld set, pushed this pass, IS the act") and no code path
+#       off it touches a virtual's `.active`.
+#   (b) UNAVAILABLE is the device driver going inactive — what
+#       `activation_report._retry_init`'s `device.activate()` reverses.
+#
+# Neither is the fix's path, and these two tests say so by passing on
+# master unchanged. They are a DISPROOF, deliberately kept: they are the
+# evidence behind this branch's honest claim that the source is not fully
+# found, and they fail the moment either seam starts deactivating a
+# virtual. (c) is the eviction that IS the path, and is red on master.
+
+_SEQUENCE_PROBE = r'''
+import asyncio, json, os, sys, time
+sys.path.insert(0, os.getcwd())
+from fx import device_output, device_rate, headless
+from fx.events import Event
+from fx.host import FxHost
+from spectra.services.live_host import LiveLights
+
+config_dir = %(config_dir)r
+STALE_AFTER_S = 2.0
+
+
+async def watch(stack, seconds):
+    """Worst age across every ACTIVE virtual, and whether the dead-man's
+    own predicate ever read false, over `seconds` of real rendering."""
+    worst, stale = 0.0, 0
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        ages = stack.freshness.ages()
+        for vid in stack.active_virtual_ids():
+            worst = max(worst, ages.get(vid, 9e9))
+        if not stack.fresh():
+            stale += 1
+        await asyncio.sleep(0.05)
+    return {"worst_age_s": round(worst, 3), "stale_samples": stale,
+            "fresh": stack.fresh(),
+            "active": sorted(stack.active_virtual_ids())}
+
+
+async def main():
+    headless.silence_audio()
+    device_output.clear_withheld()
+    device_rate.clear()
+    host = FxHost(config_dir)
+    await host.start()
+    stack = LiveLights()
+    stack.host = host
+    stack.freshness.attach(host)
+    stack.expected_active_ids = {"tv-mapper"}
+
+    pauses = []
+    host.events.add_listener(
+        lambda e: pauses.append([e.virtual_id, bool(e.paused)]),
+        Event.VIRTUAL_PAUSE)
+
+    out = {"active_at_start": sorted(stack.active_virtual_ids())}
+    await asyncio.sleep(0.5)
+    out["baseline"] = await watch(stack, 1.0)
+
+    # (a) SCONCE MAINS OFF — withheld + parked, nothing else.
+    pauses.clear()
+    device_rate.set_park_idle(True)
+    device_output.set_withheld({"tv-backlight": "lent: hyperion",
+                                "sconce-left": "mains off",
+                                "sconce-right": "mains off"})
+    out["mains_off"] = await watch(stack, 3.0)
+    out["mains_off_pauses"] = list(pauses)
+    out["mains_off_virtual_active"] = bool(host.virtuals.get("tv-mapper").active)
+    device_output.clear_withheld()
+    device_rate.clear()
+    await asyncio.sleep(0.5)
+
+    # (b) A SCONCE GOING UNAVAILABLE — the device driver goes inactive.
+    pauses.clear()
+    host.devices.get("sconce-left").deactivate()
+    out["unavailable"] = await watch(stack, 3.0)
+    out["unavailable_pauses"] = list(pauses)
+    out["unavailable_virtual_active"] = bool(
+        host.virtuals.get("tv-mapper").active)
+    host.devices.get("sconce-left").activate()
+    await asyncio.sleep(0.3)
+
+    # (c) THE EVICTION THAT IS THE PATH — a write that activates the
+    # sconce's OWN device virtual evicts every external virtual on that
+    # device (Device.add_segments_batch). A real deactivate, and the one
+    # route by which a virtual on these fixtures goes down and comes back.
+    pauses.clear()
+    sconce_v = host.virtuals.get("sconce-left")
+    sconce_v.set_effect(host.effects.create(
+        ledfx=host, type="singleColor", config={"color": "#102030"}),
+        activate=True)
+    await asyncio.sleep(0.3)
+    out["eviction_pauses"] = list(pauses)
+    out["tv_mapper_active_after_eviction"] = bool(
+        host.virtuals.get("tv-mapper").active)
+    out["mark_kept_after_eviction"] = "tv-mapper" in stack.freshness.marks
+
+    # Let the evicted virtual's old mark age past the limit, then bring it
+    # back the way an fx write-repair does.
+    await asyncio.sleep(STALE_AFTER_S + 1.0)
+    ages = stack.freshness.ages()
+    out["old_mark_age_s"] = round(ages.get("tv-mapper", -1.0), 3)
+    host.virtuals.get("tv-mapper").active = True
+    out["fresh_on_the_first_sample_back"] = stack.fresh()
+    out["active_on_the_first_sample_back"] = sorted(stack.active_virtual_ids())
+    await asyncio.sleep(0.5)
+    out["fresh_once_it_draws"] = stack.fresh()
+
+    await host.shutdown()
+    return out
+
+try:
+    out = asyncio.run(main())
+except BaseException as exc:                 # noqa: BLE001
+    import traceback
+    out = {"error": f"{type(exc).__name__}: {exc}",
+           "traceback": traceback.format_exc()}
+sys.stdout.write("RESULT " + json.dumps(out) + "\n")
+sys.stdout.flush(); sys.stderr.flush()
+os._exit(0)
+'''
+
+
+def _sequence_config(config_dir):
+    import json
+
+    def device(did, px):
+        return {"id": did, "type": "dummy",
+                "config": {"name": did, "pixel_count": px}}
+
+    def virtual(vid, is_device, segments, active):
+        eff = {"type": "singleColor", "config": {"color": "#102030"}}
+        return {"id": vid, "is_device": is_device, "auto_generated": False,
+                "config": {"name": vid,
+                           "mapping": "span" if is_device else "copy",
+                           "rows": 1, "transition_mode": "Add",
+                           "transition_time": 0.4},
+                "segments": segments, "active": active, "effect": eff,
+                "effects": {"singleColor": eff}, "last_effect": "singleColor"}
+
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "config.json").write_text(json.dumps({
+        "configuration_version": "2.3.6",
+        "devices": [device("tv-backlight", 60), device("sconce-left", 30),
+                    device("sconce-right", 30)],
+        "virtuals": [
+            # tv-mapper's live shape: one external virtual spanning the TV
+            # backlight and both kitchen sconces.
+            virtual("tv-mapper", False,
+                    [["tv-backlight", 0, 59, False, 0],
+                     ["sconce-left", 0, 29, False, 0],
+                     ["sconce-right", 0, 29, False, 0]], True),
+            virtual("sconce-left", "sconce-left",
+                    [["sconce-left", 0, 29, False, 0]], False),
+        ],
+        "audio": {}, "scenes": {}, "user_presets": {},
+    }))
+
+
+@pytest.fixture(scope="module")
+def sequence_probe(tmp_path_factory):
+    import json
+    import subprocess
+
+    config_dir = tmp_path_factory.mktemp("deadman-sequences") / "fx"
+    _sequence_config(config_dir)
+    script = _SEQUENCE_PROBE % {"config_dir": str(config_dir)}
+    repo = Path(__file__).resolve().parent.parent
+    proc = subprocess.run([sys.executable, "-c", script], cwd=repo,
+                          capture_output=True, text=True, timeout=300)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    line = next(ln for ln in proc.stdout.splitlines()
+                if ln.startswith("RESULT "))
+    result = json.loads(line[len("RESULT "):])
+    assert "error" not in result, result.get("traceback", result)
+    return result
+
+
+def test_the_sequences_run_against_the_live_tv_mapper_shape(sequence_probe):
+    """Guard on the probe itself: one external virtual spanning the TV
+    backlight and both sconces, rendering, fresh, before anything moves."""
+    assert sequence_probe["active_at_start"] == ["tv-mapper"]
+    base = sequence_probe["baseline"]
+    assert base["fresh"] is True and base["stale_samples"] == 0
+    assert base["worst_age_s"] < 2.0
+
+
+def test_sconce_mains_off_does_not_reach_the_deactivate_path(sequence_probe):
+    """HOUS-372-14 (a): both kitchen sconces going UNPOWERED, run as the
+    house layer really runs it — `device_output.set_withheld` plus
+    `house_energy`'s parking. The virtual stays ACTIVE, keeps flushing at
+    the parked cadence, fires NO VirtualPauseEvent, and the dead-man's own
+    predicate never reads false.
+
+    PASSES ON MASTER TOO, and that is the point: mains-off does not reach
+    the stale-mark fault this branch fixes, so the 2026-12-25 source is
+    NOT fully accounted for by that fix. Kept as the standing disproof —
+    it fails the day the mains seam starts taking a virtual down."""
+    seq = sequence_probe["mains_off"]
+    assert sequence_probe["mains_off_virtual_active"] is True
+    assert sequence_probe["mains_off_pauses"] == [], (
+        "mains-off must not deactivate or re-activate a virtual")
+    assert seq["active"] == ["tv-mapper"]
+    assert seq["stale_samples"] == 0
+    assert seq["fresh"] is True
+    # Parked at PARKED_FPS, so one frame every ~0.5 s — comfortably inside
+    # STALE_AFTER_S, which is what fx/device_rate.py's floor is for.
+    assert seq["worst_age_s"] < 2.0
+
+
+def test_a_sconce_going_unavailable_does_not_reach_that_path_either(
+        sequence_probe):
+    """HOUS-372-14 (b): a sconce dropping off the network, as fx sees it —
+    the device driver goes inactive (what `activation_report`'s re-init and
+    `device.activate()` reverse). The external virtual spanning it stays
+    active and keeps flushing: a dead device does not stop the render loop,
+    it only stops one segment's packets.
+
+    PASSES ON MASTER TOO, same standing disproof as mains-off above."""
+    seq = sequence_probe["unavailable"]
+    assert sequence_probe["unavailable_virtual_active"] is True
+    assert sequence_probe["unavailable_pauses"] == [], (
+        "a device going inactive must not deactivate a virtual")
+    assert seq["active"] == ["tv-mapper"]
+    assert seq["stale_samples"] == 0
+    assert seq["fresh"] is True
+    assert seq["worst_age_s"] < 2.0
+
+
+def test_a_write_to_a_sconces_own_virtual_evicts_and_restores_it_cleanly(
+        sequence_probe):
+    """HOUS-372-14 (c): the one route by which a virtual on these fixtures
+    really does go down and come back — a write that activates the
+    sconce's OWN device virtual evicts every external virtual on that
+    device (`Device.add_segments_batch`, SpotFX deviation #29). That is a
+    genuine deactivate, and before this branch the evicted virtual's
+    freshness mark SURVIVED it: nothing per-virtual ever cleared
+    `FrameFreshness.marks`, so when the virtual came back it carried a mark
+    from its previous activation and read 'stamped and then stopped' —
+    fatally stale, no grace, no name — on its very first sample back,
+    while its render thread was still starting.
+
+    RED ON MASTER: there the mark is kept and `fresh()` is False the
+    instant the virtual is active again."""
+    assert sequence_probe["eviction_pauses"][0] == ["tv-mapper", True], (
+        "activating the device virtual must evict the external virtual")
+    assert sequence_probe["tv_mapper_active_after_eviction"] is False
+    assert sequence_probe["mark_kept_after_eviction"] is False, (
+        "a deactivated virtual must not keep a freshness mark it can carry "
+        "into its next activation")
+    assert sequence_probe["old_mark_age_s"] == -1.0, (
+        "no stale mark may outlive the deactivation it belongs to")
+    # Symmetric: tv-mapper adding its segments back evicts the device
+    # virtual in turn, so the room is back to exactly the one virtual that
+    # drives these three fixtures.
+    assert sequence_probe["active_on_the_first_sample_back"] == ["tv-mapper"]
+    assert sequence_probe["fresh_on_the_first_sample_back"] is True, (
+        "a virtual that has just come back owes its first frame, not a "
+        "withheld watchdog ping")
+    assert sequence_probe["fresh_once_it_draws"] is True

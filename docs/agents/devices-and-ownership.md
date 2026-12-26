@@ -1433,6 +1433,36 @@ source of exactly the fault shape, not proof of which one fired on
 2026-12-25 — the journal holds no such write, and item 1's naming above is
 what makes the next occurrence say so itself.
 
+**WHAT THE SOURCE IS NOT** (HOUS-372-14, Home Assistant's own record of
+the trips; a FOURTH trip at 23:18:20 landed in a process that started at
+21:48 and never ran the 2026-12-25 rehearsal, so that rehearsal is not
+required either). Three of the four trips follow a kitchen-sconce event by
+1-6 s — the sconces going UNPOWERED (trips 3 and 4) or UNAVAILABLE (trip 1)
+— and trip 2 follows nothing visible at all. Neither sconce event reaches
+the stale-mark fault above, and `tests/test_render_dead_man.py`'s section 7
+keeps the disproof standing on a real `FxHost`:
+
+- **Mains off** is `house_fixtures._push_withheld` -> `device_output.
+  set_withheld` plus `house_energy`'s parking, and nothing else —
+  `_transition(TARGET_UNPOWERED)` writes to no device at all ("the withheld
+  set, pushed this pass, IS the act") and no path off it touches a
+  virtual's `.active`. The virtual stays active, keeps flushing at the
+  parked cadence (worst age ~0.5 s, which is what `fx/device_rate.py`'s
+  `PARKED_FPS` floor is for) and fires no `VirtualPauseEvent`.
+- **A fixture going unavailable** is the device driver going inactive (what
+  `activation_report._retry_init`'s `device.activate()` reverses). A dead
+  device stops one segment's packets, not the render loop: the external
+  virtual spanning it keeps stamping at full rate.
+
+So the 2026-12-25 source is **not fully accounted for**. What IS proven
+reachable, and is the fix above, is the eviction: a write that activates a
+device's OWN virtual deactivates every external virtual on that device
+(`Device.add_segments_batch`, deviation #29) and the reverse evicts it
+back, so `tv-mapper` — the one virtual spanning the TV backlight and both
+sconces — goes down and comes back on an ordinary scene or device write.
+Items 1-3 and 5 are what make the next occurrence name itself rather than
+needing another core dump.
+
 Proofs: `tests/test_render_dead_man.py` (the bookkeeping on a fake render
 plane with an injected clock; the `set_effect` and silent-loop proofs on a
 real headless `FxHost` over vendored dummy devices in a fresh interpreter).
