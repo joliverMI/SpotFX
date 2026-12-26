@@ -336,6 +336,25 @@ where an unheld one only did that during a commissioning read. That is the
 price of never switching; a host that never commissions has no reason to
 set it.
 
+**And what the hold does NOT buy: the stream's own lag.** *(2026-12-25,
+House's HOUS-372-8 review.)* Holding the size stops the camera being
+REOPENED for one; it does not make the delivered stream current. This
+kiosk's frames have arrived 0.044 s behind the room one evening and 1.533 s
+behind it another AT THE SAME SIZE, and `_ffmpeg_args` opens the camera at
+`capture_size` whatever the hold is — so the hold is not a lag fix and must
+not be read as one. Until 2026-12-25 a commissioning read waited a fixed
+0.6 s before every picture, which at a 1.1-1.5 s lag meant its dark
+reference still showed the previous pattern: the run COMPLETED and stored a
+wrong result (Sep 24's two sconce readings, verdict `fail`, 19 of 88 and 10
+of 88 pixels seen). It now measures the lag once per run AT THIS READ'S OWN
+SIZE and waits `1.5x` it before every picture
+(`spectra/services/stream_lag.py`, `commissioning._measure_lag`), and past
+4 s it refuses by name instead. **For this host that means a longer dark:**
+one sconce goes from about 30 s to about 50 s at a 1.15 s lag and about
+60 s at 1.533 s, and 128 s is the worst case the protocol now permits
+before it refuses. The thermals/sustained-capture open question above is
+asked against those numbers now, not the old ones.
+
 ### Dependencies: install the CLIENT's, not the server's
 
 ```bash

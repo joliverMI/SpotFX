@@ -471,3 +471,66 @@ def test_one_queue_at_a_time(monkeypatch):
     cal, entry = _run(cal)
     assert entry.refusal == "busy"
     assert "already running" in entry.detail
+
+
+# ── 8. THE PINNED REGIME REACHES THE ITEMS (HOUS-372-8, 2026-12-25) ───────
+#
+# `check_pose` reads `cal.camera` directly, so a pose check has always run
+# in the declared regime. The DECLARED ITEMS did not: Calibration One stores
+# exposure 250 and its two commissioning items carry none, so the pose check
+# ran at 250 and the reading at whatever `short_exposure.cap` commanded —
+# one act, two regimes, and a footprint is `lit - dark` in a camera's own
+# byte scale. `_camera_record` has claimed "every item of a calibration run
+# is given them" since it was written; now it is true.
+
+def _ran_with(monkeypatch, cal):
+    """What each item's run was actually handed, lever by lever."""
+    seen: list[dict] = []
+
+    async def fake_map(room_id, **kw):
+        seen.append({n: kw.get(n) for n in calibration_runs.PINNED_LEVERS})
+        return capture_runs.RunOutcome(kind=capture_runs.KIND_MAP,
+                                       status=capture_runs.STATUS_OK)
+
+    monkeypatch.setattr(capture_runs, "run_map", fake_map)
+    cal, entry = _run(cal)
+    return cal, entry, seen
+
+
+def test_a_declared_item_with_no_exposure_inherits_the_calibrations(monkeypatch):
+    _wire(monkeypatch, _Session(SPREAD_ROOM))
+    cal = _cal(_room(), camera=PinnedCamera(exposure_time=250, gain=48))
+    cal, entry, seen = _ran_with(monkeypatch, cal)
+    assert len(seen) == 1
+    assert seen[0]["exposure_time"] == 250
+    assert seen[0]["gain"] == 48
+    assert seen[0]["white_balance"] is None and seen[0]["focus"] is None
+    # and the lineage records what RAN, not what the file happened to store
+    assert entry.declared[0]["exposure_time"] == 250
+    assert entry.camera["pinned"]["exposure_time"] == 250
+    # the stored declaration itself is untouched — this is not an edit
+    assert calibration_store.load(cal.id).items[0].get("exposure_time") is None
+
+
+def test_an_item_that_names_its_own_exposure_keeps_it(monkeypatch):
+    """The exposure COMPARISON declares two items at two regimes on purpose.
+    Filling gaps must never override a deliberate one."""
+    _wire(monkeypatch, _Session(SPREAD_ROOM))
+    room = _room()
+    cal = _cal(room, camera=PinnedCamera(exposure_time=250),
+               items=[{"kind": "map", "room_id": room.id,
+                       "granularity": "whole", "label": "its own",
+                       "exposure_time": 900}])
+    _cal_unused, _entry, seen = _ran_with(monkeypatch, cal)
+    assert seen[0]["exposure_time"] == 900
+
+
+def test_a_calibration_that_pins_nothing_hands_over_nothing(monkeypatch):
+    """Four levers unset is a REGIME — converge on the scene, then freeze —
+    and every calibration declared before this existed runs exactly as it
+    did."""
+    _wire(monkeypatch, _Session(SPREAD_ROOM))
+    cal = _cal(_room())
+    assert cal.camera.pinned is False
+    _cal_unused, _entry, seen = _ran_with(monkeypatch, cal)
+    assert seen == [{n: None for n in calibration_runs.PINNED_LEVERS}]

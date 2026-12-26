@@ -538,7 +538,7 @@ and the id shape. Five things to know:
 The plan's §8 (`/home/javi/fleet-spotfx/.lavish/room-light-field-plan.html`),
 built 2026-08-31. Gray-code his stored `tv-mapper` composition, decode where
 every pixel is, and judge a comparison **frozen in the plan before any run**.
-Six things to know before touching any of it:
+Seven things to know before touching any of it:
 
 - **THE READ NOW HAPPENS AT 1920x1080, NOT 320x180 (2026-09-01,
   owner-approved).** Everything in the next bullet about "no pose fixes
@@ -703,8 +703,34 @@ Six things to know before touching any of it:
   ones** — different acts, not a change of mind: a map's emitters are
   independent measurements; a gray-code STACK is ONE measurement against
   one dark and one full reference, so the room coming back to life halfway
-  through would put the show's own light into the middle of it. ~35 s,
-  inside the hold's own 3-minute ceiling.
+  through would put the show's own light into the middle of it. ~35 s at a
+  prompt stream; since 2026-12-25 the pass declares its OWN hold ceiling
+  (`commissioning.pass_ceiling_s`, through `room_mapping.run_ceiling_s`)
+  rather than taking the preview's 180 s default, because a widened settle
+  can take one pass past it — see the next bullet.
+- **THE SETTLE IS MEASURED, NOT FIXED (2026-12-25, House's HOUS-372-8
+  review).** `_capture` waited a fixed `SETTLE_S = 0.6` before every
+  picture. His kiosk camera's DELIVERED STREAM is often 1.1-1.5 s behind
+  the room at the same frame size (0.044 s one evening, 1.533 s another),
+  so the dark reference still showed the previous pattern and the run
+  COMPLETED, storing a confident wrong answer — Sep 24's two sconce
+  readings, verdict `fail`, 19 of 88 and 10 of 88 pixels seen. Three things
+  follow and all three are load-bearing: the lag is measured ONCE PER RUN
+  **at this read's own frame size** (`commissioning._measure_lag`; the
+  lever self-test's answer is about the map's 320x180 and does not
+  describe a 1080p read), **before the first reference capture** (the dark
+  and full pair is what the resolution report, the ambient track and every
+  difference are taken against), and **inside the pass's own hold** (a
+  release between measuring and reading would let the show's light back
+  in). Past `capture_settings.STREAM_LAG_REFUSAL_S` (4 s), or with no
+  number at all, the run REFUSES by name
+  (`mapping_refusals.commission_stream_lag`, `result.refusal ==
+  "stream_lag"`) — where the lever self-test proceeds unwidened on "no
+  number", because its next act judges the camera and commissioning's next
+  act is a reading that gets STORED. The live loop is shared:
+  `spectra/services/stream_lag.py`. Worst-case dark time per sconce is
+  ~128 s (from ~26 s), which is what `NOMINAL_PASS_S` was raised to 150 for
+  — the night's planned-end bound, never the hold ceiling.
 
 Everything else is reused rather than rebuilt: the mapping session (frames,
 exposure lock, refusals — plus a full-resolution ring it turns on for the
@@ -1381,7 +1407,19 @@ things:
   by `capture_queue.parse_items` — the ONE validator**; a second dialect
   that read almost the same would be the drift this codebase keeps learning
   about. **THE NEVER-TAKES-HIS-ROOM BOUNDARY IS UNMOVED** and no piece of
-  the design needed an exception to it.
+  the design needed an exception to it. **AND THE DECLARED ITEMS INHERIT THE
+  CALIBRATION'S PINNED REGIME (2026-12-25, House's HOUS-372-8 review).** They
+  did not until then: `check_pose` reads `cal.camera` directly, so the POSE
+  CHECK always ran in the declared regime while the items ran in whatever
+  each of them named — which for Calibration One, storing exposure 250 with
+  two items carrying none, meant the pose check at 250 and the reading at
+  the `short_exposure` ceiling. One act, two regimes, and a footprint is
+  `lit - dark` in a camera's OWN byte scale, which is the whole of why
+  `PinnedCamera` exists. `calibration_runs._with_pinned_camera` now fills
+  each of the four levers the item left unset, PER LEVER and never
+  overriding one the item names (the exposure comparison declares two
+  regimes on purpose); `cal.items` on disk is untouched and `entry.declared`
+  records what actually ran.
 - **THE FINGERPRINT IS ANCHORED ON WHAT CAMERA GEOMETRY ALONE DETERMINES** —
   where a handful of KNOWN FIXTURES land their own light in the frame,
   measured by briefly driving them through `room_mapping._map_one` against a
