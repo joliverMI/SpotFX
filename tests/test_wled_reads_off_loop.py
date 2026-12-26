@@ -377,12 +377,12 @@ def test_the_reconciler_still_names_a_foreign_writer_from_a_worker_thread(
     import spectra.services.live_host as live_host_module
     import fx.utils as fx_utils
 
+    # On `json/info`, where WLED actually reports them (`fx/VENDOR.md` #8)
+    # — HOUS-372-18 corrected the endpoint the reconciler reads.
     rogue = AnsweringLight(on=True, live=True)
-    rogue._server.state["live"] = True
-    rogue._server.state["lip"] = "192.168.1.50"
+    rogue._server.info["lip"] = "192.168.1.50"
     mine = AnsweringLight(on=True, live=True)
-    mine._server.state["live"] = True
-    mine._server.state["lip"] = "10.0.0.5"
+    mine._server.info["lip"] = "10.0.0.5"
     try:
         monkeypatch.setattr(fx_utils, "get_local_ip", lambda: "10.0.0.5")
         lo.OWNERSHIP_FILE = tmp_path / "ownership.json"
@@ -398,6 +398,7 @@ def test_the_reconciler_still_names_a_foreign_writer_from_a_worker_thread(
     assert result.violated is True
     assert "rogue (lip=192.168.1.50)" in result.reasons[0]
     assert "mine" not in result.reasons[0]
+    assert [f.device_id for f in result.findings] == ["rogue"]
 
 
 # ── 2. the night's honest exit ─────────────────────────────────────────────

@@ -1067,6 +1067,81 @@ export interface DarkFixtureStatus {
   summary: string;
 }
 
+/** GET /spectra/api/ownership → `second_writers` (the server's own
+ * `ownership_reconciler.status()`, repaired HOUS-372-18): one of SPECTRA's
+ * own WLEDs reporting that realtime data is arriving from an address that
+ * is NOT this host, while the record says SPECTRA owns the room. It WARNS
+ * and never changes a light — no release, no write, no restart. A lent or
+ * voice-borrowed fixture is skipped, and a second program on SPECTRA's own
+ * computer is still missed because it shares this host's address. */
+export interface SecondWriter {
+  device_id: string;
+  name: string;
+  address: string | null;
+  /** The foreign address the fixture reported in `lip`. */
+  lip: string;
+  why: string;
+  reason: string;
+  passes: number;
+  /** Consecutive passes that READ this fixture and found only this host. At
+   * `clear_after_clean_passes` the finding is dropped; an unread pass is
+   * neither clean nor a finding and does not touch it. */
+  clean_passes: number;
+  /** Since the last pass that READ this light, clean or found — the clock
+   * the episode gap is measured from. */
+  last_read_age_s: number;
+  /** Episodes this fixture has had, counting the current one — a finding
+   * older than `episode_gap_s` starts a fresh one, so `seen_for_s` never
+   * counts hours in which nobody could read the light. */
+  episodes: number;
+  seen_for_s: number;
+  first_seen_age_s: number;
+  last_seen_age_s: number;
+  warned: boolean;
+  warned_age_s: number | null;
+}
+
+export interface SecondWriterStatus {
+  warnings: SecondWriter[];
+  warning_count: number;
+  watching: SecondWriter[];
+  warnings_total: number;
+  recent: Record<string, unknown>[];
+  last_pass: {
+    gate: string | null;
+    checked: number;
+    found: string[];
+    skipped: Record<string, string>;
+    unchecked: string[];
+    /** Standing findings that read clean this pass but have not yet had
+     * enough clean passes in a row to be dropped: device id → how many. */
+    clearing: Record<string, number>;
+    /** What the read itself cost, so the real cadence can be read rather
+     * than assumed: passes land `pass_sleep_s` + this apart. */
+    took_s: number;
+  } | null;
+  last_pass_age_s: number | null;
+  tick_s: number;
+  warn_after_s: number;
+  min_bad_passes: number;
+  reads_per_pass: number;
+  read_spacing_s: number;
+  clear_after_clean_passes: number;
+  episode_gap_s: number;
+  /** The two times every surface quotes, derived from the rules above
+   * rather than written down twice: worst case to NAME a second writer,
+   * and to drop one after it stops. The PASS COUNTS are exact and
+   * enforced; the time is a phrase, not a ceiling — passes land TICK_S plus
+   * the pass's own cost apart (about 33 s in his room, not 30), so a
+   * second-precise figure would be one the engine does not keep. */
+  name_within_passes: number;
+  clear_within_passes: number;
+  pass_sleep_s: number;
+  name_within: string;
+  clear_within: string;
+  summary: string;
+}
+
 export interface OwnershipRecord {
   owner: string;
   handover: {
@@ -1079,6 +1154,9 @@ export interface OwnershipRecord {
   history: { at: number; event: string; detail: string }[];
   activation: ActivationReport | null;
   dark_fixtures: DarkFixtureStatus;
+  /** Optional so an older server (or a harness mock) simply shows nothing
+   * here, rather than the page failing over a missing key. */
+  second_writers?: SecondWriterStatus;
   /** A Hue area whose entertainment session is NOT started because it holds
    * a bulb Spectra may not light (fx/hue_scope.py) — device id → sentence. */
   hue_stream_refusals?: Record<string, string>;

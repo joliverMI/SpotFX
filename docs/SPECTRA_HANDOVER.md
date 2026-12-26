@@ -323,9 +323,15 @@ flips `healthy` for a virtual that never came up).
 ## Standing constraints
 
 - Never run a second writer against the lights. The gates enforce it, don't
-  fight them — and the reconciler still watches for a rogue one that the
-  record does not know about (a WLED reporting a realtime source that is not
-  this host, `spectra/services/ownership_reconciler.py`).
+  fight them — and the reconciler still watches for one the record does not
+  know about (a WLED reporting a realtime source that is not this host,
+  `spectra/services/ownership_reconciler.py`). Read what that check does and
+  does not reach before relying on it: it is an ADDRESS check, so it catches
+  a writer on ANOTHER MACHINE and still misses a second program on SPECTRA's
+  own computer, which shares this host's address. It WARNS — a line on
+  `/status`, `second_writers` on the ownership and liveness payloads, a
+  CRITICAL log line — and **never changes a light**: no write, no release, no
+  restart (the Admiral, HOUS-372-18).
 - The SPECTRA sequencer stays dark (`storage/spectra/sequencer.json`
   `enabled: false`) — enabling it is a separate owner decision.
 - The `deploy/spotfx.service` watchdog lines remain a separate owner action;

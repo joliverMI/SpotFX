@@ -121,8 +121,16 @@ in front of it. There is no user-facing setting for them any more.
 his stored legacy data.
 
 **`spectra/services/ownership_reconciler.py`'s WLED probe** — it survived
-because it is writer-agnostic: it catches ANY rogue process painting a strip,
-which is the guarantee the 2026-08-13 two-writers incident actually asked for.
+because it asks the fixture who is painting it rather than asking systemd who
+is running, so it does not depend on the retired program. **CORRECTED
+2026-12-26 (HOUS-372-18):** this paragraph originally said it "catches ANY
+rogue process painting a strip". It does not. It is an ADDRESS check — it
+catches a writer on ANOTHER MACHINE, and a second program on SPECTRA's OWN
+computer is still missed, because it sends from this same host and the
+fixture reports this host's address in `lip`. The 2026-08-13 incident's own
+second writer was exactly that, so the probe would not have caught that
+night. See `docs/agents/devices-and-ownership.md`'s two-writers block and the
+module's own docstring.
 
 ## 3. Now unused-looking — candidates for his explicit delete word, NOT acted on
 
