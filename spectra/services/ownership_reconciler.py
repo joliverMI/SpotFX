@@ -1,67 +1,150 @@
 """Continuous record-vs-reality reconciler — SPECTRA side (report gate e3,
 two-writers incident 2026-08-13, owner-ruled prevention build).
 
-Tonight's root cause (report §(b)): the ownership RECORD said spectra owned
-for ~28 minutes while a resurrected external LedFX painted the room too, and
-nothing ever checked the anti-condition — not spot-effects (it correctly
-shed writes and stayed silent about it), not SPECTRA (she correctly kept
-painting and had no reason to look outward), not the fleet's minute-cadence
-alert-only watch (it never encoded the check). The record was proven true at
-handover time, then trusted forever.
+The 2026-08-13 root cause (report §(b)): the ownership RECORD said spectra
+owned for ~28 minutes while a resurrected external LedFX painted the room
+too, and nothing ever checked the anti-condition — not spot-effects (it
+correctly shed writes and stayed silent about it), not SPECTRA (she
+correctly kept painting and had no reason to look outward), not the fleet's
+minute-cadence alert-only watch (it never encoded the check). The record was
+proven true at handover time, then trusted forever.
 
 This is the owner-of-record's OWN process periodically asserting the
 ANTI-state instead of its own health, exactly as the report specifies:
 while the record says spectra owns, this must hold —
 
-  none of SPECTRA's own WLED devices report a foreign realtime source.
-  WLED's JSON carries "live" (realtime override active) and "lip" (the IP
-  that last sent it) — "live" from an IP that isn't this host is a second
+  none of SPECTRA's own WLED devices report a realtime source at an address
+  that is not this host. WLED carries `live` (realtime override active) and
+  `lip` (the IP that last sent it) UNDER `json/info` ONLY — never under
+  `json/state` (`fx/VENDOR.md` #8, verified against real devices
+  2026-08-14). `live` from an address that isn't this host's is a second
   writer, whatever renders it.
 
-  THIS SENTENCE USED TO SAY `json/state`, AND THAT IS WHERE THE CHECK
-  STILL LOOKS. It is wrong: WLED reports both keys under `json/info` ONLY
-  (`fx/VENDOR.md` #8, verified against real devices 2026-08-14), so the
-  check cannot presently see a foreign writer at all. Named as an adjacent
-  finding in `spectra/services/dark_fixture_watch.py` and left for its own
-  card — see `_foreign_wled_sources` below for why correcting the endpoint
-  is a decision rather than a refactor.
+WHAT IT CATCHES, SAID PLAINLY, AND WHAT IT STILL MISSES (HOUS-372-18): this
+is an ADDRESS check, so it catches a second writer on ANOTHER MACHINE —
+another computer on his network painting a strip, whatever program it is.
+It does NOT catch a second program on SPECTRA's own computer: that program
+sends from this same host, so the fixture reports this host's own address
+in `lip` and the read is indistinguishable from SPECTRA's own stream. The
+2026-08-13 incident's own second writer was exactly that — a separate LedFX
+on this machine — so THE CHECK WOULD NOT HAVE CAUGHT THAT NIGHT. Earlier
+notes in this repository said it "catches any rogue process painting a
+strip"; that was wrong and is corrected here and in
+`docs/agents/devices-and-ownership.md`. Catching a same-host writer needs a
+different instrument (who holds the output socket, or who is running),
+which nothing here attempts.
 
-That check is the one that survives the writer it was written for. The
-incident's own second writer was a separate LedFX program, and this module
-also asserted `ledfx.service is inactive`; that program and its unit
-dependency are gone from the code (the Admiral, 2026-12-24: "we don't ever
-use the old spotfx world or old ledfx, only spectra"), while the WLED probe
-still catches ANY foreign writer — including a reinstalled one — because it
-asks the fixture who is painting it rather than asking systemd who is
-running.
+IT NEVER CHANGES A LIGHT (the Admiral, HOUS-372-18: *"Repair it: it warns,
+and never changes a light"*). There is no escalation path, armed or
+otherwise — the `SPECTRA_RECONCILER_ESCALATE=1` knob that once dropped the
+room to `released` on a sustained violation is REMOVED, not merely
+defaulted off, because releasing the room is itself a change to every light
+in it. This module reads, and raises a warning where he can see it. Every
+read is a GET; nothing here ever POSTs to a fixture, and nothing here calls
+`release_room`, the handover, or the house seam.
 
-The check is best-effort and fails toward "not a violation" on its own
-errors (an unreachable WLED) — this module proves a violation, it does not
-assume one from a missing signal (same posture as the S2 bridge degrading
-to neutral rather than alarming on its own absence).
+SIX READS A PASS, and why (House's own open point, HOUS-372-18, decided by
+DJ; raised from three to six by House's own measurement, HOUS-372-19): with
+two programs drawing at once `lip` follows whichever packet arrived last,
+so a single read can legitimately show SPECTRA's own address while somebody
+else is painting too. Each pass therefore reads every fixture
+`READS_PER_PASS` times, round-robin with `READ_SPACING_S` between rounds,
+and counts a foreign address if ANY of those reads shows one while `live`
+is true. House drove this engine on a fake clock for 36 simulated hours
+against two unsynchronised streams: at three reads and 30/25 packets a
+second a warning was up only 52% of the time; at six reads, with the
+clearing rule below, 100%.
 
-Escalation is DESIGNED but OFF by default: SPECTRA_RECONCILER_ESCALATE=1
-arms it (same "gated until the owner's word" discipline as
-SPECTRA_HANDOVER_ARMED — see spectra/services/handover.py). Armed, a
-SUSTAINED violation (ESCALATE_AFTER_TICKS consecutive ticks, so a single
-noisy read never fires it) drops the room to `released`
-(spectra/services/release.py) rather than reaching in to stop the intruder's
-unit directly: going to no-writer is always safe (release's own doctrine)
-and reuses the one already-audited panic handle instead of a second,
-less-proven direct-stop path. A targeted "stop the intruder's unit"
-escalation was considered and rejected here for that reason; this knob is
-where the owner could plug it in later. Unarmed (the shipped default), a
-violation is alarm-only — CRITICAL log every tick it persists, one recovery
-line when it clears — matching report gate e3's "cheapest first increment"
-bar, raised to run inside the owner-of-record's own process rather than an
-external fleet watch.
+WHAT A PASS COSTS, and what bounds it. Six rounds spend
+`READ_SPACING_S * (READS_PER_PASS - 1)` = 2.0 s of deliberate waiting plus
+the reads themselves; House measured a three-read pass over his five real
+WLEDs at 1.3 s (0.8 s of which was that spacing), so six reads is about 3 s
+of wall time on the worker thread, once every `TICK_S` = 30 s. A fixture
+that did not answer a round is dropped from the remaining rounds of that
+pass, which is what keeps the worst case bounded: it cannot be painting
+anything, and a silent fixture costs up to ~1 s a read (see `wled_offloop`)
+so it is asked ONCE, not six times. The outer `wled_offloop.run` budget is
+a guard above all of that, never the figure that decides whether a fixture
+answered.
+
+SIXTY SECONDS BEFORE IT WARNS, NINETY BEFORE IT CLEARS (House's second open
+point, HOUS-372-18, tightened by HOUS-372-19). A finding ripens exactly as
+the dark-light watch's does — `WARN_AFTER_S` = 60 s across at least
+`MIN_BAD_PASSES` = 3 consecutive passes at `TICK_S` = 30 s, so a real
+second writer is NAMED within 90 s worst case and a single noisy read never
+raises anything. Dropping one is deliberately slower and asymmetric:
+`CLEAR_AFTER_CLEAN_PASSES` = 3 passes IN A ROW that read the fixture and
+found only this host, so a warning CLEARS within 90 s of the other program
+actually stopping. ONE CLEAN PASS IS NOT ENOUGH, and that asymmetry is the
+whole point: every read of a pass can land on SPECTRA's own packets by
+chance, and clearing on one of those made a named warning vanish and then
+need three more passes to come back — House measured it up only 67% of the
+time at 30/30 packets a second, with a first warning as late as 156 s.
+HyperHDR's tail after a lend still never warns: it does not survive three
+passes with a finding, let alone sixty seconds of them. An UNREAD pass is
+neither clean nor a finding and touches neither counter.
+
+A NEW EPISODE AFTER A GAP (HOUS-372-19). A fixture whose last finding is
+older than `EPISODE_GAP_S` (three pass intervals) starts a FRESH episode
+rather than continuing the old one: a fresh minute to ripen, and a
+`seen_for_s` that measures this episode only. Without it, a light found
+once, unpowered for eight hours and found again carried "seen for 28860s" —
+a claim about hours in which nobody could read it. The old episode ends
+with its own line when it was already named; `episodes` counts them.
+
+WHAT IT DOES NOT CLAIM, deliberately:
+  * A LENT TV STRIP IS NOT A VIOLATION. While `house_fixtures.lend_reasons()`
+    names a fixture — the TV strip handed to Hyperion/HyperHDR because TV
+    Music is off or a media source is playing, or any fixture carrying an
+    explicit `lent_to` override — the room's own record says somebody else
+    may paint it, so a foreign address there is the arrangement working.
+    The same strip NOT lent and showing a foreign address IS named: that is
+    HyperHDR drawing over SPECTRA's stream, which is the two-writers shape.
+    The strip the voice overlay is currently borrowing back
+    (`house_voice.borrowed_device()`) is skipped on the same ground — the
+    hand-back is mid-flight by construction.
+  * An UNREACHABLE device is skipped, not flagged. This module PROVES a
+    violation; it never assumes one from a missing signal (the same posture
+    as the S2 bridge degrading to neutral rather than alarming on its own
+    absence), and the whole pass failing reports no violation too. An
+    unread pass neither clears a warning nor advances a clean run — but
+    enough of them in a row ends the episode, see above.
+  * A VANISHED device — gone from `live.host.devices` entirely (a
+    reconfiguration, `/rooms`, any activation that rebuilds the registry
+    without it), or present with its WLED controller detached — is not a
+    clean read either: SPECTRA never asked it this pass. Its standing
+    claim is dropped AT ONCE, with its own honest line, rather than waited
+    out as three clean passes it was never asked for (`_record_pass`'s
+    `enumerated` check, mirroring `dark_fixture_watch.py`'s own "a fixture
+    we have stopped streaming to is no longer a claim we make").
+
+WHERE IT SHOWS UP (the dark-fixture watch's own terms, by House's ask):
+  * `GET /spectra/api/ownership` → `second_writers` — the room bar and
+    `/status` poll this every 4 s.
+  * `GET /spectra/api/liveness` → `second_writers` — ADDITIVE and
+    INFORMATIONAL, and deliberately NEVER part of `healthy`. The fleet's
+    external checker and the systemd dead-man read that, and a restart
+    cannot evict another machine's writer while it certainly WOULD darken
+    the room (`spectra.service` re-activating is a visible event in his
+    room, AGENTS.md's own restart hazard).
+  * A CRITICAL log line when a warning is raised, a WARNING when it clears.
+
+Module-level state, no DI seam for the state itself (the `param_watchdog.py`
+/ `dark_fixture_watch.py` shape); `reset()` clears it, and
+`tests/conftest.py`'s autouse `_isolated_ownership_reconciler` calls it, so
+one test's finding can never ripen into a named warning inside another.
+Executable proof: `tests/test_ownership_reconciler.py`, plus
+`tests/test_wled_reads_off_loop.py` for the off-loop property.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
-import os
+import socket
+import time
+from collections import deque
 from dataclasses import dataclass, field
+from typing import Optional
 
 from fx import light_ownership
 from spectra.services import wled_offloop
@@ -69,137 +152,631 @@ from spectra.services import wled_offloop
 logger = logging.getLogger(__name__)
 
 TICK_S = 30.0                  # matches frame_watchdog / write_plane_watchdog cadence
-ESCALATE_AFTER_TICKS = 3       # ~90s sustained (armed only) before escalation fires
+WARN_AFTER_S = 60.0            # dark_fixture_watch.FAULT_AFTER_S, same reasoning
+MIN_BAD_PASSES = 3             # ... and its MIN_BAD_READS
+READS_PER_PASS = 6             # `lip` follows the LAST packet — see the docstring
+READ_SPACING_S = 0.4           # between rounds, on the worker thread
+#: Clean passes IN A ROW before a finding is dropped (HOUS-372-19). One is
+#: not enough: with two streams drawing at once, every read of a pass can
+#: land on SPECTRA's own packets by chance.
+CLEAR_AFTER_CLEAN_PASSES = 3
+#: A finding older than this starts a FRESH episode rather than continuing
+#: the old one — see `_mark`. Three pass intervals.
+EPISODE_GAP_S = 3 * TICK_S
+RECENT_EVENTS = 50
 
-_alarmed = False
-_violation_streak = 0
+#: Addresses that are never a second writer whatever host this is: unset and
+#: loopback. This host's OWN addresses are added per pass — see
+#: `_own_addresses`.
+_OWN_ADDRESSES = {None, "", "127.0.0.1", "localhost", "::1", "0.0.0.0"}
+
+
+def _source_address_for(address: Optional[str]) -> Optional[str]:
+    """The address THIS host sends from when it talks to `address` — the
+    answer a fixture there would see in its own `lip`. `get_local_ip()`
+    answers only for the default route, and this machine has more than one
+    way out (a tailscale interface beside the LAN), so a fixture reached
+    over a different interface would otherwise read SPECTRA's own stream as
+    a stranger's and raise a CRITICAL over a working room. A connected UDP
+    socket sends no packet: this is a routing-table lookup, plus a name
+    lookup when the fixture is named rather than numbered (which is why it
+    runs on the worker thread with the reads)."""
+    if not address:
+        return None
+    host = str(address).split("/")[0]
+    if host.count(":") == 1:                   # host:port, never an IPv6
+        host = host.split(":")[0]
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect((host, 80))
+            return sock.getsockname()[0]
+    except OSError:
+        return None
+
+
+def _own_addresses(local_ip: str, fixture_addresses) -> set:
+    """Every address that counts as SPECTRA herself this pass."""
+    own = set(_OWN_ADDRESSES)
+    own.add(local_ip)
+    for address in fixture_addresses:
+        source = _source_address_for(address)
+        if source:
+            own.add(source)
+    return own
+
+
+@dataclass
+class Finding:
+    """One fixture that answered `live` from an address that is not this
+    host's, this pass."""
+    device_id: str
+    name: str
+    address: Optional[str]
+    lip: str
+    saw: int                   # reads that showed it
+    of_reads: int              # reads it answered
+
+    @property
+    def reason(self) -> str:
+        return (f"live=true lip={self.lip} on {self.saw} of {self.of_reads} "
+                f"read(s) of json/info")
+
+    @property
+    def why(self) -> str:
+        where = self.address or "its address"
+        return (f"{self.name} at {where} reports realtime data arriving from "
+                f"{self.lip}, which is not this host — a second writer is "
+                f"painting it while the record says SPECTRA owns the room")
 
 
 @dataclass
 class ReconcileResult:
+    """One pass. `reasons` is kept as the sentence list it has always been;
+    `findings` carries the same thing structured, and `skipped`/`unchecked`
+    say what the pass did NOT claim about."""
     violated: bool
     reasons: list[str] = field(default_factory=list)
+    findings: list[Finding] = field(default_factory=list)
+    skipped: dict[str, str] = field(default_factory=dict)
+    unchecked: list[str] = field(default_factory=list)
+    checked: int = 0
+    #: Device ids this pass actually walked — checked ∪ unchecked ∪
+    #: skipped. A standing suspect outside this set wasn't read clean, it
+    #: is gone from the room's own devices (or its WLED controller
+    #: detached) and must be dropped at once, not waited out; see
+    #: `_record_pass`.
+    enumerated: set[str] = field(default_factory=set)
+    #: Why this pass asserted nothing at all (SPECTRA does not own the room,
+    #: the live stack is down, there is no WLED to ask). A gated pass is not
+    #: evidence that a second writer left: every standing claim is DROPPED,
+    #: with a line saying what took it away, rather than cleared as "gone".
+    gate: Optional[str] = None
 
 
-def _foreign_sources_blocking(devices: list[tuple[str, object]],
-                              local_ip: str) -> list[str]:
+@dataclass
+class Suspicion:
+    """One fixture currently showing a foreign realtime address, and for how
+    long. Becomes a WARNING (named on every surface) once it has held for
+    WARN_AFTER_S across at least MIN_BAD_PASSES consecutive passes."""
+    device_id: str
+    name: str
+    address: Optional[str]
+    lip: str
+    why: str
+    reason: str
+    first_bad_wall: float
+    last_bad_wall: float
+    passes: int = 1
+    warned_wall: Optional[float] = None
+    #: Consecutive passes that READ this fixture and found only this host.
+    #: An unread pass is neither clean nor a finding and does not touch it.
+    clean_passes: int = 0
+    #: Episodes this fixture has had, counting the current one. A gap longer
+    #: than EPISODE_GAP_S starts a new one; `seen_for_s` then measures the
+    #: CURRENT episode, never the hours nobody could read the light.
+    episodes: int = 1
+
+    @property
+    def seen_for_s(self) -> float:
+        return self.last_bad_wall - self.first_bad_wall
+
+    @property
+    def warned(self) -> bool:
+        return self.warned_wall is not None
+
+    def ripe(self) -> bool:
+        return (self.passes >= MIN_BAD_PASSES
+                and self.seen_for_s >= WARN_AFTER_S)
+
+    def to_json(self, now: Optional[float] = None) -> dict:
+        now = time.time() if now is None else now
+        return {
+            "device_id": self.device_id,
+            "name": self.name,
+            "address": self.address,
+            "lip": self.lip,
+            "why": self.why,
+            "reason": self.reason,
+            "passes": self.passes,
+            "clean_passes": self.clean_passes,
+            "episodes": self.episodes,
+            "seen_for_s": round(self.seen_for_s, 1),
+            "first_seen_age_s": round(now - self.first_bad_wall, 1),
+            "last_seen_age_s": round(now - self.last_bad_wall, 1),
+            "warned": self.warned,
+            "warned_age_s": (round(now - self.warned_wall, 1)
+                             if self.warned_wall is not None else None),
+        }
+
+
+# ── module state ───────────────────────────────────────────────────────────
+
+_suspects: dict[str, Suspicion] = {}
+#: device id -> episodes it has already had, kept across a drop so a light
+#: that is painted, read clean, then painted again does not read as its own
+#: first episode forever.
+_episodes: dict[str, int] = {}
+_events: deque = deque(maxlen=RECENT_EVENTS)
+_warnings_total = 0
+_last_pass: Optional[dict] = None
+_last_pass_wall: Optional[float] = None
+
+
+def reset() -> None:
+    global _warnings_total, _last_pass, _last_pass_wall
+    _suspects.clear()
+    _episodes.clear()
+    _events.clear()
+    _warnings_total = 0
+    _last_pass = None
+    _last_pass_wall = None
+
+
+# ── the read (off the event loop) ──────────────────────────────────────────
+
+def _foreign_sources_blocking(devices: list[tuple[str, str, object]],
+                              local_ip: str) -> tuple[list[tuple], list[str]]:
     """The pass itself, ON ONE WORKER THREAD (HOUS-372-15). Each
-    `get_state()` is a blocking `requests.get` wearing an `async def`, and
-    a silent fixture costs up to ~1 s of it; they are asked one after
-    another, so five silent lights spent 2.51 s here. Off the loop that is
-    only wall time — on it, it was every timer, every WebSocket frame and
-    every trigger tick in this process. ONE hop for the whole pass rather
-    than one per fixture: a 30 s cadence has no use for the concurrency,
-    and the shared pool is also what `live_host.read_emission` and the
-    dark-fixture watch sweep run in."""
-    foreign: list[str] = []
-    for device_id, wled in devices:
-        try:
-            wled_state = asyncio.run(wled.get_state())
-        except Exception as exc:                        # noqa: BLE001
-            logger.debug("reconciler: WLED %s unreachable (%r) — skipping",
-                         device_id, exc)
+    `get_info()` is a blocking `requests.get` wearing an `async def`, and a
+    silent fixture costs up to ~1 s of it; they are asked one after another,
+    so five silent lights spent 2.51 s here. Off the loop that is only wall
+    time — on it, it was every timer, every WebSocket frame and every
+    trigger tick in this process. ONE hop for the whole pass rather than one
+    per fixture: a 30 s cadence has no use for the concurrency, and the
+    shared pool is also what `live_host.read_emission` and the dark-fixture
+    watch sweep run in.
+
+    READS `json/info` (HOUS-372-18) — `live`/`lip` are reported there and
+    nowhere else. Round-robin so each fixture's reads are genuinely spaced
+    apart; a fixture that fails a round is dropped from the rest of THIS
+    pass (it cannot be painting anything, and a silent light costs a full
+    timeout every time it is asked).
+
+    Returns `(findings, unchecked)` as plain tuples — no SPECTRA objects
+    cross the thread boundary, only data."""
+    seen: dict[str, dict] = {did: {"name": name, "answered": 0, "lips": []}
+                             for did, name, _ in devices}
+    own = _own_addresses(local_ip,
+                         [getattr(wled, "ip_address", None)
+                          for _, _, wled in devices])
+    pending = list(devices)
+    for round_index in range(READS_PER_PASS):
+        if not pending:
+            break
+        if round_index:
+            time.sleep(READ_SPACING_S)
+        still: list[tuple[str, str, object]] = []
+        for device_id, name, wled in pending:
+            try:
+                info = asyncio.run(wled.get_info())
+            except Exception as exc:                    # noqa: BLE001
+                logger.debug("reconciler: WLED %s did not answer json/info "
+                             "(%r) — not asking it again this pass",
+                             device_id, exc)
+                continue
+            still.append((device_id, name, wled))
+            if not isinstance(info, dict):
+                continue
+            seen[device_id]["answered"] += 1
+            lip = info.get("lip")
+            if info.get("live") and lip not in own:
+                seen[device_id]["lips"].append(str(lip))
+        pending = still
+
+    findings: list[tuple] = []
+    unchecked: list[str] = []
+    for device_id, name, _ in devices:
+        record = seen[device_id]
+        if not record["answered"]:
+            unchecked.append(device_id)
             continue
-        if not isinstance(wled_state, dict):
+        if not record["lips"]:
             continue
-        lip = wled_state.get("lip")
-        if wled_state.get("live") and lip not in (None, "", local_ip,
-                                                  "127.0.0.1"):
-            foreign.append(f"{device_id} (lip={lip})")
-    return foreign
+        # The address of the last read that showed one — whoever is still
+        # there is the one worth naming.
+        findings.append((device_id, name, record["lips"][-1],
+                         len(record["lips"]), record["answered"]))
+    return findings, unchecked
 
 
-async def _foreign_wled_sources() -> list[str]:
+def _device_name(device, device_id: str) -> str:
+    cfg = getattr(device, "_config", None) or {}
+    return cfg.get("name") or getattr(device, "name", device_id) or device_id
+
+
+def _device_address(device) -> Optional[str]:
+    cfg = getattr(device, "_config", None) or {}
+    wled = getattr(device, "wled", None)
+    return (getattr(device, "_destination", None)
+            or cfg.get("ip_address")
+            or getattr(wled, "ip_address", None))
+
+
+def lent_fixtures() -> dict[str, str]:
+    """device id -> why this pass must not claim anything about it. The
+    room's own record of a fixture somebody else may paint: every lend
+    `house_fixtures.lend_reasons()` names (the TV strip handed to
+    Hyperion/HyperHDR, or any explicit `lent_to` override) plus the strip
+    the voice overlay is borrowing back. Never raises — a house seam that
+    cannot be read means no lend is known, which only makes the check
+    stricter, and a strict check warns rather than writing."""
+    out: dict[str, str] = {}
+    try:
+        from spectra.services import house_fixtures
+        for device_id, reason in house_fixtures.lend_reasons().items():
+            out[str(device_id)] = f"lent — {reason}"
+    except Exception as exc:                            # noqa: BLE001
+        logger.debug("reconciler: the lend map could not be read (%r)", exc)
+    try:
+        from spectra.services import house_voice
+        borrowed = house_voice.borrowed_device()
+        if borrowed:
+            out[str(borrowed)] = ("borrowed back by the voice overlay — the "
+                                  "hand-back to Hyperion/HyperHDR is in flight")
+    except Exception as exc:                            # noqa: BLE001
+        logger.debug("reconciler: the voice borrow could not be read (%r)",
+                     exc)
+    return out
+
+
+async def _foreign_wled_sources() -> ReconcileResult:
     """SPECTRA's own WLED devices that report a realtime source she didn't
-    open (json/state's "live"+"lip"). An unreachable device can't be
-    painting anything, so it is skipped, not flagged.
+    open (`json/info`'s `live` + `lip`). An unreachable device can't be
+    painting anything, so it is listed as unchecked, not flagged.
 
     THE READ ITSELF IS OFF THE EVENT LOOP (HOUS-372-15, 2026-12-26) — see
     `_foreign_sources_blocking` and `spectra/services/wled_offloop.py`. The
-    device list is snapshotted HERE, on the loop, because `host.devices` is
-    rebuilt by an activation and must not be walked from another thread.
-
-    STILL OPEN, AND DELIBERATELY NOT TOUCHED HERE: this reads `live`/`lip`
-    off `json/state`, where WLED reports neither — they live under
-    `json/info` only (`fx/VENDOR.md` #8, verified against real devices
-    2026-08-14), so the check cannot presently see a foreign writer at all.
-    That defect is named in `spectra/services/dark_fixture_watch.py`'s own
-    "ADJACENT FINDING" note and is left for the card it asks for: fixing
-    the endpoint turns a dormant detector into one that can raise CRITICAL
-    over his live room, which is a decision, not a refactor. This change
-    moves the read off the loop and nothing else."""
+    device list and the lend map are snapshotted HERE, on the loop, because
+    `host.devices` is rebuilt by an activation and must not be walked from
+    another thread, and the house seam's state is the loop's too."""
     from fx.utils import get_local_ip
     from spectra.services.live_host import live
 
     if live.host is None:
-        return []
-    devices = [(str(getattr(device, "id", "?")), device.wled)
-               for device in list(live.host.devices.values())
-               if getattr(device, "wled", None) is not None]
+        return ReconcileResult(violated=False, gate="the live stack is down")
+    lent = lent_fixtures()
+    devices: list[tuple[str, str, object]] = []
+    addresses: dict[str, Optional[str]] = {}
+    skipped: dict[str, str] = {}
+    for device in list(live.host.devices.values()):
+        device_id = str(getattr(device, "id", "?"))
+        if getattr(device, "wled", None) is None:
+            continue
+        if device_id in lent:
+            skipped[device_id] = lent[device_id]
+            continue
+        devices.append((device_id, _device_name(device, device_id),
+                        device.wled))
+        addresses[device_id] = _device_address(device)
+    # Every id this pass could even consider: devices it will read plus
+    # devices it skipped as lent/borrowed. A standing suspect outside this
+    # set wasn't read clean — it is gone from `live.host.devices`, or its
+    # WLED controller detached — see `_record_pass`.
+    enumerated = set(skipped) | {device_id for device_id, _, _ in devices}
     if not devices:
-        return []
+        return ReconcileResult(
+            violated=False, skipped=skipped, enumerated=enumerated,
+            gate=("every WLED is lent or borrowed" if skipped
+                  else "no WLED to ask"))
     local_ip = get_local_ip()
+    # A guard against a hung call, never the budget that decides whether a
+    # fixture answered (that is the transport's own 0.5 s) — every fixture
+    # may be asked READS_PER_PASS times, with the spacing between rounds.
+    budget_s = (wled_offloop.BUDGET_S * len(devices) * READS_PER_PASS
+                + READ_SPACING_S * READS_PER_PASS + 1.0)
     try:
-        return await wled_offloop.run(
-            _foreign_sources_blocking, devices, local_ip,
-            timeout_s=wled_offloop.BUDGET_S * len(devices))
+        raw, unchecked = await wled_offloop.run(
+            _foreign_sources_blocking, devices, local_ip, timeout_s=budget_s)
     except Exception as exc:                            # noqa: BLE001
         # Same posture as a single unreachable fixture: this module PROVES
         # a violation, it never assumes one from a read it could not take.
         logger.warning("reconciler: the WLED pass could not be taken (%r) — "
                        "reporting no violation", exc)
-        return []
+        return ReconcileResult(violated=False, skipped=skipped,
+                               unchecked=[d for d, _, _ in devices],
+                               enumerated=enumerated)
+    findings = [Finding(device_id=device_id, name=name,
+                        address=addresses.get(device_id), lip=lip,
+                        saw=saw, of_reads=of_reads)
+                for device_id, name, lip, saw, of_reads in raw]
+    return ReconcileResult(
+        violated=bool(findings),
+        reasons=(["foreign realtime source on WLED(s): "
+                  + ", ".join(f"{f.device_id} (lip={f.lip})" for f in findings)]
+                 if findings else []),
+        findings=findings,
+        skipped=skipped,
+        unchecked=unchecked,
+        checked=len(devices) - len(unchecked),
+        enumerated=enumerated)
 
 
 async def check() -> ReconcileResult:
     """The anti-state assertion. Vacuously fine whenever the record doesn't
     say spectra owns — callers only need to tick while she does, but this is
-    safe to call any time."""
+    safe to call any time. READS ONLY: every path from here is a GET."""
     record = light_ownership.load()
     if record.owner != light_ownership.SPECTRA:
-        return ReconcileResult(violated=False)
-    reasons: list[str] = []
-    foreign = await _foreign_wled_sources()
-    if foreign:
-        reasons.append("foreign realtime source on WLED(s): " + ", ".join(foreign))
-    return ReconcileResult(violated=bool(reasons), reasons=reasons)
+        return ReconcileResult(violated=False,
+                               gate="SPECTRA does not own the room")
+    return await _foreign_wled_sources()
 
 
-def _escalation_enabled() -> bool:
-    return os.getenv("SPECTRA_RECONCILER_ESCALATE") == "1"
+# ── ripening, clearing, and the lines he reads ─────────────────────────────
+
+def _mark(finding: Finding, now: float) -> None:
+    global _warnings_total
+    suspect = _suspects.get(finding.device_id)
+    if suspect is not None and now - suspect.last_bad_wall > EPISODE_GAP_S:
+        # A NEW EPISODE (HOUS-372-19): the last finding is older than three
+        # pass intervals, so the passes between then and now either could
+        # not read this fixture or did not happen at all. Continuing the old
+        # episode would claim "painted from another address for 8 hours"
+        # over hours nobody could see — House's own 28860 s. The old episode
+        # ends here (with its line, if it was named) and this finding starts
+        # a fresh one: a fresh minute to ripen, and a `seen_for_s` that
+        # leaves the gap out.
+        suspect = _end_episode(suspect, now)
+    if suspect is None:
+        _suspects[finding.device_id] = suspect = Suspicion(
+            device_id=finding.device_id, name=finding.name,
+            address=finding.address, lip=finding.lip, why=finding.why,
+            reason=finding.reason, first_bad_wall=now, last_bad_wall=now,
+            episodes=_episodes_so_far(finding.device_id))
+    else:
+        # The clock does NOT restart when the foreign ADDRESS changes: the
+        # claim is "somebody who is not this host has been painting this
+        # fixture continuously for X", which stays true across a change in
+        # who. The currently-reported address is simply the latest pass's.
+        suspect.name, suspect.address = finding.name, finding.address
+        suspect.lip, suspect.why = finding.lip, finding.why
+        suspect.reason = finding.reason
+        suspect.last_bad_wall = now
+        suspect.passes += 1
+    # Found again: whatever clean run it had is over, not banked.
+    suspect.clean_passes = 0
+    if suspect.warned or not suspect.ripe():
+        return
+    suspect.warned_wall = now
+    _warnings_total += 1
+    _events.append({"at_wall_ms": int(now * 1000), "event": "raised",
+                    "device_id": suspect.device_id, "name": suspect.name,
+                    "lip": suspect.lip, "why": suspect.why,
+                    "reason": suspect.reason,
+                    "seen_for_s": round(suspect.seen_for_s, 1)})
+    logger.critical(
+        "SECOND WRITER: %s — %s (%s). The record says SPECTRA owns the room "
+        "and this fixture has been reporting that address for %.0fs. "
+        "NOTHING is being written to fix this, and nothing here will "
+        "release the room: see GET /spectra/api/ownership → second_writers.",
+        suspect.device_id, suspect.why, suspect.reason, suspect.seen_for_s)
 
 
-async def _escalate(reasons: list[str]) -> None:
-    """See the module docstring: gated, drops to `released`. Never raises —
-    a failed escalation must not crash the reconciler task itself."""
-    from spectra.services.release import release_room
-    detail = "; ".join(reasons)
-    logger.critical("reconciler: ESCALATING — dropping to released (%s)", detail)
-    try:
-        await release_room(f"reconciler: sustained anti-state violation — {detail}")
-    except Exception:
-        logger.exception("reconciler: escalation release_room() failed")
+def _episodes_so_far(device_id: str) -> int:
+    return _episodes.get(device_id, 0) + 1
 
+
+def _end_episode(suspect: Suspicion, now: float) -> None:
+    """Close an episode a long unread gap has made stale, keeping its count,
+    and return None so the caller starts a fresh one."""
+    _episodes[suspect.device_id] = suspect.episodes
+    gap_s = now - suspect.last_bad_wall
+    _clear(suspect.device_id, now,
+           f"it went unread for {gap_s:.0f}s, so that episode's claim is "
+           f"stale — a fresh finding starts a fresh minute")
+    return None
+
+
+def _clear(device_id: str, now: float, how: str) -> None:
+    suspect = _suspects.pop(device_id, None)
+    if suspect is None:
+        return
+    _episodes[device_id] = suspect.episodes
+    if not suspect.warned:
+        return
+    _events.append({"at_wall_ms": int(now * 1000), "event": "cleared",
+                    "device_id": device_id, "name": suspect.name,
+                    "lip": suspect.lip, "how": how,
+                    "seen_for_s": round(suspect.seen_for_s, 1)})
+    logger.warning(
+        "second writer GONE: %s (%s) — %s after %.0fs",
+        suspect.name, device_id, how, suspect.seen_for_s)
+
+
+def _record_pass(result: ReconcileResult, now: float) -> None:
+    """Ripen or clear every standing suspicion against this pass, and keep
+    the pass itself for the status surface."""
+    global _last_pass, _last_pass_wall
+    found = {f.device_id: f for f in result.findings}
+    for finding in result.findings:
+        _mark(finding, now)
+    # A device outside this pass's own enumeration wasn't read clean — it
+    # is gone from `live.host.devices`, or its WLED controller detached —
+    # so it is dropped AT ONCE, before the clean-pass hysteresis below is
+    # even consulted (dark_fixture_watch's own "a fixture we have stopped
+    # streaming to is no longer a claim we make").
+    for device_id in [d for d in _suspects if d not in result.enumerated]:
+        _clear(device_id, now,
+               "it is no longer a fixture SPECTRA can ask — gone from the "
+               "room's devices, or its WLED controller detached")
+    # A fixture this pass could not read is NOT evidence it stopped: the
+    # suspicion stands untouched, clock and all (dark_fixture_watch's own
+    # "an unknown reading never clears a named fault").
+    unknown = set(result.unchecked)
+    clearing: dict[str, int] = {}
+    for device_id in [d for d in _suspects if d not in found]:
+        if device_id in unknown:
+            continue
+        if device_id in result.skipped:
+            # Not hysteresis's business: the room's own record now says
+            # somebody else may paint this fixture, so the claim is dropped
+            # at once rather than waited out.
+            _clear(device_id, now, f"it is no longer ours to claim — "
+                                   f"{result.skipped[device_id]}")
+            continue
+        # ONE CLEAN PASS IS NOT ENOUGH (HOUS-372-19). With two streams
+        # drawing at once, every read of a pass can land on SPECTRA's own
+        # packets by chance — House measured a named warning vanishing on
+        # 33% of hours at 30/30 packets a second, then needing three passes
+        # to come back. A finding is dropped only after
+        # CLEAR_AFTER_CLEAN_PASSES clean passes IN A ROW, and an
+        # un-ripened one is reset the same way, so "named within 90s" holds.
+        suspect = _suspects[device_id]
+        suspect.clean_passes += 1
+        if suspect.clean_passes >= CLEAR_AFTER_CLEAN_PASSES:
+            _clear(device_id, now,
+                   f"it reported only this host on "
+                   f"{suspect.clean_passes} passes in a row")
+        else:
+            clearing[device_id] = suspect.clean_passes
+    _last_pass = {
+        "gate": None,
+        "checked": result.checked,
+        "found": sorted(found),
+        "skipped": dict(result.skipped),
+        "unchecked": sorted(result.unchecked),
+        # Standing findings that read clean THIS pass but have not yet had
+        # enough clean passes in a row to be dropped: device id -> how many.
+        "clearing": clearing,
+    }
+    _last_pass_wall = now
+
+
+def warnings() -> list[Suspicion]:
+    return [s for s in _suspects.values() if s.warned]
+
+
+def summary() -> str:
+    ripe = sorted(warnings(), key=lambda s: s.name)
+    last = _last_pass or {}
+    pending = sorted(s.device_id for s in _suspects.values() if not s.warned)
+    clearing = last.get("clearing") or {}
+    clauses = []
+    if pending:
+        clauses.append(f"{len(pending)} reporting another address, not yet "
+                       f"named ({', '.join(pending)})")
+    if clearing:
+        clauses.append(
+            f"{len(clearing)} on the way out ("
+            + ", ".join(f"{did} clean {n} of {CLEAR_AFTER_CLEAN_PASSES} "
+                        f"passes in a row"
+                        for did, n in sorted(clearing.items())) + ")")
+    if last.get("unchecked"):
+        clauses.append(f"{len(last['unchecked'])} unchecked this pass "
+                       f"({', '.join(last['unchecked'])})")
+    if last.get("skipped"):
+        clauses.append(f"{len(last['skipped'])} lent or borrowed, not ours "
+                       f"to claim ({', '.join(sorted(last['skipped']))})")
+    if ripe:
+        named = (f"{len(ripe)} fixture(s) painted from another address while "
+                 f"SPECTRA owns the room: "
+                 + "; ".join(f"{s.name} ({s.why})" for s in ripe))
+        return "; ".join([named, *clauses])
+    if _last_pass is None:
+        return "not checked yet"
+    if last.get("gate"):
+        return f"standing down — {last['gate']}"
+    return ", ".join(
+        [f"{last.get('checked', 0)} fixture(s) report only this host",
+         *clauses])
+
+
+def status() -> dict:
+    """Full shape for GET /spectra/api/ownership. INFORMATIONAL — no caller
+    may fold this into `healthy`, see the module docstring."""
+    now = time.time()
+    ripe = sorted(warnings(), key=lambda s: s.name)
+    watching = sorted((s for s in _suspects.values() if not s.warned),
+                      key=lambda s: s.name)
+    return {
+        "warnings": [s.to_json(now) for s in ripe],
+        "warning_count": len(ripe),
+        "watching": [s.to_json(now) for s in watching],
+        "warnings_total": _warnings_total,
+        "recent": list(_events)[-10:],
+        "last_pass": _last_pass,
+        "last_pass_age_s": (round(now - _last_pass_wall, 1)
+                            if _last_pass_wall is not None else None),
+        "tick_s": TICK_S,
+        "warn_after_s": WARN_AFTER_S,
+        "min_bad_passes": MIN_BAD_PASSES,
+        "reads_per_pass": READS_PER_PASS,
+        "read_spacing_s": READ_SPACING_S,
+        "clear_after_clean_passes": CLEAR_AFTER_CLEAN_PASSES,
+        "episode_gap_s": EPISODE_GAP_S,
+        #: The times the surfaces state, derived from the rules above rather
+        #: than written down twice: worst case to NAME a second writer, and
+        #: worst case to drop one after it stops.
+        "name_within_s": TICK_S * MIN_BAD_PASSES,
+        "clear_within_s": TICK_S * CLEAR_AFTER_CLEAN_PASSES,
+        "summary": summary(),
+    }
+
+
+def liveness_summary() -> dict:
+    """Compact, additive slice for GET /spectra/api/liveness. INFORMATIONAL
+    ONLY — never part of `healthy`, see the module docstring."""
+    now = time.time()
+    ripe = sorted(warnings(), key=lambda s: s.name)
+    return {
+        "warning_count": len(ripe),
+        "warnings": [
+            {"device_id": s.device_id, "name": s.name, "lip": s.lip,
+             "why": s.why, "seen_for_s": round(s.seen_for_s, 1),
+             "last_seen_age_s": round(now - s.last_bad_wall, 1)}
+            for s in ripe],
+        "watching": [s.device_id for s in _suspects.values() if not s.warned],
+        "unchecked": list((_last_pass or {}).get("unchecked") or []),
+        "skipped": dict((_last_pass or {}).get("skipped") or {}),
+        "clearing": dict((_last_pass or {}).get("clearing") or {}),
+        "last_pass_age_s": (round(now - _last_pass_wall, 1)
+                            if _last_pass_wall is not None else None),
+        "gate": (_last_pass or {}).get("gate"),
+        "summary": summary(),
+    }
+
+
+# ── the task ───────────────────────────────────────────────────────────────
 
 async def _tick() -> None:
-    global _alarmed, _violation_streak
+    global _last_pass, _last_pass_wall
     result = await check()
-    if not result.violated:
-        if _alarmed:
-            _alarmed = False
-            _violation_streak = 0
-            logger.warning(
-                "reconciler: anti-state restored — spectra is the sole "
-                "writer again")
+    now = time.time()
+    if result.gate is not None:
+        # Nothing was asserted this pass, so nothing may be concluded from
+        # it. Drop every standing claim rather than leaving a warning on his
+        # strip about a room SPECTRA has let go of — through _clear, so a
+        # NAMED warning never vanishes without a line saying what took it
+        # away (dark_fixture_watch's own rule).
+        for device_id in list(_suspects):
+            _clear(device_id, now, f"the check stood down — {result.gate}")
+        _suspects.clear()
+        _last_pass = {"gate": result.gate, "checked": 0, "found": [],
+                      "skipped": dict(result.skipped), "unchecked": [],
+                      "clearing": {}}
+        _last_pass_wall = now
         return
-    _violation_streak += 1
-    _alarmed = True
-    logger.critical(
-        "RECORD-VS-REALITY VIOLATION (record says spectra owns): %s",
-        "; ".join(result.reasons))
-    if _escalation_enabled() and _violation_streak >= ESCALATE_AFTER_TICKS:
-        await _escalate(result.reasons)
-        _violation_streak = 0
+    _record_pass(result, now)
 
 
 async def run_supervised() -> None:

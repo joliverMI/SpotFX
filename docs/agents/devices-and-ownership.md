@@ -859,14 +859,16 @@ detection-unified`) — the read, the streamed-to precondition, the
 persistence threshold and the surfacing are all defect-agnostic. That is a
 shape decision for firstmate/the captain, not one to take in passing.
 
-**ADJACENT FINDING, REPORTED AND STILL NOT FIXED**: `ownership_reconciler.
-_foreign_wled_sources` reads `wled.get_state()` and tests
+**ADJACENT FINDING, NOW FIXED (HOUS-372-18)**: `ownership_reconciler.
+_foreign_wled_sources` used to read `wled.get_state()` and test
 `wled_state.get("live")`, but WLED reports `live` under `json/info` ONLY
-(`fx/VENDOR.md` #8), so that foreign-writer check is dead and can never
-fire. Same family, but it is ownership logic and deserves its own card —
-see "Two-writers prevention build" below for HOUS-372-15's read of it
-(the pass moved off the event loop; the wrong endpoint left alone on
-purpose, as its own decision).
+(`fx/VENDOR.md` #8), so that foreign-writer check was dead and could never
+fire. It was left for its own card (ownership logic, and arming a dormant
+CRITICAL over his live room is a decision); the Admiral decided it —
+*"Repair it: it warns, and never changes a light"* — and it now reads
+`json/info`, warns on this watch's own 60 s terms, and changes nothing. See
+"Two-writers prevention build" below for the full account, including what
+the repaired check still MISSES.
 
 Spec: `tests/test_dark_fixture_watch.py` (real `fx.headless` render host,
 real production `fx.utils.WLED` transport, a real HTTP fixture that can be
@@ -1464,8 +1466,8 @@ on a real `FxHost`:
 
 **THE SECOND SOURCE, PROVEN AND FIXED (HOUS-372-15): A SILENT LIGHT FROZE
 THE WHOLE EVENT LOOP.** `ownership_reconciler._foreign_wled_sources()` ran
-every 30 s — the dead-man's own period — and awaited `wled.get_state()` for
-each WLED IN TURN. That call ends in `WLED._wled_request`, an `async def`
+every 30 s — the dead-man's own period — and awaited the WLED read (then
+`get_state()`, now `get_info()` — HOUS-372-18) for each WLED IN TURN. That call ends in `WLED._wled_request`, an `async def`
 that calls `requests.get` directly, so it ran ON THE LOOP;
 `fx/devices/wled.py::read_info`'s docstring had warned of exactly this
 since the identity probe was written. A fixture that is unpowered or off
@@ -1640,26 +1642,106 @@ itself is untouched on his machine). ONE continuous reconciler now —
 ANTI-state (never its own health) rather than trusting the ownership record
 forever once proven true at handover time: while spectra owns, no FOREIGN
 realtime source may hold her WLEDs, read via each device's own
-`wled.get_state()` `live`/`lip`. That probe survived the cleanup precisely
-because it is writer-agnostic: it catches any rogue process painting a
-strip, which is the guarantee this incident asked for. **Its pass runs on a
-worker thread** (`spectra/services/wled_offloop.py`, HOUS-372-15) — one hop
-for the whole pass, because on the loop it froze this process for seconds
-whenever a fixture was unpowered; see "THE SECOND SOURCE" under the
-render-plane dead-man above. **Its endpoint is still wrong and is still
-open**: WLED reports `live`/`lip` under `json/info` ONLY (`fx/VENDOR.md`
-#8), so reading them off `json/state` means the check cannot presently see
-a foreign writer at all. Named in `dark_fixture_watch.py`'s own "ADJACENT
-FINDING" note and left for its own card on purpose — fixing the endpoint
-turns a dormant detector into one that can raise CRITICAL over his live
-room, which is a decision rather than a refactor. Its companion
-predicate (`ledfx.service` must be inactive) and the second reconciler
-(`services/spectra_liveness_reconciler.py`, which ran only while
-spot-effects owned) are gone with the program.
-Alarm-only (CRITICAL log) by default; `SPECTRA_RECONCILER_ESCALATE=1`
-arms a sustained-violation drop to `released` (the already-proven panic
-handle) — same "gated until the owner's word" posture as
-`SPECTRA_HANDOVER_ARMED`. `spectra/services/handover.py`'s `run_handover`
+`wled.get_info()` `live`/`lip`. **Its pass runs on a worker thread**
+(`spectra/services/wled_offloop.py`, HOUS-372-15) — one hop for the whole
+pass, because on the loop it froze this process for seconds whenever a
+fixture was unpowered; see "THE SECOND SOURCE" under the render-plane
+dead-man above. Its companion predicate (`ledfx.service` must be inactive)
+and the second reconciler (`services/spectra_liveness_reconciler.py`, which
+ran only while spot-effects owned) are gone with the program.
+
+**WHAT IT CATCHES, AND WHAT IT STILL MISSES — the correction HOUS-372-18
+asked for.** This file, `data/legacy-cleanup/report.md` and
+`tests/test_ownership_reconciler.py` all used to say the WLED probe
+"catches any rogue process painting a strip". **That was wrong.** It is an
+ADDRESS check: it catches a second writer on ANOTHER MACHINE, and it does
+NOT catch a second program on SPECTRA's own computer, which sends from this
+same host — the fixture reports this host's address in `lip` and the read
+is indistinguishable from SPECTRA's own stream. The 2026-08-13 incident's
+own second writer was exactly that (a separate LedFX on this machine), so
+**the check would not have caught that night**. Catching a same-host writer
+needs a different instrument (who holds the output socket, or who is
+running); nothing in this repository attempts one. Pinned as a test rather
+than left as prose:
+`test_a_second_program_on_this_host_is_still_missed`.
+
+**REPAIRED, HOUS-372-18 (2026-12-26)** — the Admiral's choice on House's
+card, verbatim: *"Repair it: it warns, and never changes a light"*.
+`live`/`lip` are now read off `json/info`, where WLED actually reports them
+(`fx/VENDOR.md` #8), so the check is no longer dormant; the read is still
+off the loop. Four more properties, each with its own test:
+  * **SIX READS A PASS** (`READS_PER_PASS`, round-robin, `READ_SPACING_S`
+    between rounds, all on the one worker hop). With two programs sending,
+    `lip` follows whichever packet arrived last, so one read — or a whole
+    pass of them — can show this host while somebody else is painting too;
+    a pass counts a foreign address if ANY of its reads shows one. **Three
+    was not enough** (HOUS-372-19): House drove this engine on a fake clock
+    for 36 simulated hours against two unsynchronised streams and at 30/25
+    packets a second a warning was up only 52% of the time; six reads plus
+    the clearing rule below made it 100%. A fixture that fails a round is
+    dropped from the rest of that pass — a silent light costs a full
+    timeout each time it is asked and cannot be painting anything anyway,
+    and that drop is what keeps the pass bounded. **What a pass costs**:
+    5 x `READ_SPACING_S` = 2.0 s of deliberate waiting plus the reads, so
+    about 3 s of worker-thread wall time every 30 s for his five lights
+    (House measured a three-read pass over the real five at 1.3 s, 0.8 s of
+    it spacing). `wled_offloop.run`'s budget is the hung-call guard above
+    that, never the figure that decides whether a fixture answered.
+  * **SIXTY SECONDS BEFORE IT WARNS, NINETY BEFORE IT CLEARS** —
+    `WARN_AFTER_S` 60 s across at least `MIN_BAD_PASSES` 3 consecutive 30 s
+    passes to NAME one (the dark-light watch's own pair and its own
+    reasoning, which also absorbs HyperHDR still sending for a moment after
+    a lend ends), and `CLEAR_AFTER_CLEAN_PASSES` 3 passes IN A ROW that
+    read the fixture and found only this host to DROP one. **The asymmetry
+    is the point** (HOUS-372-19): clearing on a single clean pass made a
+    named warning vanish on a chance read and then need three more passes
+    to come back — up only 67% of the time at 30/30 packets a second, with
+    a first warning as late as 156 s. HyperHDR's tail after a lend still
+    never warns, since it does not survive three passes with a finding. An
+    UNREADABLE fixture clears nothing and advances no clean run; a pass
+    that stood down, or a lend arriving, drops the claim at once with its
+    own line. Both figures are published as `name_within_s`/`clear_within_s`
+    on the status payload so the page, the help topic and this paragraph
+    quote one source, and `test_the_times_the_surfaces_state_are_the_times_
+    it_enforces` pins them to the passes the engine really takes. **A
+    VANISHED device clears the same way, not as a clean run**: a review
+    round on this same PR caught that a device gone entirely from
+    `live.host.devices` (a reconfiguration, `/rooms`, any activation that
+    rebuilds the registry without it), or one whose WLED controller has
+    detached, lands in none of `found`/`unchecked`/`skipped` — so it was
+    accumulating clean passes it was never actually asked for, a false
+    all-clear. `ReconcileResult.enumerated` now carries every id the pass
+    could even consider, and `_record_pass` drops any standing suspect
+    outside it at once, mirroring `dark_fixture_watch.py`'s own "a fixture
+    we have stopped streaming to is no longer a claim we make".
+    `test_a_vanished_device_drops_its_warning_at_once` and
+    `test_a_detached_wled_controller_drops_its_warning_at_once` pin it.
+  * **A NEW EPISODE AFTER A GAP** — a fixture whose last finding is older
+    than `EPISODE_GAP_S` (3 pass intervals) starts a fresh episode: a fresh
+    minute to ripen and a `seen_for_s` that measures this episode only.
+    Without it a light found once, unpowered for eight hours and found
+    again read "seen for 28860 s" — a claim about hours nobody could read
+    it (House, HOUS-372-19). The stale episode ends with its own line when
+    it was already named; `episodes` counts them.
+  * **A LENT OR BORROWED FIXTURE IS NOT CLAIMED ABOUT** — every fixture
+    `house_fixtures.lend_reasons()` names (the TV strip handed to
+    Hyperion/HyperHDR, or any explicit `lent_to`) plus the strip
+    `house_voice.borrowed_device()` is borrowing back is skipped, not even
+    read. The SAME strip painted from another address while it is NOT lent
+    IS named — that is HyperHDR drawing over SPECTRA's stream.
+  * **IT NEVER CHANGES A LIGHT.** The `SPECTRA_RECONCILER_ESCALATE=1` knob
+    that armed a sustained-violation drop to `released` is **removed, not
+    defaulted off** — releasing the room is itself a change to every light
+    in it. Nothing here POSTs to a fixture, calls `release_room`, touches
+    the handover or reaches the house seam, and the warning is additive on
+    `GET /spectra/api/ownership` → `second_writers` and
+    `GET /spectra/api/liveness` → `second_writers` but **never part of
+    `healthy`**, so it can never restart SPECTRA. Surfaced where he looks:
+    the `/status` page's "Lights painted from another address" line (help
+    topic `second-writer-warning`), beside a CRITICAL log line when named
+    and a WARNING when it clears.
+
+`spectra/services/handover.py`'s `run_handover`
 re-verifies `from_side.verify_quiesced()` immediately before `commit()`
 (closes the verify→commit resurrect gap). The companion hardening of the
 legacy LedFX-restart watchdog — a genuinely dead probe plus a named veto

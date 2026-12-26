@@ -170,18 +170,26 @@ throttle was invented next to a knob that works. Its trade, named:
 `tv-backlight` also slows every other fixture on the same copy-mapped
 virtual (the sibling-capping problem open PR #58 is about).
 
-ADJACENT FINDING, REPORTED AND STILL NOT FIXED (it is ownership logic, out
-of this task's scope, and deserves its own card): `ownership_reconciler.
-_foreign_wled_sources` reads `wled.get_state()` and tests
-`wled_state.get("live")` — but WLED reports `live` under `json/info` ONLY,
-never under `json/state` (`fx/VENDOR.md` #8, verified against real devices
-2026-08-14). That check is therefore dead: it can never see a foreign
-realtime writer. Same family as this defect — a surface reporting fine
-because it is asking the wrong endpoint. STILL OPEN after HOUS-372-15
-(2026-12-26) moved that same pass off the event loop and left the endpoint
-alone on purpose: correcting it turns a dormant detector into one that can
-raise CRITICAL over his live room, which is a decision rather than a
-refactor, and the two changes should not ride together.
+ADJACENT FINDING, NOW FIXED (HOUS-372-18, 2026-12-26):
+`ownership_reconciler._foreign_wled_sources` used to read
+`wled.get_state()` and test `wled_state.get("live")` — but WLED reports
+`live` under `json/info` ONLY, never under `json/state` (`fx/VENDOR.md` #8,
+verified against real devices 2026-08-14), so that check was dead and could
+never see a foreign realtime writer. Same family as this defect — a surface
+reporting fine because it is asking the wrong endpoint. It was left open
+through HOUS-372-15 on purpose (correcting the endpoint turns a dormant
+detector into one that can raise CRITICAL over his live room, which is a
+decision rather than a refactor), and the Admiral decided it:
+*"Repair it: it warns, and never changes a light"*. It now reads
+`json/info`, six times a pass, skips a lent or voice-borrowed fixture,
+ripens over 60 s exactly as THIS watch's faults do, and — like this watch —
+never writes anything and is never part of `healthy`. One rule there is
+DELIBERATELY NOT this watch's (HOUS-372-19): it drops a finding only after
+three CLEAN passes in a row, where this watch clears a fault on the first
+read that positively says lit. The reason is the signal, not the taste —
+`lip` names only the last packet's sender, so with two streams drawing a
+whole pass can read clean by chance, which is not a thing a lit/dark read
+can do.
 
 Module-level state, no DI seam for the state itself (the param_watchdog.py
 shape); `tests/conftest.py`'s autouse fixture calls `reset()`, and the

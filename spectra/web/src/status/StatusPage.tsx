@@ -12,6 +12,7 @@ export default function StatusPage() {
   const { data: own } = useOwnership();
   const act = own?.activation ?? null;
   const dark = own?.dark_fixtures ?? null;
+  const second = own?.second_writers ?? null;
 
   return (
     <div>
@@ -75,6 +76,27 @@ export default function StatusPage() {
                       <li key={d.device_id} title={`${d.device_id}: ${d.reason}`}>
                         ⚠ <strong>{d.name}</strong> — {d.why}
                         <span style={{ opacity: 0.7 }}> · dark for {fmtDuration(d.dark_for_s)}, last confirmed dark {fmtAgo(d.last_checked_age_s)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </span>
+              )}
+            </div>
+            <div><div className="k">Lights painted from another address <HelpLink topic="second-writer-warning" title="A light painted from another address while SPECTRA owns the room" /></div>
+              {!second || second.last_pass_age_s === null || second.last_pass?.gate ? (
+                <span style={{ opacity: 0.7 }}>— (not checking — {second?.last_pass?.gate ?? 'SPECTRA is not driving the lights'})</span>
+              ) : second.warning_count === 0 ? (
+                <span title={second.summary}>none · {second.summary}</span>
+              ) : (
+                <span>
+                  {second.warning_count} named · checked {fmtAgo(second.last_pass_age_s)}
+                  <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                    {second.warnings.map((w) => (
+                      <li key={w.device_id} title={`${w.device_id}: ${w.reason}`}>
+                        ⚠ <strong>{w.name}</strong> — {w.why}
+                        <span style={{ opacity: 0.7 }}> · seen for {fmtDuration(w.seen_for_s)}, last seen {fmtAgo(w.last_seen_age_s)}
+                          {w.clean_passes > 0 && ` · on its way out: clean ${w.clean_passes} of ${second.clear_after_clean_passes} passes in a row`}
+                          {' '}· nothing is written to the light</span>
                       </li>
                     ))}
                   </ul>
