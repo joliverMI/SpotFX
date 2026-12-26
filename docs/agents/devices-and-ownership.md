@@ -1488,9 +1488,7 @@ light delayed a STOP during a night, with his switch waiting on the
 `finally`), `night_held_dark.quiesce_in_scope_device_before_power_off`'s
 `release_realtime`, and `fixture_brightness.read_one`, which is the
 costliest of the family at `WLED_BRIGHTNESS_TIMEOUT_S` (3 s, `fx/VENDOR.md`
-#34) per fixture. `tests/test_wled_reads_off_loop.py`'s last test pins the
-RULE rather than today's callers: no `await <helper>.<wled method>()`
-anywhere under `spectra/`. Still on the loop and deliberately out of scope:
+#34) per fixture. Still on the loop and deliberately out of scope:
 the vendored driver's own activation and teardown reads (`fx/devices/
 wled.py`'s `_contact`/`async_initialize`/`add_postamble`/
 `_async_release_realtime`, `fx/devices/__init__.py`'s `get_config` and
