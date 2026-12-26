@@ -161,6 +161,17 @@ def test_neither_caller_keeps_a_private_veto(monkeypatch):
         "the start vetoed a yes the shared gate gave — it kept a gate"
 
 
+#: THE START IS TWO FUNCTIONS AND THE GUARANTEE IS ABOUT BOTH (HOUS-372-12).
+#: `start` asks the one gate and then hands the taking half to
+#: `_take_and_run`, so that a throw in there cannot leave the night's stop
+#: token installed (`spectra/services/run_stop.py`). The split must not
+#: narrow this proof: a gate grown in the half that does the work is exactly
+#: the drift it exists to catch, so the body it reads for `start` is the two
+#: functions together.
+_START_BODY = {"start": ("start", "_take_and_run"),
+               "would_start": ("would_start",)}
+
+
 @pytest.mark.parametrize("name", ["start", "would_start"])
 def test_neither_caller_carries_a_gate_of_its_own(name):
     """The callgraph half of the same guarantee: no gate NAME appears in
@@ -176,10 +187,15 @@ def test_neither_caller_carries_a_gate_of_its_own(name):
     import ast
     tree = ast.parse(
         open(night_run.__file__, "r", encoding="utf-8").read())
-    fn = next(n for n in tree.body
-              if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-              and n.name == name)
-    body = ast.unparse(fn)
+    wanted = _START_BODY[name]
+    found = {n.name: n for n in tree.body
+             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+             and n.name in wanted}
+    missing = [w for w in wanted if w not in found]
+    assert not missing, (
+        f"{', '.join(missing)} is gone from night_run — this proof reads "
+        f"the start by name and has just stopped reading half of it")
+    body = "\n".join(ast.unparse(found[w]) for w in wanted)
     assert "evaluate_start(" in body
     for gate in ("spectra_owns(", "capture_queue.running(",
                  "load_declaration(", "price_items(",

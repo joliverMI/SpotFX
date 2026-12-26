@@ -66,7 +66,7 @@ from typing import Any, Callable, Optional
 
 from spectra import config as scfg
 from spectra.services import (capture_runs, capture_source, lever_selftest,
-                              mapping_refusals)
+                              mapping_refusals, run_stop)
 
 logger = logging.getLogger(__name__)
 
@@ -415,6 +415,13 @@ def new_run(items: list[QueueItem], label: str = "") -> QueueRun:
     runner had not installed yet would be reading a different record than
     the one it started."""
     global current, _stop
+    # A NEW QUEUE STARTS UNSTOPPED, and that is still right: `_stop` is
+    # about THIS queue. What it must not do is forget a stop that arrived
+    # before the queue existed — which is exactly what it did (HOUS-372-12:
+    # a stop during a calibration's pose check was wiped here on the way
+    # into the queue, and both items then ran). The night-scoped latch
+    # `run_queue` reads beside `_stop` is what carries that across; this
+    # reset cannot wipe it, because it is not here to wipe.
     _stop = False
     current = QueueRun(id=uuid.uuid4().hex[:12], label=label,
                        started_at=time.time(), items=list(items))
@@ -478,7 +485,12 @@ async def run_queue(items: list[QueueItem], *, label: str = "",
             persist(run)
             break
 
-        if _stop:
+        # STOPPED — EITHER BY THIS QUEUE'S OWN `stop()` OR BY THE NIGHT
+        # (HOUS-372-12). `_stop` cannot see a stop that arrived before
+        # `new_run` installed this record; `run_stop` is the night's own
+        # latch and it can, which is what records the items a stopped night
+        # never reached as STOPPED instead of leaving them to run.
+        if _stop or run_stop.stopped():
             remaining = len(items) - index
             for j, later in enumerate(items[index:], start=index):
                 run.outcomes.append(ItemOutcome(
@@ -486,6 +498,7 @@ async def run_queue(items: list[QueueItem], *, label: str = "",
                     room_id=later.room_id, status=STATUS_STOPPED,
                     detail=mapping_refusals.queue_stopped(remaining),
                     refusal="stopped"))
+            run.stopped = True
             persist(run)
             break
 
@@ -517,8 +530,12 @@ async def run_queue(items: list[QueueItem], *, label: str = "",
         outcome = await _execute(item, **execute_kwargs)
         attempts = 1
         attempt_log = [_attempt_row(1, outcome)]
+        # A STOPPED RUN IS NEVER RETRIED, by either stop (HOUS-372-12): a
+        # partial that was cut short BY the stop would otherwise be read as
+        # "something that might not recur" and drive his room again.
         while (outcome.status == capture_runs.STATUS_PARTIAL
-               and attempts <= item.retries and not _stop):
+               and attempts <= item.retries and not _stop
+               and not run_stop.stopped()):
             # A PARTIAL is the only retryable outcome: it means the run was
             # cut short by something that might not recur. A refusal is not
             # retried — an unlocked camera or a released room refuses

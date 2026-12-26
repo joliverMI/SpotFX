@@ -91,7 +91,7 @@ from spectra.models.calibration import (Calibration, CalibrationRun,
 from spectra.models import calibration as cal_model
 from spectra.services import (amendment, calibration_store, capture_queue,
                               capture_runs, lever_selftest, light_field,
-                              mapping_refusals, pose_fingerprint)
+                              mapping_refusals, pose_fingerprint, run_stop)
 
 logger = logging.getLogger(__name__)
 
@@ -421,6 +421,15 @@ async def _run_declared(cal: Calibration, entry: CalibrationRun,
     entry.session_id = view.get("session_id") or ""
     entry.pose_id = view.get("pose_id") or ""
 
+    # STOPPED BEFORE ANY OF IT (HOUS-372-12). The session wait above can
+    # spend real seconds, and a stop landing in it must not be answered
+    # with a pose check — the stages refuse on their own now, but refusing
+    # here keeps the RECORD right: the items read `stopped`, not "the pose
+    # could not be taken".
+    stopped = run_stop.stopped()
+    if stopped:
+        return _stopped(cal, entry, items, stopped)
+
     # THE POSE COMES FIRST, always: a run appended to a lineage that claims
     # one pose has to know whether it still is one before it spends the
     # room's dark time on twelve items.
@@ -447,6 +456,22 @@ async def _run_declared(cal: Calibration, entry: CalibrationRun,
     entry.fingerprint = judgement.as_dict()
     if fp_outcome is not None and fp_outcome.lever:
         entry.lever = fp_outcome.lever
+    # THE GAP HOUSE NAMED (HOUS-372-12): between the pose check and the
+    # queue, nothing asked whether the night was still running. A stop
+    # arriving in the lever self-test or in the pose check above got this
+    # far and then spent the whole declared list on his room — the pose
+    # verdict it carries is real (the stage reported what it managed), and
+    # none of it is a reason to go on measuring.
+    #
+    # IT COMES BEFORE THE POSE AND MIXING GATES on purpose. A stopped night
+    # is not a camera that moved and not an amendment that would mix: those
+    # are findings about the room, and naming one of them here would put a
+    # verdict on the record that the night never got far enough to earn.
+    # `force` does not reach it either — an explicit press can override a
+    # measured camera move, but nothing overrides his house being his.
+    stopped = run_stop.stopped()
+    if stopped:
+        return _stopped(cal, entry, items, stopped)
     if judgement.refuses and not force:
         return _refuse(cal, entry, judgement.reason, "pose")
     if judgement.refuses:
@@ -747,6 +772,48 @@ def _comparability(cal: Calibration, entry: CalibrationRun,
     return True, ("The camera is where it was and its settings are "
                   "unchanged, so this run may be compared with the earlier "
                   "ones.")
+
+
+def _stopped(cal: Calibration, entry: CalibrationRun,
+             items: list, detail: str) -> tuple[Calibration, CalibrationRun]:
+    """THE NIGHT WAS STOPPED BEFORE THIS RUN REACHED ITS QUEUE — recorded as
+    an entry whose ITEMS SAY SO, one by one (HOUS-372-12).
+
+    `_refuse` is the wrong shape for this. A refusal records WHY the run did
+    not happen and leaves `entry.items` empty, which is honest for a gate
+    ("no room", "the engine is live") because the declared list was never a
+    question. A stop is different: the list WAS the plan, the night was
+    going to run it, and every item on it is now a thing that did not get
+    taken. House's requirement is exactly that — "the items not reached are
+    recorded as stopped" — and it is what makes a morning read of a stopped
+    night say which measurements are still owed instead of showing two
+    items that silently never appear.
+
+    THE SAME WORDS THE QUEUE WOULD HAVE USED (`capture_queue.STATUS_STOPPED`
+    and `mapping_refusals.queue_stopped`), so a night stopped BEFORE the
+    queue and a night stopped INSIDE it read identically on the record —
+    there is one vocabulary for "this did not get taken", not two.
+
+    The entry itself is REFUSED, which is what `_run_status` would say about
+    a queue of nothing but stopped items: nothing landed, so nothing is
+    comparable and nothing supersedes anything."""
+    entry.status = capture_runs.STATUS_REFUSED
+    entry.detail = detail
+    entry.refusal = "stopped"
+    entry.comparable = False
+    entry.comparable_note = "this run was stopped before it measured anything"
+    entry.items = [
+        ItemOutcomeRecord(
+            index=index, name=item.name, kind=item.kind,
+            room_id=item.room_id, status=capture_queue.STATUS_STOPPED,
+            detail=mapping_refusals.queue_stopped(len(items) - index),
+            refusal="stopped")
+        for index, item in enumerate(items)]
+    entry.notes.append(detail)
+    cal.append_run(entry)
+    logger.warning("calibration %s: STOPPED before its queue — %d item(s) "
+                   "recorded stopped", cal.id, len(items))
+    return calibration_store.save(cal), entry
 
 
 def _refuse(cal: Calibration, entry: CalibrationRun, detail: str,

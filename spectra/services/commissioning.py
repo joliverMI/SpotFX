@@ -122,7 +122,7 @@ from spectra.services import (ambient_stability, capture_settings,
                               fixture_brightness, flare_preview_hold,
                               short_exposure, stream_lag,
                               gray_code, mapping_refusals, mapping_session,
-                              room_mapping)
+                              room_mapping, run_stop)
 
 logger = logging.getLogger(__name__)
 
@@ -1662,6 +1662,16 @@ async def run_commission(mapper_id: str, deps: room_mapping.RunDeps, *,
             "ownership bar, then press Commission again.")
         result.refusal = "ownership"
         return result
+    # THE RUN WAS ALREADY STOPPED (HOUS-372-12) — the same hole the readings
+    # had, in the other declared item kind. House read the reset at line
+    # ~1716 below but drove only map items through a night; a commission
+    # item behaves identically, so it is fixed identically. Refused before
+    # the composition is resolved and long before the gray-code stack is
+    # lit, so a stopped night commissions nothing.
+    stopped = run_stop.stopped()
+    if stopped:
+        result.reason, result.refusal = stopped, "stopped"
+        return result
 
     try:
         scope = await room_mapping.live_virtual_ids(deps.get_virtuals)
@@ -1713,7 +1723,12 @@ async def run_commission(mapper_id: str, deps: room_mapping.RunDeps, *,
 
     entries: list[dict] = []
     sess.keep_full_frames = True
-    sess.run_abort = None
+    # NOT A BARE `= None` (HOUS-372-12): a stop belongs to the night, not to
+    # the stage in flight when it arrived. This clears the previous stage's
+    # `run_abort` and re-seeds a live stop, so the four `RunAborted` checks
+    # below — which have always been right — are reached with the stop
+    # still in hand.
+    run_stop.seed(sess)
     req = camera or capture_settings.CameraRequest()
     # THE FRAME SIZE IS THIS READ'S, not the caller's to lower: a
     # commissioning decode at the map's own 320x180 is the failure of

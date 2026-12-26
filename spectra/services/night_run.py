@@ -131,7 +131,7 @@ from spectra import config as scfg
 from spectra.services import (capture_queue, capture_runs,
                               mapping_refusals, night_calibration,
                               night_held_dark, night_take, night_window,
-                              take_scope)
+                              run_stop, take_scope)
 
 logger = logging.getLogger(__name__)
 
@@ -549,6 +549,28 @@ _stop_source: str = ""
 
 def running() -> bool:
     return current is not None and current.state == STATE_RUNNING
+
+
+def _release_stop_token() -> None:
+    """Let go of the night's stop latch — BUT NEVER WHILE A NIGHT IS
+    RUNNING (HOUS-372-12).
+
+    `run_stop.current` is the one live act's token and the three places that
+    release it (a start that declined, a start that threw, a night that
+    finished) are all reached from code that does not know whether the token
+    it is about to clear is still somebody's. The dangerous one is real: his
+    house re-firing `start` while a night runs declines with
+    `already_running`, and a bare release there would quietly un-gate THE
+    RUNNING NIGHT — so a stop arriving a minute later would be forgotten
+    again, which is the whole defect, reintroduced through its own fix.
+
+    "A night is running" is the one condition under which the installed
+    token is certainly not ours to clear, and it is cheap and local. After a
+    night's terminal state is stamped this is false for that night, so
+    `_finish` releases; if a NEW night has started in the meantime it is
+    true, and `_finish` correctly leaves the newcomer's token alone."""
+    if not running():
+        run_stop.end()
 
 
 #: A tiny mtime-keyed cache for the DISK path of `last_night`, and only for
@@ -1368,6 +1390,16 @@ def _decline(trigger: dict, refusal: str, detail: str,
                    # from one that declined before asking her anything.
                    window=dict(window or {}))
     save_night(run)
+    # NOTHING IS GATED BY A NIGHT THAT NEVER STARTED. Every return from
+    # `start()` after the token is minted comes through here, so this is the
+    # one place a declined night's token is released — House's watch-item 1,
+    # that a stop from an earlier run must not refuse a later one. (A
+    # decline that happens before any token is minted clears nothing: `end`
+    # is a no-op with none installed; and a decline raised WHILE A NIGHT IS
+    # RUNNING — his house re-firing `start`, which declines
+    # `already_running` — releases nothing at all. See
+    # `_release_stop_token`.)
+    _release_stop_token()
     logger.warning("night run: DECLINED (%s) — %s", refusal, detail)
     # THE DECLARATION'S OWN SPEND (HOUS-292-1). Inside the one window it
     # covers, a declared order is spent once a night declines for a reason
@@ -1394,7 +1426,23 @@ async def start(trigger: dict) -> NightRun:
     of one here: the `would-start` preflight the house asks BEFORE it
     prepares its envelope calls the same function, so the two can never
     disagree except by time passing between them. See that function's own
-    section comment for why that is structural rather than a convention."""
+    section comment for why that is structural rather than a convention.
+
+    THE GATE IS ASKED HERE AND THE ROOM IS TAKEN NEXT DOOR, and the split is
+    one line of safety rather than a second idea (HOUS-372-12 / House's
+    watch-item 1). `_take_and_run` mints the night's STOP TOKEN before the
+    first thing that can take time, and `_decline`/`_finish` release it on
+    every ordinary way out — but those are the ordinary ways out, and the
+    functions in between are only DESIGNED never to raise. "Designed never
+    to" is not "cannot", and the cost of being wrong is that a stop arriving
+    afterwards would refuse every LATER run in the process. So the one
+    escape those two cannot see is caught here.
+
+    THE GATE STAYS IN THIS FUNCTION'S OWN BODY on purpose:
+    `tests/test_night_would_start.py` reads it out of the source and proves
+    that this caller and the preflight share ONE gate chain, and a split
+    that moved `evaluate_start()` out of sight would have moved that proof's
+    subject out of sight with it. That test reads `_take_and_run` too."""
     global current, _task
 
     gate = await evaluate_start()
@@ -1404,6 +1452,24 @@ async def start(trigger: dict) -> NightRun:
         # pure read while sharing every gate with this one.
         return _decline(trigger, gate.refusal, gate.detail, price=gate.price,
                         declaration=gate.declaration)
+    try:
+        return await _take_and_run(trigger, gate)
+    except BaseException:
+        _release_stop_token()
+        raise
+
+
+async def _take_and_run(trigger: dict, gate: "StartGate") -> NightRun:
+    """`start`'s second half, once its one gate has said yes: take the room
+    (or redarken it), record the night, and hand it to `_work`.
+
+    NOT A SECOND START AND NOT A SECOND GATE — read `start`'s docstring,
+    which is this function's too. It is a separate function only so that a
+    throw anywhere in here cannot leave the night's stop token installed;
+    every gate it could grow is the one `start` already asked, and
+    `tests/test_night_would_start.py` holds it to that by name."""
+    global current, _task
+
     declaration, items = gate.declaration, gate.items
     price, target, resolved = gate.price, gate.target, gate.resolved
 
@@ -1430,6 +1496,13 @@ async def start(trigger: dict) -> NightRun:
     # night to stop yet — so the mark has to be taken ahead of the FIRST
     # thing that can take time, or the wait would silently swallow it.
     stop_mark = _stop_mark
+    # AND THE NIGHT'S OWN STOP TOKEN, minted at the same moment and for the
+    # same reason one line up — before the FIRST thing that can take time,
+    # so there is no second of this start a stop can land in unheard. It is
+    # what carries a stop across the stages once the run is going
+    # (`spectra/services/run_stop.py`); every way out of this function
+    # before the run starts goes through `_decline`, which ends it.
+    run_stop.begin()
     # ── HOW MUCH OF HIS HOUSE THIS NIGHT MAY TOUCH ────────────────────────
     # The declared items name rooms, and a room names carriers, and a
     # carrier names fixtures — so a night that maps the living room has no
@@ -1912,6 +1985,14 @@ async def _finish(run: NightRun) -> None:
                         "this run, so nothing here says whether the room is "
                         "dark. Check it.")}
     save_night(run)
+    # THE NIGHT IS OVER, so nothing is gated by its token any more
+    # (HOUS-372-12). Last, after every give-back and every write: while
+    # this night is still closing out, a stop arriving must still be able
+    # to reach whatever is in flight. A pressed map at breakfast then
+    # starts with no token installed, exactly as it did before this
+    # existed, and the next night mints its own regardless — the counter
+    # `run_stop` latches against only ever goes up.
+    _release_stop_token()
     logger.warning("night run %s: %s — %s", run.id, run.state,
                    (run.exit_report or {}).get("summary", ""))
 
@@ -2320,6 +2401,17 @@ async def abort(trigger: dict, *, grace_s: float = ABORT_GRACE_S,
               else mapping_refusals.night_aborted(source))
     end_state = STATE_ENDED_BY_MORNING if by_morning else STATE_ABORTED
     was_running = running()
+    # AND THE THIRD LIMB OF THE STOP (HOUS-372-12), set here beside the
+    # other two and never conditionally. `session.run_abort` is cleared by
+    # every stage that is about to use it, so on its own it stopped only
+    # the stage that happened to be in flight: a stop during the lever
+    # self-test was wiped by the pose check, and one during the pose check
+    # was wiped by the first reading, which is how House counted a whole
+    # pose check and both readings still lighting his room AFTER this
+    # function had given it back. `run_stop` is the same fact with the
+    # LIFETIME OF THE NIGHT instead of the stage, and the stages read it
+    # before they start as well as between their steps.
+    run_stop.stop(detail)
 
     sess = mapping_session.current
     told_run = False
