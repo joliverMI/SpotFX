@@ -636,6 +636,71 @@ def test_a_lend_arriving_drops_the_claim_with_a_line(tmp_path, room):
     assert "lent" in status["recent"][-1]["how"]
 
 
+def test_a_vanished_device_drops_its_warning_at_once(tmp_path, room, caplog):
+    """A fixture that disappears from `live.host.devices` entirely — a
+    reconfiguration, `/rooms`, any activation that rebuilds the registry
+    without it — was never asked this pass, so it must not be treated as a
+    clean read: the claim is dropped on the FIRST pass it goes missing,
+    with its own honest line, never the "reported only this host on N
+    passes in a row" sentence that would be a false all-clear."""
+    _spectra_owns(tmp_path)
+    caplog.set_level("WARNING",
+                     logger="spectra.services.ownership_reconciler")
+    room.lights(FakeDevice("tv-backlight", FakeWLED(LIVE_FOREIGN),
+                           name="TV Backlight"))
+
+    _run(room.recon._tick())
+    room.ripen("tv-backlight", passes=room.recon.MIN_BAD_PASSES - 1)
+    _run(room.recon._tick())
+    assert room.recon.status()["warning_count"] == 1
+
+    room.lights(FakeDevice("crystal", FakeWLED(LIVE_OURS)))
+    _run(room.recon._tick())
+
+    status = room.recon.status()
+    assert status["warning_count"] == 0
+    assert status["watching"] == []
+    how = status["recent"][-1]["how"]
+    assert "passes in a row" not in how, (
+        "a vanished device must never be waited out as a clean run")
+    assert "no longer a fixture" in how
+    assert "second writer GONE" in caplog.text
+
+
+def test_a_detached_wled_controller_drops_its_warning_at_once(tmp_path,
+                                                               room, caplog):
+    """The other enumeration gap: the device id stays in `live.host.devices`
+    but its own WLED controller has detached (`device.wled is None`) —
+    equally unaskable, equally not a clean read, and equally dropped on the
+    first pass rather than waited out as three clean passes. A second,
+    healthy device keeps the pass itself from gating out on "no WLED to
+    ask", so this proves `_record_pass`'s own enumerated-device check
+    rather than the separate stand-down path."""
+    _spectra_owns(tmp_path)
+    caplog.set_level("WARNING",
+                     logger="spectra.services.ownership_reconciler")
+    device = FakeDevice("tv-backlight", FakeWLED(LIVE_FOREIGN),
+                        name="TV Backlight")
+    room.lights(device, FakeDevice("crystal", FakeWLED(LIVE_OURS)))
+
+    _run(room.recon._tick())
+    room.ripen("tv-backlight", passes=room.recon.MIN_BAD_PASSES - 1)
+    _run(room.recon._tick())
+    assert room.recon.status()["warning_count"] == 1
+
+    device.wled = None
+    room.lights(device, FakeDevice("crystal", FakeWLED(LIVE_OURS)))
+    _run(room.recon._tick())
+
+    status = room.recon.status()
+    assert status["warning_count"] == 0
+    assert status["watching"] == []
+    how = status["recent"][-1]["how"]
+    assert "passes in a row" not in how
+    assert "no longer a fixture" in how
+    assert "second writer GONE" in caplog.text
+
+
 def test_releasing_the_room_stands_the_check_down(tmp_path, room):
     """SPECTRA letting go of the room is not a second-writer warning: the
     claim is dropped and the surface says it is standing down."""

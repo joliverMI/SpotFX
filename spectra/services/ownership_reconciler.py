@@ -109,6 +109,14 @@ WHAT IT DOES NOT CLAIM, deliberately:
     absence), and the whole pass failing reports no violation too. An
     unread pass neither clears a warning nor advances a clean run — but
     enough of them in a row ends the episode, see above.
+  * A VANISHED device — gone from `live.host.devices` entirely (a
+    reconfiguration, `/rooms`, any activation that rebuilds the registry
+    without it), or present with its WLED controller detached — is not a
+    clean read either: SPECTRA never asked it this pass. Its standing
+    claim is dropped AT ONCE, with its own honest line, rather than waited
+    out as three clean passes it was never asked for (`_record_pass`'s
+    `enumerated` check, mirroring `dark_fixture_watch.py`'s own "a fixture
+    we have stopped streaming to is no longer a claim we make").
 
 WHERE IT SHOWS UP (the dark-fixture watch's own terms, by House's ask):
   * `GET /spectra/api/ownership` → `second_writers` — the room bar and
@@ -232,6 +240,12 @@ class ReconcileResult:
     skipped: dict[str, str] = field(default_factory=dict)
     unchecked: list[str] = field(default_factory=list)
     checked: int = 0
+    #: Device ids this pass actually walked — checked ∪ unchecked ∪
+    #: skipped. A standing suspect outside this set wasn't read clean, it
+    #: is gone from the room's own devices (or its WLED controller
+    #: detached) and must be dropped at once, not waited out; see
+    #: `_record_pass`.
+    enumerated: set[str] = field(default_factory=set)
     #: Why this pass asserted nothing at all (SPECTRA does not own the room,
     #: the live stack is down, there is no WLED to ask). A gated pass is not
     #: evidence that a second writer left: every standing claim is DROPPED,
@@ -454,9 +468,14 @@ async def _foreign_wled_sources() -> ReconcileResult:
         devices.append((device_id, _device_name(device, device_id),
                         device.wled))
         addresses[device_id] = _device_address(device)
+    # Every id this pass could even consider: devices it will read plus
+    # devices it skipped as lent/borrowed. A standing suspect outside this
+    # set wasn't read clean — it is gone from `live.host.devices`, or its
+    # WLED controller detached — see `_record_pass`.
+    enumerated = set(skipped) | {device_id for device_id, _, _ in devices}
     if not devices:
         return ReconcileResult(
-            violated=False, skipped=skipped,
+            violated=False, skipped=skipped, enumerated=enumerated,
             gate=("every WLED is lent or borrowed" if skipped
                   else "no WLED to ask"))
     local_ip = get_local_ip()
@@ -474,7 +493,8 @@ async def _foreign_wled_sources() -> ReconcileResult:
         logger.warning("reconciler: the WLED pass could not be taken (%r) — "
                        "reporting no violation", exc)
         return ReconcileResult(violated=False, skipped=skipped,
-                               unchecked=[d for d, _, _ in devices])
+                               unchecked=[d for d, _, _ in devices],
+                               enumerated=enumerated)
     findings = [Finding(device_id=device_id, name=name,
                         address=addresses.get(device_id), lip=lip,
                         saw=saw, of_reads=of_reads)
@@ -487,7 +507,8 @@ async def _foreign_wled_sources() -> ReconcileResult:
         findings=findings,
         skipped=skipped,
         unchecked=unchecked,
-        checked=len(devices) - len(unchecked))
+        checked=len(devices) - len(unchecked),
+        enumerated=enumerated)
 
 
 async def check() -> ReconcileResult:
@@ -589,6 +610,15 @@ def _record_pass(result: ReconcileResult, now: float) -> None:
     found = {f.device_id: f for f in result.findings}
     for finding in result.findings:
         _mark(finding, now)
+    # A device outside this pass's own enumeration wasn't read clean — it
+    # is gone from `live.host.devices`, or its WLED controller detached —
+    # so it is dropped AT ONCE, before the clean-pass hysteresis below is
+    # even consulted (dark_fixture_watch's own "a fixture we have stopped
+    # streaming to is no longer a claim we make").
+    for device_id in [d for d in _suspects if d not in result.enumerated]:
+        _clear(device_id, now,
+               "it is no longer a fixture SPECTRA can ask — gone from the "
+               "room's devices, or its WLED controller detached")
     # A fixture this pass could not read is NOT evidence it stopped: the
     # suspicion stands untouched, clock and all (dark_fixture_watch's own
     # "an unknown reading never clears a named fault").
