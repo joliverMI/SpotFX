@@ -365,8 +365,8 @@ of 88 pixels seen). It now measures the lag once per run AT THIS READ'S OWN
 SIZE and waits `1.5x` it before every picture
 (`spectra/services/stream_lag.py`, `commissioning._measure_lag`), and past
 4 s it refuses by name instead. **For this host that means a longer dark:**
-one sconce goes from about 30 s to about 50 s at a 1.15 s lag and about
-60 s at 1.533 s, and 128 s is the worst case the protocol now permits
+one sconce goes from about 26 s to about 55 s at a 1.15 s lag and about
+64 s at 1.533 s, and 128 s is the worst case the protocol now permits
 before it refuses. The thermals/sustained-capture open question above is
 asked against those numbers now, not the old ones.
 
