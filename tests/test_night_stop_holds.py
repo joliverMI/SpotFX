@@ -44,6 +44,8 @@ layer is the same fake `tests/test_night_calibration.py` uses.
 """
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from spectra.models.calibration import Calibration
@@ -244,6 +246,71 @@ def test_a_stopped_night_still_ends_by_morning_on_its_own_record(
     run = _Stopped(monkeypatch, phase, capture_runs.KIND_MAP).run()
     assert run.night.state == night_run.STATE_ENDED_BY_MORNING, (
         run.night.state, run.night.detail)
+
+
+def test_a_stop_that_beats_abort_to_the_stamp_still_reads_ended_by_morning(
+        monkeypatch):
+    """HOUS-372-12, ROUND 2. `_Stopped` above fires its stop by awaiting
+    `night_run.abort()` to completion from INSIDE the stage's own capture,
+    so `abort()` always finishes — and stamps — before the stage's own stop
+    check ever runs: the opposite of a real Home-Assistant abort, which has
+    several real awaits ahead of its own stamp (`close_hold`,
+    `give_room_back`, `restore_held_room`, `close_night_window`) while a
+    stage with nothing left to await can reach `_run_calibration`'s own
+    check first.
+
+    This drives that losing order for real: `abort()` runs as a genuinely
+    concurrent task, `flare_preview_hold.close_hold` yields once (a real
+    suspension, not a flag) so `abort()` is still short of its own stamp
+    when the stage's stop check — `run_stop.stopped()` at THE GAP HOUSE
+    NAMED — resolves first. The night's own record must still say his
+    morning routine ended it, carrying `abort()`'s own detail, never
+    `STATE_REFUSED` naming a calibration gate that was never asked."""
+    from spectra.services import flare_preview_hold
+
+    _camera(monkeypatch)
+    cal = _cal(_room())
+
+    stop_latched = asyncio.Event()
+    real_stop = run_stop.stop
+
+    def spying_stop(detail):
+        result = real_stop(detail)
+        stop_latched.set()
+        return result
+
+    monkeypatch.setattr(run_stop, "stop", spying_stop)
+
+    async def yielding_close_hold():
+        await asyncio.sleep(0)
+        return {"reverted": True}
+
+    monkeypatch.setattr(flare_preview_hold, "close_hold", yielding_close_hold)
+
+    real_wait_for_session = capture_queue.wait_for_session
+
+    async def racing_wait_for_session(wait_s, **kwargs):
+        asyncio.create_task(night_run.abort(MORNING, grace_s=0.0))
+        await stop_latched.wait()
+        return await real_wait_for_session(wait_s, **kwargs)
+
+    monkeypatch.setattr(capture_queue, "wait_for_session",
+                        racing_wait_for_session)
+
+    night_run.save_declaration("tonight", calibration_id=cal.id)
+    run = _run(_night())
+    entry = calibration_store.load(cal.id).runs[-1]
+
+    assert run.state == night_run.STATE_ENDED_BY_MORNING, (
+        run.state, run.detail)
+    assert run.abort, (
+        "abort() lost the race to its own stamp and never recorded its "
+        "trigger/told_run/stopped_queue detail")
+    assert run.abort["trigger"]["event"] == mapping_refusals.MORNING_ROUTINE
+    assert entry.refusal == "stopped"
+    assert [item.status for item in entry.items] == \
+        [capture_queue.STATUS_STOPPED, capture_queue.STATUS_STOPPED], (
+        [item.status for item in entry.items])
 
 
 # ── 2. the two watch-items House raised from the code ──────────────────────

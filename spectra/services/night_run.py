@@ -1771,7 +1771,17 @@ async def _run_calibration(run: NightRun, target, resolved, guard,
     worked, the boundary held, the room was held and handed back, and the
     calibration's own gate said no — most often an amendment whose mixing
     gate would not vouch for the result. That is a read in the morning, and
-    it is never quietly widened into a full re-take he did not declare."""
+    it is never quietly widened into a full re-take he did not declare.
+
+    EXCEPT WHEN THE REFUSAL IS THIS RUN'S OWN STOP (`entry.refusal ==
+    "stopped"`): that is `abort()`'s outcome to name, not this function's,
+    and `abort()` is very possibly still mid-flight — it has several real
+    awaits ahead of its own terminal stamp, while this function can get
+    back here with none. Stamping `STATE_REFUSED` first would win that race
+    and read as a refused calibration rather than as his morning routine or
+    an abort. So this leaves `run.state` at `STATE_RUNNING`, same as the
+    plain declared-item path already does when its queue stops mid-queue:
+    `abort()` or `_finish()` resolves it, whichever reaches it first."""
     cal, entry = await night_calibration.execute(
         target, resolved, guard=guard, save=persist,
         label=run.label or resolved.calibration.name)
@@ -1785,6 +1795,9 @@ async def _run_calibration(run: NightRun, target, resolved, guard,
         # and came back partial", which is the same night described as an
         # ordinary one. The calibration link above is still recorded: WHAT
         # it measured is this function's to say, WHY it stopped is not.
+        save_night(run)
+        return
+    if entry.status == capture_runs.STATUS_REFUSED and entry.refusal == "stopped":
         save_night(run)
         return
     if entry.status == capture_runs.STATUS_REFUSED:
