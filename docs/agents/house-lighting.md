@@ -20,6 +20,15 @@ split). Six things:
   own. No mode (the shipped state) costs one dict read in every hook. A mode
   set while the room is released is only recorded. Standby (a preview,
   camera run, night run) writes nothing and lifts the caps.
+  **THE ORDER OF THOSE TWO QUESTIONS IS LOAD-BEARING (HOUS-372-7 item 1).**
+  A night run's own redarken is asked about FIRST, through
+  `show_output.night_redarken_active()`, because a redarken puts the engine
+  on paper and ownership would otherwise answer REFUSED — and refused runs
+  `_go_inactive` -> `_let_go` -> `set_base({}, {})`, which lifts every level
+  and every switched-off state in the house. Standby is the one branch that
+  writes nothing AND keeps the base installed, which is exactly what a hold
+  that never takes the room is owed. Never reorder these without reading
+  `night_redarken_active()`'s own docstring.
 - **THE BASE LAYER LIVES IN `show_output`, not `fx/device_output`** — the
   output layer keeps ONE target per device, so two writers would clobber.
   `show_output.set_base(levels, states)` sits below every show hold/level

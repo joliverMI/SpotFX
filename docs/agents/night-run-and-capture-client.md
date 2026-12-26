@@ -105,8 +105,20 @@ already:
   own envelope.** An unreadable fixture is UNKNOWN, never dark. An emitting
   one is attributed: `by_design` (Dark-mode shielded — those were the lit
   sets he woke to on 2026-09-01), `run_fixture` (ours, did not let go — the
-  only category this seam owes anybody an explanation for), or
-  `outside_run`.
+  only category this seam owes anybody an explanation for), `back_on_show`
+  or `outside_run`.
+- **A ROOM SPECTRA KEEPS IS NOT A FAILURE TO LET GO (HOUS-372-7 item 4).**
+  A redarkened night never takes the room: it blacks only the fixtures it
+  measures and puts their own effects back, so every one of them is lit by
+  the live show the moment `restore()` lands. Called `run_fixture`, that
+  night opened one false alarm per measured fixture (three on 2026-12-25's
+  rehearsal — both sconces and the TV backlight) every time it ran, with
+  any real stuck light buried among them. `night_run.build_exit` now reads
+  BOTH halves of the night's own `redarken` record (`redarkened` and
+  `restored`) into `night_exit.build(room_kept_on_show=...)`, and a lit run
+  fixture is named `back_on_show` only when both are true. The alarm is
+  kept everywhere a stuck light can still hide: a night that TOOK the room,
+  and a redarken whose restore did NOT land.
 - **THE EXPORT IS TWO LISTS AND THE SECOND ONE IS THE LESSON.** `fixtures`
   is what the night took; `standing_lit_under_dark` is computed LIVE from
   `dark_light._shielded_set` at request time, never hardcoded, so his
@@ -520,6 +532,25 @@ night_held_dark.py`'s module docstring is the binding statement.**
   gate is shut for the whole gap, not just after it
   (`tests/test_night_held_dark.py::
   test_the_house_gate_stands_down_from_the_snapshot_alone`).
+- **AND THE GATE ASKS ABOUT THE NIGHT BEFORE IT ASKS ABOUT OWNERSHIP
+  (HOUS-372-7 item 1, the 2026-12-25 rehearsal).** Shutting the gate was
+  not enough while `house.gate()` asked `show_output.ownership_refusal()`
+  FIRST: a redarken puts the engine on paper, so ownership answered "the
+  engine is on paper", the gate said REFUSED rather than standby, and
+  `_tick_locked` -> `_go_inactive` -> `_let_go` called `set_base({}, {})` —
+  lifting every house-mode level and every switched-off state in the HOUSE
+  for a night meant to darken only what it measures. Measured on the real
+  lights: the crystal at ~2,300 mA against Evening's ~1,250 for 30 s, and
+  on a real night a fixture the mode holds OFF could have come on in a
+  sleeping house. `gate()` now answers ("standby", "a night run is in
+  progress") first, through `show_output.night_redarken_active()` — the
+  same predicate `_standdown_source()` reads, so the two can never
+  disagree. STANDBY is the only right answer here: it is the one branch
+  that writes nothing AND leaves the base installed. The older proof above
+  could not catch this (it asks `gate()` with the engine still LIVE and
+  ownership patched to None); `tests/test_night_house_gate.py` drives a
+  REAL `house.tick()` through the REAL gate after a REAL `engine.go_dark()`
+  and reads the look back off the per-device output layer.
 - **RESTORE NEVER READS `config.json` AT ALL (option 3).** `restore()`
   puts back exactly the in-memory effect snapshot `darken()` took, on the
   SAME still-running stack — never `handover.resume_own_room()`, which
