@@ -1,8 +1,8 @@
 """The messages Disco Lights' Python side sends say Disco Lights.
 
-The Python half of scripts/check_disco_lights_name.mjs (Javi's ask,
-2026-12-27, docs/SPECTRA_SPEC.md D9: change the name a person reads and
-nothing a program reads). It reads every string literal of the product's
+The Python half of scripts/check_disco_lights_name.mjs
+(docs/SPECTRA_SPEC.md D9: change the name a person reads and nothing a
+program reads). It reads every string literal of the product's
 Python code, f-strings included, and fails on any "Spectra" (any case) that
 is not one of the typed leftovers below.
 
