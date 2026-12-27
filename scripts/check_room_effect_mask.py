@@ -36,6 +36,12 @@ WHAT IS PROVEN
   5. WRITE COST re-measured at the new granularity, whole-device and masked
      side by side, against the 15 Hz tick budget.
 
+NO RESULT HERE DEPENDS ON HOW BUSY THE COMPUTER IS. The render pipeline's
+clock is stepped one frame interval per frame, and section five counts
+processor time, not elapsed time. A tick that WAITS without using the
+processor is therefore not caught here; scripts/check_room_effect_wave.py
+times the same loop on the real clock.
+
 Run from repo root: .venv/bin/python scripts/check_room_effect_mask.py
 Isolated: temp fx config + temp SPECTRA storage, one dummy device, audio
 silenced. No LedFX, no network, no live storage.
@@ -49,6 +55,7 @@ import os
 import sys
 import tempfile
 import time
+import timeit
 from pathlib import Path
 
 import numpy as np
@@ -91,6 +98,14 @@ from spectra.models.room_map import (GRID_H, GRID_W, AxisCalibration,  # noqa: E
                                      RoomMap)
 from spectra.services import (flare_preview_hold, fx_seam, light_field,  # noqa: E402
                               room_effects)
+
+#: The clock behind every effect's own elapsed time. frame_of() moves it.
+#: Every brightness write rides a 1 ms tween that advances by the time since
+#: the last frame. The real render loop sleeps at least 1 ms between frames;
+#: two frames stepped here on the real clock can be closer than that, and the
+#: second then shows a half-landed write.
+RENDER_CLOCK = headless.FakeClock()
+timeit.default_timer = RENDER_CLOCK
 
 light_ownership.OWNERSHIP_FILE = td / "ownership.json"
 light_ownership.OWNERSHIP_FILE.write_text(json.dumps({"owner": "spectra"}))
@@ -223,19 +238,22 @@ async def start_host(tag: str):
     host.audio = headless.SyntheticAudioSource()
     facade.set_host(host)
     virtual = host.virtuals.get(VIRTUAL)
-    headless.attach_effect(host, virtual, "singleColor",
-                           {"color": "#ffffff", "brightness": SHOW_BRIGHTNESS,
-                            "background_brightness": 0.0})
+    lamp = headless.attach_effect(
+        host, virtual, "singleColor",
+        {"color": "#ffffff", "brightness": SHOW_BRIGHTNESS,
+         "background_brightness": 0.0})
+    # The lamp paints its pixels from a thread of its own, and until that
+    # thread has run once the strip is black.
+    lamp.effect_loop()
     return host
 
 
 def frame_of(host) -> np.ndarray:
-    virtual = host.virtuals.get(VIRTUAL)
-    frame = virtual.assemble_frame()
-    if frame is None:
+    frames = headless.render_frames(host.virtuals.get(VIRTUAL), 1,
+                                    clock=RENDER_CLOCK)
+    if not frames:
         return np.zeros((PIXELS, 3))
-    virtual.flush(frame)
-    return np.asarray(frame, dtype=float)
+    return np.asarray(frames[0], dtype=float)
 
 
 def run_level(frame: np.ndarray, span) -> float:
@@ -437,10 +455,9 @@ async def section_three():
           f"control")
 
     # and the branch is the identity even when it IS reached
-    virtual = host.virtuals.get(VIRTUAL)
-    bare = np.array(virtual.assemble_frame(), copy=True)
+    bare = frame_of(host)
     virtual_gain_mask.apply_masks({VIRTUAL: np.ones(PIXELS)})
-    ones = np.array(virtual.assemble_frame(), copy=True)
+    ones = frame_of(host)
     virtual_gain_mask.clear()
     check(np.array_equal(bare, ones),
           "an explicitly installed all-ones mask renders a BYTE-IDENTICAL "
@@ -450,7 +467,7 @@ async def section_three():
     # a wrong-length mask is skipped, never resampled
     virtual_gain_mask.apply_masks({VIRTUAL: np.full(PIXELS // 2, 0.25)})
     before = virtual_gain_mask.stats()["skipped_length_mismatch"]
-    short = np.array(virtual.assemble_frame(), copy=True)
+    short = frame_of(host)
     after = virtual_gain_mask.stats()["skipped_length_mismatch"]
     virtual_gain_mask.clear()
     check(np.array_equal(bare, short) and after > before,
@@ -514,8 +531,8 @@ async def section_four():
 # ── FIVE — write cost at the new granularity ──────────────────────────────
 
 async def section_five():
-    print("\n== 5. the measured write cost at the NEW granularity, on the "
-          "real clock ==")
+    print("\n== 5. the measured write cost at the NEW granularity, in "
+          "processor time ==")
     out = {}
     for tag, room, label in (("cost-whole", whole_device_room(),
                               "whole device (1 scalar write/tick)"),
@@ -528,25 +545,38 @@ async def section_five():
                                            wavelength=WAVELENGTH, speed=SPEED,
                                            depth=0.8)
 
+        # One clock paces the loop, times its ticks and gives its rate: the
+        # periods it slept plus the processor time it used. On elapsed time a
+        # busy computer missed ticks this loop was never given the time for.
+        slept = {"s": 0.0}
+
+        def clock() -> float:
+            return slept["s"] + time.process_time()
+
         async def step(period: float):
             frame_of(host)
-            await asyncio.sleep(period)
+            slept["s"] += period
+            await asyncio.sleep(0)
 
-        deps = deps_for(time.monotonic, step)
+        deps = deps_for(clock, step)
+        began = clock()
         started = await room_effects.start(room, spec, deps)
         if not started.get("running"):
             check(False, f"{label}: {started.get('reason')}")
             continue
-        await asyncio.sleep(2.0)
+        while clock() - began < 2.0:
+            await asyncio.sleep(0)
         cost = room_effects.write_cost()
+        # write_cost() works its own rate out on time.monotonic.
+        cost["hz"] = round(cost["ticks"] / (clock() - began), 2)
         await room_effects.stop(deps)
         await stop_host(host)
         out[tag] = cost
         print(f"    {label}: p50 {cost['per_tick_ms']['p50']:.3f} ms, "
               f"p95 {cost['per_tick_ms']['p95']:.3f} ms, "
               f"max {cost['per_tick_ms']['max']:.3f} ms, "
-              f"{cost['achieved_tick_hz']} Hz of {room_effects.TICK_HZ}, "
-              f"{cost['writes_per_s']} writes/s")
+              f"{cost['hz']} Hz of {room_effects.TICK_HZ}, "
+              f"{cost['writes']} writes in {cost['ticks']} ticks")
 
     budget = 1000.0 / room_effects.TICK_HZ
     for tag, cost in out.items():
@@ -554,8 +584,8 @@ async def section_five():
         check(cost["per_tick_ms"]["p95"] < budget,
               f"{tag}: one tick costs p95 {cost['per_tick_ms']['p95']:.3f} ms "
               f"against a {budget:.0f} ms budget")
-        check(cost["achieved_tick_hz"] > room_effects.TICK_HZ * 0.6,
-              f"{tag}: the loop keeps up ({cost['achieved_tick_hz']} Hz)")
+        check(cost["hz"] > room_effects.TICK_HZ * 0.6,
+              f"{tag}: the loop keeps up ({cost['hz']} Hz)")
     if "cost-mask" in out and "cost-whole" in out:
         check(out["cost-mask"]["per_tick_ms"]["p50"]
               <= out["cost-whole"]["per_tick_ms"]["p50"] + 1.0,
@@ -564,8 +594,8 @@ async def section_five():
               f"{out['cost-whole']['per_tick_ms']['p50']:.3f} ms whole-device) "
               f"— a masked virtual costs no seam write at all, which is the "
               f"opposite of the plan's named risk")
-        check(out["cost-mask"]["writes_per_s"] == 0.0,
-              "a fully masked room makes ZERO seam writes per second")
+        check(out["cost-mask"]["writes"] == 0,
+              "a fully masked room makes ZERO seam writes")
     if "cost-mask-20" in out:
         big = out["cost-mask-20"]
         check(big["masked_per_tick"] == 1 and big["mask_pixels_per_tick"] == PIXELS,

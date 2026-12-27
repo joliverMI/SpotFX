@@ -487,10 +487,10 @@ and the id shape. Five things to know:
   at an achieved 14.99 Hz of a 15 Hz target — `scripts/check_room_effect_wave.py`
   reports it from the instrument. **Finer granularity is CHEAPER, not
   dearer**: a masked virtual needs no seam write at all, so a twenty-range
-  TV wrap measures p50 ~0.01 ms / p95 ~0.02 ms and 0 writes/s against the
-  same 66.7 ms tick (`scripts/check_room_effect_mask.py` §5). Twenty
-  emitters also resolve into ONE mask, so the render sees one multiply
-  however fine it gets.
+  TV wrap measures p50 ~0.01 ms / p95 ~0.02 ms and no writes against the
+  same 66.7 ms tick (`scripts/check_room_effect_mask.py` §5, in processor
+  time). Twenty emitters also resolve into ONE mask, so the render sees one
+  multiply however fine it gets.
 - **The honest bound, stated rather than hidden**: a running room effect
   cannot outlive the hold's 3-minute ceiling. Right for a slice whose whole
   safety story is that seam; "leave the wave on all evening" needs its own
@@ -532,6 +532,20 @@ and the id shape. Five things to know:
   `fx.light_ownership.OWNERSHIP_FILE` (to "spectra owns") and the `fx_seam`
   primitives, and leaking that into a shared interpreter is exactly how
   another test starts passing or failing for a reason nobody can find.
+- **`check_light_field.py` and `check_room_effect_mask.py` take no result
+  from the real clock, and a check like them should not either.** They used
+  to fail now and then for four reasons, none of them in the feature:
+  (1) the dark and lit averages of one unlit cell that holds a fraction
+  (59.76) round differently when they cover different numbers of frames, so
+  compare a footprint's dark cells with less than one camera count, never
+  `== 0.0`; (2) a computer that pauses the process leaves the check's 60 ms
+  dark window under `MIN_FRAMES`, and the run then rightly reports that
+  emitter unmapped; (3) every brightness write rides a 1 ms tween, and two
+  frames rendered less than 1 ms apart show it half landed, so step the
+  render clock one frame interval per frame (`fx.headless.render_frames`
+  with a `FakeClock`) — the lights never show this, because `Virtual`'s
+  render loop sleeps at least 1 ms between frames; (4) a tick rate counted in
+  elapsed time falls when the computer is busy.
 
 ## The COMMISSIONING ground-truth test (`POST /api/rooms/{id}/commission`)
 
