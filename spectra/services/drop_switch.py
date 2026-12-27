@@ -180,6 +180,7 @@ from typing import Any, Callable, Mapping, Optional
 
 from fx import device_model
 from fx.effects import lull_handoff, transition_program
+from spectra.engine_port import light_engine
 
 logger = logging.getLogger(__name__)
 
@@ -728,12 +729,12 @@ def scene_virtual_effects(scene: Any) -> dict[str, str]:
             vids = [e.target]
         elif e.target_kind == "category":
             try:
-                vids = device_model.get_virtuals_for_category(e.target)
+                vids = light_engine().category_groups(e.target)
             except Exception:                            # noqa: BLE001
                 vids = []
         elif e.target_kind == "all":
             try:
-                vids = device_model.get_all_virtual_ids()
+                vids = light_engine().all_groups()
             except Exception:                            # noqa: BLE001
                 vids = []
         else:

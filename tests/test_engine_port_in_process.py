@@ -433,6 +433,48 @@ def test_a_planned_write_that_did_not_land_leaves_its_mark_free():
     assert device_output.snapshot()["lamp-1"]["level_target"] == 0.25
 
 
+# ── immediate reads ─────────────────────────────────────────────────────────
+
+def test_immediate_reads_answer_from_the_running_engine(tmp_path, monkeypatch):
+    """Intent: "route every read the catalogue lists ... through EnginePort,
+    with no behaviour change": who holds the lights, the groups of the light
+    list and what is running."""
+    from fx import device_model
+    from spectra.services.live_host import live
+
+    categories = tmp_path / "device_categories.json"
+    categories.write_text(json.dumps({"c1": {
+        "id": "c1", "name": "Strips", "parent_id": None,
+        "virtuals": [GROUP], "effects": [], "sort_order": 1, "role": None}}))
+    monkeypatch.setattr(device_model, "CATEGORIES_FILE", categories)
+
+    async def main():
+        engine = InProcessEngine()
+        assert engine.running_effects() is None and engine.running_lights() is None
+        host = await _headless_host(tmp_path)
+        _own()
+        monkeypatch.setattr(live, "host", host)
+        try:
+            assert engine.owner() == "spectra"
+            assert engine.ownership_record()["owner"] == "spectra"
+            assert engine.begin_refusal(lo.SPECTRA) == "spectra already owns the lights"
+            assert engine.all_groups() == [GROUP]
+            assert engine.category_groups("Strips") == [GROUP]
+            assert engine.resolve_groups([], ["Strips"], []) == [GROUP]
+            assert engine.running_effects()[GROUP] == "singleColor"
+        finally:
+            await _stop(host)
+
+    asyncio.run(main())
+
+
+def test_the_ports_owner_names_are_the_records_own():
+    """Intent: a caller off the import list compares the owner with the
+    port's names, so they must be the ones the record writes."""
+    assert (m.OWNER_SPECTRA, m.OWNER_HANDING_OVER, m.OWNER_RELEASED) == (
+        lo.SPECTRA, lo.HANDING_OVER, lo.RELEASED)
+
+
 # ── take, recover and settings ──────────────────────────────────────────────
 
 def test_a_take_while_the_handover_latch_is_off_is_refused_before_anything_moves(

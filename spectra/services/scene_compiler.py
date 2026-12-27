@@ -41,6 +41,7 @@ from random import Random
 from typing import Any, Mapping, Optional
 
 from fx import device_model
+from spectra.engine_port import light_engine
 from spectra.models.binding import ValueBinding
 from spectra.models.scene import SceneDeviceConfig, SceneV2
 from spectra.services import binding_resolver, fx_seam
@@ -122,9 +123,8 @@ def _entry_config(dev: SceneDeviceConfig, display_mode: str = "default",
 def _set_entry_by_virtual(color_set: ColorSetCard) -> dict[str, ColorSetEntry]:
     by_vid: dict[str, ColorSetEntry] = {}
     for entry in color_set.entries:
-        for vid in device_model.resolve_scope(entry.scope.virtual_ids,
-                                              entry.scope.categories,
-                                              entry.scope.roles):
+        for vid in light_engine().resolve_groups(
+            entry.scope.virtual_ids, entry.scope.categories, entry.scope.roles):
             by_vid[vid] = entry
     return by_vid
 
@@ -142,16 +142,15 @@ def _multi_led_source(color_set: ColorSetCard,
     """The entry the strips wear in `color_set`: the first Strips-category
     virtual the set colours; else the first entry (in the set's own order)
     that colours some virtual and none of the one-colour ones; else None."""
-    for vid in device_model.get_virtuals_for_category(STRIPS_CATEGORY):
+    for vid in light_engine().category_groups(STRIPS_CATEGORY):
         entry = by_vid.get(vid)
         if vid not in one_colour and entry is not None and entry.color_value:
             return entry
     for entry in color_set.entries:
         if not entry.color_value:
             continue
-        vids = set(device_model.resolve_scope(entry.scope.virtual_ids,
-                                              entry.scope.categories,
-                                              entry.scope.roles))
+        vids = set(light_engine().resolve_groups(
+            entry.scope.virtual_ids, entry.scope.categories, entry.scope.roles))
         if vids and not vids & one_colour:
             return entry
     return None
@@ -270,12 +269,12 @@ def compile_scene(scene: SceneV2,
             if dev.target_kind != kind:
                 continue
             if kind == "all":
-                virtual_ids = list(dict.fromkeys(device_model.get_all_virtual_ids()))
+                virtual_ids = list(dict.fromkeys(light_engine().all_groups()))
                 if not virtual_ids:
                     logger.warning("scene %s: all-devices entry resolves to no "
                                    "virtuals (no categories imported)", scene.name)
             elif kind == "category":
-                virtual_ids = device_model.get_virtuals_for_category(dev.target)
+                virtual_ids = light_engine().category_groups(dev.target)
                 if not virtual_ids:
                     logger.warning("scene %s: category '%s' resolves to no virtuals",
                                    scene.name, dev.target)

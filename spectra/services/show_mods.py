@@ -85,8 +85,8 @@ def resolve_virtuals(target: dict) -> tuple[list[str], str, list[str], list[str]
     tid = (target or {}).get("id")
     host = _host()
     if kind == "category":
-        from fx import device_model
-        vids = list(device_model.get_virtuals_for_category(tid or ""))
+        from spectra.engine_port import light_engine
+        vids = list(light_engine().category_groups(tid or ""))
         if not vids:
             return [], str(tid), [], [f"no category called {tid!r} (or it has no virtuals)"]
         return vids, str(tid), [], []
@@ -269,15 +269,15 @@ def tick() -> None:
     Pulse effect keeps its own floor/ceiling during a held room's redarken
     whether this runs through `show_output.tick()` or on its own (as the
     tests that call it directly still do)."""
-    from fx import device_output
+    from spectra.engine_port import light_engine
     scope = None
-    if device_output.suspended():
+    if light_engine().output_suspended():
         try:
             from spectra.services import show_output
             scope = show_output._redarken_suspend_virtual_scope()
         except Exception:                                # noqa: BLE001
             scope = None
-    pulse_modulation.suspend(device_output.suspended(), scope=scope)
+    pulse_modulation.suspend(light_engine().output_suspended(), scope=scope)
     st = show_store.state()
     t = now_ms()
     for m in list(st.pulse_mods):
@@ -362,6 +362,7 @@ def status() -> dict:
         return (round((h.ends_at_ms - t) / 1000.0, 1)
                 if h.ends_at_ms is not None else None)
 
+    from spectra.engine_port import light_engine
     return {
         "pulse_mods": [{"id": m.id, "virtual_ids": m.virtual_ids, "label": m.label,
                         "reactivity": m.reactivity, "floor": m.floor,
@@ -372,5 +373,5 @@ def status() -> dict:
                           "until": b.until, "remaining_s": remaining(b),
                           "source": b.source}
                          for b in st.flare_blocks],
-        "pulse_live": pulse_modulation.snapshot(),
+        "pulse_live": light_engine().pulse_changes(),
     }

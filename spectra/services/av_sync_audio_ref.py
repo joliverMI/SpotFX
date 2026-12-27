@@ -111,8 +111,8 @@ class AudioReference:
         if self.available():
             return None
         try:
-            from fx import light_ownership
-            owner = light_ownership.load().owner
+            from spectra.engine_port import light_engine
+            owner = light_engine().owner()
         except Exception:
             owner = "unknown"
         return (f"no server audio reference: Disco Lights' live audio hub is not "

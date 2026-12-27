@@ -145,6 +145,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from fx import light_ownership
+from spectra.engine_port import light_engine
+from spectra.engine_port import messages as port_messages
 from spectra import config
 from spectra.services import activation_report, pretake_ping
 from spectra.services import caller_identity
@@ -213,14 +215,14 @@ class HandoverRequest(BaseModel):
 
 
 def _record_json() -> dict:
-    record = light_ownership.load()
+    record = light_engine().ownership_record()
     out = {
-        "owner": record.owner,
-        "handover": record.handover.to_json() if record.handover else None,
-        "updated_at": record.updated_at,
+        "owner": record["owner"],
+        "handover": record["handover"],
+        "updated_at": record["updated_at"],
         "armed": config.handover_armed(),
         "live_stack_active": live.active,
-        "history": record.history,
+        "history": record["history"],
         # The activation report (spectra/services/activation_report.py):
         # None unless the live stack is up and an activation was recorded;
         # `partial` + `skipped[]` name every light the last take-back/
@@ -251,9 +253,9 @@ def _record_json() -> dict:
         # Music Group area is allow-listed): {device_id: the sentence}.
         "hue_stream_refusals": live.hue_stream_refusals(),
     }
-    if record.handover:
+    if record["handover"]:
         out["handover"]["age_s"] = round(
-            time.time() - record.handover.started_at, 1)
+            time.time() - record["handover"]["started_at"], 1)
     return out
 
 
@@ -412,10 +414,9 @@ async def post_handover(body: HandoverRequest, request: Request = None):
         # immediate, honest refusal; only the slow part — pretake ping,
         # quiesce, activate, verify, commit — moves to the background.
         sides = handover_svc.production_sides(**kwargs)
-        try:
-            light_ownership.check_can_begin(body.to)
-        except light_ownership.OwnershipError as exc:
-            raise HTTPException(409, str(exc))
+        in_the_way = light_engine().begin_refusal(body.to)
+        if in_the_way is not None:
+            raise HTTPException(409, in_the_way)
         refusal = await handover_svc.readiness_refusal(body.to, sides)
         if refusal is not None:
             return JSONResponse(
@@ -512,21 +513,20 @@ async def post_recover():
 
 @router.get("/liveness")
 async def get_liveness():
-    record = light_ownership.load()
-    virtuals = live.liveness()
-    devices = {}
-    if live.host is not None:
-        # `is_online` is a METHOD on fx.devices.Device, not a property —
-        # `bool(d.is_online)` was `bool(<bound method>)`, i.e. hardcoded
-        # True for every device on every response, forever. Called now, so
-        # the field at least reports the flag it claims to. THE HONEST
-        # LIMIT, and it is why dark_fixtures below had to exist: even
-        # called, `_online` is set True when the driver is built and is
-        # only ever cleared by an OSError out of `sendto`, which a UDP
-        # unicast to a dead host does not raise on Linux — so this is not
-        # a reachability signal for a WLED and must never be read as one.
-        devices = {d.id: {"type": d.type, "online": bool(d.is_online())}
-                   for d in live.host.devices.values()}
+    engine = light_engine()
+    owner = engine.owner()
+    freshness = await engine.get_freshness(port_messages.GetFreshness())
+    virtuals = freshness.groups
+    # `is_online` is a METHOD on fx.devices.Device, not a property —
+    # `bool(d.is_online)` was `bool(<bound method>)`, i.e. hardcoded
+    # True for every device on every response, forever. Called now, so
+    # the field at least reports the flag it claims to. THE HONEST
+    # LIMIT, and it is why dark_fixtures below had to exist: even
+    # called, `_online` is set True when the driver is built and is
+    # only ever cleared by an OSError out of `sendto`, which a UDP
+    # unicast to a dead host does not raise on Linux — so this is not
+    # a reachability signal for a WLED and must never be read as one.
+    devices = engine.running_lights() or {}
 
     activation_gaps = live.activation_gaps() if live.active else {}
     # THE DEAD-MAN'S OWN VIEW (2026-12-25 watchdog kill, report §8 items 1-2).
@@ -536,9 +536,9 @@ async def get_liveness():
     # WHY — read off the live virtual. Before this, the one surface that
     # could have diagnosed the fault live showed a bare `fresh: false` per
     # virtual and the trip log named nothing at all.
-    render_stall = live.render_stall() if live.active else None
+    render_stall = freshness.stall if live.active else None
     mapping_hold = None
-    if live.active and record.owner == light_ownership.SPECTRA:
+    if live.active and owner == light_ownership.SPECTRA:
         mapping_hold = frame_watchdog.mapping_hold(
             {vid for vid, v in virtuals.items() if v["active"] and v["fresh"]},
             flare_preview_hold.seconds_since_held())
@@ -549,7 +549,7 @@ async def get_liveness():
             vid: why for vid, why in activation_gaps.items()
             if not (vid in mapping_hold["off_air"] and vid in virtuals
                     and not virtuals[vid]["active"])}
-    if record.owner == light_ownership.SPECTRA:
+    if owner == light_ownership.SPECTRA:
         state = "live" if live.active else "dark"
         # The crystal lazy-activation class (report gate e3, folded in as
         # first-class alongside the reconciler, 2026-08-13): a config-
@@ -568,10 +568,10 @@ async def get_liveness():
         # config-declared virtual that never came up is reported here and
         # must never restart-loop the service.
         healthy = live.active and not activation_gaps and render_stall is None
-    elif record.owner == light_ownership.HANDING_OVER:
+    elif owner == light_ownership.HANDING_OVER:
         state = "switching"
         healthy = False
-    elif record.owner == light_ownership.RELEASED:
+    elif owner == light_ownership.RELEASED:
         state = "split-brain" if live.active else "released"
         healthy = not live.active
     else:
@@ -582,7 +582,7 @@ async def get_liveness():
         {
             "contract": LIVENESS_CONTRACT,
             "address": LIVENESS_ADDRESS,
-            "owner": record.owner,
+            "owner": owner,
             "state": state,
             "healthy": healthy,
             "stale_after_s": STALE_AFTER_S,

@@ -1613,7 +1613,8 @@ def push_background_fade(state: Optional[RoomControlState] = None) -> float:
         from fx import background_fade
         st = state if state is not None else load_room_controls()
         background_fade.set_default_s(st.background_fade_s)
-        return background_fade.default_s()
+        from spectra.engine_port import light_engine
+        return light_engine().background_fade_s()
     except Exception:                                   # noqa: BLE001
         logging.getLogger(__name__).exception(
             "room controls: background fade not pushed to the render layer")

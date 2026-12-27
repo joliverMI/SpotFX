@@ -16,8 +16,8 @@ message. What it adds:
   * values leaving the engine are copied into plain Python values, so no
     fx object, numpy array or live buffer reaches the caller.
 
-Nothing in Spectra calls this yet; rerouting callers is a later part.
-docs/agents/engine-port.md maps every message to the call it wraps.
+Spectra's reads come through here (the immediate reads below); its writes do
+not yet. docs/agents/engine-port.md maps every message to the call it wraps.
 
 This is the one module in spectra/engine_port allowed to import fx
 (spectra/engine_port/fx_imports_allowed.txt).
@@ -123,6 +123,89 @@ class InProcessEngine:
         self._marks: OrderedDict[str, None] = OrderedDict()
         self._marks_waiting: set[str] = set()
         self._refusals: deque[dict] = deque(maxlen=RECENT_REFUSALS_KEPT)
+
+    # ── immediate reads ─────────────────────────────────────────────────────
+
+    def owner(self) -> str:
+        from fx import light_ownership
+        return light_ownership.load().owner
+
+    def ownership_record(self) -> dict:
+        from fx import light_ownership
+        return light_ownership.load().to_json()
+
+    def begin_refusal(self, to_owner: str) -> Optional[str]:
+        from fx import light_ownership
+        try:
+            light_ownership.check_can_begin(to_owner)
+        except light_ownership.OwnershipError as exc:
+            return str(exc)
+        return None
+
+    def categories(self) -> list[dict]:
+        from fx import device_model
+        return device_model.list_categories()
+
+    def category_groups(self, category: str) -> list[str]:
+        from fx import device_model
+        return device_model.get_virtuals_for_category(category)
+
+    def all_groups(self) -> list[str]:
+        from fx import device_model
+        return device_model.get_all_virtual_ids()
+
+    def resolve_groups(self, groups: list[str], categories: list[str],
+                       roles: list[str]) -> list[str]:
+        from fx import device_model
+        return device_model.resolve_scope(groups, categories, roles)
+
+    async def lights(self) -> dict:
+        from spectra.services import device_console
+        return await device_console.list_devices()
+
+    def running_lights(self) -> Optional[dict]:
+        from spectra.services.live_host import live
+        if live.host is None:
+            return None
+        # `is_online` is a method on fx.devices.Device, not a property.
+        return {d.id: {"type": d.type, "online": bool(d.is_online())}
+                for d in live.host.devices.values()}
+
+    def running_effects(self) -> Optional[dict]:
+        from spectra.services.live_host import live
+        if live.host is None:
+            return None
+        return {str(vid): getattr(getattr(live.host.virtuals.get(vid),
+                                          "active_effect", None), "type", None)
+                for vid in list(live.host.virtuals)}
+
+    def light_delay_s(self, light: str) -> float:
+        from fx import device_timing
+        return device_timing.delay_s(light)
+
+    def background_fade_s(self) -> float:
+        from fx import background_fade
+        return background_fade.default_s()
+
+    def output_state(self) -> dict:
+        from fx import device_output
+        return device_output.snapshot()
+
+    def output_suspended(self) -> bool:
+        from fx import device_output
+        return device_output.suspended()
+
+    def withheld_lights(self) -> list[str]:
+        from fx import device_output
+        return device_output.withheld()
+
+    def pulse_changes(self) -> dict:
+        from fx import pulse_modulation
+        return pulse_modulation.snapshot()
+
+    def gain_mask_stats(self) -> dict:
+        from fx import virtual_gain_mask
+        return virtual_gain_mask.stats()
 
     # ── planned writes ──────────────────────────────────────────────────────
 

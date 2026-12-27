@@ -130,14 +130,15 @@ async def get_device_proposal():
 
     Devices are named as well as identified: a proposal a human reads
     should say "Hue Lounge", not an opaque id."""
-    from spectra.services import device_console, device_equalization, device_settings
+    from spectra.engine_port import light_engine
+    from spectra.services import device_equalization, device_settings
 
     offsets = {did: rec.timing_offset_ms
                for did, rec in device_settings.load_all().items()}
     prop = device_equalization.proposal(sessions.load_measurements(), offsets)
     body = prop.as_dict()
     try:
-        listing = await device_console.list_devices()
+        listing = await light_engine().lights()
         names = {d["id"]: d["name"] for d in listing.get("devices") or []}
     except Exception:
         names = {}

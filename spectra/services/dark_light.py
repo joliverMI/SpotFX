@@ -312,10 +312,10 @@ async def _restore_pre_light(virtual_ids: list[str], shielded: set[str]) -> list
 
 
 def _shielded_set(shield_categories: list[str], shield_virtuals: list[str]) -> set[str]:
-    from fx import device_model
+    from spectra.engine_port import light_engine
     out = {str(v) for v in shield_virtuals}
     for name in shield_categories:
-        out.update(device_model.get_virtuals_for_category(str(name)))
+        out.update(light_engine().category_groups(str(name)))
     return out
 
 
@@ -365,13 +365,14 @@ async def reconcile(mode: str, shield_categories: list[str], shield_virtuals: li
     background_fade_s. A switch arriving mid-fade picks up from the colour
     on the fixture right now."""
     from fx import background_fade
+    from spectra.engine_port import light_engine
     async with _get_lock():
         try:
             with background_fade.fading(fade_s):
                 result = await _reconcile_impl(mode, shield_categories, shield_virtuals,
                                                light_bg_color, light_bg_brightness)
             if result.get("status") in ("default", "dark", "light"):
-                result["fade_s"] = (background_fade.default_s()
+                result["fade_s"] = (light_engine().background_fade_s()
                                     if fade_s is None else float(fade_s))
             return result
         except fx_seam.RoomReleased:
@@ -388,8 +389,8 @@ async def reconcile(mode: str, shield_categories: list[str], shield_virtuals: li
 async def _reconcile_impl(mode: str, shield_categories: list[str],
                           shield_virtuals: list[str], light_bg_color: str,
                           light_bg_brightness: float) -> dict:
-    from fx import device_model
-    virtual_ids = device_model.get_all_virtual_ids()
+    from spectra.engine_port import light_engine
+    virtual_ids = light_engine().all_groups()
     # A SCOPED TAKE (spectra/services/take_scope.py) brought up only some
     # virtuals; Dark/Light must not write the others — a write onto a held-
     # back virtual that still holds its stored effect can be "repaired"

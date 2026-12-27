@@ -488,12 +488,12 @@ def _clear(device_id: str, now: float, how: str) -> None:
 # ── production wiring ──────────────────────────────────────────────────────
 
 def _production_gate() -> Optional[str]:
-    from fx import light_ownership
+    from spectra.engine_port import light_engine, messages
     from spectra.services import engine, flare_preview_hold, preview_pause
     from spectra.services.live_host import live
     if not live.active:
         return "live stack down"
-    if light_ownership.load().owner != light_ownership.SPECTRA:
+    if light_engine().owner() != messages.OWNER_SPECTRA:
         return "Disco Lights does not own the lights"
     if engine.executor.mode != "facade":
         return "engine dark (recording executor)"

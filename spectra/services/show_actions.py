@@ -1043,15 +1043,13 @@ def _check_timed(p: dict) -> dict:
 
 def _pulse_note(vids: list[str]) -> str:
     """Which of these virtuals run Pulse right now, said plainly."""
-    from spectra.services.live_host import live
-    host = live.host
-    if host is None:
+    from spectra.engine_port import light_engine
+    effects = light_engine().running_effects()
+    if effects is None:
         return ""
     running, idle = [], []
     for vid in vids:
-        v = host.virtuals.get(vid)
-        eff = getattr(v, "active_effect", None) if v is not None else None
-        (running if getattr(eff, "type", None) == "pulse" else idle).append(vid)
+        (running if effects.get(vid) == "pulse" else idle).append(vid)
     if not running:
         return (" — nothing there runs Pulse right now; it applies the moment "
                 "Pulse runs there while this holds")
