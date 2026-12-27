@@ -248,7 +248,12 @@ PUT /house/fixture/dining-table
 
 A bad value is a **422 naming the field and changes nothing** — including a
 colour the fixture is already holding. A field left out is left alone;
-`null` is not "left out".
+`null` is not "left out". The one exception is the hand-back above: a bare
+`{"state": null}` drops the WHOLE override, so a colour (and a lend) left
+out of that body goes with the power rather than standing on alone. A field
+named in the same body still wins — `{"state": null, "color": "#ffb070"}`
+releases the power and keeps the colour, and `{"color": null}` on its own
+never touches the power.
 
 **It is part of the mode's own resting look, not a layer above it**
 (`show_output.set_base`'s `"steady"` state, from `house.build_plan()`).
