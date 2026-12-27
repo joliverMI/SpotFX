@@ -131,7 +131,11 @@ export function planLights(layout: LiveLayout, data: HousePlanData): PlanLights 
     const suggestion = !change && m.placed && m.sure === 'guess';
     let by: string | null = null;
     if (spot.on_plan) {
-      if (change) by = change.waiting ? 'placed by you, waiting for the house map' : 'placed by you';
+      // A light put back where the map has it keeps its change until the next
+      // export, but the map still says who placed it. A turn is never on the
+      // map, so a turned light is his.
+      if (change?.waiting) by = 'placed by you, waiting for the house map';
+      else if (change?.turn) by = 'placed by you';
       else if (suggestion) by = 'suggested by the house map';
       else by = m.source === 'owner' ? 'placed by you' : `placed by ${m.source ?? 'the house map'}`;
     }
