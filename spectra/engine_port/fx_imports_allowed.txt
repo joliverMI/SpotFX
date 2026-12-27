@@ -17,6 +17,7 @@ spectra/app.py
 spectra/engine_port/in_process.py
 spectra/services/ambient.py
 spectra/services/av_sync_audio_ref.py
+spectra/services/av_sync_session.py
 spectra/services/color_set_groups.py
 spectra/services/dark_fixture_watch.py
 spectra/services/dark_light.py

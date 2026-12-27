@@ -3,7 +3,7 @@
 The one interface the music program, the Light Show and the pages use to
 reach a light engine. Today the only engine is the vendored LedFX pipeline
 (`fx/`) running inside the SPECTRA process, and SPECTRA reaches it by
-importing `fx` directly from 57 files. `spectra/engine_port/` defines the
+importing `fx` directly from 58 files. `spectra/engine_port/` defines the
 port and wraps today's engine in it.
 
 **Nothing is rerouted yet.** Every file catalogued below still calls `fx`
@@ -126,7 +126,7 @@ callers that would send it once they move onto the port.
 | `Take` | `handover.run_handover(SPECTRA, production_sides(...))`, refused `not-armed` unless the handover latch is armed | `api/ownership.py:355, 438` |
 | `Release` | `release.release_room` | `api/ownership.py:494` |
 | `RecoverHandover` | `light_ownership.recover_stale_handover` | `app.py:289`; `engine.py:1156`; `api/ownership.py:509`; `flare_preview_hold.py:116` |
-| `GetLights` | `device_console.list_devices`, which also carries the light types and their fields (`device_schema`) and the applied delays | `api/devices.py:66`; `api/av_sync.py:138`; `api/rooms.py:391`; `av_sync_pattern.py:312`; `device_console.py:574` |
+| `GetLights` | `device_console.list_devices`, which also carries the light types and their fields (`device_schema`) and the applied delays | `api/devices.py:66`; `api/av_sync.py:140`; `api/rooms.py:391`; `av_sync_pattern.py:312`; `device_console.py:574` |
 | `SaveLight` | `device_console.create_device` (`light_type`) or `update_device` (`light`) | `api/devices.py:74, 99`; `device_console.py:588, 593` |
 | `SetLightOffset` | `device_console.set_timing_offset_ms` | `api/devices.py:90`; `device_console.py:603` |
 | `SetGroupCategories` | `device_console.set_virtual_categories` | `api/devices.py:82`; `device_console.py:608` |
@@ -134,7 +134,7 @@ callers that would send it once they move onto the port.
 | `GetCatalogue` | `device_model.list_categories`, `category_effect_options`, `effect_types`, `effect_params`, `pre_drop_looks` and the `*_EFFECTS` sets; each category's groups | `api/registry.py:32-41`; the category reads (`list_categories`, `get_virtuals_for_category`, `get_all_virtual_ids`, `resolve_scope`) in `scene_compiler.py`, `color_set_groups.py`, `drop_switch.py`, `dark_light.py`, `show_output.py` and `show_mods.py` |
 | `GetGroups` | `fx_seam.get_virtuals` (each group's effect and config) | `room_preview.py`, `room_effects.py`, `commissioning.py`; the `active_effect` reads at `param_watchdog.py:280` and `show_actions.py:1053` |
 | `GetFreshness` | `live.render_stall`, `live.liveness` | `api/ownership.py:516, 534` |
-| `GetStatus` | `light_ownership.load`, `device_output.snapshot`/`withheld`/`suspended`, `pulse_modulation.snapshot`, `device_timing.delays_ms`, `background_fade.default_s`, `virtual_gain_mask.stats`, `fx_seam.stats`, `activation_report.status`, `live.audio_status` | `app.py:203`; `api/ownership.py:228, 617`; `show_output.py:113, 1009`; `show_mods.py:375`; `room_effects.py:422, 988`; the `light_ownership.load` rows below |
+| `GetStatus` | `light_ownership.load`, `device_output.snapshot`/`withheld`/`suspended`, `pulse_modulation.snapshot`, `device_timing.delays_ms`, `background_fade.default_s`, `virtual_gain_mask.stats`, `fx_seam.stats`, `activation_report.status`, `live.audio_status` | `app.py:203`; `api/ownership.py:228, 617`; `show_output.py:113, 1009`; `show_mods.py:375`; `room_effects.py:422, 988`; `av_sync_session.py:402` (one light's applied delay, `device_timing.delay_s`); the `light_ownership.load` rows below |
 | `WatchPreview` → `PreviewFrame` | a `VIRTUAL_UPDATE` listener on the live host, newest frame per group | `device_preview.py:562` |
 | `WatchSound` → `SoundFrame` | `live.hub.subscribe`, drained every `PUMP_INTERVAL_S` | `av_sync_audio_ref.py:132` |
 
@@ -221,7 +221,7 @@ until these are gone too. Line numbers are as of this change.
 ## The import list, and how it shrinks
 
 `spectra/engine_port/fx_imports_allowed.txt` names every file under
-`spectra/` that imports `fx` directly: the 57 catalogued below and
+`spectra/` that imports `fx` directly: the 58 catalogued below and
 `spectra/engine_port/in_process.py`, the port's own engine.
 `scripts/check_fx_imports.py` (run by `tests/test_fx_import_allowlist.py`,
 or by hand with `python scripts/check_fx_imports.py`) fails when:
@@ -256,8 +256,8 @@ this change; the check keeps the file list current, not the line numbers.
   room mapping and capture, the night run and take, held dark, the sconce
   wait and fixture brightness.
 
-Totals: 495 uses (one `fx` name on one line) in 336 rows across 57
-files; by kind 194 read, 96 write and 205 type only; by program 344
+Totals: 496 uses (one `fx` name on one line) in 337 rows across 58
+files; by kind 195 read, 96 write and 205 type only; by program 345
 music, 49 Light Show, 68 house and 34 camera and night.
 
 #### `spectra/api/house.py`
@@ -330,6 +330,14 @@ Imports at line 114.
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
 | 115 | `light_ownership.load` | read | music |
+
+#### `spectra/services/av_sync_session.py`
+
+Imports at line 401.
+
+| Lines | fx name | Kind | Program |
+|---|---|---|---|
+| 402 | `device_timing.delay_s` | read | music |
 
 #### `spectra/services/color_set_groups.py`
 
