@@ -1763,3 +1763,20 @@ about import order): `tests/test_light_mode_cold_start.py`, which spawns
 rather than relying on whatever's already in `sys.modules` inside the test
 runner.
 
+
+## The engine write golden (`tests/test_engine_write_golden.py`)
+
+Whole songs run dark through `tests/engine_run.py`, and every facade call,
+executor write and per-light output call is compared, in order and with its
+time, with `tests/fixtures/engine_writes/`. A refactor must leave those files
+untouched. A change that is meant to alter what the lights are told rewrites
+them with `python tests/engine_run.py --update`, and its diff is reviewed.
+
+A new public function in a per-light output module of `fx/` (`MUTATORS` in the
+harness lists the modules) must be classed there as a mutator or a reader, or
+the test fails.
+
+The harness polls the trigger clock every 10 ms, not the live 200 ms, so a
+10 ms change in when a trigger fires shows in the log. It does not cover the
+live room's render pipeline: the facade is a model of what each virtual was
+last told.
