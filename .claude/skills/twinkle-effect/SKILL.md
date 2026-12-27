@@ -11,6 +11,8 @@ description: >
 
 # Twinkle
 
+fx/effects/twinkle.py and fx/effects/holiday_bulbs.py now carry a FastLED MIT notice header after the module docstring (see fx/NOTICE.md).
+
 A TwinkleFox port (FastLED, Mark Kriegsman, Dec 2015 — the thing WLED's
 "Twinklefox" is itself a port of), written for the Admiral's ask of
 2026-12-01: "a 'twinkle' effect for Christmas Classic and Christmas Warm. It
