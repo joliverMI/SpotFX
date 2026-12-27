@@ -26,9 +26,11 @@ MOVED = 1
 @pytest.fixture(scope="module")
 def logs():
     runs = {name: {"scenario": name} for name in engine_run.SCENARIOS}
-    # A second run under another hash seed: set and dict iteration order is
-    # one more source of chance.
-    runs["again"] = {"scenario": "fina_analysed", "hash_seed": "1"}
+    # A second run under another hash seed (set and dict iteration order is
+    # one more source of chance) and with draws made before the engine loads,
+    # as a library's newer version may: that moved every later seed when the
+    # generators shared one stream.
+    runs["again"] = {"scenario": "fina_analysed", "hash_seed": "1", "stir": True}
     runs["earlier"] = {"scenario": "millones_full", "shift": (MOVED, -10)}
     runs["probe"] = {"scenario": "dopamine_full", "probe": True}
     return engine_run.run_all(runs)
@@ -55,11 +57,39 @@ def test_a_trigger_10ms_earlier_is_reported_with_its_song_and_write(logs):
 
 
 def test_per_light_output_calls_are_in_the_log(logs):
+    """Covers the recorder only: the probe makes these calls itself. None of
+    the songs' expected logs holds a per-light output call."""
     calls = {line.split(" ", 2)[1] for line in logs["probe"].splitlines()}
     assert {"background_fade.set_default_s", "device_output.flash",
             "device_rate.set_park_idle", "device_timing.clear",
             "hue_freeze.clear", "pulse_modulation.clear",
             "virtual_gain_mask.clear"} <= calls
+
+
+def test_every_source_of_chance_gives_its_known_first_draw(logs):
+    line = next(line for line in logs["probe"].splitlines()
+                if line.split(" ", 2)[1] == "chance.first_draws")
+    # What SEED gives each source. A source left unseeded, or a seed that
+    # depends on the machine, gives something else.
+    assert json.loads(line.split(" ", 2)[2]) == {
+        "random": 0.975385127943291,
+        "Random": 0.02031705821101104,
+        "SystemRandom": 0.6211936370471083,
+        "secrets.choice": 796997,
+        "secrets.token_bytes": "2415fd45",
+        "secrets.token_urlsafe": "zteY0_AV",
+        "os.urandom": "ed5f1294",
+        "uuid4": "5a2bd1ca-8621-46b8-9ca4-84304180387e",
+        "numpy.random": 0.9869200363905627,
+        "default_rng": 56177056,
+    }
+
+
+def test_a_run_that_reads_an_untracked_file_fails_naming_it(tmp_path):
+    stray = tmp_path / "live_settings.json"
+    stray.write_text("{}", encoding="utf-8")
+    with pytest.raises(AssertionError, match=str(stray)):
+        engine_run.run("dopamine_full", read=str(stray))
 
 
 @pytest.mark.parametrize("name", list(engine_run.MUTATORS))

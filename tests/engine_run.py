@@ -4,18 +4,21 @@ call that would reach the lights.
 `run(scenario)` returns the log as text; the expected logs are
 tests/fixtures/engine_writes/, rewritten by `python tests/engine_run.py
 --update` after a change that is meant to change what the lights are told.
+`python tests/engine_run.py --draws <scenario>` prints every draw up to the
+second write, to compare two machines that record different logs.
 Each run is its own interpreter, because the engine is a set of
 module singletons and because the run takes over the process: a fake clock that
 only moves when the event loop has nothing left to do, seeded chance, storage in
-a temp folder, and an audit hook that refuses any network connection or child
-process. The engine itself is the production wiring in
+a temp folder, and a guard that refuses any network connection or child
+process and any file beyond the tracked ones it names. The engine itself is the production wiring in
 spectra/services/engine.py, fed by the bridge's own "state" messages.
 
 One log line is `<ms since song start> <call> <arguments as JSON>`:
 
   facade <METHOD> <path>    every fx.facade.handle call, reads included
   exec glide|jump           the RecordingExecutor's own record of a write
-  <fx module>.<function>    every per-light output call (MUTATORS below)
+  <fx module>.<function>    every per-light output call (MUTATORS below); the
+                            songs here make none
 
 The engine runs on a FacadeExecutor, a RecordingExecutor that also makes the
 facade call a live room would get, over a facade model that holds only what
@@ -29,6 +32,7 @@ from __future__ import annotations
 import asyncio
 import colorsys
 import concurrent.futures
+import hashlib
 import inspect
 import json
 import logging
@@ -43,6 +47,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
+from stat import S_ISDIR
 from typing import Optional
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -137,17 +142,24 @@ def run_all(runs: dict[str, dict]) -> dict[str, str]:
 
 
 def run(scenario: str, *, shift: Optional[tuple[int, int]] = None,
-        probe: bool = False, hash_seed: str = "0") -> str:
+        probe: bool = False, hash_seed: str = "0",
+        read: Optional[str] = None, draws: bool = False,
+        stir: bool = False) -> str:
     """The write log of one scenario. `shift` = (index, ms) moves one of the
     song's stored triggers by that much (its trigger_offset_ms); `probe` adds
-    one per-light output call of each logged module at the start."""
+    one per-light output call of each logged module, and the first draw of
+    every source of chance, at the start; `read` makes the run open that file,
+    to show the guard refusing it; `draws` adds a line for every generator
+    made and every draw, to find where two machines part; `stir` draws from
+    every shared source before the engine is imported, as a library may."""
     with tempfile.TemporaryDirectory(prefix="engine-run-") as tmp:
         out = Path(tmp) / "writes.log"
-        env = {"PATH": os.environ.get("PATH", ""), "HOME": tmp,
+        env = {"PATH": "/usr/bin:/bin", "HOME": tmp,
                "PYTHONHASHSEED": hash_seed, "TZ": "UTC", "LANG": "C.UTF-8",
                "SPECTRA_STORAGE_DIR": str(Path(tmp) / "spectra")}
         args = [sys.executable, str(Path(__file__).resolve()), scenario, str(out),
-                json.dumps({"shift": shift, "probe": probe})]
+                json.dumps({"shift": shift, "probe": probe, "read": read,
+                            "draws": draws, "stir": stir})]
         done = subprocess.run(args, env=env, cwd=tmp, capture_output=True,
                               text=True, timeout=600)
         if done.returncode != 0:
@@ -182,25 +194,158 @@ def _install_clock() -> _Clock:
     return clock
 
 
-def _seed_chance() -> None:
-    master = random.Random(SEED)
-    base = random.Random
+class _Chance:
+    """Every generator gets its own stream, named by the module that asked for
+    it and how many it asked for before. One shared stream would let a draw
+    anywhere, such as a library's at import, change what every generator made
+    after it draws, and so differ between machines."""
 
-    class Seeded(base):
-        def __init__(self, x=None):
-            super().__init__(master.getrandbits(64) if x is None else x)
+    #: modules that only pass a request on: the caller is above them
+    PASSING = ("random", "secrets", "uuid", "numpy")
 
-    random.Random = Seeded
-    random.seed(SEED)
-    secrets.randbits = master.getrandbits
-    secrets.token_hex = lambda n=32: master.randbytes(n).hex()
-    uuid.uuid4 = lambda: uuid.UUID(int=master.getrandbits(128), version=4)
+    def __init__(self) -> None:
+        self.base = random.Random
+        self.counts: dict[str, int] = {}
+        self.entropy: dict = {}
+        #: (kind, detail) of every generator made and every draw, for --draws
+        self.note = lambda kind, detail: None
+
+    def seed_for(self, name: str) -> int:
+        return int.from_bytes(hashlib.sha256(f"{SEED}|{name}".encode()).digest()[:8], "big")
+
+    def caller(self) -> tuple[str, str]:
+        frame = sys._getframe(2)
+        while frame.f_back and str(frame.f_globals.get("__name__")).split(".")[0] in self.PASSING:
+            frame = frame.f_back
+        name = str(frame.f_globals.get("__name__"))
+        return name, f"{name}:{frame.f_lineno}"
+
+    def urandom(self, n: int) -> bytes:
+        name, where = self.caller()
+        if name not in self.entropy:
+            self.entropy[name] = self.base(self.seed_for(f"urandom|{name}"))
+        drawn = self.entropy[name].randbytes(n)
+        self.note("urandom", [where, drawn.hex()])
+        return drawn
+
+    def install(self) -> None:
+        chance = self
+
+        class Seeded(chance.base):
+            def __init__(self, x=None):
+                self.name = None
+                if x is None:
+                    name, where = chance.caller()
+                    n = chance.counts[name] = chance.counts.get(name, 0) + 1
+                    self.name = f"{name}#{n}"
+                    x = chance.seed_for(f"Random|{self.name}")
+                    chance.note("made", [self.name, where])
+                super().__init__(x)
+
+            def random(self):
+                value = super().random()
+                chance.note("draw", [self.name, chance.caller()[1], value])
+                return value
+
+            def getrandbits(self, k):
+                value = super().getrandbits(k)
+                chance.note("draw", [self.name, chance.caller()[1], value])
+                return value
+
+        random.Random = Seeded
+        # Every operating-system draw ends in one of these two: os.urandom
+        # serves uuid4, random._urandom serves SystemRandom and so all of
+        # `secrets`, which is also where numpy seeds an unseeded generator.
+        os.urandom = random._urandom = self.urandom
+        self.reseed()
+
+    def reseed(self) -> None:
+        """The two process-wide generators, which anything may draw from while
+        it is imported: called again once every import is done."""
+        import numpy
+        random.seed(SEED)
+        numpy.random.seed(SEED)
 
 
-def _refuse_the_outside(event: str, args) -> None:
-    if event in ("socket.connect", "socket.sendto", "socket.getaddrinfo",
-                 "subprocess.Popen", "os.system"):
-        raise RuntimeError(f"engine run reached outside the process: {event} {args!r}")
+def _first_draws() -> dict:
+    """One draw from every source of chance, for the probe log."""
+    import numpy
+    return {
+        "random": random.random(),
+        "Random": random.Random().random(),
+        "SystemRandom": random.SystemRandom().random(),
+        "secrets.choice": secrets.choice(range(10**6)),
+        "secrets.token_bytes": secrets.token_bytes(4).hex(),
+        "secrets.token_urlsafe": secrets.token_urlsafe(6),
+        "os.urandom": os.urandom(4).hex(),
+        "uuid4": str(uuid.uuid4()),
+        "numpy.random": float(numpy.random.random()),
+        "default_rng": int(numpy.random.default_rng().integers(10**9)),
+    }
+
+
+class _Guard:
+    """A run depends on the tracked files and nothing else on the machine: it
+    reaches no network or child process, and names any file it opens, lists or
+    looks for beyond the code, DATA, the Python installation and its own temp
+    folder. A new data file the engine needs is added to DATA."""
+
+    DATA = {"config/effect_params.json",
+            "tests/fixtures/drop_colour_his_sets.json",
+            "tests/fixtures/pre_drop/his_scenes.json",
+            *(f"tests/fixtures/{row[1]}" for row in SCENARIOS.values())}
+    #: the serial-port scan an import makes; nothing the engine tells the
+    #: lights comes from it
+    DEVICES = ("/dev/", "/sys/")
+
+    def __init__(self, tmp: str) -> None:
+        self.own = (tmp, sys.prefix, sys.base_prefix, sys.exec_prefix)
+        self.strayed: set[str] = set()
+
+    def install(self) -> None:
+        stat_ = os.stat
+
+        def is_dir(path: str) -> bool:
+            try:
+                return S_ISDIR(stat_(path).st_mode)
+            except OSError:
+                return False
+
+        self._is_dir = is_dir
+        for name in ("stat", "lstat"):
+            def watched(path, *args, _real=getattr(os, name), **kwargs):
+                self.allows(path)
+                return _real(path, *args, **kwargs)
+            setattr(os, name, watched)
+        sys.addaudithook(self._audit)
+
+    def allows(self, path) -> bool:
+        if not isinstance(path, (str, bytes, os.PathLike)):
+            return True
+        full = os.path.abspath(os.fsdecode(path))
+        if any(full == d or full.startswith(d.rstrip("/") + "/") for d in self.own):
+            return True
+        if (full + "/").startswith(self.DEVICES):
+            return True
+        root = str(ROOT)
+        # Resolving a path looks at each folder above it.
+        if any(d.startswith(full.rstrip("/") + "/") for d in (root, *self.own)):
+            return True
+        if full == root or full.startswith(root + "/"):
+            relative = os.path.relpath(full, root)
+            if (relative in self.DATA or full.endswith((".py", ".pyc", ".so"))
+                    or "__pycache__" in relative or self._is_dir(full)):
+                return True
+        self.strayed.add(full)
+        return False
+
+    def _audit(self, event: str, args) -> None:
+        if event in ("socket.connect", "socket.sendto", "socket.getaddrinfo",
+                     "subprocess.Popen", "os.system"):
+            raise RuntimeError(f"engine run reached outside the process: {event} {args!r}")
+        if event in ("open", "os.listdir", "os.scandir", "os.mkdir", "os.remove",
+                     "os.rename") and not self.allows(args[0]):
+            raise RuntimeError(f"engine run touched a file it may not: {args[0]}")
 
 
 class _Loop(asyncio.SelectorEventLoop):
@@ -448,9 +593,16 @@ class _Errors(logging.Handler):
 
 
 def _child(scenario: str, out: Path, options: dict) -> None:
+    guard = _Guard(str(out.parent.resolve()))
+    guard.install()
+    if options["read"] is not None:
+        Path(options["read"]).read_bytes()
     clock = _install_clock()
-    _seed_chance()
+    chance = _Chance()
+    chance.install()
     sys.path.insert(0, str(ROOT))
+    if options["stir"]:
+        random.random(), random.Random(), uuid.uuid4(), secrets.token_hex()
     errors = _Errors()
     logging.getLogger().addHandler(errors)
     _title, fixture, uri, mode, force = SCENARIOS[scenario]
@@ -461,6 +613,8 @@ def _child(scenario: str, out: Path, options: dict) -> None:
         row["trigger_offset_ms"] = row.get("trigger_offset_ms", 0) + ms
 
     log = _Log(clock)
+    if options["draws"]:
+        chance.note = lambda kind, detail: log.add(f"chance.{kind}", detail)
     scenes = _build_world(out.parent, song, mode)
 
     from fx import facade
@@ -484,17 +638,35 @@ def _child(scenario: str, out: Path, options: dict) -> None:
     stored = trigger_engine._list_triggers(song["uri"])
     trigger_engine._list_triggers = lambda u: list(stored) if u == song["uri"] else []
 
-    sys.addaudithook(_refuse_the_outside)
     loop = _Loop(clock)
     asyncio.set_event_loop(loop)
+    chance.reseed()
+    if options["probe"]:
+        log.add("chance.first_draws", _first_draws())
     loop.run_until_complete(_play(song, force, scenes, clock, log, options["probe"]))
     if errors.seen:
         raise SystemExit("the engine logged errors:\n" + "\n".join(errors.seen[:5]))
+    if guard.strayed:
+        raise SystemExit("the engine run touched files it may not:\n"
+                         + "\n".join(sorted(guard.strayed)))
     out.write_text("\n".join(log.lines) + "\n", encoding="utf-8")
 
 
+def draws_up_to_write(log: str, writes: int = 2) -> str:
+    """The head of a `draws` log: everything up to its nth facade or exec line."""
+    seen, head = 0, []
+    for line in log.splitlines():
+        head.append(line)
+        seen += line.split(" ", 2)[1] in ("facade", "exec")
+        if seen == writes:
+            break
+    return "\n".join(head)
+
+
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--update"]:
+    if sys.argv[1:2] == ["--draws"]:
+        print(draws_up_to_write(run(sys.argv[2], draws=True)))
+    elif sys.argv[1:] == ["--update"]:
         EXPECTED.mkdir(exist_ok=True)
         for name, log in run_all({n: {"scenario": n} for n in SCENARIOS}).items():
             (EXPECTED / f"{name}.log").write_text(log, encoding="utf-8")

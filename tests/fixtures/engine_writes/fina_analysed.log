@@ -1,11 +1,11 @@
 12890 facade GET /api/virtuals/crystal-mapper null
-12890 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"base_speed":0.3,"blob_size":2.5,"brightness_audio":0.5,"color_shift":1,"gradient":"#ff00da","horizon_scale":0.19,"impulse_decay":0.06,"jiggle":0.15,"particle_count":4,"radius_scale":1.8,"reactivity_scale":1,"reverse":false,"size_audio":0.5,"speed_jog":1,"speed_jump":1,"spin":0.37,"tether_scatter":0,"x_offset":0.5,"y_offset":0.5},"cut":true,"type":"orbits"}
+12890 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"base_speed":0.3,"blob_size":2.5,"brightness_audio":0.5,"color_shift":1,"gradient":"#008aff","horizon_scale":0.19,"impulse_decay":0.06,"jiggle":0.15,"particle_count":4,"radius_scale":1.8,"reactivity_scale":1,"reverse":false,"size_audio":0.5,"speed_jog":1,"speed_jump":1,"spin":0.37,"tether_scatter":0,"x_offset":0.5,"y_offset":0.5},"cut":true,"type":"orbits"}
 12890 facade GET /api/virtuals/tv-mapper null
-12890 facade PUT /api/virtuals/tv-mapper/effects {"config":{"base_speed":0.5,"blob_size":2.0,"bounce_chance":0.2,"brightness_audio":0.8,"color_shift":1,"gradient":"#ff00da","implode_fade":0.5,"implode_reach":0.4,"impulse_decay":0.06,"jiggle":0.2,"overlap_blend":1,"particle_count":4,"reactivity_scale":0.5,"size_audio":0.5,"speed_jog":0.3,"speed_jump":1,"spin":0.15,"tether_scatter":0.1,"x_offset":0.5},"cut":true,"type":"orbits1d"}
+12890 facade PUT /api/virtuals/tv-mapper/effects {"config":{"base_speed":0.5,"blob_size":2.0,"bounce_chance":0.2,"brightness_audio":0.8,"color_shift":1,"gradient":"#008aff","implode_fade":0.5,"implode_reach":0.4,"impulse_decay":0.06,"jiggle":0.2,"overlap_blend":1,"particle_count":4,"reactivity_scale":0.5,"size_audio":0.5,"speed_jog":0.3,"speed_jump":1,"spin":0.15,"tether_scatter":0.1,"x_offset":0.5},"cut":true,"type":"orbits1d"}
 12890 facade GET /api/virtuals/hues null
-12890 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff00da"},"cut":true,"type":"pulse"}
+12890 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#008aff"},"cut":true,"type":"pulse"}
 12890 facade GET /api/virtuals/single-color-effect null
-12890 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff00da"},"cut":true,"type":"pulse"}
+12890 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#008aff"},"cut":true,"type":"pulse"}
 12890 facade GET /api/virtuals/crystal-mapper null
 12890 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"charge","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits"}
 12890 exec jump {"duration_ms":1,"effect_type":"orbits","params":{"phase":"charge","phase_progress":0.0},"virtual_id":"crystal-mapper"}
@@ -31,17 +31,17 @@
 12890 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":2073,"type":"pulse"}
 12890 exec glide {"duration_ms":2073,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 13390 facade GET /api/virtuals/crystal-mapper null
-13390 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff0004"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits"}
-13390 exec glide {"duration_ms":20000,"effect_type":"orbits","params":{"gradient":"#ff0004"},"virtual_id":"crystal-mapper"}
+13390 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#00ffac"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits"}
+13390 exec glide {"duration_ms":20000,"effect_type":"orbits","params":{"gradient":"#00ffac"},"virtual_id":"crystal-mapper"}
 13390 facade GET /api/virtuals/tv-mapper null
-13390 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff0004"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits1d"}
-13390 exec glide {"duration_ms":20000,"effect_type":"orbits1d","params":{"gradient":"#ff0004"},"virtual_id":"tv-mapper"}
+13390 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#00ffac"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits1d"}
+13390 exec glide {"duration_ms":20000,"effect_type":"orbits1d","params":{"gradient":"#00ffac"},"virtual_id":"tv-mapper"}
 13390 facade GET /api/virtuals/hues null
-13390 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff0004"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-13390 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff0004"},"virtual_id":"hues"}
+13390 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#00ffac"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+13390 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#00ffac"},"virtual_id":"hues"}
 13390 facade GET /api/virtuals/single-color-effect null
-13390 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff0004"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-13390 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff0004"},"virtual_id":"single-color-effect"}
+13390 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#00ffac"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+13390 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#00ffac"},"virtual_id":"single-color-effect"}
 15190 facade GET /api/virtuals/crystal-mapper null
 15190 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"lull_breath_at_s":0.7439999999999999,"lull_breath_s":0.4,"lull_keep":1,"lull_next":"","lull_s":1.144,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits"}
 15190 exec jump {"duration_ms":1,"effect_type":"orbits","params":{"lull_breath_at_s":0.7439999999999999,"lull_breath_s":0.4,"lull_keep":1,"lull_next":"","lull_s":1.144,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"virtual_id":"crystal-mapper"}
@@ -115,23 +115,23 @@
 18715 facade PUT /api/virtuals/tv-mapper/effects {"config":{"particle_count":4.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits1d"}
 18715 exec jump {"duration_ms":1,"effect_type":"orbits1d","params":{"particle_count":4.0,"reverse":true},"virtual_id":"tv-mapper"}
 19215 facade GET /api/virtuals/crystal-mapper null
-19215 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits"}
-19215 exec jump {"duration_ms":1,"effect_type":"orbits","params":{"reverse":false},"virtual_id":"crystal-mapper"}
+19215 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits"}
+19215 exec jump {"duration_ms":1,"effect_type":"orbits","params":{"reverse":true},"virtual_id":"crystal-mapper"}
 19215 facade GET /api/virtuals/tv-mapper null
 19215 facade PUT /api/virtuals/tv-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits1d"}
 19215 exec jump {"duration_ms":1,"effect_type":"orbits1d","params":{"reverse":false},"virtual_id":"tv-mapper"}
 20000 facade GET /api/virtuals/crystal-mapper null
-20000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff5000"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits"}
-20000 exec glide {"duration_ms":20000,"effect_type":"orbits","params":{"gradient":"#ff5000"},"virtual_id":"crystal-mapper"}
+20000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#00ff5d"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits"}
+20000 exec glide {"duration_ms":20000,"effect_type":"orbits","params":{"gradient":"#00ff5d"},"virtual_id":"crystal-mapper"}
 20000 facade GET /api/virtuals/tv-mapper null
-20000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff5000"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits1d"}
-20000 exec glide {"duration_ms":20000,"effect_type":"orbits1d","params":{"gradient":"#ff5000"},"virtual_id":"tv-mapper"}
+20000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#00ff5d"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits1d"}
+20000 exec glide {"duration_ms":20000,"effect_type":"orbits1d","params":{"gradient":"#00ff5d"},"virtual_id":"tv-mapper"}
 20000 facade GET /api/virtuals/hues null
-20000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff5000"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-20000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff5000"},"virtual_id":"hues"}
+20000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#00ff5d"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+20000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#00ff5d"},"virtual_id":"hues"}
 20000 facade GET /api/virtuals/single-color-effect null
-20000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff5000"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-20000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff5000"},"virtual_id":"single-color-effect"}
+20000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#00ff5d"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+20000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#00ff5d"},"virtual_id":"single-color-effect"}
 20760 facade GET /api/virtuals/crystal-mapper null
 20760 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"charge","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits"}
 20760 exec jump {"duration_ms":1,"effect_type":"orbits","params":{"phase":"charge","phase_progress":0.0},"virtual_id":"crystal-mapper"}
@@ -313,13 +313,13 @@
 35410 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1030,"type":"pulse"}
 35410 exec glide {"duration_ms":1030,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 36550 facade GET /api/virtuals/crystal-mapper null
-36550 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"accel":5,"base_speed":2,"beat_burst":3,"blob_size":1.75,"edge_speed":0.2,"gradient":"#ff00da","horizon_audio":0.3,"horizon_color":"#000000","horizon_hold":2.8,"horizon_scale":0.2,"impulse_decay":0.06,"max_blobs":50,"reverse":false,"spawn_audio":1.5,"spawn_rate":1.25,"speed_audio":2,"swirl":0.0,"x_offset":0.5,"y_offset":0.5},"cut":true,"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":true,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"blackhole"}
+36550 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"accel":5,"base_speed":2,"beat_burst":3,"blob_size":1.75,"edge_speed":0.2,"gradient":"#008aff","horizon_audio":0.3,"horizon_color":"#000000","horizon_hold":2.8,"horizon_scale":0.2,"impulse_decay":0.06,"max_blobs":50,"reverse":false,"spawn_audio":1.5,"spawn_rate":1.25,"speed_audio":2,"swirl":0.0,"x_offset":0.5,"y_offset":0.5},"cut":true,"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":true,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"blackhole"}
 36550 facade GET /api/virtuals/tv-mapper null
-36550 facade PUT /api/virtuals/tv-mapper/effects {"config":{"accel":5,"approach_width":0.16,"base_speed":1,"beat_burst":2,"blob_size":0.5,"edge_speed":1,"gradient":"#ff00da","impulse_decay":0.06,"max_blobs":50,"radius_scale":1,"reverse":true,"spawn_audio":1,"spawn_rate":1,"speed_audio":2.3,"swirl":3.1,"x_offset":0.5},"cut":true,"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":true,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"blackhole1d"}
+36550 facade PUT /api/virtuals/tv-mapper/effects {"config":{"accel":5,"approach_width":0.16,"base_speed":1,"beat_burst":2,"blob_size":0.5,"edge_speed":1,"gradient":"#008aff","impulse_decay":0.06,"max_blobs":50,"radius_scale":1,"reverse":true,"spawn_audio":1,"spawn_rate":1,"speed_audio":2.3,"swirl":3.1,"x_offset":0.5},"cut":true,"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":true,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"blackhole1d"}
 36550 facade GET /api/virtuals/hues null
-36550 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff00da"},"cut":true,"type":"pulse"}
+36550 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#008aff"},"cut":true,"type":"pulse"}
 36550 facade GET /api/virtuals/single-color-effect null
-36550 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff00da"},"cut":true,"type":"pulse"}
+36550 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#008aff"},"cut":true,"type":"pulse"}
 36550 facade GET /api/virtuals/crystal-mapper null
 36550 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"drop_intensity":0.5,"drop_shock_on":true,"phase":"drop","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
 36550 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"drop_intensity":0.5,"drop_shock_on":true,"phase":"drop","phase_progress":0.0},"virtual_id":"crystal-mapper"}
@@ -345,17 +345,29 @@
 36550 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"pulse"}
 36550 exec glide {"duration_ms":400,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 37050 facade GET /api/virtuals/crystal-mapper null
-37050 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#f400ff"},"easing":"linear","transition_blend":"hue","transition_ms":5034,"type":"blackhole"}
-37050 exec glide {"duration_ms":5034,"effect_type":"blackhole","params":{"gradient":"#f400ff"},"virtual_id":"crystal-mapper"}
+37050 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#7700ff"},"easing":"linear","transition_blend":"hue","transition_ms":5034,"type":"blackhole"}
+37050 exec glide {"duration_ms":5034,"effect_type":"blackhole","params":{"gradient":"#7700ff"},"virtual_id":"crystal-mapper"}
 37050 facade GET /api/virtuals/tv-mapper null
-37050 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#f400ff"},"easing":"linear","transition_blend":"hue","transition_ms":5034,"type":"blackhole1d"}
-37050 exec glide {"duration_ms":5034,"effect_type":"blackhole1d","params":{"gradient":"#f400ff"},"virtual_id":"tv-mapper"}
+37050 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#7700ff"},"easing":"linear","transition_blend":"hue","transition_ms":5034,"type":"blackhole1d"}
+37050 exec glide {"duration_ms":5034,"effect_type":"blackhole1d","params":{"gradient":"#7700ff"},"virtual_id":"tv-mapper"}
 37050 facade GET /api/virtuals/hues null
-37050 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#f400ff"},"easing":"linear","transition_blend":"hue","transition_ms":5034,"type":"pulse"}
-37050 exec glide {"duration_ms":5034,"effect_type":"pulse","params":{"gradient":"#f400ff"},"virtual_id":"hues"}
+37050 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#7700ff"},"easing":"linear","transition_blend":"hue","transition_ms":5034,"type":"pulse"}
+37050 exec glide {"duration_ms":5034,"effect_type":"pulse","params":{"gradient":"#7700ff"},"virtual_id":"hues"}
 37050 facade GET /api/virtuals/single-color-effect null
-37050 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#f400ff"},"easing":"linear","transition_blend":"hue","transition_ms":5034,"type":"pulse"}
-37050 exec glide {"duration_ms":5034,"effect_type":"pulse","params":{"gradient":"#f400ff"},"virtual_id":"single-color-effect"}
+37050 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#7700ff"},"easing":"linear","transition_blend":"hue","transition_ms":5034,"type":"pulse"}
+37050 exec glide {"duration_ms":5034,"effect_type":"pulse","params":{"gradient":"#7700ff"},"virtual_id":"single-color-effect"}
+40000 facade GET /api/virtuals/crystal-mapper null
+40000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#e100ff"},"easing":"linear","transition_blend":"hue","transition_ms":2084,"type":"blackhole"}
+40000 exec glide {"duration_ms":2084,"effect_type":"blackhole","params":{"gradient":"#e100ff"},"virtual_id":"crystal-mapper"}
+40000 facade GET /api/virtuals/tv-mapper null
+40000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#e100ff"},"easing":"linear","transition_blend":"hue","transition_ms":2084,"type":"blackhole1d"}
+40000 exec glide {"duration_ms":2084,"effect_type":"blackhole1d","params":{"gradient":"#e100ff"},"virtual_id":"tv-mapper"}
+40000 facade GET /api/virtuals/hues null
+40000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#e100ff"},"easing":"linear","transition_blend":"hue","transition_ms":2084,"type":"pulse"}
+40000 exec glide {"duration_ms":2084,"effect_type":"pulse","params":{"gradient":"#e100ff"},"virtual_id":"hues"}
+40000 facade GET /api/virtuals/single-color-effect null
+40000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#e100ff"},"easing":"linear","transition_blend":"hue","transition_ms":2084,"type":"pulse"}
+40000 exec glide {"duration_ms":2084,"effect_type":"pulse","params":{"gradient":"#e100ff"},"virtual_id":"single-color-effect"}
 41660 facade GET /api/virtuals/crystal-mapper null
 41660 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"spawn_rate":2.0},"easing":"linear","transition_blend":"hue","transition_ms":220,"type":"blackhole"}
 41660 exec glide {"duration_ms":220,"effect_type":"blackhole","params":{"spawn_rate":2.0},"virtual_id":"crystal-mapper"}
@@ -363,11 +375,11 @@
 41660 facade PUT /api/virtuals/tv-mapper/effects {"config":{"spawn_rate":2.0},"easing":"linear","transition_blend":"hue","transition_ms":220,"type":"blackhole1d"}
 41660 exec glide {"duration_ms":220,"effect_type":"blackhole1d","params":{"spawn_rate":2.0},"virtual_id":"tv-mapper"}
 41660 facade GET /api/virtuals/crystal-mapper null
-41660 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":6.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
-41660 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"beat_burst":6.0},"virtual_id":"crystal-mapper"}
+41660 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":6.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
+41660 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"beat_burst":6.0,"reverse":true},"virtual_id":"crystal-mapper"}
 41660 facade GET /api/virtuals/tv-mapper null
-41660 facade PUT /api/virtuals/tv-mapper/effects {"config":{"beat_burst":6.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole1d"}
-41660 exec jump {"duration_ms":1,"effect_type":"blackhole1d","params":{"beat_burst":6.0},"virtual_id":"tv-mapper"}
+41660 facade PUT /api/virtuals/tv-mapper/effects {"config":{"beat_burst":6.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole1d"}
+41660 exec jump {"duration_ms":1,"effect_type":"blackhole1d","params":{"beat_burst":6.0,"reverse":true},"virtual_id":"tv-mapper"}
 41660 facade GET /api/virtuals/crystal-mapper null
 41660 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"brightness":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
 41660 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"brightness":1.0},"virtual_id":"crystal-mapper"}
@@ -380,9 +392,6 @@
 41660 facade GET /api/virtuals/single-color-effect null
 41660 facade PUT /api/virtuals/single-color-effect/effects {"config":{"brightness":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 41660 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"brightness":1.0},"virtual_id":"single-color-effect"}
-41660 facade GET /api/virtuals/crystal-mapper null
-41660 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"blob_rush":12},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
-41660 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"blob_rush":12},"virtual_id":"crystal-mapper"}
 41660 facade GET /api/virtuals/hues null
 41660 facade PUT /api/virtuals/hues/effects {"config":{"flash":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 41660 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flash":1.0},"virtual_id":"hues"}
@@ -408,17 +417,23 @@
 41910 facade PUT /api/virtuals/single-color-effect/effects {"config":{"brightness":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1500,"type":"pulse"}
 41910 exec glide {"duration_ms":1500,"effect_type":"pulse","params":{"brightness":1.0},"virtual_id":"single-color-effect"}
 42160 facade GET /api/virtuals/crystal-mapper null
-42160 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff00ea"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"blackhole"}
-42160 exec glide {"duration_ms":20000,"effect_type":"blackhole","params":{"gradient":"#ff00ea"},"virtual_id":"crystal-mapper"}
+42160 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff00bd"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"blackhole"}
+42160 exec glide {"duration_ms":20000,"effect_type":"blackhole","params":{"gradient":"#ff00bd"},"virtual_id":"crystal-mapper"}
 42160 facade GET /api/virtuals/tv-mapper null
-42160 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff00ea"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"blackhole1d"}
-42160 exec glide {"duration_ms":20000,"effect_type":"blackhole1d","params":{"gradient":"#ff00ea"},"virtual_id":"tv-mapper"}
+42160 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff00bd"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"blackhole1d"}
+42160 exec glide {"duration_ms":20000,"effect_type":"blackhole1d","params":{"gradient":"#ff00bd"},"virtual_id":"tv-mapper"}
 42160 facade GET /api/virtuals/hues null
-42160 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff00ea"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-42160 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff00ea"},"virtual_id":"hues"}
+42160 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff00bd"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+42160 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff00bd"},"virtual_id":"hues"}
 42160 facade GET /api/virtuals/single-color-effect null
-42160 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff00ea"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-42160 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff00ea"},"virtual_id":"single-color-effect"}
+42160 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff00bd"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+42160 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff00bd"},"virtual_id":"single-color-effect"}
+42160 facade GET /api/virtuals/crystal-mapper null
+42160 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
+42160 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"reverse":false},"virtual_id":"crystal-mapper"}
+42160 facade GET /api/virtuals/tv-mapper null
+42160 facade PUT /api/virtuals/tv-mapper/effects {"config":{"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole1d"}
+42160 exec jump {"duration_ms":1,"effect_type":"blackhole1d","params":{"reverse":true},"virtual_id":"tv-mapper"}
 44130 facade GET /api/virtuals/crystal-mapper null
 44130 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"drop_intensity":0.5,"drop_shock_on":true,"phase":"drop","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
 44130 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"drop_intensity":0.5,"drop_shock_on":true,"phase":"drop","phase_progress":0.0},"virtual_id":"crystal-mapper"}
@@ -473,6 +488,9 @@
 48680 facade GET /api/virtuals/single-color-effect null
 48680 facade PUT /api/virtuals/single-color-effect/effects {"config":{"flip":1},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 48680 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flip":1},"virtual_id":"single-color-effect"}
+48686 facade GET /api/virtuals/crystal-mapper null
+48686 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"blob_rush":12},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
+48686 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"blob_rush":12},"virtual_id":"crystal-mapper"}
 48943 facade GET /api/virtuals/hues null
 48943 facade PUT /api/virtuals/hues/effects {"config":{"flash":0.7},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 48943 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flash":0.7},"virtual_id":"hues"}
@@ -486,17 +504,11 @@
 49035 facade PUT /api/virtuals/tv-mapper/effects {"config":{"spawn_rate":1.25},"easing":"linear","transition_blend":"hue","transition_ms":220,"type":"blackhole1d"}
 49035 exec glide {"duration_ms":220,"effect_type":"blackhole1d","params":{"spawn_rate":1.25},"virtual_id":"tv-mapper"}
 49035 facade GET /api/virtuals/crystal-mapper null
-49035 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":3.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
-49035 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"beat_burst":3.0,"reverse":true},"virtual_id":"crystal-mapper"}
+49035 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":3.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
+49035 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"beat_burst":3.0},"virtual_id":"crystal-mapper"}
 49035 facade GET /api/virtuals/tv-mapper null
-49035 facade PUT /api/virtuals/tv-mapper/effects {"config":{"beat_burst":3.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole1d"}
-49035 exec jump {"duration_ms":1,"effect_type":"blackhole1d","params":{"beat_burst":3.0,"reverse":true},"virtual_id":"tv-mapper"}
-49535 facade GET /api/virtuals/crystal-mapper null
-49535 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
-49535 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"reverse":false},"virtual_id":"crystal-mapper"}
-49535 facade GET /api/virtuals/tv-mapper null
-49535 facade PUT /api/virtuals/tv-mapper/effects {"config":{"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole1d"}
-49535 exec jump {"duration_ms":1,"effect_type":"blackhole1d","params":{"reverse":true},"virtual_id":"tv-mapper"}
+49035 facade PUT /api/virtuals/tv-mapper/effects {"config":{"beat_burst":3.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole1d"}
+49035 exec jump {"duration_ms":1,"effect_type":"blackhole1d","params":{"beat_burst":3.0},"virtual_id":"tv-mapper"}
 50560 facade GET /api/virtuals/crystal-mapper null
 50560 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"lull_breath_at_s":0.7439999999999999,"lull_breath_s":0.4,"lull_dark_s":0.572,"lull_ramp_s":1.03,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
 50560 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"lull_breath_at_s":0.7439999999999999,"lull_breath_s":0.4,"lull_dark_s":0.572,"lull_ramp_s":1.03,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"virtual_id":"crystal-mapper"}
@@ -522,13 +534,13 @@
 50560 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1030,"type":"pulse"}
 50560 exec glide {"duration_ms":1030,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 51700 facade GET /api/virtuals/crystal-mapper null
-51700 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"base_speed":38,"beat_burst":3,"blob_size":2,"brightness":1.0,"brightness_audio":1,"gradient":"#ff0000","horizontal_gap":10,"impulse_decay":0.06,"jiggle":0.24,"length_audio":1,"max_blobs":8,"reverse":false,"spawn_audio":0.5,"spawn_rate":0,"speed_audio":2.7,"step_count":4,"step_size":3,"x_offset":0.5,"y_offset":0.5},"cut":true,"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":true,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"squiggles"}
+51700 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"base_speed":38,"beat_burst":3,"blob_size":2,"brightness":1.0,"brightness_audio":1,"gradient":"#008aff","horizontal_gap":10,"impulse_decay":0.06,"jiggle":0.24,"length_audio":1,"max_blobs":8,"reverse":false,"spawn_audio":0.5,"spawn_rate":0,"speed_audio":2.7,"step_count":4,"step_size":3,"x_offset":0.5,"y_offset":0.5},"cut":true,"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":true,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"squiggles"}
 51700 facade GET /api/virtuals/tv-mapper null
-51700 facade PUT /api/virtuals/tv-mapper/effects {"config":{"background_brightness":0.6,"brightness":0.35,"gradient":"#ff0000"},"cut":true,"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":true,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"orbits1d"}
+51700 facade PUT /api/virtuals/tv-mapper/effects {"config":{"background_brightness":0.6,"brightness":0.35,"gradient":"#008aff"},"cut":true,"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":true,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"orbits1d"}
 51700 facade GET /api/virtuals/hues null
-51700 facade PUT /api/virtuals/hues/effects {"config":{"background_brightness":0.23,"beat_ms":0.0,"brightness":1.0,"energy":0.5,"gradient":"#ff0000"},"cut":true,"type":"pulse"}
+51700 facade PUT /api/virtuals/hues/effects {"config":{"background_brightness":0.23,"beat_ms":0.0,"brightness":1.0,"energy":0.5,"gradient":"#008aff"},"cut":true,"type":"pulse"}
 51700 facade GET /api/virtuals/single-color-effect null
-51700 facade PUT /api/virtuals/single-color-effect/effects {"config":{"background_brightness":0.23,"beat_ms":0.0,"brightness":1.0,"energy":0.5,"gradient":"#ff0000"},"cut":true,"type":"pulse"}
+51700 facade PUT /api/virtuals/single-color-effect/effects {"config":{"background_brightness":0.23,"beat_ms":0.0,"brightness":1.0,"energy":0.5,"gradient":"#008aff"},"cut":true,"type":"pulse"}
 51700 facade GET /api/virtuals/crystal-mapper null
 51700 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"drop","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"squiggles"}
 51700 exec jump {"duration_ms":1,"effect_type":"squiggles","params":{"phase":"drop","phase_progress":0.0},"virtual_id":"crystal-mapper"}
@@ -554,17 +566,17 @@
 51700 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"pulse"}
 51700 exec glide {"duration_ms":400,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 52200 facade GET /api/virtuals/crystal-mapper null
-52200 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#e500ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"squiggles"}
-52200 exec glide {"duration_ms":20000,"effect_type":"squiggles","params":{"gradient":"#e500ff"},"virtual_id":"crystal-mapper"}
+52200 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#0400ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"squiggles"}
+52200 exec glide {"duration_ms":20000,"effect_type":"squiggles","params":{"gradient":"#0400ff"},"virtual_id":"crystal-mapper"}
 52200 facade GET /api/virtuals/tv-mapper null
-52200 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#e500ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits1d"}
-52200 exec glide {"duration_ms":20000,"effect_type":"orbits1d","params":{"gradient":"#e500ff"},"virtual_id":"tv-mapper"}
+52200 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#0400ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits1d"}
+52200 exec glide {"duration_ms":20000,"effect_type":"orbits1d","params":{"gradient":"#0400ff"},"virtual_id":"tv-mapper"}
 52200 facade GET /api/virtuals/hues null
-52200 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#e500ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-52200 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#e500ff"},"virtual_id":"hues"}
+52200 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#0400ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+52200 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#0400ff"},"virtual_id":"hues"}
 52200 facade GET /api/virtuals/single-color-effect null
-52200 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#e500ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-52200 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#e500ff"},"virtual_id":"single-color-effect"}
+52200 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#0400ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+52200 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#0400ff"},"virtual_id":"single-color-effect"}
 56760 facade GET /api/virtuals/crystal-mapper null
 56760 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"drop","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"squiggles"}
 56760 exec jump {"duration_ms":1,"effect_type":"squiggles","params":{"phase":"drop","phase_progress":0.0},"virtual_id":"crystal-mapper"}
@@ -590,17 +602,17 @@
 56760 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"pulse"}
 56760 exec glide {"duration_ms":400,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 60000 facade GET /api/virtuals/crystal-mapper null
-60000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#2100ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"squiggles"}
-60000 exec glide {"duration_ms":20000,"effect_type":"squiggles","params":{"gradient":"#2100ff"},"virtual_id":"crystal-mapper"}
+60000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#6700ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"squiggles"}
+60000 exec glide {"duration_ms":20000,"effect_type":"squiggles","params":{"gradient":"#6700ff"},"virtual_id":"crystal-mapper"}
 60000 facade GET /api/virtuals/tv-mapper null
-60000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#2100ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits1d"}
-60000 exec glide {"duration_ms":20000,"effect_type":"orbits1d","params":{"gradient":"#2100ff"},"virtual_id":"tv-mapper"}
+60000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#6700ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits1d"}
+60000 exec glide {"duration_ms":20000,"effect_type":"orbits1d","params":{"gradient":"#6700ff"},"virtual_id":"tv-mapper"}
 60000 facade GET /api/virtuals/hues null
-60000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#2100ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-60000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#2100ff"},"virtual_id":"hues"}
+60000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#6700ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+60000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#6700ff"},"virtual_id":"hues"}
 60000 facade GET /api/virtuals/single-color-effect null
-60000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#2100ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-60000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#2100ff"},"virtual_id":"single-color-effect"}
+60000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#6700ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+60000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#6700ff"},"virtual_id":"single-color-effect"}
 61010 facade GET /api/virtuals/crystal-mapper null
 61010 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"charge","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"squiggles"}
 61010 exec jump {"duration_ms":1,"effect_type":"squiggles","params":{"phase":"charge","phase_progress":0.0},"virtual_id":"crystal-mapper"}
@@ -674,13 +686,13 @@
 65720 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1030,"type":"pulse"}
 65720 exec glide {"duration_ms":1030,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 66870 facade GET /api/virtuals/crystal-mapper null
-66870 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":4,"blob_size":2,"brightness":1.0,"brightness_audio":2,"burst_audio":1,"burst_life":1.9,"burst_size":10,"burst_speed":1.8,"drag":0.69,"gradient":"#ff0000","impulse_decay":0.06,"max_blobs":100,"radius_scale":1,"reverse":false,"spawn_audio":2,"spawn_rate":0.5,"speed_audio":3.2,"trail_decay":0.27,"x_offset":0.5,"y_offset":0.5},"cut":true,"type":"fireworks"}
+66870 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":4,"blob_size":2,"brightness":1.0,"brightness_audio":2,"burst_audio":1,"burst_life":1.9,"burst_size":10,"burst_speed":1.8,"drag":0.69,"gradient":"#008aff","impulse_decay":0.06,"max_blobs":100,"radius_scale":1,"reverse":false,"spawn_audio":2,"spawn_rate":0.5,"speed_audio":3.2,"trail_decay":0.27,"x_offset":0.5,"y_offset":0.5},"cut":true,"type":"fireworks"}
 66870 facade GET /api/virtuals/tv-mapper null
-66870 facade PUT /api/virtuals/tv-mapper/effects {"config":{"background_brightness":0.6,"beat_burst":2,"blob_size":3.03,"brightness":0.35,"brightness_audio":2,"burst_life":1.2,"burst_speed":0.5,"drag":0.85,"gradient":"#ff0000","impulse_decay":0.06,"max_blobs":6,"reverse":false,"spawn_audio":2,"spawn_rate":0.5,"speed_audio":2.5,"trail_decay":0.24},"cut":true,"type":"fireworks1d"}
+66870 facade PUT /api/virtuals/tv-mapper/effects {"config":{"background_brightness":0.6,"beat_burst":2,"blob_size":3.03,"brightness":0.35,"brightness_audio":2,"burst_life":1.2,"burst_speed":0.5,"drag":0.85,"gradient":"#008aff","impulse_decay":0.06,"max_blobs":6,"reverse":false,"spawn_audio":2,"spawn_rate":0.5,"speed_audio":2.5,"trail_decay":0.24},"cut":true,"type":"fireworks1d"}
 66870 facade GET /api/virtuals/hues null
-66870 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff0000"},"cut":true,"type":"pulse"}
+66870 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#008aff"},"cut":true,"type":"pulse"}
 66870 facade GET /api/virtuals/single-color-effect null
-66870 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff0000"},"cut":true,"type":"pulse"}
+66870 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#008aff"},"cut":true,"type":"pulse"}
 66870 facade GET /api/virtuals/crystal-mapper null
 66870 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"drop","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
 66870 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"phase":"drop","phase_progress":0.0},"virtual_id":"crystal-mapper"}
@@ -706,17 +718,17 @@
 66870 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"pulse"}
 66870 exec glide {"duration_ms":400,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 67370 facade GET /api/virtuals/crystal-mapper null
-67370 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff0021"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"fireworks"}
-67370 exec glide {"duration_ms":20000,"effect_type":"fireworks","params":{"gradient":"#ff0021"},"virtual_id":"crystal-mapper"}
+67370 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#00ffbe"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"fireworks"}
+67370 exec glide {"duration_ms":20000,"effect_type":"fireworks","params":{"gradient":"#00ffbe"},"virtual_id":"crystal-mapper"}
 67370 facade GET /api/virtuals/tv-mapper null
-67370 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff0021"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"fireworks1d"}
-67370 exec glide {"duration_ms":20000,"effect_type":"fireworks1d","params":{"gradient":"#ff0021"},"virtual_id":"tv-mapper"}
+67370 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#00ffbe"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"fireworks1d"}
+67370 exec glide {"duration_ms":20000,"effect_type":"fireworks1d","params":{"gradient":"#00ffbe"},"virtual_id":"tv-mapper"}
 67370 facade GET /api/virtuals/hues null
-67370 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff0021"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-67370 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff0021"},"virtual_id":"hues"}
+67370 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#00ffbe"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+67370 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#00ffbe"},"virtual_id":"hues"}
 67370 facade GET /api/virtuals/single-color-effect null
-67370 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff0021"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-67370 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff0021"},"virtual_id":"single-color-effect"}
+67370 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#00ffbe"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+67370 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#00ffbe"},"virtual_id":"single-color-effect"}
 70930 facade GET /api/virtuals/hues null
 70930 facade PUT /api/virtuals/hues/effects {"config":{"flip":1},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 70930 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flip":1},"virtual_id":"hues"}
@@ -730,17 +742,11 @@
 71193 facade PUT /api/virtuals/single-color-effect/effects {"config":{"flash":0.7},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 71193 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flash":0.7},"virtual_id":"single-color-effect"}
 71285 facade GET /api/virtuals/crystal-mapper null
-71285 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":4.0,"burst_size":9.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
-71285 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"beat_burst":4.0,"burst_size":9.0},"virtual_id":"crystal-mapper"}
+71285 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":4.0,"burst_size":9.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
+71285 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"beat_burst":4.0,"burst_size":9.0,"reverse":true},"virtual_id":"crystal-mapper"}
 71285 facade GET /api/virtuals/tv-mapper null
-71285 facade PUT /api/virtuals/tv-mapper/effects {"config":{"beat_burst":4.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
-71285 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"beat_burst":4.0},"virtual_id":"tv-mapper"}
-71285 facade GET /api/virtuals/crystal-mapper null
-71285 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"burst_rockets":4},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
-71285 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"burst_rockets":4},"virtual_id":"crystal-mapper"}
-71285 facade GET /api/virtuals/tv-mapper null
-71285 facade PUT /api/virtuals/tv-mapper/effects {"config":{"burst_rockets":4},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
-71285 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"burst_rockets":4},"virtual_id":"tv-mapper"}
+71285 facade PUT /api/virtuals/tv-mapper/effects {"config":{"beat_burst":4.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
+71285 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"beat_burst":4.0,"reverse":true},"virtual_id":"tv-mapper"}
 71290 facade GET /api/virtuals/crystal-mapper null
 71290 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"charge","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
 71290 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"phase":"charge","phase_progress":0.0},"virtual_id":"crystal-mapper"}
@@ -765,6 +771,12 @@
 71290 facade GET /api/virtuals/single-color-effect null
 71290 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":2115,"type":"pulse"}
 71290 exec glide {"duration_ms":2115,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
+71785 facade GET /api/virtuals/crystal-mapper null
+71785 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
+71785 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"reverse":false},"virtual_id":"crystal-mapper"}
+71785 facade GET /api/virtuals/tv-mapper null
+71785 facade PUT /api/virtuals/tv-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
+71785 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"reverse":false},"virtual_id":"tv-mapper"}
 73640 facade GET /api/virtuals/crystal-mapper null
 73640 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
 73640 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"virtual_id":"crystal-mapper"}
@@ -838,17 +850,17 @@
 78660 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1992,"type":"pulse"}
 78660 exec glide {"duration_ms":1992,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 80000 facade GET /api/virtuals/crystal-mapper null
-80000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff0036"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"fireworks"}
-80000 exec glide {"duration_ms":20000,"effect_type":"fireworks","params":{"gradient":"#ff0036"},"virtual_id":"crystal-mapper"}
+80000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#00ff49"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"fireworks"}
+80000 exec glide {"duration_ms":20000,"effect_type":"fireworks","params":{"gradient":"#00ff49"},"virtual_id":"crystal-mapper"}
 80000 facade GET /api/virtuals/tv-mapper null
-80000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff0036"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"fireworks1d"}
-80000 exec glide {"duration_ms":20000,"effect_type":"fireworks1d","params":{"gradient":"#ff0036"},"virtual_id":"tv-mapper"}
+80000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#00ff49"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"fireworks1d"}
+80000 exec glide {"duration_ms":20000,"effect_type":"fireworks1d","params":{"gradient":"#00ff49"},"virtual_id":"tv-mapper"}
 80000 facade GET /api/virtuals/hues null
-80000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff0036"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-80000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff0036"},"virtual_id":"hues"}
+80000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#00ff49"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+80000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#00ff49"},"virtual_id":"hues"}
 80000 facade GET /api/virtuals/single-color-effect null
-80000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff0036"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-80000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff0036"},"virtual_id":"single-color-effect"}
+80000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#00ff49"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+80000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#00ff49"},"virtual_id":"single-color-effect"}
 80870 facade GET /api/virtuals/crystal-mapper null
 80870 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
 80870 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"virtual_id":"crystal-mapper"}
@@ -898,13 +910,13 @@
 84550 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"pulse"}
 84550 exec glide {"duration_ms":400,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 88980 facade GET /api/virtuals/crystal-mapper null
-88980 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"base_speed":0.3,"blob_size":2.5,"brightness":1.0,"brightness_audio":0.5,"color_shift":1,"gradient":"#ff0000","horizon_scale":0.19,"impulse_decay":0.06,"jiggle":0.15,"particle_count":4,"radius_scale":1.8,"reactivity_scale":1,"reverse":true,"size_audio":0.5,"speed_jog":1,"speed_jump":1,"spin":0.37,"tether_scatter":0,"x_offset":0.5,"y_offset":0.5},"cut":true,"type":"orbits"}
+88980 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"base_speed":0.3,"blob_size":2.5,"brightness":1.0,"brightness_audio":0.5,"color_shift":1,"gradient":"#008aff","horizon_scale":0.19,"impulse_decay":0.06,"jiggle":0.15,"particle_count":4,"radius_scale":1.8,"reactivity_scale":1,"reverse":true,"size_audio":0.5,"speed_jog":1,"speed_jump":1,"spin":0.37,"tether_scatter":0,"x_offset":0.5,"y_offset":0.5},"cut":true,"type":"orbits"}
 88980 facade GET /api/virtuals/tv-mapper null
-88980 facade PUT /api/virtuals/tv-mapper/effects {"config":{"background_brightness":0.6,"base_speed":0.5,"blob_size":2.0,"bounce_chance":0.2,"brightness":0.35,"brightness_audio":0.8,"color_shift":1,"gradient":"#ff0000","implode_fade":0.5,"implode_reach":0.4,"impulse_decay":0.06,"jiggle":0.2,"overlap_blend":1,"particle_count":4,"reactivity_scale":0.5,"size_audio":0.5,"speed_jog":0.3,"speed_jump":1,"spin":0.15,"tether_scatter":0.1,"x_offset":0.5},"cut":true,"type":"orbits1d"}
+88980 facade PUT /api/virtuals/tv-mapper/effects {"config":{"background_brightness":0.6,"base_speed":0.5,"blob_size":2.0,"bounce_chance":0.2,"brightness":0.35,"brightness_audio":0.8,"color_shift":1,"gradient":"#008aff","implode_fade":0.5,"implode_reach":0.4,"impulse_decay":0.06,"jiggle":0.2,"overlap_blend":1,"particle_count":4,"reactivity_scale":0.5,"size_audio":0.5,"speed_jog":0.3,"speed_jump":1,"spin":0.15,"tether_scatter":0.1,"x_offset":0.5},"cut":true,"type":"orbits1d"}
 88980 facade GET /api/virtuals/hues null
-88980 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff0000"},"cut":true,"type":"pulse"}
+88980 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#008aff"},"cut":true,"type":"pulse"}
 88980 facade GET /api/virtuals/single-color-effect null
-88980 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff0000"},"cut":true,"type":"pulse"}
+88980 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#008aff"},"cut":true,"type":"pulse"}
 88980 facade GET /api/virtuals/crystal-mapper null
 88980 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"charge","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits"}
 88980 exec jump {"duration_ms":1,"effect_type":"orbits","params":{"phase":"charge","phase_progress":0.0},"virtual_id":"crystal-mapper"}
@@ -930,17 +942,17 @@
 88980 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":4372,"type":"pulse"}
 88980 exec glide {"duration_ms":4372,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 89480 facade GET /api/virtuals/crystal-mapper null
-89480 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#00ff3d"},"easing":"linear","transition_blend":"hue","transition_ms":11188,"type":"orbits"}
-89480 exec glide {"duration_ms":11188,"effect_type":"orbits","params":{"gradient":"#00ff3d"},"virtual_id":"crystal-mapper"}
+89480 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#6800ff"},"easing":"linear","transition_blend":"hue","transition_ms":11188,"type":"orbits"}
+89480 exec glide {"duration_ms":11188,"effect_type":"orbits","params":{"gradient":"#6800ff"},"virtual_id":"crystal-mapper"}
 89480 facade GET /api/virtuals/tv-mapper null
-89480 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#00ff3d"},"easing":"linear","transition_blend":"hue","transition_ms":11188,"type":"orbits1d"}
-89480 exec glide {"duration_ms":11188,"effect_type":"orbits1d","params":{"gradient":"#00ff3d"},"virtual_id":"tv-mapper"}
+89480 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#6800ff"},"easing":"linear","transition_blend":"hue","transition_ms":11188,"type":"orbits1d"}
+89480 exec glide {"duration_ms":11188,"effect_type":"orbits1d","params":{"gradient":"#6800ff"},"virtual_id":"tv-mapper"}
 89480 facade GET /api/virtuals/hues null
-89480 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#00ff3d"},"easing":"linear","transition_blend":"hue","transition_ms":11188,"type":"pulse"}
-89480 exec glide {"duration_ms":11188,"effect_type":"pulse","params":{"gradient":"#00ff3d"},"virtual_id":"hues"}
+89480 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#6800ff"},"easing":"linear","transition_blend":"hue","transition_ms":11188,"type":"pulse"}
+89480 exec glide {"duration_ms":11188,"effect_type":"pulse","params":{"gradient":"#6800ff"},"virtual_id":"hues"}
 89480 facade GET /api/virtuals/single-color-effect null
-89480 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#00ff3d"},"easing":"linear","transition_blend":"hue","transition_ms":11188,"type":"pulse"}
-89480 exec glide {"duration_ms":11188,"effect_type":"pulse","params":{"gradient":"#00ff3d"},"virtual_id":"single-color-effect"}
+89480 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#6800ff"},"easing":"linear","transition_blend":"hue","transition_ms":11188,"type":"pulse"}
+89480 exec glide {"duration_ms":11188,"effect_type":"pulse","params":{"gradient":"#6800ff"},"virtual_id":"single-color-effect"}
 91150 facade GET /api/virtuals/hues null
 91150 facade PUT /api/virtuals/hues/effects {"config":{"flip":1},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 91150 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flip":1},"virtual_id":"hues"}
@@ -1019,44 +1031,20 @@
 94660 facade GET /api/virtuals/single-color-effect null
 94660 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"pulse"}
 94660 exec glide {"duration_ms":400,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
-100000 facade GET /api/virtuals/crystal-mapper null
-100000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#00ff53"},"easing":"linear","transition_blend":"hue","transition_ms":668,"type":"orbits"}
-100000 exec glide {"duration_ms":668,"effect_type":"orbits","params":{"gradient":"#00ff53"},"virtual_id":"crystal-mapper"}
-100000 facade GET /api/virtuals/tv-mapper null
-100000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#00ff53"},"easing":"linear","transition_blend":"hue","transition_ms":668,"type":"orbits1d"}
-100000 exec glide {"duration_ms":668,"effect_type":"orbits1d","params":{"gradient":"#00ff53"},"virtual_id":"tv-mapper"}
-100000 facade GET /api/virtuals/hues null
-100000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#00ff53"},"easing":"linear","transition_blend":"hue","transition_ms":668,"type":"pulse"}
-100000 exec glide {"duration_ms":668,"effect_type":"pulse","params":{"gradient":"#00ff53"},"virtual_id":"hues"}
-100000 facade GET /api/virtuals/single-color-effect null
-100000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#00ff53"},"easing":"linear","transition_blend":"hue","transition_ms":668,"type":"pulse"}
-100000 exec glide {"duration_ms":668,"effect_type":"pulse","params":{"gradient":"#00ff53"},"virtual_id":"single-color-effect"}
-100540 facade GET /api/virtuals/crystal-mapper null
-100540 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":4,"blob_size":2,"brightness":1.0,"brightness_audio":2,"burst_audio":1,"burst_life":1.9,"burst_size":10,"burst_speed":1.8,"drag":0.69,"gradient":"#ff5e00","impulse_decay":0.06,"max_blobs":100,"radius_scale":1,"reverse":false,"spawn_audio":2,"spawn_rate":0.5,"speed_audio":3.2,"trail_decay":0.27,"x_offset":0.5,"y_offset":0.5},"type":"fireworks"}
-100540 facade GET /api/virtuals/tv-mapper null
-100540 facade PUT /api/virtuals/tv-mapper/effects {"config":{"background_brightness":0.6,"beat_burst":2,"blob_size":3.03,"brightness":0.35,"brightness_audio":2,"burst_life":1.2,"burst_speed":0.5,"drag":0.85,"gradient":"#ff5e00","impulse_decay":0.06,"max_blobs":6,"reverse":false,"spawn_audio":2,"spawn_rate":0.5,"speed_audio":2.5,"trail_decay":0.24},"type":"fireworks1d"}
-100540 facade GET /api/virtuals/hues null
-100540 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff5e00"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
-100540 facade GET /api/virtuals/single-color-effect null
-100540 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff5e00"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
-101040 facade GET /api/virtuals/crystal-mapper null
-101040 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#00fff0"},"easing":"linear","transition_blend":"hue","transition_ms":15731,"type":"fireworks"}
-101040 exec glide {"duration_ms":15731,"effect_type":"fireworks","params":{"gradient":"#00fff0"},"virtual_id":"crystal-mapper"}
-101040 facade GET /api/virtuals/tv-mapper null
-101040 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#00fff0"},"easing":"linear","transition_blend":"hue","transition_ms":15731,"type":"fireworks1d"}
-101040 exec glide {"duration_ms":15731,"effect_type":"fireworks1d","params":{"gradient":"#00fff0"},"virtual_id":"tv-mapper"}
-101040 facade GET /api/virtuals/hues null
-101040 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#00fff0"},"easing":"linear","transition_blend":"hue","transition_ms":15731,"type":"pulse"}
-101040 exec glide {"duration_ms":15731,"effect_type":"pulse","params":{"gradient":"#00fff0"},"virtual_id":"hues"}
-101040 facade GET /api/virtuals/single-color-effect null
-101040 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#00fff0"},"easing":"linear","transition_blend":"hue","transition_ms":15731,"type":"pulse"}
-101040 exec glide {"duration_ms":15731,"effect_type":"pulse","params":{"gradient":"#00fff0"},"virtual_id":"single-color-effect"}
+100660 facade GET /api/virtuals/crystal-mapper null
+100660 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"base_speed":0.3,"big_fish_avoid":0.0,"big_fish_cross_fast_s":0.8333333333333334,"big_fish_cross_slow_s":2.333,"blob_size":2.5,"brightness":1.0,"brightness_audio":0.5,"color_shift":1,"flap_amount":0.45,"gradient":"#ff00da","horizon_scale":0.3,"impulse_decay":0.06,"jiggle":0.5,"particle_count":4,"quiet_rest":1.0,"radius_scale":1.8,"reactivity_scale":1,"reverse":false,"roam_scale":0.75,"rush_chaos":0.3,"school_variation":0.08,"size_audio":0.5,"speed_jog":1,"speed_jump":1,"spin":0.37,"tail_drive":1.0,"tether_scatter":0,"x_offset":0.5,"y_offset":0.5},"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":false,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"fish"}
+100660 facade GET /api/virtuals/tv-mapper null
+100660 facade PUT /api/virtuals/tv-mapper/effects {"config":{"background_brightness":0.6,"beat_burst":2,"blob_size":3.03,"brightness":0.35,"brightness_audio":2,"burst_life":1.2,"burst_speed":0.5,"drag":0.85,"gradient":"#ff00da","impulse_decay":0.06,"max_blobs":6,"reverse":false,"spawn_audio":2,"spawn_rate":0.5,"speed_audio":2.5,"trail_decay":0.24},"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":false,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"fireworks1d"}
+100660 facade GET /api/virtuals/hues null
+100660 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff00da"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
+100660 facade GET /api/virtuals/single-color-effect null
+100660 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff00da"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
 101060 facade GET /api/virtuals/crystal-mapper null
-101060 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"charge","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
-101060 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"phase":"charge","phase_progress":0.0},"virtual_id":"crystal-mapper"}
+101060 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"charge","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fish"}
+101060 exec jump {"duration_ms":1,"effect_type":"fish","params":{"phase":"charge","phase_progress":0.0},"virtual_id":"crystal-mapper"}
 101060 facade GET /api/virtuals/crystal-mapper null
-101060 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":3636,"type":"fireworks"}
-101060 exec glide {"duration_ms":3636,"effect_type":"fireworks","params":{"phase_progress":1.0},"virtual_id":"crystal-mapper"}
+101060 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":3636,"type":"fish"}
+101060 exec glide {"duration_ms":3636,"effect_type":"fish","params":{"phase_progress":1.0},"virtual_id":"crystal-mapper"}
 101060 facade GET /api/virtuals/tv-mapper null
 101060 facade PUT /api/virtuals/tv-mapper/effects {"config":{"phase":"charge","phase_progress":0.0,"strip_phase_strength":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
 101060 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"phase":"charge","phase_progress":0.0,"strip_phase_strength":1.0},"virtual_id":"tv-mapper"}
@@ -1075,12 +1063,24 @@
 101060 facade GET /api/virtuals/single-color-effect null
 101060 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":3636,"type":"pulse"}
 101060 exec glide {"duration_ms":3636,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
+101160 facade GET /api/virtuals/crystal-mapper null
+101160 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#00fff0"},"easing":"linear","transition_blend":"hue","transition_ms":15611,"type":"fish"}
+101160 exec glide {"duration_ms":15611,"effect_type":"fish","params":{"gradient":"#00fff0"},"virtual_id":"crystal-mapper"}
+101160 facade GET /api/virtuals/tv-mapper null
+101160 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#00fff0"},"easing":"linear","transition_blend":"hue","transition_ms":15611,"type":"fireworks1d"}
+101160 exec glide {"duration_ms":15611,"effect_type":"fireworks1d","params":{"gradient":"#00fff0"},"virtual_id":"tv-mapper"}
+101160 facade GET /api/virtuals/hues null
+101160 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#00fff0"},"easing":"linear","transition_blend":"hue","transition_ms":15611,"type":"pulse"}
+101160 exec glide {"duration_ms":15611,"effect_type":"pulse","params":{"gradient":"#00fff0"},"virtual_id":"hues"}
+101160 facade GET /api/virtuals/single-color-effect null
+101160 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#00fff0"},"easing":"linear","transition_blend":"hue","transition_ms":15611,"type":"pulse"}
+101160 exec glide {"duration_ms":15611,"effect_type":"pulse","params":{"gradient":"#00fff0"},"virtual_id":"single-color-effect"}
 105100 facade GET /api/virtuals/crystal-mapper null
-105100 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
-105100 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"virtual_id":"crystal-mapper"}
+105100 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"lull_keep":1,"lull_next":"","lull_s":7.24,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fish"}
+105100 exec jump {"duration_ms":1,"effect_type":"fish","params":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"lull_keep":1,"lull_next":"","lull_s":7.24,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"virtual_id":"crystal-mapper"}
 105100 facade GET /api/virtuals/crystal-mapper null
-105100 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":6516,"type":"fireworks"}
-105100 exec glide {"duration_ms":6516,"effect_type":"fireworks","params":{"phase_progress":1.0},"virtual_id":"crystal-mapper"}
+105100 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":6516,"type":"fish"}
+105100 exec glide {"duration_ms":6516,"effect_type":"fish","params":{"phase_progress":1.0},"virtual_id":"crystal-mapper"}
 105100 facade GET /api/virtuals/tv-mapper null
 105100 facade PUT /api/virtuals/tv-mapper/effects {"config":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"lull_dark_s":4.24,"lull_ramp_s":6.516,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0,"strip_phase_strength":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
 105100 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"lull_dark_s":4.24,"lull_ramp_s":6.516,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0,"strip_phase_strength":1.0},"virtual_id":"tv-mapper"}
@@ -1100,14 +1100,14 @@
 105100 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":6516,"type":"pulse"}
 105100 exec glide {"duration_ms":6516,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 112340 facade GET /api/virtuals/crystal-mapper null
-112340 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"drop","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
-112340 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"phase":"drop","phase_progress":0.0},"virtual_id":"crystal-mapper"}
+112340 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"drop_intensity":0.5,"drop_shock_on":false,"phase":"drop","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fish"}
+112340 exec jump {"duration_ms":1,"effect_type":"fish","params":{"drop_intensity":0.5,"drop_shock_on":false,"phase":"drop","phase_progress":0.0},"virtual_id":"crystal-mapper"}
 112340 facade GET /api/virtuals/crystal-mapper null
-112340 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"fireworks"}
-112340 exec glide {"duration_ms":400,"effect_type":"fireworks","params":{"phase_progress":1.0},"virtual_id":"crystal-mapper"}
+112340 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"fish"}
+112340 exec glide {"duration_ms":400,"effect_type":"fish","params":{"phase_progress":1.0},"virtual_id":"crystal-mapper"}
 112340 facade GET /api/virtuals/tv-mapper null
-112340 facade PUT /api/virtuals/tv-mapper/effects {"config":{"drop_intensity":0.5,"drop_shock_on":true,"phase":"drop","phase_progress":0.0,"strip_phase_strength":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
-112340 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"drop_intensity":0.5,"drop_shock_on":true,"phase":"drop","phase_progress":0.0,"strip_phase_strength":1.0},"virtual_id":"tv-mapper"}
+112340 facade PUT /api/virtuals/tv-mapper/effects {"config":{"drop_intensity":0.5,"drop_shock_on":false,"phase":"drop","phase_progress":0.0,"strip_phase_strength":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
+112340 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"drop_intensity":0.5,"drop_shock_on":false,"phase":"drop","phase_progress":0.0,"strip_phase_strength":1.0},"virtual_id":"tv-mapper"}
 112340 facade GET /api/virtuals/tv-mapper null
 112340 facade PUT /api/virtuals/tv-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"fireworks1d"}
 112340 exec glide {"duration_ms":400,"effect_type":"fireworks1d","params":{"phase_progress":1.0},"virtual_id":"tv-mapper"}
@@ -1123,38 +1123,38 @@
 112340 facade GET /api/virtuals/single-color-effect null
 112340 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"pulse"}
 112340 exec glide {"duration_ms":400,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
-116640 facade GET /api/virtuals/crystal-mapper null
-116640 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"base_speed":0.3,"big_fish_avoid":0.0,"big_fish_cross_fast_s":0.8333333333333334,"big_fish_cross_slow_s":2.333,"blob_size":2.5,"brightness":1.0,"brightness_audio":0.5,"color_shift":1,"flap_amount":0.45,"gradient":"#00fff0","horizon_scale":0.3,"impulse_decay":0.06,"jiggle":0.5,"particle_count":4,"quiet_rest":1.0,"radius_scale":1.8,"reactivity_scale":1,"reverse":false,"roam_scale":0.75,"rush_chaos":0.3,"school_variation":0.08,"size_audio":0.5,"speed_jog":1,"speed_jump":1,"spin":0.37,"tail_drive":1.0,"tether_scatter":0,"x_offset":0.5,"y_offset":0.5},"type":"fish"}
-116640 facade GET /api/virtuals/tv-mapper null
-116640 facade PUT /api/virtuals/tv-mapper/effects {"config":{"beat_burst":2,"blob_size":3.03,"brightness_audio":2,"burst_life":1.2,"burst_speed":0.5,"drag":0.85,"gradient":"#00fff0","impulse_decay":0.06,"max_blobs":6,"reverse":false,"spawn_audio":2,"spawn_rate":0.5,"speed_audio":2.5,"trail_decay":0.24},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"fireworks1d"}
-116640 facade GET /api/virtuals/hues null
-116640 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#00fff0"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
-116640 facade GET /api/virtuals/single-color-effect null
-116640 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#00fff0"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
-117140 facade GET /api/virtuals/crystal-mapper null
-117140 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#b1ff00"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"fish"}
-117140 exec glide {"duration_ms":20000,"effect_type":"fish","params":{"gradient":"#b1ff00"},"virtual_id":"crystal-mapper"}
-117140 facade GET /api/virtuals/tv-mapper null
-117140 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#b1ff00"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"fireworks1d"}
-117140 exec glide {"duration_ms":20000,"effect_type":"fireworks1d","params":{"gradient":"#b1ff00"},"virtual_id":"tv-mapper"}
-117140 facade GET /api/virtuals/hues null
-117140 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#b1ff00"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-117140 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#b1ff00"},"virtual_id":"hues"}
-117140 facade GET /api/virtuals/single-color-effect null
-117140 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#b1ff00"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-117140 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#b1ff00"},"virtual_id":"single-color-effect"}
+116770 facade GET /api/virtuals/crystal-mapper null
+116770 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"base_speed":0.3,"blob_size":2.5,"brightness":1.0,"brightness_audio":0.5,"color_shift":1,"gradient":"#00fff0","horizon_scale":0.19,"impulse_decay":0.06,"jiggle":0.15,"particle_count":4,"radius_scale":1.8,"reactivity_scale":1,"reverse":true,"size_audio":0.5,"speed_jog":1,"speed_jump":1,"spin":0.37,"tether_scatter":0,"x_offset":0.5,"y_offset":0.5},"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":false,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"orbits"}
+116770 facade GET /api/virtuals/tv-mapper null
+116770 facade PUT /api/virtuals/tv-mapper/effects {"config":{"background_brightness":0.6,"base_speed":0.5,"blob_size":2.0,"bounce_chance":0.2,"brightness":0.35,"brightness_audio":0.8,"color_shift":1,"gradient":"#00fff0","implode_fade":0.5,"implode_reach":0.4,"impulse_decay":0.06,"jiggle":0.2,"overlap_blend":1,"particle_count":4,"reactivity_scale":0.5,"size_audio":0.5,"speed_jog":0.3,"speed_jump":1,"spin":0.15,"tether_scatter":0.1,"x_offset":0.5},"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":false,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"orbits1d"}
+116770 facade GET /api/virtuals/hues null
+116770 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#00fff0"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
+116770 facade GET /api/virtuals/single-color-effect null
+116770 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#00fff0"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
+117270 facade GET /api/virtuals/crystal-mapper null
+117270 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#0063ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits"}
+117270 exec glide {"duration_ms":20000,"effect_type":"orbits","params":{"gradient":"#0063ff"},"virtual_id":"crystal-mapper"}
+117270 facade GET /api/virtuals/tv-mapper null
+117270 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#0063ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits1d"}
+117270 exec glide {"duration_ms":20000,"effect_type":"orbits1d","params":{"gradient":"#0063ff"},"virtual_id":"tv-mapper"}
+117270 facade GET /api/virtuals/hues null
+117270 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#0063ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+117270 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#0063ff"},"virtual_id":"hues"}
+117270 facade GET /api/virtuals/single-color-effect null
+117270 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#0063ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+117270 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#0063ff"},"virtual_id":"single-color-effect"}
 117390 facade GET /api/virtuals/crystal-mapper null
-117390 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"drop_intensity":0.5,"drop_shock_on":false,"phase":"drop","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fish"}
-117390 exec jump {"duration_ms":1,"effect_type":"fish","params":{"drop_intensity":0.5,"drop_shock_on":false,"phase":"drop","phase_progress":0.0},"virtual_id":"crystal-mapper"}
+117390 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"drop_intensity":0.5,"drop_shock_on":true,"phase":"drop","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits"}
+117390 exec jump {"duration_ms":1,"effect_type":"orbits","params":{"drop_intensity":0.5,"drop_shock_on":true,"phase":"drop","phase_progress":0.0},"virtual_id":"crystal-mapper"}
 117390 facade GET /api/virtuals/crystal-mapper null
-117390 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"fish"}
-117390 exec glide {"duration_ms":400,"effect_type":"fish","params":{"phase_progress":1.0},"virtual_id":"crystal-mapper"}
+117390 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"orbits"}
+117390 exec glide {"duration_ms":400,"effect_type":"orbits","params":{"phase_progress":1.0},"virtual_id":"crystal-mapper"}
 117390 facade GET /api/virtuals/tv-mapper null
-117390 facade PUT /api/virtuals/tv-mapper/effects {"config":{"drop_intensity":0.5,"drop_shock_on":false,"phase":"drop","phase_progress":0.0,"strip_phase_strength":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
-117390 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"drop_intensity":0.5,"drop_shock_on":false,"phase":"drop","phase_progress":0.0,"strip_phase_strength":1.0},"virtual_id":"tv-mapper"}
+117390 facade PUT /api/virtuals/tv-mapper/effects {"config":{"drop_intensity":0.5,"drop_shock_on":true,"phase":"drop","phase_progress":0.0,"strip_phase_strength":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits1d"}
+117390 exec jump {"duration_ms":1,"effect_type":"orbits1d","params":{"drop_intensity":0.5,"drop_shock_on":true,"phase":"drop","phase_progress":0.0,"strip_phase_strength":1.0},"virtual_id":"tv-mapper"}
 117390 facade GET /api/virtuals/tv-mapper null
-117390 facade PUT /api/virtuals/tv-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"fireworks1d"}
-117390 exec glide {"duration_ms":400,"effect_type":"fireworks1d","params":{"phase_progress":1.0},"virtual_id":"tv-mapper"}
+117390 facade PUT /api/virtuals/tv-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"orbits1d"}
+117390 exec glide {"duration_ms":400,"effect_type":"orbits1d","params":{"phase_progress":1.0},"virtual_id":"tv-mapper"}
 117390 facade GET /api/virtuals/hues null
 117390 facade PUT /api/virtuals/hues/effects {"config":{"phase":"drop","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 117390 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"phase":"drop","phase_progress":0.0},"virtual_id":"hues"}
@@ -1168,29 +1168,29 @@
 117390 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"pulse"}
 117390 exec glide {"duration_ms":400,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 120000 facade GET /api/virtuals/crystal-mapper null
-120000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff9a00"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"fish"}
-120000 exec glide {"duration_ms":20000,"effect_type":"fish","params":{"gradient":"#ff9a00"},"virtual_id":"crystal-mapper"}
+120000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#001aff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits"}
+120000 exec glide {"duration_ms":20000,"effect_type":"orbits","params":{"gradient":"#001aff"},"virtual_id":"crystal-mapper"}
 120000 facade GET /api/virtuals/tv-mapper null
-120000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff9a00"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"fireworks1d"}
-120000 exec glide {"duration_ms":20000,"effect_type":"fireworks1d","params":{"gradient":"#ff9a00"},"virtual_id":"tv-mapper"}
+120000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#001aff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits1d"}
+120000 exec glide {"duration_ms":20000,"effect_type":"orbits1d","params":{"gradient":"#001aff"},"virtual_id":"tv-mapper"}
 120000 facade GET /api/virtuals/hues null
-120000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff9a00"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-120000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff9a00"},"virtual_id":"hues"}
+120000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#001aff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+120000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#001aff"},"virtual_id":"hues"}
 120000 facade GET /api/virtuals/single-color-effect null
-120000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff9a00"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-120000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff9a00"},"virtual_id":"single-color-effect"}
+120000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#001aff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+120000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#001aff"},"virtual_id":"single-color-effect"}
 121660 facade GET /api/virtuals/crystal-mapper null
-121660 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"charge","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fish"}
-121660 exec jump {"duration_ms":1,"effect_type":"fish","params":{"phase":"charge","phase_progress":0.0},"virtual_id":"crystal-mapper"}
+121660 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"charge","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits"}
+121660 exec jump {"duration_ms":1,"effect_type":"orbits","params":{"phase":"charge","phase_progress":0.0},"virtual_id":"crystal-mapper"}
 121660 facade GET /api/virtuals/crystal-mapper null
-121660 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":2251,"type":"fish"}
-121660 exec glide {"duration_ms":2251,"effect_type":"fish","params":{"phase_progress":1.0},"virtual_id":"crystal-mapper"}
+121660 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":2251,"type":"orbits"}
+121660 exec glide {"duration_ms":2251,"effect_type":"orbits","params":{"phase_progress":1.0},"virtual_id":"crystal-mapper"}
 121660 facade GET /api/virtuals/tv-mapper null
-121660 facade PUT /api/virtuals/tv-mapper/effects {"config":{"phase":"charge","phase_progress":0.0,"strip_phase_strength":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
-121660 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"phase":"charge","phase_progress":0.0,"strip_phase_strength":1.0},"virtual_id":"tv-mapper"}
+121660 facade PUT /api/virtuals/tv-mapper/effects {"config":{"phase":"charge","phase_progress":0.0,"strip_phase_strength":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits1d"}
+121660 exec jump {"duration_ms":1,"effect_type":"orbits1d","params":{"phase":"charge","phase_progress":0.0,"strip_phase_strength":1.0},"virtual_id":"tv-mapper"}
 121660 facade GET /api/virtuals/tv-mapper null
-121660 facade PUT /api/virtuals/tv-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":2251,"type":"fireworks1d"}
-121660 exec glide {"duration_ms":2251,"effect_type":"fireworks1d","params":{"phase_progress":1.0},"virtual_id":"tv-mapper"}
+121660 facade PUT /api/virtuals/tv-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":2251,"type":"orbits1d"}
+121660 exec glide {"duration_ms":2251,"effect_type":"orbits1d","params":{"phase_progress":1.0},"virtual_id":"tv-mapper"}
 121660 facade GET /api/virtuals/hues null
 121660 facade PUT /api/virtuals/hues/effects {"config":{"phase":"charge","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 121660 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"phase":"charge","phase_progress":0.0},"virtual_id":"hues"}
@@ -1204,17 +1204,17 @@
 121660 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":2251,"type":"pulse"}
 121660 exec glide {"duration_ms":2251,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 124170 facade GET /api/virtuals/crystal-mapper null
-124170 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"lull_keep":1,"lull_next":"blackhole","lull_s":0.808,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fish"}
-124170 exec jump {"duration_ms":1,"effect_type":"fish","params":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"lull_keep":1,"lull_next":"blackhole","lull_s":0.808,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"virtual_id":"crystal-mapper"}
+124170 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"lull_breath_at_s":0.40800000000000003,"lull_breath_s":0.4,"lull_keep":1,"lull_next":"blackhole","lull_s":0.808,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits"}
+124170 exec jump {"duration_ms":1,"effect_type":"orbits","params":{"lull_breath_at_s":0.40800000000000003,"lull_breath_s":0.4,"lull_keep":1,"lull_next":"blackhole","lull_s":0.808,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"virtual_id":"crystal-mapper"}
 124170 facade GET /api/virtuals/crystal-mapper null
-124170 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":727,"type":"fish"}
-124170 exec glide {"duration_ms":727,"effect_type":"fish","params":{"phase_progress":1.0},"virtual_id":"crystal-mapper"}
+124170 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":727,"type":"orbits"}
+124170 exec glide {"duration_ms":727,"effect_type":"orbits","params":{"phase_progress":1.0},"virtual_id":"crystal-mapper"}
 124170 facade GET /api/virtuals/tv-mapper null
-124170 facade PUT /api/virtuals/tv-mapper/effects {"config":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"lull_dark_s":0.404,"lull_ramp_s":0.727,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0,"strip_phase_strength":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
-124170 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"lull_dark_s":0.404,"lull_ramp_s":0.727,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0,"strip_phase_strength":1.0},"virtual_id":"tv-mapper"}
+124170 facade PUT /api/virtuals/tv-mapper/effects {"config":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"lull_dark_s":0.404,"lull_ramp_s":0.727,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0,"strip_phase_strength":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits1d"}
+124170 exec jump {"duration_ms":1,"effect_type":"orbits1d","params":{"lull_breath_at_s":0.0,"lull_breath_s":0.0,"lull_dark_s":0.404,"lull_ramp_s":0.727,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0,"strip_phase_strength":1.0},"virtual_id":"tv-mapper"}
 124170 facade GET /api/virtuals/tv-mapper null
-124170 facade PUT /api/virtuals/tv-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":727,"type":"fireworks1d"}
-124170 exec glide {"duration_ms":727,"effect_type":"fireworks1d","params":{"phase_progress":1.0},"virtual_id":"tv-mapper"}
+124170 facade PUT /api/virtuals/tv-mapper/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":727,"type":"orbits1d"}
+124170 exec glide {"duration_ms":727,"effect_type":"orbits1d","params":{"phase_progress":1.0},"virtual_id":"tv-mapper"}
 124170 facade GET /api/virtuals/hues null
 124170 facade PUT /api/virtuals/hues/effects {"config":{"lull_breath_at_s":0.40800000000000003,"lull_breath_s":0.4,"lull_dark_s":0.404,"lull_ramp_s":0.727,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 124170 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"lull_breath_at_s":0.40800000000000003,"lull_breath_s":0.4,"lull_dark_s":0.404,"lull_ramp_s":0.727,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"virtual_id":"hues"}
@@ -1260,17 +1260,17 @@
 124970 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"pulse"}
 124970 exec glide {"duration_ms":400,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 125470 facade GET /api/virtuals/crystal-mapper null
-125470 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ffdb00"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"blackhole"}
-125470 exec glide {"duration_ms":20000,"effect_type":"blackhole","params":{"gradient":"#ffdb00"},"virtual_id":"crystal-mapper"}
+125470 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#a600ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"blackhole"}
+125470 exec glide {"duration_ms":20000,"effect_type":"blackhole","params":{"gradient":"#a600ff"},"virtual_id":"crystal-mapper"}
 125470 facade GET /api/virtuals/tv-mapper null
-125470 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ffdb00"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"blackhole1d"}
-125470 exec glide {"duration_ms":20000,"effect_type":"blackhole1d","params":{"gradient":"#ffdb00"},"virtual_id":"tv-mapper"}
+125470 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#a600ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"blackhole1d"}
+125470 exec glide {"duration_ms":20000,"effect_type":"blackhole1d","params":{"gradient":"#a600ff"},"virtual_id":"tv-mapper"}
 125470 facade GET /api/virtuals/hues null
-125470 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ffdb00"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-125470 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ffdb00"},"virtual_id":"hues"}
+125470 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#a600ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+125470 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#a600ff"},"virtual_id":"hues"}
 125470 facade GET /api/virtuals/single-color-effect null
-125470 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ffdb00"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-125470 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ffdb00"},"virtual_id":"single-color-effect"}
+125470 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#a600ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+125470 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#a600ff"},"virtual_id":"single-color-effect"}
 128420 facade GET /api/virtuals/hues null
 128420 facade PUT /api/virtuals/hues/effects {"config":{"flip":1},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 128420 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flip":1},"virtual_id":"hues"}
@@ -1374,23 +1374,26 @@
 137600 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"pulse"}
 137600 exec glide {"duration_ms":400,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 140000 facade GET /api/virtuals/crystal-mapper null
-140000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff6100"},"easing":"linear","transition_blend":"hue","transition_ms":10080,"type":"blackhole"}
-140000 exec glide {"duration_ms":10080,"effect_type":"blackhole","params":{"gradient":"#ff6100"},"virtual_id":"crystal-mapper"}
+140000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff00f4"},"easing":"linear","transition_blend":"hue","transition_ms":10080,"type":"blackhole"}
+140000 exec glide {"duration_ms":10080,"effect_type":"blackhole","params":{"gradient":"#ff00f4"},"virtual_id":"crystal-mapper"}
 140000 facade GET /api/virtuals/tv-mapper null
-140000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff6100"},"easing":"linear","transition_blend":"hue","transition_ms":10080,"type":"blackhole1d"}
-140000 exec glide {"duration_ms":10080,"effect_type":"blackhole1d","params":{"gradient":"#ff6100"},"virtual_id":"tv-mapper"}
+140000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff00f4"},"easing":"linear","transition_blend":"hue","transition_ms":10080,"type":"blackhole1d"}
+140000 exec glide {"duration_ms":10080,"effect_type":"blackhole1d","params":{"gradient":"#ff00f4"},"virtual_id":"tv-mapper"}
 140000 facade GET /api/virtuals/hues null
-140000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff6100"},"easing":"linear","transition_blend":"hue","transition_ms":10080,"type":"pulse"}
-140000 exec glide {"duration_ms":10080,"effect_type":"pulse","params":{"gradient":"#ff6100"},"virtual_id":"hues"}
+140000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff00f4"},"easing":"linear","transition_blend":"hue","transition_ms":10080,"type":"pulse"}
+140000 exec glide {"duration_ms":10080,"effect_type":"pulse","params":{"gradient":"#ff00f4"},"virtual_id":"hues"}
 140000 facade GET /api/virtuals/single-color-effect null
-140000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff6100"},"easing":"linear","transition_blend":"hue","transition_ms":10080,"type":"pulse"}
-140000 exec glide {"duration_ms":10080,"effect_type":"pulse","params":{"gradient":"#ff6100"},"virtual_id":"single-color-effect"}
+140000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff00f4"},"easing":"linear","transition_blend":"hue","transition_ms":10080,"type":"pulse"}
+140000 exec glide {"duration_ms":10080,"effect_type":"pulse","params":{"gradient":"#ff00f4"},"virtual_id":"single-color-effect"}
 141670 facade GET /api/virtuals/hues null
 141670 facade PUT /api/virtuals/hues/effects {"config":{"flip":1},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 141670 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flip":1},"virtual_id":"hues"}
 141670 facade GET /api/virtuals/single-color-effect null
 141670 facade PUT /api/virtuals/single-color-effect/effects {"config":{"flip":1},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 141670 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flip":1},"virtual_id":"single-color-effect"}
+141676 facade GET /api/virtuals/crystal-mapper null
+141676 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"blob_rush":12},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
+141676 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"blob_rush":12},"virtual_id":"crystal-mapper"}
 141933 facade GET /api/virtuals/hues null
 141933 facade PUT /api/virtuals/hues/effects {"config":{"flash":0.7},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 141933 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flash":0.7},"virtual_id":"hues"}
@@ -1404,11 +1407,11 @@
 142025 facade PUT /api/virtuals/tv-mapper/effects {"config":{"spawn_rate":1.25},"easing":"linear","transition_blend":"hue","transition_ms":220,"type":"blackhole1d"}
 142025 exec glide {"duration_ms":220,"effect_type":"blackhole1d","params":{"spawn_rate":1.25},"virtual_id":"tv-mapper"}
 142025 facade GET /api/virtuals/crystal-mapper null
-142025 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":3.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
-142025 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"beat_burst":3.0,"reverse":true},"virtual_id":"crystal-mapper"}
+142025 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":3.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
+142025 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"beat_burst":3.0},"virtual_id":"crystal-mapper"}
 142025 facade GET /api/virtuals/tv-mapper null
-142025 facade PUT /api/virtuals/tv-mapper/effects {"config":{"beat_burst":3.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole1d"}
-142025 exec jump {"duration_ms":1,"effect_type":"blackhole1d","params":{"beat_burst":3.0,"reverse":true},"virtual_id":"tv-mapper"}
+142025 facade PUT /api/virtuals/tv-mapper/effects {"config":{"beat_burst":3.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole1d"}
+142025 exec jump {"duration_ms":1,"effect_type":"blackhole1d","params":{"beat_burst":3.0},"virtual_id":"tv-mapper"}
 142030 facade GET /api/virtuals/crystal-mapper null
 142030 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"charge","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
 142030 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"phase":"charge","phase_progress":0.0},"virtual_id":"crystal-mapper"}
@@ -1433,12 +1436,6 @@
 142030 facade GET /api/virtuals/single-color-effect null
 142030 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":2121,"type":"pulse"}
 142030 exec glide {"duration_ms":2121,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
-142525 facade GET /api/virtuals/crystal-mapper null
-142525 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
-142525 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"reverse":false},"virtual_id":"crystal-mapper"}
-142525 facade GET /api/virtuals/tv-mapper null
-142525 facade PUT /api/virtuals/tv-mapper/effects {"config":{"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole1d"}
-142525 exec jump {"duration_ms":1,"effect_type":"blackhole1d","params":{"reverse":true},"virtual_id":"tv-mapper"}
 144390 facade GET /api/virtuals/crystal-mapper null
 144390 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"lull_breath_at_s":0.398,"lull_breath_s":0.398,"lull_dark_s":0.398,"lull_ramp_s":0.716,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
 144390 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"lull_breath_at_s":0.398,"lull_breath_s":0.398,"lull_dark_s":0.398,"lull_ramp_s":0.716,"phase":"lull","phase_progress":0.0,"pre_drop_at_s":0.0,"pre_drop_kind":"","pre_drop_look":"","pre_drop_s":0.0},"virtual_id":"crystal-mapper"}
@@ -1464,13 +1461,13 @@
 144390 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":716,"type":"pulse"}
 144390 exec glide {"duration_ms":716,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 145180 facade GET /api/virtuals/crystal-mapper null
-145180 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":4,"blob_size":2,"brightness":1.0,"brightness_audio":2,"burst_audio":1,"burst_life":1.9,"burst_size":10,"burst_speed":1.8,"drag":0.69,"gradient":"#0a00ff","impulse_decay":0.06,"max_blobs":100,"radius_scale":1,"reverse":false,"spawn_audio":2,"spawn_rate":0.5,"speed_audio":3.2,"trail_decay":0.27,"x_offset":0.5,"y_offset":0.5},"cut":true,"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":true,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"fireworks"}
+145180 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":4,"blob_size":2,"brightness":1.0,"brightness_audio":2,"burst_audio":1,"burst_life":1.9,"burst_size":10,"burst_speed":1.8,"drag":0.69,"gradient":"#ff0000","impulse_decay":0.06,"max_blobs":100,"radius_scale":1,"reverse":false,"spawn_audio":2,"spawn_rate":0.5,"speed_audio":3.2,"trail_decay":0.27,"x_offset":0.5,"y_offset":0.5},"cut":true,"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":true,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"fireworks"}
 145180 facade GET /api/virtuals/tv-mapper null
-145180 facade PUT /api/virtuals/tv-mapper/effects {"config":{"background_brightness":0.6,"beat_burst":2,"blob_size":3.03,"brightness":0.35,"brightness_audio":2,"burst_life":1.2,"burst_speed":0.5,"drag":0.85,"gradient":"#0a00ff","impulse_decay":0.06,"max_blobs":6,"reverse":false,"spawn_audio":2,"spawn_rate":0.5,"speed_audio":2.5,"trail_decay":0.24},"cut":true,"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":true,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"fireworks1d"}
+145180 facade PUT /api/virtuals/tv-mapper/effects {"config":{"background_brightness":0.6,"beat_burst":2,"blob_size":3.03,"brightness":0.35,"brightness_audio":2,"burst_life":1.2,"burst_speed":0.5,"drag":0.85,"gradient":"#ff0000","impulse_decay":0.06,"max_blobs":6,"reverse":false,"spawn_audio":2,"spawn_rate":0.5,"speed_audio":2.5,"trail_decay":0.24},"cut":true,"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":true,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"fireworks1d"}
 145180 facade GET /api/virtuals/hues null
-145180 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#0a00ff"},"cut":true,"type":"pulse"}
+145180 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff0000"},"cut":true,"type":"pulse"}
 145180 facade GET /api/virtuals/single-color-effect null
-145180 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#0a00ff"},"cut":true,"type":"pulse"}
+145180 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff0000"},"cut":true,"type":"pulse"}
 145180 facade GET /api/virtuals/crystal-mapper null
 145180 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"drop","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
 145180 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"phase":"drop","phase_progress":0.0},"virtual_id":"crystal-mapper"}
@@ -1496,23 +1493,29 @@
 145180 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"pulse"}
 145180 exec glide {"duration_ms":400,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 145680 facade GET /api/virtuals/crystal-mapper null
-145680 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#00d6ff"},"easing":"linear","transition_blend":"hue","transition_ms":4400,"type":"fireworks"}
-145680 exec glide {"duration_ms":4400,"effect_type":"fireworks","params":{"gradient":"#00d6ff"},"virtual_id":"crystal-mapper"}
+145680 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff00e0"},"easing":"linear","transition_blend":"hue","transition_ms":4400,"type":"fireworks"}
+145680 exec glide {"duration_ms":4400,"effect_type":"fireworks","params":{"gradient":"#ff00e0"},"virtual_id":"crystal-mapper"}
 145680 facade GET /api/virtuals/tv-mapper null
-145680 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#00d6ff"},"easing":"linear","transition_blend":"hue","transition_ms":4400,"type":"fireworks1d"}
-145680 exec glide {"duration_ms":4400,"effect_type":"fireworks1d","params":{"gradient":"#00d6ff"},"virtual_id":"tv-mapper"}
+145680 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff00e0"},"easing":"linear","transition_blend":"hue","transition_ms":4400,"type":"fireworks1d"}
+145680 exec glide {"duration_ms":4400,"effect_type":"fireworks1d","params":{"gradient":"#ff00e0"},"virtual_id":"tv-mapper"}
 145680 facade GET /api/virtuals/hues null
-145680 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#00d6ff"},"easing":"linear","transition_blend":"hue","transition_ms":4400,"type":"pulse"}
-145680 exec glide {"duration_ms":4400,"effect_type":"pulse","params":{"gradient":"#00d6ff"},"virtual_id":"hues"}
+145680 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff00e0"},"easing":"linear","transition_blend":"hue","transition_ms":4400,"type":"pulse"}
+145680 exec glide {"duration_ms":4400,"effect_type":"pulse","params":{"gradient":"#ff00e0"},"virtual_id":"hues"}
 145680 facade GET /api/virtuals/single-color-effect null
-145680 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#00d6ff"},"easing":"linear","transition_blend":"hue","transition_ms":4400,"type":"pulse"}
-145680 exec glide {"duration_ms":4400,"effect_type":"pulse","params":{"gradient":"#00d6ff"},"virtual_id":"single-color-effect"}
+145680 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff00e0"},"easing":"linear","transition_blend":"hue","transition_ms":4400,"type":"pulse"}
+145680 exec glide {"duration_ms":4400,"effect_type":"pulse","params":{"gradient":"#ff00e0"},"virtual_id":"single-color-effect"}
 149650 facade GET /api/virtuals/crystal-mapper null
-149650 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":6.0,"burst_size":14.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
-149650 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"beat_burst":6.0,"burst_size":14.0,"reverse":true},"virtual_id":"crystal-mapper"}
+149650 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":6.0,"burst_size":14.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
+149650 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"beat_burst":6.0,"burst_size":14.0},"virtual_id":"crystal-mapper"}
 149650 facade GET /api/virtuals/tv-mapper null
-149650 facade PUT /api/virtuals/tv-mapper/effects {"config":{"beat_burst":6.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
-149650 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"beat_burst":6.0,"reverse":true},"virtual_id":"tv-mapper"}
+149650 facade PUT /api/virtuals/tv-mapper/effects {"config":{"beat_burst":6.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
+149650 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"beat_burst":6.0},"virtual_id":"tv-mapper"}
+149650 facade GET /api/virtuals/crystal-mapper null
+149650 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"burst_rockets":6},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
+149650 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"burst_rockets":6},"virtual_id":"crystal-mapper"}
+149650 facade GET /api/virtuals/tv-mapper null
+149650 facade PUT /api/virtuals/tv-mapper/effects {"config":{"burst_rockets":6},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
+149650 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"burst_rockets":6},"virtual_id":"tv-mapper"}
 149650 facade GET /api/virtuals/hues null
 149650 facade PUT /api/virtuals/hues/effects {"config":{"flash":1.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 149650 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flash":1.0},"virtual_id":"hues"}
@@ -1526,23 +1529,17 @@
 149650 facade PUT /api/virtuals/single-color-effect/effects {"config":{"flip":1},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 149650 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flip":1},"virtual_id":"single-color-effect"}
 150150 facade GET /api/virtuals/crystal-mapper null
-150150 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#008aff"},"easing":"linear","transition_blend":"hue","transition_ms":15720,"type":"fireworks"}
-150150 exec glide {"duration_ms":15720,"effect_type":"fireworks","params":{"gradient":"#008aff"},"virtual_id":"crystal-mapper"}
+150150 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#6900ff"},"easing":"linear","transition_blend":"hue","transition_ms":15720,"type":"fireworks"}
+150150 exec glide {"duration_ms":15720,"effect_type":"fireworks","params":{"gradient":"#6900ff"},"virtual_id":"crystal-mapper"}
 150150 facade GET /api/virtuals/tv-mapper null
-150150 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#008aff"},"easing":"linear","transition_blend":"hue","transition_ms":15720,"type":"fireworks1d"}
-150150 exec glide {"duration_ms":15720,"effect_type":"fireworks1d","params":{"gradient":"#008aff"},"virtual_id":"tv-mapper"}
+150150 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#6900ff"},"easing":"linear","transition_blend":"hue","transition_ms":15720,"type":"fireworks1d"}
+150150 exec glide {"duration_ms":15720,"effect_type":"fireworks1d","params":{"gradient":"#6900ff"},"virtual_id":"tv-mapper"}
 150150 facade GET /api/virtuals/hues null
-150150 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#008aff"},"easing":"linear","transition_blend":"hue","transition_ms":15720,"type":"pulse"}
-150150 exec glide {"duration_ms":15720,"effect_type":"pulse","params":{"gradient":"#008aff"},"virtual_id":"hues"}
+150150 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#6900ff"},"easing":"linear","transition_blend":"hue","transition_ms":15720,"type":"pulse"}
+150150 exec glide {"duration_ms":15720,"effect_type":"pulse","params":{"gradient":"#6900ff"},"virtual_id":"hues"}
 150150 facade GET /api/virtuals/single-color-effect null
-150150 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#008aff"},"easing":"linear","transition_blend":"hue","transition_ms":15720,"type":"pulse"}
-150150 exec glide {"duration_ms":15720,"effect_type":"pulse","params":{"gradient":"#008aff"},"virtual_id":"single-color-effect"}
-150150 facade GET /api/virtuals/crystal-mapper null
-150150 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
-150150 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"reverse":false},"virtual_id":"crystal-mapper"}
-150150 facade GET /api/virtuals/tv-mapper null
-150150 facade PUT /api/virtuals/tv-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks1d"}
-150150 exec jump {"duration_ms":1,"effect_type":"fireworks1d","params":{"reverse":false},"virtual_id":"tv-mapper"}
+150150 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#6900ff"},"easing":"linear","transition_blend":"hue","transition_ms":15720,"type":"pulse"}
+150150 exec glide {"duration_ms":15720,"effect_type":"pulse","params":{"gradient":"#6900ff"},"virtual_id":"single-color-effect"}
 151580 facade GET /api/virtuals/crystal-mapper null
 151580 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"phase":"charge","phase_progress":0.0},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"fireworks"}
 151580 exec jump {"duration_ms":1,"effect_type":"fireworks","params":{"phase":"charge","phase_progress":0.0},"virtual_id":"crystal-mapper"}
@@ -1616,25 +1613,25 @@
 157810 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"pulse"}
 157810 exec glide {"duration_ms":400,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 165740 facade GET /api/virtuals/crystal-mapper null
-165740 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"base_speed":0.3,"blob_size":2.5,"brightness":1.0,"brightness_audio":0.5,"color_shift":1,"gradient":"#008aff","horizon_scale":0.19,"impulse_decay":0.06,"jiggle":0.15,"particle_count":4,"radius_scale":1.8,"reactivity_scale":1,"reverse":true,"size_audio":0.5,"speed_jog":1,"speed_jump":1,"spin":0.37,"tether_scatter":0,"x_offset":0.5,"y_offset":0.5},"type":"orbits"}
+165740 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"base_speed":0.3,"blob_size":2.5,"brightness":1.0,"brightness_audio":0.5,"color_shift":1,"gradient":"#6900ff","horizon_scale":0.19,"impulse_decay":0.06,"jiggle":0.15,"particle_count":4,"radius_scale":1.8,"reactivity_scale":1,"reverse":true,"size_audio":0.5,"speed_jog":1,"speed_jump":1,"spin":0.37,"tether_scatter":0,"x_offset":0.5,"y_offset":0.5},"type":"orbits"}
 165740 facade GET /api/virtuals/tv-mapper null
-165740 facade PUT /api/virtuals/tv-mapper/effects {"config":{"background_brightness":0.6,"base_speed":0.5,"blob_size":2.0,"bounce_chance":0.2,"brightness":0.35,"brightness_audio":0.8,"color_shift":1,"gradient":"#008aff","implode_fade":0.5,"implode_reach":0.4,"impulse_decay":0.06,"jiggle":0.2,"overlap_blend":1,"particle_count":4,"reactivity_scale":0.5,"size_audio":0.5,"speed_jog":0.3,"speed_jump":1,"spin":0.15,"tether_scatter":0.1,"x_offset":0.5},"type":"orbits1d"}
+165740 facade PUT /api/virtuals/tv-mapper/effects {"config":{"background_brightness":0.6,"base_speed":0.5,"blob_size":2.0,"bounce_chance":0.2,"brightness":0.35,"brightness_audio":0.8,"color_shift":1,"gradient":"#6900ff","implode_fade":0.5,"implode_reach":0.4,"impulse_decay":0.06,"jiggle":0.2,"overlap_blend":1,"particle_count":4,"reactivity_scale":0.5,"size_audio":0.5,"speed_jog":0.3,"speed_jump":1,"spin":0.15,"tether_scatter":0.1,"x_offset":0.5},"type":"orbits1d"}
 165740 facade GET /api/virtuals/hues null
-165740 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#008aff"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
+165740 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#6900ff"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
 165740 facade GET /api/virtuals/single-color-effect null
-165740 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#008aff"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
+165740 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#6900ff"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
 166240 facade GET /api/virtuals/crystal-mapper null
-166240 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#c000ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits"}
-166240 exec glide {"duration_ms":20000,"effect_type":"orbits","params":{"gradient":"#c000ff"},"virtual_id":"crystal-mapper"}
+166240 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff009a"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits"}
+166240 exec glide {"duration_ms":20000,"effect_type":"orbits","params":{"gradient":"#ff009a"},"virtual_id":"crystal-mapper"}
 166240 facade GET /api/virtuals/tv-mapper null
-166240 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#c000ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits1d"}
-166240 exec glide {"duration_ms":20000,"effect_type":"orbits1d","params":{"gradient":"#c000ff"},"virtual_id":"tv-mapper"}
+166240 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff009a"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits1d"}
+166240 exec glide {"duration_ms":20000,"effect_type":"orbits1d","params":{"gradient":"#ff009a"},"virtual_id":"tv-mapper"}
 166240 facade GET /api/virtuals/hues null
-166240 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#c000ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-166240 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#c000ff"},"virtual_id":"hues"}
+166240 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff009a"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+166240 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff009a"},"virtual_id":"hues"}
 166240 facade GET /api/virtuals/single-color-effect null
-166240 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#c000ff"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-166240 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#c000ff"},"virtual_id":"single-color-effect"}
+166240 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff009a"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+166240 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff009a"},"virtual_id":"single-color-effect"}
 172940 facade GET /api/virtuals/hues null
 172940 facade PUT /api/virtuals/hues/effects {"config":{"flip":1},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 172940 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flip":1},"virtual_id":"hues"}
@@ -1660,8 +1657,8 @@
 173295 facade PUT /api/virtuals/tv-mapper/effects {"config":{"particle_count":4.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits1d"}
 173295 exec jump {"duration_ms":1,"effect_type":"orbits1d","params":{"particle_count":4.0,"reverse":true},"virtual_id":"tv-mapper"}
 173795 facade GET /api/virtuals/crystal-mapper null
-173795 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits"}
-173795 exec jump {"duration_ms":1,"effect_type":"orbits","params":{"reverse":true},"virtual_id":"crystal-mapper"}
+173795 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits"}
+173795 exec jump {"duration_ms":1,"effect_type":"orbits","params":{"reverse":false},"virtual_id":"crystal-mapper"}
 173795 facade GET /api/virtuals/tv-mapper null
 173795 facade PUT /api/virtuals/tv-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits1d"}
 173795 exec jump {"duration_ms":1,"effect_type":"orbits1d","params":{"reverse":false},"virtual_id":"tv-mapper"}
@@ -1720,17 +1717,17 @@
 179305 facade PUT /api/virtuals/tv-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits1d"}
 179305 exec jump {"duration_ms":1,"effect_type":"orbits1d","params":{"reverse":false},"virtual_id":"tv-mapper"}
 180000 facade GET /api/virtuals/crystal-mapper null
-180000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff0044"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits"}
-180000 exec glide {"duration_ms":20000,"effect_type":"orbits","params":{"gradient":"#ff0044"},"virtual_id":"crystal-mapper"}
+180000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff2500"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits"}
+180000 exec glide {"duration_ms":20000,"effect_type":"orbits","params":{"gradient":"#ff2500"},"virtual_id":"crystal-mapper"}
 180000 facade GET /api/virtuals/tv-mapper null
-180000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff0044"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits1d"}
-180000 exec glide {"duration_ms":20000,"effect_type":"orbits1d","params":{"gradient":"#ff0044"},"virtual_id":"tv-mapper"}
+180000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff2500"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"orbits1d"}
+180000 exec glide {"duration_ms":20000,"effect_type":"orbits1d","params":{"gradient":"#ff2500"},"virtual_id":"tv-mapper"}
 180000 facade GET /api/virtuals/hues null
-180000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff0044"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-180000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff0044"},"virtual_id":"hues"}
+180000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff2500"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+180000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff2500"},"virtual_id":"hues"}
 180000 facade GET /api/virtuals/single-color-effect null
-180000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff0044"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
-180000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff0044"},"virtual_id":"single-color-effect"}
+180000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff2500"},"easing":"linear","transition_blend":"hue","transition_ms":20000,"type":"pulse"}
+180000 exec glide {"duration_ms":20000,"effect_type":"pulse","params":{"gradient":"#ff2500"},"virtual_id":"single-color-effect"}
 182880 facade GET /api/virtuals/hues null
 182880 facade PUT /api/virtuals/hues/effects {"config":{"flip":1},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 182880 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flip":1},"virtual_id":"hues"}
@@ -1810,17 +1807,17 @@
 195710 facade PUT /api/virtuals/single-color-effect/effects {"config":{"phase_progress":1.0},"easing":"linear","transition_blend":"hue","transition_ms":400,"type":"pulse"}
 195710 exec glide {"duration_ms":400,"effect_type":"pulse","params":{"phase_progress":1.0},"virtual_id":"single-color-effect"}
 200000 facade GET /api/virtuals/crystal-mapper null
-200000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff0700"},"easing":"linear","transition_blend":"hue","transition_ms":5982,"type":"orbits"}
-200000 exec glide {"duration_ms":5982,"effect_type":"orbits","params":{"gradient":"#ff0700"},"virtual_id":"crystal-mapper"}
+200000 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff5e00"},"easing":"linear","transition_blend":"hue","transition_ms":5982,"type":"orbits"}
+200000 exec glide {"duration_ms":5982,"effect_type":"orbits","params":{"gradient":"#ff5e00"},"virtual_id":"crystal-mapper"}
 200000 facade GET /api/virtuals/tv-mapper null
-200000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff0700"},"easing":"linear","transition_blend":"hue","transition_ms":5982,"type":"orbits1d"}
-200000 exec glide {"duration_ms":5982,"effect_type":"orbits1d","params":{"gradient":"#ff0700"},"virtual_id":"tv-mapper"}
+200000 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff5e00"},"easing":"linear","transition_blend":"hue","transition_ms":5982,"type":"orbits1d"}
+200000 exec glide {"duration_ms":5982,"effect_type":"orbits1d","params":{"gradient":"#ff5e00"},"virtual_id":"tv-mapper"}
 200000 facade GET /api/virtuals/hues null
-200000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff0700"},"easing":"linear","transition_blend":"hue","transition_ms":5982,"type":"pulse"}
-200000 exec glide {"duration_ms":5982,"effect_type":"pulse","params":{"gradient":"#ff0700"},"virtual_id":"hues"}
+200000 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff5e00"},"easing":"linear","transition_blend":"hue","transition_ms":5982,"type":"pulse"}
+200000 exec glide {"duration_ms":5982,"effect_type":"pulse","params":{"gradient":"#ff5e00"},"virtual_id":"hues"}
 200000 facade GET /api/virtuals/single-color-effect null
-200000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff0700"},"easing":"linear","transition_blend":"hue","transition_ms":5982,"type":"pulse"}
-200000 exec glide {"duration_ms":5982,"effect_type":"pulse","params":{"gradient":"#ff0700"},"virtual_id":"single-color-effect"}
+200000 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff5e00"},"easing":"linear","transition_blend":"hue","transition_ms":5982,"type":"pulse"}
+200000 exec glide {"duration_ms":5982,"effect_type":"pulse","params":{"gradient":"#ff5e00"},"virtual_id":"single-color-effect"}
 201830 facade GET /api/virtuals/hues null
 201830 facade PUT /api/virtuals/hues/effects {"config":{"flip":1},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 201830 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flip":1},"virtual_id":"hues"}
@@ -1846,31 +1843,31 @@
 202185 facade PUT /api/virtuals/tv-mapper/effects {"config":{"particle_count":4.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits1d"}
 202185 exec jump {"duration_ms":1,"effect_type":"orbits1d","params":{"particle_count":4.0,"reverse":true},"virtual_id":"tv-mapper"}
 202685 facade GET /api/virtuals/crystal-mapper null
-202685 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits"}
-202685 exec jump {"duration_ms":1,"effect_type":"orbits","params":{"reverse":true},"virtual_id":"crystal-mapper"}
+202685 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits"}
+202685 exec jump {"duration_ms":1,"effect_type":"orbits","params":{"reverse":false},"virtual_id":"crystal-mapper"}
 202685 facade GET /api/virtuals/tv-mapper null
 202685 facade PUT /api/virtuals/tv-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits1d"}
 202685 exec jump {"duration_ms":1,"effect_type":"orbits1d","params":{"reverse":false},"virtual_id":"tv-mapper"}
-205080 facade GET /api/virtuals/crystal-mapper null
-205080 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"accel":5,"base_speed":2,"beat_burst":3,"blob_size":1.75,"brightness":1.0,"edge_speed":0.2,"gradient":"#ff0700","horizon_audio":0.3,"horizon_color":"#000000","horizon_hold":2.8,"horizon_scale":0.2,"impulse_decay":0.06,"max_blobs":50,"reverse":false,"spawn_audio":1.5,"spawn_rate":1.25,"speed_audio":2,"swirl":0.0,"x_offset":0.5,"y_offset":0.5},"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":false,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"blackhole"}
-205080 facade GET /api/virtuals/tv-mapper null
-205080 facade PUT /api/virtuals/tv-mapper/effects {"config":{"accel":5,"approach_width":0.16,"background_brightness":0.6,"base_speed":1,"beat_burst":2,"blob_size":0.5,"brightness":0.35,"edge_speed":1,"gradient":"#ff0700","impulse_decay":0.06,"max_blobs":50,"radius_scale":1,"reverse":true,"spawn_audio":1,"spawn_rate":1,"speed_audio":2.3,"swirl":3.1,"x_offset":0.5},"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":false,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"blackhole1d"}
-205080 facade GET /api/virtuals/hues null
-205080 facade PUT /api/virtuals/hues/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff0700"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
-205080 facade GET /api/virtuals/single-color-effect null
-205080 facade PUT /api/virtuals/single-color-effect/effects {"config":{"beat_ms":0.0,"energy":0.5,"gradient":"#ff0700"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
-205580 facade GET /api/virtuals/crystal-mapper null
-205580 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff000e"},"easing":"linear","transition_blend":"hue","transition_ms":402,"type":"blackhole"}
-205580 exec glide {"duration_ms":402,"effect_type":"blackhole","params":{"gradient":"#ff000e"},"virtual_id":"crystal-mapper"}
-205580 facade GET /api/virtuals/tv-mapper null
-205580 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff000e"},"easing":"linear","transition_blend":"hue","transition_ms":402,"type":"blackhole1d"}
-205580 exec glide {"duration_ms":402,"effect_type":"blackhole1d","params":{"gradient":"#ff000e"},"virtual_id":"tv-mapper"}
-205580 facade GET /api/virtuals/hues null
-205580 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff000e"},"easing":"linear","transition_blend":"hue","transition_ms":402,"type":"pulse"}
-205580 exec glide {"duration_ms":402,"effect_type":"pulse","params":{"gradient":"#ff000e"},"virtual_id":"hues"}
-205580 facade GET /api/virtuals/single-color-effect null
-205580 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff000e"},"easing":"linear","transition_blend":"hue","transition_ms":402,"type":"pulse"}
-205580 exec glide {"duration_ms":402,"effect_type":"pulse","params":{"gradient":"#ff000e"},"virtual_id":"single-color-effect"}
+205280 facade GET /api/virtuals/crystal-mapper null
+205280 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"base_speed":38,"beat_burst":3,"blob_size":2,"brightness":1.0,"brightness_audio":1,"gradient":"#ff5e00","horizontal_gap":10,"impulse_decay":0.06,"jiggle":0.24,"length_audio":1,"max_blobs":8,"reverse":false,"spawn_audio":0.5,"spawn_rate":0,"speed_audio":2.7,"step_count":4,"step_size":3,"x_offset":0.5,"y_offset":0.5},"program":{"bands_hold_ms":300,"bands_pieces":180,"burst_ms":300,"burst_px":7.0,"count_hold_ms":400,"duration_ms":1400,"eruption_count":60,"eruption_speed":1.0,"explode_frac":0.5,"graft_ms":250,"ignition_turns":0.6,"infall_spin":0.75,"land_at":0.45,"lensing_pull":1.0,"match_count":true,"on_mark":false,"scatter":1.0,"unwind":14.0,"velocity_blend_ms":500},"type":"squiggles"}
+205280 facade GET /api/virtuals/tv-mapper null
+205280 facade PUT /api/virtuals/tv-mapper/effects {"config":{"background_brightness":0.6,"brightness":0.35,"gradient":"#ff5e00"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"orbits1d"}
+205280 facade GET /api/virtuals/hues null
+205280 facade PUT /api/virtuals/hues/effects {"config":{"background_brightness":0.23,"beat_ms":0.0,"brightness":1.0,"energy":0.5,"gradient":"#ff5e00"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
+205280 facade GET /api/virtuals/single-color-effect null
+205280 facade PUT /api/virtuals/single-color-effect/effects {"config":{"background_brightness":0.23,"beat_ms":0.0,"brightness":1.0,"energy":0.5,"gradient":"#ff5e00"},"easing":"linear","transition_blend":"hue","transition_ms":250,"type":"pulse"}
+205780 facade GET /api/virtuals/crystal-mapper null
+205780 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"gradient":"#ff5400"},"easing":"linear","transition_blend":"hue","transition_ms":202,"type":"squiggles"}
+205780 exec glide {"duration_ms":202,"effect_type":"squiggles","params":{"gradient":"#ff5400"},"virtual_id":"crystal-mapper"}
+205780 facade GET /api/virtuals/tv-mapper null
+205780 facade PUT /api/virtuals/tv-mapper/effects {"config":{"gradient":"#ff5400"},"easing":"linear","transition_blend":"hue","transition_ms":202,"type":"orbits1d"}
+205780 exec glide {"duration_ms":202,"effect_type":"orbits1d","params":{"gradient":"#ff5400"},"virtual_id":"tv-mapper"}
+205780 facade GET /api/virtuals/hues null
+205780 facade PUT /api/virtuals/hues/effects {"config":{"gradient":"#ff5400"},"easing":"linear","transition_blend":"hue","transition_ms":202,"type":"pulse"}
+205780 exec glide {"duration_ms":202,"effect_type":"pulse","params":{"gradient":"#ff5400"},"virtual_id":"hues"}
+205780 facade GET /api/virtuals/single-color-effect null
+205780 facade PUT /api/virtuals/single-color-effect/effects {"config":{"gradient":"#ff5400"},"easing":"linear","transition_blend":"hue","transition_ms":202,"type":"pulse"}
+205780 exec glide {"duration_ms":202,"effect_type":"pulse","params":{"gradient":"#ff5400"},"virtual_id":"single-color-effect"}
 214140 facade GET /api/virtuals/hues null
 214140 facade PUT /api/virtuals/hues/effects {"config":{"flip":1},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 214140 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flip":1},"virtual_id":"hues"}
@@ -1884,20 +1881,14 @@
 214403 facade PUT /api/virtuals/single-color-effect/effects {"config":{"flash":0.7},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"pulse"}
 214403 exec jump {"duration_ms":1,"effect_type":"pulse","params":{"flash":0.7},"virtual_id":"single-color-effect"}
 214495 facade GET /api/virtuals/crystal-mapper null
-214495 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"spawn_rate":1.25},"easing":"linear","transition_blend":"hue","transition_ms":220,"type":"blackhole"}
-214495 exec glide {"duration_ms":220,"effect_type":"blackhole","params":{"spawn_rate":1.25},"virtual_id":"crystal-mapper"}
+214495 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"squiggles"}
+214495 exec jump {"duration_ms":1,"effect_type":"squiggles","params":{"reverse":true},"virtual_id":"crystal-mapper"}
 214495 facade GET /api/virtuals/tv-mapper null
-214495 facade PUT /api/virtuals/tv-mapper/effects {"config":{"spawn_rate":1.25},"easing":"linear","transition_blend":"hue","transition_ms":220,"type":"blackhole1d"}
-214495 exec glide {"duration_ms":220,"effect_type":"blackhole1d","params":{"spawn_rate":1.25},"virtual_id":"tv-mapper"}
-214495 facade GET /api/virtuals/crystal-mapper null
-214495 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"beat_burst":3.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
-214495 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"beat_burst":3.0,"reverse":true},"virtual_id":"crystal-mapper"}
-214495 facade GET /api/virtuals/tv-mapper null
-214495 facade PUT /api/virtuals/tv-mapper/effects {"config":{"beat_burst":3.0,"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole1d"}
-214495 exec jump {"duration_ms":1,"effect_type":"blackhole1d","params":{"beat_burst":3.0,"reverse":true},"virtual_id":"tv-mapper"}
+214495 facade PUT /api/virtuals/tv-mapper/effects {"config":{"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits1d"}
+214495 exec jump {"duration_ms":1,"effect_type":"orbits1d","params":{"reverse":true},"virtual_id":"tv-mapper"}
 214995 facade GET /api/virtuals/crystal-mapper null
-214995 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole"}
-214995 exec jump {"duration_ms":1,"effect_type":"blackhole","params":{"reverse":false},"virtual_id":"crystal-mapper"}
+214995 facade PUT /api/virtuals/crystal-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"squiggles"}
+214995 exec jump {"duration_ms":1,"effect_type":"squiggles","params":{"reverse":false},"virtual_id":"crystal-mapper"}
 214995 facade GET /api/virtuals/tv-mapper null
-214995 facade PUT /api/virtuals/tv-mapper/effects {"config":{"reverse":true},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"blackhole1d"}
-214995 exec jump {"duration_ms":1,"effect_type":"blackhole1d","params":{"reverse":true},"virtual_id":"tv-mapper"}
+214995 facade PUT /api/virtuals/tv-mapper/effects {"config":{"reverse":false},"easing":"linear","transition_blend":"hue","transition_ms":1,"type":"orbits1d"}
+214995 exec jump {"duration_ms":1,"effect_type":"orbits1d","params":{"reverse":false},"virtual_id":"tv-mapper"}
