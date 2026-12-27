@@ -16,7 +16,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--spotfx", default="http://127.0.0.1:8000", help="SpotFX's address")
     args = ap.parse_args(argv)
     if args.port in MASTER_PORTS:
-        print(f"refusing :{args.port}: that is the master's or SPECTRA's port", file=sys.stderr)
+        print(f"refusing :{args.port}: that is the master's or Disco Lights' port", file=sys.stderr)
         return 2
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     import uvicorn

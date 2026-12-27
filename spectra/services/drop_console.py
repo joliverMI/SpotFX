@@ -143,7 +143,7 @@ def _pick(view: dict, number: Any) -> tuple[Optional[dict], Optional[dict]]:
     if s["state"] == ds.STATE_MATCHES_YOURS:
         return None, {"status": "rejected",
                       "reason": f"#{number} sits on your own charge/lull/drop triggers, so the "
-                                "detection stands down — edit your triggers on the SPECTRA "
+                                "detection stands down — edit your triggers on the Disco Lights "
                                 "triggers strip instead"}
     return s, None
 
@@ -318,7 +318,7 @@ def _target(view: dict, sequence: Any, your_drop_s: Any
             return None, None, None, {
                 "status": "rejected",
                 "reason": f"#{sequence} sits on your own triggers, but they are not "
-                          "grouped into a drop of yours — edit them on the SPECTRA "
+                          "grouped into a drop of yours — edit them on the Disco Lights "
                           "triggers strip"}
         return row["key"], s, row, None
     return s["key"], s, None, None

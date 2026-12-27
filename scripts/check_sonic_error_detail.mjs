@@ -35,7 +35,7 @@ const fe = await import(js);
 console.log('\n§1 THE SERVER\'S OWN SENTENCE, NOT A HARD-CODED HINT');
 const degraded = fe.sonicErrorDetail(new Error(
   "POST /spectra/api/settings-console/message → 503: Sonic is running in reduced mode: "
-  + "SPECTRA is running older code than Sonic's tools (extra: put_on_tv). Restart SPECTRA "
+  + "Disco Lights is running older code than Sonic's tools (extra: put_on_tv). Restart Disco Lights "
   + "to bring Sonic fully back."));
 ok(degraded.startsWith('Sonic is running in reduced mode'), 'strips the "METHOD url → status:" prefix, keeps the real sentence');
 ok(!degraded.includes('ANTHROPIC_API_KEY'), 'never mentions the api-backend-only hint for a cli-backend refusal');

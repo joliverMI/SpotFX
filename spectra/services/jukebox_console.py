@@ -911,7 +911,7 @@ OPERATIONS: dict[str, SonicOperation] = {
         name="put_on_tv", domain="jukebox", kind="write",
         summary="Open the TV app via Home Assistant — \"put it on the TV\"; always asks first.",
         instructions=(
-            "SPECTRA never talks to the TV directly — this calls Home Assistant's own script "
+            "Disco Lights never talks to the TV directly — this calls Home Assistant's own script "
             "(default script.tv_open_spectra), which also turns the TV on if it is off. Always "
             "asks first, since it is a real, visible action in the room. `script_entity` is "
             "optional — leave it out to use the configured script."),

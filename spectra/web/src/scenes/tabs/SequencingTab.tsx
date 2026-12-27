@@ -105,7 +105,7 @@ export default function SequencingTab({ scene, scenes }: {
           labelForEntry={sceneName}
           defaultPoints={DWELL_CURVE_DEFAULT}
           noneLabel="Default (16s → 4s)"
-          noneNote="No override — his default minimum: 16s held at Energy 0, 4s at Energy 1, linear between. A scene change requested before this clears fires this scene's own Update effect instead (spectra-help topic below)."
+          noneNote="No override — his default minimum: 16s held at Energy 0, 4s at Energy 1, linear between. A scene change requested before this clears fires this scene's own Update effect instead (see the help topic below)."
           flatNote="A flat minimum, held regardless of Energy — edit the curve to change the value."
         />
       </div>

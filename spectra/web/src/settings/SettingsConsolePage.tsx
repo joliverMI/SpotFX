@@ -189,7 +189,7 @@ export default function SettingsConsolePage() {
         * cards the plan put on this page were below the fold). */}
       <div className="settings-page-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <Icon name="settings" size={20} /> Settings
-        <HelpLink topic="install-on-phone" title="Install Spectra on your phone" />
+        <HelpLink topic="install-on-phone" title="Install Disco Lights on your phone" />
       </div>
 
       {/* Two direct-control cards (UI declutter plan §3/§9, decided yes) —

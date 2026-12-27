@@ -184,6 +184,30 @@ unchanged; only the direction of new work shifts. First application: PR `fm/test
 `.claude/skills/sung-labels/SKILL.md` for the mechanism. Whether live firing should also stop
 favouring authored triggers is left to him as a follow-up, not decided here.
 
+### D9 — The product is shown as Disco Lights; SPECTRA stays the code name; Spectra will be the house avatar
+
+> "I also want to rename Spectra to Disco Lights for now, because the house avatar is going to be
+> named spectra." (Admiral, 2026-12-27)
+
+Wherever a person reads the music-lights product's name it says **Disco Lights**: the browser
+tab and every page title, the installed app's name, short name and description
+(`spectra/web/public/manifest.webmanifest`), the Apple home-screen title, the top bar, every
+visible label and message in `spectra/web`, the in-app Help (`helpContent.ts`), the TV app, and
+the words Sonic and the other Claude prompts use for the product (Sonic keeps her own name).
+**SPECTRA stays the code name, for now**, for everything a program reads: every address
+(`/spectra/` and its API paths), the `spectra`/`spotfx` unit names, every `SPECTRA_` setting,
+every folder, module, storage and file name, log lines, the icons, the Spectra service
+(`ops/spectra_service/`), `input_boolean.spectra_crew_access`, and the ownership record's owner
+value `spectra` (the Status page shows it as Disco Lights). Docs for agents, this file included,
+keep calling the product SPECTRA. **Spectra is reserved for the house avatar** — in a new
+user-facing string, Spectra means the avatar, never this product. Help search keeps "spectra" as
+a keyword so the old name still finds its topics. `scripts/check_disco_lights_name.mjs` (run by
+`tests/test_disco_lights_visible_name.py`) builds the three web apps in memory and fails on any
+Spectra a person reads that is not in its typed list of allowed leftovers. Not yet renamed:
+messages the Python backend sends that the pages show (API reasons, status lines, the TV probe
+page), which still say SPECTRA. (Admiral edit, 2026-12-27: "rename Spectra to Disco Lights for
+now, because the house avatar is going to be named spectra")
+
 ---
 
 ## Day-one bar

@@ -212,7 +212,7 @@ export default function RecordPage() {
 
       {unreachable && (
         <div className="card record-error" role="alert" data-testid="record-error">
-          SPECTRA didn&apos;t answer, so the recorder can&apos;t be read right now.{' '}
+          Disco Lights didn&apos;t answer, so the recorder can&apos;t be read right now.{' '}
           {sentenceOf(statusQ.error ?? listQ.error)}
         </div>
       )}
@@ -241,7 +241,7 @@ export default function RecordPage() {
 
         <InfoTip
           topic="record-house-audio"
-          text="Whether SPECTRA could hear the house while this recording ran. A silent recording has nothing for the phone's microphone to match against. When SPECTRA is not driving the room it cannot check — which is not the same as silence."
+          text="Whether Disco Lights could hear the house while this recording ran. A silent recording has nothing for the phone's microphone to match against. When Disco Lights is not driving the room it cannot check — which is not the same as silence."
         >
           <p className={`record-house record-tone-text-${houseLine.tone}`} data-testid="record-house">{houseLine.text}</p>
         </InfoTip>

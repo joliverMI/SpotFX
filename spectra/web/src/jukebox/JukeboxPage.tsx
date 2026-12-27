@@ -131,7 +131,7 @@ function PutOnTvButton() {
   const put = usePutOnTv();
   return (
     <InfoTip topic="put-on-the-tv"
-      text="Opens the TV app via Home Assistant, which also turns the TV on if it is off. SPECTRA never talks to the TV directly.">
+      text="Opens the TV app via Home Assistant, which also turns the TV on if it is off. Disco Lights never talks to the TV directly.">
       <button className="jukebox-small jukebox-put-on-tv" disabled={put.isPending}
         onClick={() => put.mutate(undefined, {
           onSuccess: (r) => {

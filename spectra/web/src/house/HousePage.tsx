@@ -246,7 +246,7 @@ function NowPanel({ lighting, busy, areas, onClear, onSwitch }: {
             <PowerButton on={lighting.enabled !== false} onChange={onSwitch} ariaLabel="house lighting"
               title={lighting.enabled === false
                 ? 'House lighting is OFF — Home Assistant\'s mode is recorded, nothing is applied. Press to switch it on.'
-                : 'House lighting is ON — a set mode drives the room whenever SPECTRA holds it. Press to switch it off.'} />
+                : 'House lighting is ON — a set mode drives the room whenever Disco Lights holds it. Press to switch it off.'} />
             {' '}House lighting {lighting.enabled === false ? 'off' : 'on'} <HelpLink topic="house-switch" />
           </span>
         )}
@@ -486,7 +486,7 @@ function ModeEditor({ draft, edit, targets, dirty, busy, warnings, onSave, onDel
         <button onClick={() => edit((d) => {
           d.fixtures.push({ target: { kind: 'everything', id: null }, level: null, motion: null, fps: null, off: false, music_level: null });
         })}>+ Add a fixture setting</button>
-        {targets && !targets.live && <p className="muted">The live room is down — fixture names are unknown until SPECTRA holds the room.</p>}
+        {targets && !targets.live && <p className="muted">The live room is down — fixture names are unknown until Disco Lights holds the room.</p>}
       </section>
 
       <section className="house-section">
@@ -591,7 +591,7 @@ function FixtureRow({ hook, targets, onChange, onRemove }: {
         <input type="number" min={1} max={60} placeholder="—" value={hook.fps ?? ''}
           onChange={(e) => set({ fps: num(e.target.value) })} />fps
       </label>
-      <label className="house-inline" title="Brightness while the music show has the room; empty = the picture's own (100%). It multiplies with each WLED's own brightness, which is Home Assistant's — Spectra never changes it.">music
+      <label className="house-inline" title="Brightness while the music show has the room; empty = the picture's own (100%). It multiplies with each WLED's own brightness, which is Home Assistant's — Disco Lights never changes it.">music
         <input type="number" min={0} max={200} placeholder="—" value={hook.music_level ?? ''}
           onChange={(e) => set({ music_level: num(e.target.value) })} />%
       </label>

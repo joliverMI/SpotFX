@@ -122,8 +122,8 @@ export default function SpectraTriggerDialog({
       <div className="card" onClick={(e) => e.stopPropagation()}
         style={{ width: 440, maxWidth: '92vw', margin: 0 }}>
         <div className="card-title">
-          {isNew ? 'New SPECTRA Trigger' : 'Edit SPECTRA Trigger'}{' '}
-          <HelpLink topic="spectra-triggers" title="SPECTRA-native triggers" />
+          {isNew ? 'New Disco Lights Trigger' : 'Edit Disco Lights Trigger'}{' '}
+          <HelpLink topic="spectra-triggers" title="Disco Lights' own triggers" />
         </div>
 
         {recents.length > 0 && (

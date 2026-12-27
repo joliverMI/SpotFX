@@ -47,14 +47,14 @@ export default function SpectraTriggersCard({
   return (
     <CollapsibleCard
       id="spectra-triggers"
-      title="SPECTRA Triggers"
+      title="Disco Lights Triggers"
       wrapHeader
       headerExtra={
         <span style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, flexWrap: 'wrap',
                        justifyContent: 'flex-end' }}>
           <span style={{ color: 'var(--text-muted)' }}>{list.length} placed</span>
           <button style={{ fontSize: 12 }}
-            title="Add a SPECTRA trigger at the current playhead"
+            title="Add a Disco Lights trigger at the current playhead"
             onClick={() => {
               const now = getNowMs() ?? 0;
               setEditing({ trigger: newTrigger(now), isNew: true });
@@ -75,7 +75,7 @@ export default function SpectraTriggersCard({
             {generateMutation.isPending ? 'Generating…' : '⟳ Generate'}
           </button>
           <HelpLink topic="spectra-trigger-generate" title="Generating from analysis" />
-          <HelpLink topic="spectra-triggers" title="SPECTRA trigger authoring" />
+          <HelpLink topic="spectra-triggers" title="Disco Lights trigger authoring" />
         </span>
       }
     >

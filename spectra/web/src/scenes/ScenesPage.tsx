@@ -442,7 +442,7 @@ export default function ScenesPage() {
       ) : (
         !isPhone && (
           <div className="card" style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-            Select a scene on the left, or create one. A SPECTRA scene states what every
+            Select a scene on the left, or create one. A Disco Lights scene states what every
             device shows — every value fixed, ⚡ intensity-mapped, or 🎲 rolled — plus its
             declared mechanisms: drift, responses, and the colour journey. <HelpLink topic="overview" />
           </div>

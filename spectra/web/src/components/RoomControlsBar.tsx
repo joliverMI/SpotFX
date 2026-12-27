@@ -83,10 +83,10 @@ const DISPLAY_MODES: { value: DisplayMode; label: string; title: string }[] = [
 ];
 
 const AMBIENT_NOTE: Record<string, string> = {
-  dark: "SPECTRA isn't driving the lights right now — saved, nothing changed live",
+  dark: "Disco Lights isn't driving the lights right now — saved, nothing changed live",
   'no-hue-devices': 'no live Hue device in the room — saved, nothing to hold',
   failed: 'every live Hue device rejected the change (bridge unreachable?) — saved, but the room may not match this switch',
-  'house-pending': 'Waiting for the house mode: Spectra is starting up, and the house will set the Hue lights once it is running.',
+  'house-pending': 'Waiting for the house mode: Disco Lights is starting up, and the house will set the Hue lights once it is running.',
 };
 
 /** The FROZEN phase contract, rendered (spectra/services/
@@ -104,7 +104,7 @@ const AMBIENT_PHASE_TITLE: Record<AmbientPhase, string> = {
   off: 'Hue Hold is off — tap to turn on, hold for options',
   turning_on: 'Turning on… — tap again to snap it straight back off',
   turning_off: 'Turning off… — tap again to snap it straight back to full brightness',
-  unavailable: "SPECTRA isn't driving the lights right now — your choice is saved and "
+  unavailable: "Disco Lights isn't driving the lights right now — your choice is saved and "
     + 'applies the moment the room comes back',
 };
 
@@ -151,7 +151,7 @@ function formatVerifyAge(seconds: number): string {
 }
 
 const DARK_LIGHT_NOTE: Record<string, string> = {
-  'no-devices': "SPECTRA doesn't know of any virtual to touch — saved, nothing to lock",
+  'no-devices': "Disco Lights doesn't know of any virtual to touch — saved, nothing to lock",
   'handover-in-progress': 'light ownership is mid-handover right now — saved, nothing changed live',
   released: 'the room is released to Home Assistant right now — saved, nothing changed live',
   failed: 'could not reach LedFX to apply the change — saved, but the room may not match this switch',

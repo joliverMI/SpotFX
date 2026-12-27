@@ -229,9 +229,9 @@ export function silenceLines(b: AbsorbBrief | null | undefined, run: AbsorbRun |
 /** His Q3 answer — "nothing": the lights stand down while the house is
  * silent, so no light writes during a window. */
 export function lightsLine(b: AbsorbBrief | null | undefined): ProofLine {
-  if (b?.lights_held) return { ok: true, text: 'Lights standing down — SPECTRA writes nothing to a light while the house is silent' };
+  if (b?.lights_held) return { ok: true, text: 'Lights standing down — Disco Lights writes nothing to a light while the house is silent' };
   if (windowOpen(b)) return { ok: null, text: 'Lights are not held right now (the house is not silenced)' };
-  return { ok: null, text: 'Lights are SPECTRA\'s as usual — they stand down only while a window has the house silent' };
+  return { ok: null, text: 'Disco Lights drives the lights as usual — they stand down only while a window has the house silent' };
 }
 
 /** Whether the house was asleep when the window opened — his Q5 grant,

@@ -247,7 +247,7 @@ function Detail({ s, uri, confidentScore, onJump, onClose, editor, selHandle, on
             {STEP_LABEL[r.handle].map((label, i) => (
               <button key={label} type="button" disabled={!can || r.ms == null || busy}
                 title={can ? `Step the ${r.handle} to the ${i === 0 ? 'previous' : 'next'} ${label.replace(/[◀▶ ]/g, '')}`
-                  : 'Your own triggers are moved on the SPECTRA triggers strip'}
+                  : 'Your own triggers are moved on the Disco Lights triggers strip'}
                 onClick={() => onStep(r.handle, i === 0 ? -1 : 1)}>{label}</button>
             ))}
           </span>
@@ -305,13 +305,13 @@ function Detail({ s, uri, confidentScore, onJump, onClose, editor, selHandle, on
       )}
       {s.look === 'mine' ? (
         <p className="drop-detail-soon">
-          These are your own triggers: move or edit them on the SPECTRA triggers strip above,
+          These are your own triggers: move or edit them on the Disco Lights triggers strip above,
           as you always have.
         </p>
       ) : s.fire === 'stands_down' ? (
         <p className="drop-detail-soon">
           One of your own phase triggers sits here, so this detection stands down and yours fires —
-          edit yours on the SPECTRA triggers strip.
+          edit yours on the Disco Lights triggers strip.
         </p>
       ) : (<>
       <div className="drop-detail-tools">

@@ -208,10 +208,10 @@ export default function ApplyOffsetDialog({ onClose }: { onClose: () => void }) 
 
         {/* what the setting IS — and what it is not */}
         <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 10 }}>
-          This is SPECTRA's own A/V-sync lead: the one authored number in the show clock,
+          This is Disco Lights' own A/V-sync lead: the one authored number in the show clock,
           applied where the clock feeds the trigger engine. It is not the same thing as
           SpotFX's <i>Audio Latency</i> (which aligns audio capture for analysis) or the
-          legacy <i>LedFX Trigger Buffer</i> (which compensated a write path SPECTRA does not
+          legacy <i>LedFX Trigger Buffer</i> (which compensated a write path Disco Lights does not
           use) — those are different jobs, not earlier values of this one, and nothing here
           reads or changes either.
         </div>

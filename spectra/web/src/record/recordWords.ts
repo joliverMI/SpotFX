@@ -157,7 +157,7 @@ export function houseAudioLine(house: HouseAudio | null | undefined): { text: st
     return { text: 'House audio: listening — nothing measured yet.', tone: 'idle' };
   }
   return {
-    text: 'House audio: cannot be checked — SPECTRA is not listening to the room right now'
+    text: 'House audio: cannot be checked — Disco Lights is not listening to the room right now'
       + (house?.reason ? ` (${house.reason})` : '')
       + '. The recording still reads the house output directly, so it is worth filming anyway.',
     tone: 'warn',
@@ -265,7 +265,7 @@ export function songWord(song: RecordingSong): string {
 export function songsLine(rec: Recording): string {
   const songs = rec.songs ?? [];
   if (!songs.length) {
-    return 'No songs were recorded against this window — SPECTRA fired nothing while it ran.';
+    return 'No songs were recorded against this window — Disco Lights fired nothing while it ran.';
   }
   const names = songs.slice(0, 3).map(songWord).join(', ');
   const rest = songs.length > 3 ? `, and ${songs.length - 3} more` : '';
@@ -399,7 +399,7 @@ export function failureLine(video: RecordedVideo): string | null {
  * always kept, so running the job again is the honest next step. */
 export function stalledLine(video: RecordedVideo): string | null {
   if (!videoHasStalled(video)) return null;
-  return 'This job is not actually running any more — SPECTRA may have restarted while it was '
+  return 'This job is not actually running any more — Disco Lights may have restarted while it was '
     + 'mid-way. The uploaded clip is kept; run the job again.';
 }
 
@@ -444,5 +444,5 @@ export const EMPTY_VIDEOS =
 /** The one line that states where the files are and where they are not —
  * his own disk, never the repository, never a cloud. */
 export const WHERE_THE_FILES_GO =
-  'Recordings live on serenity\'s own disk, in SPECTRA\'s storage folder. Nothing is uploaded '
+  'Recordings live on serenity\'s own disk, in Disco Lights\' storage folder. Nothing is uploaded '
   + 'anywhere else, and nothing reaches this repository.';

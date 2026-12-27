@@ -49,7 +49,7 @@ function detailOf(raw: string, status: number): string {
     /* not JSON — fall through to the generic sentence */
   }
   if (status === 0) {
-    return 'The upload did not reach SPECTRA. Check you are on the usual https address and try again.';
+    return 'The upload did not reach Disco Lights. Check you are on the usual https address and try again.';
   }
   return `The upload was refused (${status}), and the recorder sent no sentence with it.`;
 }
@@ -81,7 +81,7 @@ export function uploadVideo(
           resolve(JSON.parse(xhr.responseText) as UploadResponse);
         } catch {
           reject(new UploadError(
-            'The upload finished but SPECTRA\'s answer could not be read. Reload the page to see '
+            'The upload finished but Disco Lights\' answer could not be read. Reload the page to see '
             + 'whether the clip arrived.', xhr.status));
         }
         return;

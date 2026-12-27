@@ -57,7 +57,7 @@ export default function ColorSetsTab({ scene, setScene }: {
     // button (owner's order, 2026-08-13): opting out silently changes every
     // scene in the house; a fire touches only the scene he is looking at.
     if (!card.scene_v2_opt_out && !confirm(
-      `Opt "${card.name}" out of ALL scenes?\n\nThis is global — every scene (SPECTRA and legacy) stops accepting this set until it is re-enabled.`)) return;
+      `Opt "${card.name}" out of ALL scenes?\n\nThis is global — every scene (Disco Lights and legacy) stops accepting this set until it is re-enabled.`)) return;
     try {
       await optOutMut.mutateAsync(card);
       toast(card.scene_v2_opt_out ? 'Set re-enabled for scenes' : 'Set opted out of all scenes', 'success');

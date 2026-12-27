@@ -154,7 +154,7 @@ export default function ModeBar() {
           {dirty && <span title="Saving…" style={{ color: 'var(--accent2)', marginLeft: 6 }}>●</span>}
           {spectraSync && spectraSync.status !== 'ok' && (
             <span
-              title={`Saved to the song profile, but SPECTRA's firing copy was NOT updated (${spectraSync.status}). The room will keep firing the previous triggers until the next successful save.`}
+              title={`Saved to the song profile, but Disco Lights' firing copy was NOT updated (${spectraSync.status}). The room will keep firing the previous triggers until the next successful save.`}
               style={{ color: 'var(--warn, #ffb300)', marginLeft: 6 }}
             >⚠</span>
           )}

@@ -67,7 +67,7 @@ export function phaseLine(l: LightingStatus | undefined): string {
     case 'standby':
       return `Paused — ${l.reason}. ${l.mode.name} comes back when that ends.`;
     default:
-      return `Not applied — ${l.reason}. It applies when SPECTRA holds the room.`;
+      return `Not applied — ${l.reason}. It applies when Disco Lights holds the room.`;
   }
 }
 
@@ -260,7 +260,7 @@ export function seamLines(l: LightingStatus | undefined): string[] {
   const strip = l.tv_strip;
   if (strip && strip.devices.length) {
     out.push(strip.owner === 'spectra'
-      ? `TV strip: Spectra drives it${l.tv_power === false ? ' (TV is off)'
+      ? `TV strip: Disco Lights drives it${l.tv_power === false ? ' (TV is off)'
         : l.tv_music === true ? ' (TV Music on)' : ''}.`
       : `TV strip: ${strip.owner} — ${strip.why ?? 'lent'}.`);
   }
