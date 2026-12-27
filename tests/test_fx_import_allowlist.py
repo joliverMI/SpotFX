@@ -15,6 +15,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from scripts import check_fx_imports as gate
 
 # Real import lines from spectra/, as they appear there.
@@ -99,7 +101,8 @@ def test_adding_a_file_to_the_list_fails_even_when_it_imports_fx(tmp_path):
     report = gate.run(repo, "master")
     assert report.problems == [
         f"spectra/services/device_settings.py was added to {gate.ALLOWLIST}, "
-        f"which may only shrink"]
+        f"which may only shrink (a renamed or split file: "
+        f"docs/agents/engine-port.md, \"Renaming or splitting a listed file\")"]
 
 
 def test_a_listed_file_that_stops_importing_fx_must_come_off(tmp_path):
@@ -128,3 +131,35 @@ def test_a_listed_file_that_no_longer_exists_must_come_off(tmp_path):
     (repo / missing).unlink()
     assert gate.run(repo, "master").problems == [
         f"{missing} no longer exists; take it off {gate.ALLOWLIST}"]
+
+
+def test_a_listed_file_moved_out_of_spectra_and_still_used_fails(tmp_path):
+    """Intent: "the check scans only spectra/, so moving a file out of it
+    escapes; close that" (review of the engine port)."""
+    repo = _repo(tmp_path, {"spectra/services/fx_seam.py": MODULE_IMPORT},
+                 ["spectra/services/fx_seam.py"])
+    (repo / "spectra/services/fx_seam.py").unlink()
+    _commit(repo, {"services/__init__.py": "",
+                   "services/fx_seam.py": "from services import offsets\n",
+                   "services/offsets.py": FUNCTION_IMPORT,
+                   "spectra/services/release.py": "from services import fx_seam\n"},
+            allowed=[])
+    assert gate.run(repo, "master").problems == [
+        f"services/offsets.py imports fx (line 2) and services/fx_seam.py imports "
+        f"it, so spectra/ reaches fx from outside the list; reach the engine "
+        f"through spectra/engine_port instead (docs/agents/engine-port.md)"]
+
+
+@pytest.mark.parametrize("content, error", [
+    (b"from fx import (\n", "SyntaxError"),
+    (MODULE_IMPORT.encode() + b"# caf\xe9\n", "UnicodeDecodeError"),
+])
+def test_a_file_that_cannot_be_read_is_reported_by_name(tmp_path, content, error):
+    """Intent: "an unreadable file crashes the check" (review of the engine
+    port): it fails with the file named instead."""
+    listed = "spectra/services/fx_seam.py"
+    repo = _repo(tmp_path, {listed: MODULE_IMPORT}, [listed])
+    (repo / listed).write_bytes(content)
+    [problem] = gate.run(repo, "master").problems
+    assert problem.startswith(f"{listed} could not be read, so what it imports is "
+                              f"unchecked: {error}")
