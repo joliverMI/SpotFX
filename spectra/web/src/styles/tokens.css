@@ -2634,7 +2634,7 @@ kbd {
 .light-show-head h2 { margin: 0; }
 .light-show-head-actions { display: flex; gap: 8px; align-items: center; }
 .light-show-gate { background: color-mix(in srgb, var(--warning) 18%, var(--surface)); border: 1px solid var(--warning); border-radius: var(--radius); padding: 8px 12px; }
-.light-show-mode-select { display: flex; gap: 4px; align-items: center; }
+.light-show-mode-select { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .light-show-mode-select button { padding: 6px 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface2); }
 .light-show-mode-select button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 .light-show-run-view { display: flex; flex-direction: column; gap: 14px; }
