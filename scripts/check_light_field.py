@@ -15,11 +15,12 @@ his fixtures are not granted and a check script must never reach for them.
 THE GROUND TRUTH IS DECLARED FIRST, not read off the result: each emitter
 lights one named rectangle at a named amplitude, on top of a dark room that
 is deliberately NOT black (a window, a standby LED, sensor offset). A pass
-means the derived footprint IS that rectangle — everything else exactly
-zero — for every emitter, and that the room went dark ONCE and came back
-ONCE for the whole run (fm/mapping-one-dark-hold: it used to be a chain of
-short per-emitter holds, and those restores were landing in the next
-emitter's own dark reference).
+means the derived footprint IS that rectangle — no light anywhere
+else, to less than one camera count in one pixel of one frame — for every
+emitter, and that the room went dark ONCE and came back ONCE for the whole
+run (fm/mapping-one-dark-hold: it used to be a chain of short per-emitter
+holds, and those restores were landing in the next emitter's own dark
+reference).
 
 NEGATIVE CONTROLS, because a check that cannot fail proves nothing:
   * the exposure gate REFUSES a phone that will not lock, by name, with no
@@ -31,6 +32,12 @@ NEGATIVE CONTROLS, because a check that cannot fail proves nothing:
     between two emitters;
   * the same lit frames derived WITHOUT the dark reference put the room's
     own window into the footprint — the failure the reference prevents.
+
+THE WHOLE RUN IS ON VIRTUAL TIME (scripts/_virtual_clock.py): the settles,
+the capture windows and the camera's frame rate all advance one clock that
+moves only when nothing is left to run. On the real clock, a computer that
+paused this process across one 60 ms dark window left it a single frame, and
+the emitter came back unmapped for a reason unrelated to mapping.
 
 Run from repo root: .venv/bin/python scripts/check_light_field.py
 Isolated: temp storage, fake seams, no LedFX I/O, no audio, no camera, no
@@ -51,6 +58,12 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from scripts._virtual_clock import VirtualClock               # noqa: E402
+
+# Before every spectra import: MappingSession and RunDeps bind time.monotonic
+# and asyncio.sleep as defaults when their modules load.
+CLOCK = VirtualClock()
 
 FAILURES: list[str] = []
 
@@ -91,6 +104,7 @@ from spectra.services import (flare_preview_hold, light_field,          # noqa: 
                               mapping_session, room_mapping)
 
 FW, FH = light_field.FRAME_W, light_field.FRAME_H
+CELL_PIXELS = (FW // GRID_W) * (FH // GRID_H)
 
 
 # ── the ground truth, declared before anything runs ────────────────────────
@@ -336,9 +350,14 @@ async def section_one():
         check(np.allclose(inside, e.amplitude / 255.0, atol=1e-9),
               f"{e.carrier_id}: the lit region reads exactly its own amplitude "
               f"({e.amplitude / 255.0:.4f})")
-        check(outside.max() == 0.0,
-              f"{e.carrier_id}: every cell it does not light is exactly zero "
-              f"(the window and the standby LED cancelled)")
+        # Not `== 0.0`: the dark and lit averages cover different numbers of
+        # frames, and the cell the standby LED only partly covers (59.76) can
+        # round differently in each, which leaves about 1e-16.
+        one_count = 1.0 / (CELL_PIXELS * fp.capture.lit_frames * 255.0)
+        check(outside.max() < 0.5 * one_count,
+              f"{e.carrier_id}: no light in any cell it does not light, to "
+              f"less than one camera count in one pixel of one frame (the "
+              f"window and the standby LED cancelled)")
         check(fp.capture.exposure_locked and fp.capture.white_balance_locked,
               f"{e.carrier_id}: the capture context records a LOCKED camera")
         check(fp.capture.pose_id == sess.pose_id,
@@ -538,4 +557,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(CLOCK.run(main()))
