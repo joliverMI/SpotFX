@@ -51,7 +51,7 @@ from typing import Optional
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-# fx.stepped imports nothing of fx or spectra, so it is safe ahead of the clock
+# safe ahead of the clock: nothing that importing fx.stepped loads binds one
 from fx.stepped import Chance, Clock, StepLoop, install_clock  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures"
