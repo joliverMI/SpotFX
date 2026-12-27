@@ -278,7 +278,7 @@ async def fire_scene_by_id(scene_id: str,
             forced = True
     scene = scene_store.get_by_id(scene_id)
     if scene is None:
-        raise ValueError(f"scene {scene_id} not found in spectra scenes")
+        raise ValueError(f"scene {scene_id} not found in Disco Lights scenes")
     if not forced and origin != "house":
         from spectra.services import house
         house_reason = house.scene_deferral()

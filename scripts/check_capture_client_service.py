@@ -586,7 +586,7 @@ async def main():
     r = await run_installer_async("--check", "--url", url, "--device", "/dev/null")
     check(r.returncode == 0 and "nothing was written" in r.stdout,
           "--check with every prerequisite met passes and still writes nothing")
-    check("SPECTRA answered at" in r.stdout,
+    check("Disco Lights answered at" in r.stdout,
           "and it got a real answer from SPECTRA before saying so")
     check(not ENV_FILE.exists(), "and really wrote nothing")
     # THE ONE THING HERE THAT NEEDS THE OUTSIDE WORLD is pip building the
@@ -898,7 +898,7 @@ async def main():
         r = await run_installer_async(
             "--url", url, "--device", "/dev/null", "--host", "camera-probe",
             "--venv", str(VENV), env_extra={"SPECTRA_CAPTURE_HELLO_WAIT_S": "20"})
-        check("SPECTRA SEES camera-probe" in r.stdout,
+        check("Disco Lights SEES camera-probe" in r.stdout,
               "with the client actually there, the install SEES it — by "
               "asking the server, not by asserting it")
         check("CANNOT" in r.stdout and r.returncode != 0,

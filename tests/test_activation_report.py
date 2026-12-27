@@ -150,7 +150,7 @@ def test_device_reporting_live_false_is_not_receiving(fake_live):
         {"tv-backlight": "device reports live=false — not receiving realtime data"})
     entry = report.skipped["tv-backlight"]
     assert entry.kind == ar.KIND_NOT_RECEIVING
-    assert "not receiving SPECTRA's stream" in entry.why
+    assert "not receiving Disco Lights' stream" in entry.why
     assert report.source == ar.SOURCE_RESUME
 
 

@@ -748,7 +748,7 @@ def inactive_reason() -> Optional[str]:
     if kind == "off":
         return reason
     if kind == "refused":
-        return reason or "the room is not SPECTRA's"
+        return reason or "the room is not Disco Lights'"
     if kind == "standby":
         return f"standing by — {reason}"
     return None
@@ -1524,7 +1524,7 @@ async def _tick_locked() -> None:
                            write_motion=_room_writable())
         return
     if kind == "refused":
-        await _go_inactive(reason or "the room is not SPECTRA's",
+        await _go_inactive(reason or "the room is not Disco Lights'",
                            fade_s=HAND_IN_FADE_S, write_motion=False)
         return
     if kind == "standby":
@@ -1655,10 +1655,10 @@ async def reapply() -> None:
 #: stored library carrying them still loads).
 RETIRED_SETTINGS = {
     "own_brightness": ("retired 2026-10-12 — a WLED's master brightness is "
-                       "Home Assistant's; Spectra never writes it and its "
+                       "Home Assistant's; Disco Lights never writes it and its "
                        "power follows the house mode"),
     "owned_brightness": ("retired 2026-10-12 — a WLED's master brightness is "
-                         "Home Assistant's; Spectra never writes it"),
+                         "Home Assistant's; Disco Lights never writes it"),
 }
 
 

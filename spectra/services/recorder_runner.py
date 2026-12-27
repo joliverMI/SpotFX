@@ -421,7 +421,7 @@ def recover_jobs(*, store=None) -> list[str]:
                 if result is None:
                     result = recorder_jobs.failure_result(
                         "interrupted",
-                        detail="SPECTRA restarted while this job was running")
+                        detail="Disco Lights restarted while this job was running")
                 recorder_jobs.land_result(manifest, video, result)
                 changed = True
                 touched.append(f"{rec_id}/{video_id}")

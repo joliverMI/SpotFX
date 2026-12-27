@@ -241,7 +241,7 @@ async def main() -> int:
         import httpx
         async with httpx.AsyncClient(base_url=base, timeout=10.0) as http:
             probe_resp = await http.get("/spectra/tv/probe")
-            probe_ok = probe_resp.status_code == 200 and "SPECTRA TV probe" in probe_resp.text
+            probe_ok = probe_resp.status_code == 200 and "Disco Lights TV probe" in probe_resp.text
             print(f"  /tv/probe still reachable alongside the /tv mount: "
                   f"{'OK' if probe_ok else 'FAIL'} (status={probe_resp.status_code})")
 

@@ -1462,7 +1462,7 @@ async def run_mapping(room: RoomMap, deps: RunDeps, *,
         return result
     if not scope:
         result.reason = ("no virtual is rendering anything right now — is "
-                         "SPECTRA driving the room?")
+                         "Disco Lights driving the room?")
         return result
 
     try:
@@ -1512,7 +1512,7 @@ async def run_mapping(room: RoomMap, deps: RunDeps, *,
         return result
     if any(not e.whole_carrier for e in plan.emitters) and not deps.spectra_owns():
         result.reason = (
-            "mapping below whole-device granularity needs SPECTRA to be "
+            "mapping below whole-device granularity needs Disco Lights to be "
             "driving the lights: the range lamp is an effect inside this "
             "process, and the external LedFX service does not have it. Take "
             "the room back, or map at 'Whole device' granularity.")

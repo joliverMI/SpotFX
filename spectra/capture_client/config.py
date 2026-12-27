@@ -45,7 +45,7 @@ from typing import Mapping, Optional
 #: disagree about what a variable is called — `env_help()` renders it.
 ENV_VARS: tuple[tuple[str, str, str], ...] = (
     ("SPECTRA_CAPTURE_URL", "url",
-     "SPECTRA's address, e.g. http://spectra:8000/spectra"),
+     "Disco Lights' address, e.g. http://spectra:8000/spectra"),
     ("SPECTRA_CAPTURE_DEVICE", "device", "the camera, e.g. /dev/video0"),
     ("SPECTRA_CAPTURE_POSE", "pose_name",
      "this camera's placement in his own words, e.g. 'the north shelf' — a "
@@ -71,7 +71,7 @@ ENV_VARS: tuple[tuple[str, str, str], ...] = (
      "where to write the machine-readable outcome"),
     ("SPECTRA_CAPTURE_SYNTHETIC", "synthetic",
      "1 to use the black synthetic camera, which reports NO lock — for "
-     "proving the wire and the unit reach SPECTRA, never for a map"),
+     "proving the wire and the unit reach Disco Lights, never for a map"),
     # ── the A/V-sync mode (spectra/capture_client/avsync_session.py) ──
     # A DIFFERENT INSTRUMENT ON THE SAME MACHINE, so it gets its own
     # variables rather than reinterpreting the mapping ones: a host set up

@@ -734,7 +734,7 @@ def on_release() -> None:
         return
     _drop_pending(r.id)
     r.state = PAUSED
-    r.paused_reason = "the room was released — resume when SPECTRA holds it again"
+    r.paused_reason = "the room was released — resume when Disco Lights holds it again"
     _log(r, "paused", r.paused_reason)
     _save()
 

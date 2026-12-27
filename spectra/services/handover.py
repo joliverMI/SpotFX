@@ -464,12 +464,12 @@ class SpectraSide:
         path = Path(self.config_dir) / "config.json"
         remedy = f"run: {FX_LIVE_SEED_COMMAND}"
         if not path.exists():
-            return [f"SPECTRA fx-live config missing ({path}) — the go-day "
+            return [f"Disco Lights fx-live config missing ({path}) — the go-day "
                     f"seeding step has not been run; {remedy}"]
         try:
             raw = json.loads(path.read_text())
         except (OSError, ValueError) as exc:
-            return [f"SPECTRA fx-live config unreadable ({path}: {exc}) — "
+            return [f"Disco Lights fx-live config unreadable ({path}: {exc}) — "
                     f"re-seed it; {remedy}"]
         devices = raw.get("devices") or []
         virtuals = raw.get("virtuals") or []
@@ -479,7 +479,7 @@ class SpectraSide:
                   if any(seg and seg[0] in vendored_ids
                          for seg in (v.get("segments") or []))]
         if not usable:
-            return [f"SPECTRA fx-live config has no usable virtuals "
+            return [f"Disco Lights fx-live config has no usable virtuals "
                     f"({len(devices)} devices, {len(virtuals)} virtuals, 0 "
                     f"backed by a vendored driver type "
                     f"{sorted(VENDORED_DEVICE_TYPES)}) — the room would come "

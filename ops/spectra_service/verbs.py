@@ -128,9 +128,9 @@ def require_restart_safe(service, units, verb="restarted"):
         raise Refused(f"{busy}, so nothing is {verb} until it finishes")
     if "spotfx" in units and gates.room_owner(service.ownership()) == "spectra":
         raise Refused(
-            "refused: SPECTRA owns the room, and spot-effects runs the only reverse proxy onto "
+            "refused: Disco Lights owns the room, and spot-effects runs the only reverse proxy onto "
             "/spectra/* — restarting it makes every port-8000 address unreachable and drops the "
-            "live music bridge SPECTRA's engine reads. Ask him to do it, or release the room first.")
+            "live music bridge Disco Lights' engine reads. Ask him to do it, or release the room first.")
 
 
 def logs(service, context, request):
@@ -203,7 +203,7 @@ def house_plan_read(service, context, request):
     status_code, body = service.system.http(
         "GET", service.config["spectra_url"] + "/api/house-plan")
     if status_code != 200 or not isinstance(body, dict):
-        raise Failed(f"SPECTRA did not answer with the house plan (status {status_code})")
+        raise Failed(f"Disco Lights did not answer with the house plan (status {status_code})")
     return service.clean(body)
 
 

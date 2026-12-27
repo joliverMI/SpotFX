@@ -174,7 +174,7 @@ def judge_config(cfg: GuestLinkConfig) -> list[dict]:
     return [
         {"name": "one public port", "ok": cfg.public_port in FUNNEL_PORTS,
          "detail": f"the link is published on :{cfg.public_port}"},
-        {"name": "never the master or SPECTRA", "ok": cfg.guest_port not in MASTER_PORTS,
+        {"name": "never the master or Disco Lights", "ok": cfg.guest_port not in MASTER_PORTS,
          "detail": f"it forwards to the guest app on :{cfg.guest_port}, never "
                    + " or ".join(f":{p}" for p in MASTER_PORTS)},
         {"name": "loopback only", "ok": argv[-1] == f"http://127.0.0.1:{cfg.guest_port}",
@@ -208,7 +208,7 @@ def judge_status(status: Any, cfg: GuestLinkConfig) -> list[dict]:
                 bad.append(f"{hp}{path} → {(h or {}).get('Proxy') or 'not a proxy'}")
             elif _port_of(hp) == cfg.public_port:
                 ours_ok = True
-    checks.append({"name": "never the master or SPECTRA", "ok": not bad and ours_ok,
+    checks.append({"name": "never the master or Disco Lights", "ok": not bad and ours_ok,
                    "detail": ("published paths that are not the guest app: " + "; ".join(bad))
                    if bad else (f"everything published forwards to :{cfg.guest_port}" if ours_ok
                                 else f"nothing published forwards to :{cfg.guest_port}")})
@@ -249,10 +249,10 @@ def judge_probe(results: dict[str, Optional[int]]) -> dict:
     none may answer 200 (the guest app answers only its own routes)."""
     reached = [p for p, code in results.items() if code is not None and 200 <= code < 300]
     unread = [p for p, code in results.items() if code is None]
-    return {"name": "the master and SPECTRA can't be reached through it", "ok": not reached and not unread,
+    return {"name": "the master and Disco Lights can't be reached through it", "ok": not reached and not unread,
             "detail": ("ANSWERED: " + ", ".join(reached)) if reached else
             ("could not be asked: " + ", ".join(unread)) if unread else
-            "every master and SPECTRA path was refused"}
+            "every master and Disco Lights path was refused"}
 
 
 # ── the effects (injectable; tests never run tailscale) ──────────────────────

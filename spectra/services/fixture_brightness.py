@@ -155,7 +155,7 @@ def warning_for(readings: list[FixtureBrightness]) -> str:
     return (f"TURNED DOWN: {named}. A fixture's own brightness scales "
             f"everything it emits, so a map measured like this measures the "
             f"dimmer, not the room — this is what made the first map's "
-            f"weights come out about ten times too small. Spectra does not "
+            f"weights come out about ten times too small. Disco Lights does not "
             f"change a WLED's brightness (it is Home Assistant's): raise "
             f"{'it' if one else 'them'} to 100% in Home Assistant, or on the "
             f"WLED's own page, before pressing — otherwise this run measures "
@@ -170,7 +170,7 @@ def raise_request(readings: list[FixtureBrightness]) -> str:
         return ""
     named = ", ".join(f"{r.device_id} (it was at {r.percent}%)" for r in low)
     return (f"Raise {named} to 100% in Home Assistant before the next night "
-            f"run — Spectra never changes a WLED's brightness, so last night "
+            f"run — Disco Lights never changes a WLED's brightness, so last night "
             f"measured {'it' if len(low) == 1 else 'them'} turned down and "
             f"{'its' if len(low) == 1 else 'their'} part of the map is not "
             f"comparable with one taken at full.")

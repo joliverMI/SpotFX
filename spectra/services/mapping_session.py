@@ -196,7 +196,7 @@ PRIVACY_SUMMARY = {
     "retention": f"in-memory only while connected: <={FRAME_RING_MAX} raw "
                  f"frames and <={GRID_RING} derived grids, both dropped on "
                  f"disconnect",
-    "network": "same-origin WebSocket to SPECTRA over whatever network you "
+    "network": "same-origin WebSocket to Disco Lights over whatever network you "
                "already reach it on; nothing is sent anywhere else",
 }
 

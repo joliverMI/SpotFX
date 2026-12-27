@@ -112,14 +112,14 @@ class SpectraHouseAudio(HouseAudio):
         try:
             resp = await self._request("GET", "")
             if resp.status_code != 200:
-                return HouseAudioReading(detail=f"SPECTRA answered {resp.status_code}")
+                return HouseAudioReading(detail=f"Disco Lights answered {resp.status_code}")
             body = resp.json()
         except Exception as exc:                                  # noqa: BLE001
             logger.warning("Absorb: house audio unreadable via SPECTRA (%s)",
                            type(exc).__name__)
-            return HouseAudioReading(detail=f"SPECTRA unreachable ({type(exc).__name__})")
+            return HouseAudioReading(detail=f"Disco Lights unreachable ({type(exc).__name__})")
         if not isinstance(body, dict):
-            return HouseAudioReading(detail="SPECTRA's answer was not an object")
+            return HouseAudioReading(detail="Disco Lights' answer was not an object")
         vol = body.get("snap_volume") or {}
         slp = body.get("sleeping") or {}
         volume = _num(vol.get("value")) if vol.get("ok") else None
@@ -129,7 +129,7 @@ class SpectraHouseAudio(HouseAudio):
             "" if sleeping is not None else (slp.get("detail") or "sleeping unreadable"),
         ) if d)
         if body.get("configured") is False:
-            detail = "Home Assistant is not configured on SPECTRA (SPECTRA_HA_URL is unset)"
+            detail = "Home Assistant is not configured on Disco Lights (SPECTRA_HA_URL is unset)"
         return HouseAudioReading(volume=volume, sleeping=sleeping, detail=detail)
 
     async def set_volume(self, volume: int) -> HouseAudioWrite:
@@ -140,9 +140,9 @@ class SpectraHouseAudio(HouseAudio):
         except Exception as exc:                                  # noqa: BLE001
             logger.warning("Absorb: house volume write via SPECTRA failed (%s)",
                            type(exc).__name__)
-            return HouseAudioWrite(False, f"SPECTRA unreachable ({type(exc).__name__})")
+            return HouseAudioWrite(False, f"Disco Lights unreachable ({type(exc).__name__})")
         if resp.status_code != 200:
-            return HouseAudioWrite(False, f"SPECTRA answered {resp.status_code}")
+            return HouseAudioWrite(False, f"Disco Lights answered {resp.status_code}")
         if not isinstance(body, dict) or not body.get("ok"):
             return HouseAudioWrite(False, str((body or {}).get("detail") or "not accepted"))
         return HouseAudioWrite(True, str(body.get("detail") or ""))

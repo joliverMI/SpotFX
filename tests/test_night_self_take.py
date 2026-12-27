@@ -458,9 +458,9 @@ def test_a_stop_arriving_during_the_take_hands_the_room_straight_back(
 
     assert run.state == night_run.STATE_DECLINED
     assert run.refusal == "stopped_during_take"
-    assert ("a light was touched in the house while SPECTRA was still "
+    assert ("a light was touched in the house while Disco Lights was still "
             "taking the room") not in run.detail  # this one was sleep-ended
-    assert "the sleep window ended while SPECTRA was still taking the room" \
+    assert "the sleep window ended while Disco Lights was still taking the room" \
         in run.detail
     assert release.calls, "the room he got up in was kept"
     assert lo.load().owner == lo.RELEASED

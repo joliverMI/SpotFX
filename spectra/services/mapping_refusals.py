@@ -123,7 +123,7 @@ def hold_refusal(reason: str) -> str:
         return HOLD_CEILING
     if not reason or reason == "no writes":
         return ("The room could not be held for this measurement — nothing "
-                "was rendering to take a snapshot of. Check that SPECTRA is "
+                "was rendering to take a snapshot of. Check that Disco Lights is "
                 "driving the lights, then press Start mapping again.")
     return f"The room could not be held for this measurement: {reason}"
 
@@ -1325,7 +1325,7 @@ def night_not_owned(owner: str) -> str:
         "spot-effects": "held by the older SpotFX process",
         "handing-over": "changing hands right now",
     }.get(owner, f"held by {owner!r}")
-    return (f"The night run declined: SPECTRA does not hold the lights — "
+    return (f"The night run declined: Disco Lights does not hold the lights — "
             f"they are {where}. Nothing was measured, nothing was turned on "
             f"and nothing about the room was touched. This trigger never "
             f"takes the room; take it back on the ownership bar when you "
@@ -1542,7 +1542,7 @@ def night_stopped_during_the_take(source: str = "") -> str:
         "sleep-ended": "the sleep window ended",
         "light-touched": "a light was touched in the house",
     }.get(source, f"Home Assistant said stop ({source or 'no reason given'})")
-    return (f"The night run stopped before it started: {why} while SPECTRA "
+    return (f"The night run stopped before it started: {why} while Disco Lights "
             f"was still taking the room, so the room went straight back and "
             f"nothing was measured. It is released again — the state it was "
             f"found in.")
@@ -1590,7 +1590,7 @@ def night_take_failed(exc: BaseException) -> str:
     single-owner on every failure path, so the room is back at `released`
     already — which is exactly the state he left it in, and exactly the
     status quo of a night that simply did not run."""
-    return (f"The night run declined: SPECTRA could not take the room "
+    return (f"The night run declined: Disco Lights could not take the room "
             f"({type(exc).__name__}: {exc}). The take is all-or-nothing, so "
             f"the room is exactly as it was — released, with nothing "
             f"holding it and nothing lit by this attempt.")
@@ -1601,7 +1601,7 @@ def night_took_the_room(*, partial: bool = False) -> str:
     sleeping house (River's refinement 1): he is told when the room is taken
     AND when it is given back, both, and neither may wake him. So this is a
     durable record and a status field, never a sound and never a push."""
-    line = ("SPECTRA took the room for tonight's declared run. It came up "
+    line = ("Disco Lights took the room for tonight's declared run. It came up "
             "DARK — every fixture held black from its first frame, the show "
             "left switched off — and it goes back to released the moment "
             "the night ends, however it ends.")
@@ -1619,10 +1619,10 @@ def night_gave_back_the_room(why: str, *, verified: bool,
         "finished": "the declared queue finished",
         "aborted": "the night was stopped",
         "morning-routine": "his morning routine ended it",
-        "crash-recovery": ("SPECTRA restarted while it was still holding "
+        "crash-recovery": ("Disco Lights restarted while it was still holding "
                            "the room"),
     }.get(why, why)
-    line = (f"SPECTRA gave the room back because {because}. It is released "
+    line = (f"Disco Lights gave the room back because {because}. It is released "
             f"again — the state it was found in — so nothing here is "
             f"writing to it.")
     if not verified:
@@ -1655,7 +1655,7 @@ def _duration(seconds: float) -> str:
 
 NIGHT_NOTHING_TO_GIVE_BACK = (
     "This night never took the room, so there is nothing to give back — "
-    "SPECTRA already held the lights when the start arrived and whose they "
+    "Disco Lights already held the lights when the start arrived and whose they "
     "are afterwards is not this seam's to change.")
 
 
@@ -1670,7 +1670,7 @@ def night_crashed_mid_run(run_id: str, held_for_s: float) -> str:
     stays `failed`, an ending the house's `active` boolean already covers,
     because inventing a new state word for a frozen contract is how a seam
     breaks quietly."""
-    return (f"The night run stopped because SPECTRA restarted while it was "
+    return (f"The night run stopped because Disco Lights restarted while it was "
             f"still running — a crash, a kill or a deploy; from here they "
             f"look the same. Night {run_id or '?'} had been holding the room "
             f"for {_duration(held_for_s)} and the room has been given "
@@ -1686,10 +1686,10 @@ def night_crashed_mid_run_no_take(run_id: str, held_for_s: float) -> str:
     never owed, and a cold start that stamped it here never gave anything
     back — SPECTRA's ownership of this room is not this seam's to have
     changed on the way out."""
-    return (f"The night run stopped because SPECTRA restarted while it was "
+    return (f"The night run stopped because Disco Lights restarted while it was "
             f"still running — a crash, a kill or a deploy; from here they "
             f"look the same. Night {run_id or '?'} had been running for "
-            f"{_duration(held_for_s)} on a room SPECTRA already held; this "
+            f"{_duration(held_for_s)} on a room Disco Lights already held; this "
             f"night took no room, so none was given back. Anything it "
             f"measured before the restart is kept in its own store.")
 
@@ -1698,7 +1698,7 @@ def night_redarken_failed(exc: BaseException) -> str:
     """THE QUIET REDARKEN DID NOT LAND (HOUS-319-1) — `night_held_dark.darken`
     tries to resume the live show before returning this, so the room should
     be exactly as the night found it: held, live, driving."""
-    return (f"The night run declined: SPECTRA could not put the held room's "
+    return (f"The night run declined: Disco Lights could not put the held room's "
             f"show on paper for the capture ({type(exc).__name__}: {exc}). "
             f"The room was given back to its live show rather than left "
             f"stranded dark; nothing here was measured.")
@@ -1713,7 +1713,7 @@ def night_redarken_carrier_driven_elsewhere(carrier: str) -> str:
     swapped to black."""
     return (f"The night run declined: the declared fixtures are driven by "
             f"{carrier!r}, which is outside this night's own scope, so "
-            f"SPECTRA cannot darken them without also darkening everything "
+            f"Disco Lights cannot darken them without also darkening everything "
             f"else {carrier!r} drives. Name {carrier!r} itself to calibrate "
             f"them. Nothing here was touched.")
 
@@ -1734,10 +1734,10 @@ def night_stopped_during_the_redarken(source: str = "") -> str:
         "sleep-ended": "the sleep window ended",
         "light-touched": "a light was touched in the house",
     }.get(source, f"Home Assistant said stop ({source or 'no reason given'})")
-    return (f"The night run stopped before it started: {why} while SPECTRA "
+    return (f"The night run stopped before it started: {why} while Disco Lights "
             f"was still putting the held room's show on paper for the "
             f"capture, so the room went straight back to driving the "
-            f"house's current mode and nothing was measured. SPECTRA never "
+            f"house's current mode and nothing was measured. Disco Lights never "
             f"released it — it stays exactly as it was found: held, live, "
             f"driving.")
 
@@ -1746,12 +1746,12 @@ def night_redarkened_the_room() -> str:
     """THE REDARKEN, ANNOUNCED — the same read Order 22 gives the self-take,
     for a room that was never released. Never sent to River: she was never
     told a take was starting, because none was."""
-    return ("SPECTRA kept the room it already holds and put the show on "
+    return ("Disco Lights kept the room it already holds and put the show on "
             "paper for tonight's declared run: the engine stopped writing "
             "to the real fixtures and every one of them came up held "
             "black, exactly as a self-taken night's quiet take does. It "
             "goes back to driving the house's current mode the moment the "
-            "night ends, however it ends — SPECTRA never released it.")
+            "night ends, however it ends — Disco Lights never released it.")
 
 
 def night_redarken_restored(why: str, *, verified: bool) -> str:
@@ -1761,16 +1761,16 @@ def night_redarken_restored(why: str, *, verified: bool) -> str:
         "finished": "the declared queue finished",
         "aborted": "the night was stopped",
         "morning-routine": "his morning routine ended it",
-        "crash-recovery": ("SPECTRA restarted while it was still holding "
+        "crash-recovery": ("Disco Lights restarted while it was still holding "
                            "the room"),
     }.get(why, why)
-    line = (f"SPECTRA put the held room back on its live show because "
+    line = (f"Disco Lights put the held room back on its live show because "
             f"{because}. It is driving the house's current mode again — it "
             f"was never released, so there is nothing to give back, only "
             f"the show to resume.")
     if not verified:
         line += (" THE RESUME COULD NOT BE CONFIRMED — see the resume's own "
-                 "log for what gap it found. The record says SPECTRA owns "
+                 "log for what gap it found. The record says Disco Lights owns "
                  "the room regardless, because it never stopped.")
     return line
 
@@ -1781,7 +1781,7 @@ def night_redarken_crashed(run_id: str, held_for_s: float) -> str:
     so the cold start's own ordinary `resume_own_room()` call brings the
     show back a few lines after this runs. This sentence is the night's
     record, not an instruction to anything."""
-    return (f"The night run stopped because SPECTRA restarted while it was "
+    return (f"The night run stopped because Disco Lights restarted while it was "
             f"still running — a crash, a kill or a deploy; from here they "
             f"look the same. Night {run_id or '?'} had put the held room's "
             f"show on paper for {_duration(held_for_s)}; the room was never "
@@ -1870,7 +1870,7 @@ def client_never_seen() -> str:
     """No capture client has EVER connected to this SPECTRA. Different from
     "one is missing": there is nothing to be missing yet, and the answer is
     an installation, not a diagnosis."""
-    return ("No capture client has ever connected to this SPECTRA, so there "
+    return ("No capture client has ever connected to this Disco Lights, so there "
             "is no camera host to be missing. Install one on the machine "
             "with the camera (scripts/install_capture_client.sh) or run it "
             "by hand (python -m spectra.capture_client).")
@@ -1890,7 +1890,7 @@ def client_absent(host: str, *, pose_name: str = "", version: str = "",
     when = f" at {last_seen}" if last_seen else ""
     return (f"The capture client on {host or 'an unnamed machine'}{where}"
             f"{build} is NOT connected. It was last here "
-            f"{_ago(absent_for_s)}{when}. Nothing is wrong with SPECTRA: "
+            f"{_ago(absent_for_s)}{when}. Nothing is wrong with Disco Lights: "
             f"either that machine is off, its service is not running, or it "
             f"cannot reach this address.")
 

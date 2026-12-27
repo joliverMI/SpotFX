@@ -475,7 +475,7 @@ class GuestLinkConfig(_Model):
     def _not_master(cls, v: int) -> int:
         if v in MASTER_PORTS:
             raise ValueError(f"the guest link can never point at :{v} (the master and "
-                             "SPECTRA are never published)")
+                             "Disco Lights are never published)")
         return v
 
     @field_validator("public_host")

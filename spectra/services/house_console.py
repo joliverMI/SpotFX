@@ -910,7 +910,7 @@ OPERATIONS: dict[str, SonicOperation] = {
                     "set_house_energy/set_house_voice_look for what can "
                     "change. A WLED's master brightness is not a Disco Lights "
                     "setting at all: it is Home Assistant's (or the "
-                    "fixture's own page's), and Spectra never writes it.",
+                    "fixture's own page's), and Disco Lights never writes it.",
         input_schema=_EMPTY, handler=_op_get_house_settings),
     "set_house_lighting_enabled": SonicOperation(
         name="set_house_lighting_enabled", domain="house", kind="write",

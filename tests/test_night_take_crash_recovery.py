@@ -150,7 +150,7 @@ def test_the_cold_start_gives_the_room_back_before_anything_relights(
     night = [n for n in night_run.load_nights() if n["run_id"] == run_id][0]
     assert night["state"] == night_run.STATE_FAILED
     assert night["refusal"] == "crashed"
-    assert "SPECTRA restarted while it was still running" in night["detail"]
+    assert "Disco Lights restarted while it was still running" in night["detail"]
     assert night["ended"] > 0
     # BOTH ENDS OF ORDER 22 SURVIVED THE CRASH: the take was announced
     # before it, the give-back is announced now.

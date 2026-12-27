@@ -504,7 +504,7 @@ async def plan_map(room_id: str, granularity: Optional[str] = None,
     body["spectra_owns"] = room_mapping.spectra_owns_lights()
     if body["sub_device"] and not body["spectra_owns"]:
         body["problems"] = list(body["problems"]) + [
-            "SPECTRA is not driving the lights, so a sub-device run would be "
+            "Disco Lights is not driving the lights, so a sub-device run would be "
             "refused: the range lamp lives in this process."]
     return body
 

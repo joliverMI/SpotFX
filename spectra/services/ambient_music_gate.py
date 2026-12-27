@@ -576,7 +576,7 @@ async def reconcile(is_playing: Optional[bool], *, wait: bool = True,
         return {"status": "house-pending", "intent": state, "phase": state,
                 "house_mode": pending.mode_name,
                 "reason": (f"house mode {pending.mode_name!r} will hold Hue "
-                           "once SPECTRA's live stack is up — the room "
+                           "once Disco Lights' live stack is up — the room "
                            "toggle is held back until then")}
     _note_deferral(None)
     desired = _desired_hold(controls.ambient_enabled, controls.ambient_on_music_pause,

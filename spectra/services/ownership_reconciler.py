@@ -266,7 +266,7 @@ class Finding:
         where = self.address or "its address"
         return (f"{self.name} at {where} reports realtime data arriving from "
                 f"{self.lip}, which is not this host — a second writer is "
-                f"painting it while the record says SPECTRA owns the room")
+                f"painting it while the record says Disco Lights owns the room")
 
 
 @dataclass
@@ -571,7 +571,7 @@ async def check() -> ReconcileResult:
     record = light_ownership.load()
     if record.owner != light_ownership.SPECTRA:
         return ReconcileResult(violated=False,
-                               gate="SPECTRA does not own the room")
+                               gate="Disco Lights does not own the room")
     return await _foreign_wled_sources()
 
 
@@ -696,7 +696,7 @@ def _record_pass(result: ReconcileResult, now: float) -> None:
     # streaming to is no longer a claim we make").
     for device_id in [d for d in _suspects if d not in result.enumerated]:
         _clear(device_id, now,
-               "it is no longer a fixture SPECTRA can ask — gone from the "
+               "it is no longer a fixture Disco Lights can ask — gone from the "
                "room's devices, or its WLED controller detached")
     # A fixture this pass could not read is NOT evidence it stopped: the
     # suspicion stands untouched, clock and all (dark_fixture_watch's own
@@ -786,7 +786,7 @@ def summary() -> str:
                        f"to claim ({', '.join(sorted(last['skipped']))})")
     if ripe:
         named = (f"{len(ripe)} fixture(s) painted from another address while "
-                 f"SPECTRA owns the room: "
+                 f"Disco Lights owns the room: "
                  + "; ".join(f"{s.name} ({s.why})" for s in ripe))
         return "; ".join([named, *clauses])
     if _last_pass is None:

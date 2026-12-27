@@ -373,7 +373,7 @@ def _statement(av_offset_ms: Optional[float], sigma_ms: Optional[float],
             "light": f"no usable light match ({light.reason or 'none'}: peak ratio "
                      f"{light.peak_ratio:.1f}, need ≥ {corr.MIN_PEAK_RATIO:.0f})",
             "clock": "phone/server clock not yet paired",
-            "no_audio_ref": "no server audio reference (SPECTRA is not driving the room)",
+            "no_audio_ref": "no server audio reference (Disco Lights is not driving the room)",
             "no_data": "waiting for phone audio + video",
         }.get(reason, reason)
         return f"No measurement yet — {why}."
@@ -932,7 +932,7 @@ PRIVACY_SUMMARY = {
                        "video, frames or the raw number streams",
     "retention": f"last {MEASUREMENTS_KEEP} records; in-memory streams dropped on disconnect; "
                  f"frame ring (≤{FRAME_RING_MAX}) cleared on disconnect",
-    "network": "same-origin WebSocket to SPECTRA over whatever network you already reach it "
+    "network": "same-origin WebSocket to Disco Lights over whatever network you already reach it "
                "on; nothing is sent anywhere else",
 }
 

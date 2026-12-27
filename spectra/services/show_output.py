@@ -114,21 +114,21 @@ def ownership_refusal() -> Optional[str]:
     except Exception:                                    # noqa: BLE001
         return "the light-ownership record could not be read"
     if owner == light_ownership.RELEASED:
-        return ("the room is released — SPECTRA is not driving the lights. "
+        return ("the room is released — Disco Lights is not driving the lights. "
                 "The Light Show never takes the room; take it back first.")
     if owner != light_ownership.SPECTRA:
-        return (f"SPECTRA does not own the lights right now (owner: {owner}). "
+        return (f"Disco Lights does not own the lights right now (owner: {owner}). "
                 f"The Light Show never takes the room.")
     from spectra.services.live_host import live
     if not live.active:
-        return "SPECTRA's live light stack is not up."
+        return "Disco Lights' live light stack is not up."
     try:
         from spectra.services import engine
         if getattr(engine.executor, "mode", "recording") == "recording":
-            return ("SPECTRA's engine is on paper (not live) — a quiet take "
+            return ("Disco Lights' engine is on paper (not live) — a quiet take "
                     "or a stack that has not gone live yet.")
     except Exception:                                    # noqa: BLE001
-        return "SPECTRA's engine state could not be read"
+        return "Disco Lights' engine state could not be read"
     return None
 
 

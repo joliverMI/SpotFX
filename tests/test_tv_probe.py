@@ -64,7 +64,7 @@ def test_probe_page_serves_html_with_no_console_wiring_to_a_light():
     assert resp.status_code == 200
     assert "text/html" in resp.headers["content-type"]
     body = resp.text
-    assert "SPECTRA TV probe" in body
+    assert "Disco Lights TV probe" in body
     assert "fx_seam" not in body
     assert "light_ownership" not in body
 

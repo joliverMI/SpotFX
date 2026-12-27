@@ -180,7 +180,7 @@ class ExitReport:
         back_on_show = [f.device_id for f in self.fixtures
                         if f.attribution == BACK_ON_SHOW]
         if back_on_show:
-            line += (f" {len(back_on_show)} are back on the show SPECTRA "
+            line += (f" {len(back_on_show)} are back on the show Disco Lights "
                      f"kept on this room ({', '.join(back_on_show)}).")
         if self.problems:
             line += f" {len(self.problems)} unexplained."
@@ -371,7 +371,7 @@ async def build(*, device_entries: list[dict], devices_by_id: dict,
             elif fx.in_run and room_kept_on_show and did not in mode_off:
                 fx.attribution = BACK_ON_SHOW
                 fx.why += (" — BACK ON THE SHOW: this night never took the "
-                           "room. SPECTRA kept it, darkened this fixture for "
+                           "room. Disco Lights kept it, darkened this fixture for "
                            "the measurements and put its own effect back, so "
                            "it is lit by the room's live show exactly as it "
                            "was before the run. Nothing is owed here.")

@@ -446,4 +446,4 @@ def test_the_plan_names_the_ownership_problem_rather_than_hiding_it(monkeypatch)
         plan = client.get(f"/api/rooms/{room['id']}/plan"
                           "?granularity=block&block_pixels=10").json()
         assert plan["sub_device"] is True and plan["spectra_owns"] is False
-        assert any("SPECTRA is not driving" in p for p in plan["problems"])
+        assert any("Disco Lights is not driving" in p for p in plan["problems"])

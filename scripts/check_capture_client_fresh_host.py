@@ -539,7 +539,7 @@ def rig_b() -> None:
           "and the fresh home really is untouched")
 
     doc = out.split("### THE DOCTOR, STANDALONE, NOTHING INSTALLED ###")[1]
-    check("SPECTRA capture client: doctor" in doc,
+    check("Disco Lights capture client: doctor" in doc,
           "the doctor RUNS on that host with nothing installed at all — "
           "bare system python3, no virtualenv, no httpx, no websockets")
     check("video group" in doc and "NOT in group 'video'" in doc,

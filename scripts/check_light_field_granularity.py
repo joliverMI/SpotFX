@@ -579,7 +579,7 @@ async def section_five():
     print("\n== 5. a sub-device run is REFUSED when SPECTRA does not own "
           "the lights ==")
     result, stored, seam = await run_at("segment", owns=False)
-    check(not result.ok and "SPECTRA" in result.reason,
+    check(not result.ok and "Disco Lights" in result.reason,
           f"refused by name: {result.reason[:90]}...")
     check(not result.emitters, "no emitter was attempted")
     lit = [w for burst in seam.writes for w in burst["writes"]

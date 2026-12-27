@@ -205,7 +205,7 @@ async def _verify_released() -> tuple[bool, list[str]]:
 
     problems: list[str] = []
     if live.active:
-        problems.append("spectra live stack still active after release")
+        problems.append("Disco Lights live stack still active after release")
     return (not problems, problems)
 
 

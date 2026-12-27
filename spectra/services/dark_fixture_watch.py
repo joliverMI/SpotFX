@@ -234,16 +234,16 @@ KIND_BLACKED_OUT = "blacked-out"
 #: The clause each kind contributes to the sentence he reads. The fixture's
 #: own name and address are filled in around it by `_describe`.
 _KIND_CLAUSE = {
-    KIND_UNREACHABLE: ("is not answering at {where} — no reply to SPECTRA "
-                       "within {budget:g}s — while SPECTRA is streaming to "
+    KIND_UNREACHABLE: ("is not answering at {where} — no reply to Disco Lights "
+                       "within {budget:g}s — while Disco Lights is streaming to "
                        "it; whether it is lit cannot be read until it "
                        "answers"),
     KIND_NOT_RECEIVING: ("answers at {where} but reports it is NOT receiving "
-                         "SPECTRA's stream, while SPECTRA is streaming to it"),
-    KIND_SWITCHED_OFF: ("is taking SPECTRA's stream at {where} but is "
+                         "Disco Lights' stream, while Disco Lights is streaming to it"),
+    KIND_SWITCHED_OFF: ("is taking Disco Lights' stream at {where} but is "
                         "switched OFF at the fixture — the light is dark "
                         "while the show plays"),
-    KIND_BLACKED_OUT: ("is taking SPECTRA's stream at {where} but its master "
+    KIND_BLACKED_OUT: ("is taking Disco Lights' stream at {where} but its master "
                        "brightness is 0 — the light is dark while the show "
                        "plays"),
 }
@@ -422,7 +422,7 @@ async def sweep(deps: Deps) -> dict:
 
     # A fixture we have stopped streaming to is no longer a claim we make.
     for device_id in [d for d in _suspects if d not in streaming]:
-        _clear(device_id, now, "SPECTRA is no longer streaming to it")
+        _clear(device_id, now, "Disco Lights is no longer streaming to it")
 
     checked = len(streaming) - len(unchecked) - len(uncheckable)
     _last_sweep = {
@@ -494,7 +494,7 @@ def _production_gate() -> Optional[str]:
     if not live.active:
         return "live stack down"
     if light_ownership.load().owner != light_ownership.SPECTRA:
-        return "spectra does not own the lights"
+        return "Disco Lights does not own the lights"
     if engine.executor.mode != "facade":
         return "engine dark (recording executor)"
     if preview_pause.active():

@@ -33,7 +33,7 @@ def test_probe_route_still_answers_once_the_tv_mount_exists(fake_tv_dist):
     c = _client()
     resp = c.get("/tv/probe")
     assert resp.status_code == 200
-    assert "SPECTRA TV probe" in resp.text
+    assert "Disco Lights TV probe" in resp.text
 
 
 def test_tv_mount_serves_its_own_index_for_everything_else(fake_tv_dist):
@@ -65,4 +65,4 @@ def test_no_tv_mount_when_the_build_is_absent(monkeypatch):
 
     resp2 = c.get("/tv/probe")
     assert resp2.status_code == 200
-    assert "SPECTRA TV probe" in resp2.text
+    assert "Disco Lights TV probe" in resp2.text
