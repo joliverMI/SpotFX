@@ -33,23 +33,26 @@ class TemporalEffect(Effect):
         self._thread_active = False
         self._thread = None
 
+    def step_once(self) -> float:
+        """Run effect_loop once; returns the seconds until the next run is
+        due. thread_function paces itself by it, and so does fx/stepped.py."""
+        # Treat the return value of the effect loop as a speed modifier
+        # such that effects that are naturally faster or slower can have
+        # a consistent feel.
+        sleepInterval = self.effect_loop()
+        if sleepInterval is None:
+            sleepInterval = 1.0
+        return sleepInterval * DEFAULT_RATE / self._config["speed"]
+
     def thread_function(self):
         while self._thread_active:
             startTime = time.time()
 
-            # Treat the return value of the effect loop as a speed modifier
-            # such that effects that are naturally faster or slower can have
-            # a consistent feel.
-            sleepInterval = self.effect_loop()
-            if sleepInterval is None:
-                sleepInterval = 1.0
-            sleepInterval = sleepInterval * DEFAULT_RATE
+            sleepInterval = self.step_once()
 
             # Calculate the time to sleep accounting for potential heavy
             # frame assembly operations
-            timeToSleep = (sleepInterval / self._config["speed"]) - (
-                time.time() - startTime
-            )
+            timeToSleep = sleepInterval - (time.time() - startTime)
             if timeToSleep < 0.001:
                 timeToSleep = 0.001
             time.sleep(timeToSleep)

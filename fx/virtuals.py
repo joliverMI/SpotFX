@@ -997,37 +997,42 @@ class Virtual:
     def active_effect(self):
         return self._active_effect
 
+    def render_once(self):
+        """One pass of the render loop, without its pacing. thread_function
+        calls it on the render thread; fx/stepped.py calls it once per step."""
+        if self.fallback_fire:
+            self.set_fallback()
+            self.fallback_fire = False
+
+        # we need to lock before we test, or we could deactivate
+        # between test and execution
+        with self.lock:
+            if (
+                self._active_effect
+                and self._active_effect.is_active
+                and hasattr(self._active_effect, "pixels")
+            ):
+                # self.assembled_frame = await self._ledfx.loop.run_in_executor(
+                #     self._ledfx.thread_executor, self.assemble_frame
+                # )
+                self.assembled_frame = self.assemble_frame()
+                if self.assembled_frame is not None and not self._paused:
+                    if not self._config["preview_only"]:
+                        # self._ledfx.thread_executor.submit(self.flush)
+                        # await self._ledfx.loop.run_in_executor(
+                        #     self._ledfx.thread_executor, self.flush
+                        # )
+                        self.flush()
+
+                    self._fire_update_event()
+
     def thread_function(self):
         while True:
             if not self._active:
                 break
             start_time = time.perf_counter()
 
-            if self.fallback_fire:
-                self.set_fallback()
-                self.fallback_fire = False
-
-            # we need to lock before we test, or we could deactivate
-            # between test and execution
-            with self.lock:
-                if (
-                    self._active_effect
-                    and self._active_effect.is_active
-                    and hasattr(self._active_effect, "pixels")
-                ):
-                    # self.assembled_frame = await self._ledfx.loop.run_in_executor(
-                    #     self._ledfx.thread_executor, self.assemble_frame
-                    # )
-                    self.assembled_frame = self.assemble_frame()
-                    if self.assembled_frame is not None and not self._paused:
-                        if not self._config["preview_only"]:
-                            # self._ledfx.thread_executor.submit(self.flush)
-                            # await self._ledfx.loop.run_in_executor(
-                            #     self._ledfx.thread_executor, self.flush
-                            # )
-                            self.flush()
-
-                        self._fire_update_event()
+            self.render_once()
 
             # adjust for the frame assemble time, min allowed sleep 1 ms
             # this will be more frame accurate on high res sleep systems

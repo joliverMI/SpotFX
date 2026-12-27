@@ -36,11 +36,9 @@ import hashlib
 import inspect
 import json
 import logging
-import math
 import os
 import random
 import secrets
-import selectors
 import subprocess
 import sys
 import tempfile
@@ -51,9 +49,12 @@ from stat import S_ISDIR
 from typing import Optional
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+# fx.stepped imports nothing of fx or spectra, so it is safe ahead of the clock
+from fx.stepped import Chance, Clock, StepLoop, install_clock  # noqa: E402
 FIXTURES = ROOT / "tests" / "fixtures"
 
-SEED = 20261227
 TICK_MS = 10
 #: how often SpotFX's "state" broadcast reaches the bridge
 STATE_EVERY_MS = 1000
@@ -169,104 +170,6 @@ def run(scenario: str, *, shift: Optional[tuple[int, int]] = None,
 
 # ── everything below runs in the child interpreter ──────────────────────────
 
-class _Clock:
-    """Integer nanoseconds, so that advancing it never accumulates float error."""
-
-    def __init__(self) -> None:
-        self.start = self.ns = 1_000 * 10**9
-
-    def advance(self, seconds: float) -> None:
-        self.ns += max(1, math.ceil(seconds * 1e9))
-
-    def ms(self) -> int:
-        return round((self.ns - self.start) / 1e6)
-
-
-def _install_clock() -> _Clock:
-    # Before any engine import: `clock=time.monotonic` defaults bind at
-    # definition time.
-    clock = _Clock()
-    epoch_ns = 1_800_000_000 * 10**9
-    time.monotonic = time.perf_counter = lambda: clock.ns / 1e9
-    time.monotonic_ns = time.perf_counter_ns = lambda: clock.ns
-    time.time = lambda: (epoch_ns + clock.ns) / 1e9
-    time.time_ns = lambda: epoch_ns + clock.ns
-    return clock
-
-
-class _Chance:
-    """Every generator gets its own stream, named by the module that asked for
-    it and how many it asked for before. One shared stream would let a draw
-    anywhere, such as a library's at import, change what every generator made
-    after it draws, and so differ between machines."""
-
-    #: modules that only pass a request on: the caller is above them
-    PASSING = ("random", "secrets", "uuid", "numpy")
-
-    def __init__(self) -> None:
-        self.base = random.Random
-        self.counts: dict[str, int] = {}
-        self.entropy: dict = {}
-        #: (kind, detail) of every generator made and every draw, for --draws
-        self.note = lambda kind, detail: None
-
-    def seed_for(self, name: str) -> int:
-        return int.from_bytes(hashlib.sha256(f"{SEED}|{name}".encode()).digest()[:8], "big")
-
-    def caller(self) -> tuple[str, str]:
-        frame = sys._getframe(2)
-        while frame.f_back and str(frame.f_globals.get("__name__")).split(".")[0] in self.PASSING:
-            frame = frame.f_back
-        name = str(frame.f_globals.get("__name__"))
-        return name, f"{name}:{frame.f_lineno}"
-
-    def urandom(self, n: int) -> bytes:
-        name, where = self.caller()
-        if name not in self.entropy:
-            self.entropy[name] = self.base(self.seed_for(f"urandom|{name}"))
-        drawn = self.entropy[name].randbytes(n)
-        self.note("urandom", [where, drawn.hex()])
-        return drawn
-
-    def install(self) -> None:
-        chance = self
-
-        class Seeded(chance.base):
-            def __init__(self, x=None):
-                self.name = None
-                if x is None:
-                    name, where = chance.caller()
-                    n = chance.counts[name] = chance.counts.get(name, 0) + 1
-                    self.name = f"{name}#{n}"
-                    x = chance.seed_for(f"Random|{self.name}")
-                    chance.note("made", [self.name, where])
-                super().__init__(x)
-
-            def random(self):
-                value = super().random()
-                chance.note("draw", [self.name, chance.caller()[1], value])
-                return value
-
-            def getrandbits(self, k):
-                value = super().getrandbits(k)
-                chance.note("draw", [self.name, chance.caller()[1], value])
-                return value
-
-        random.Random = Seeded
-        # Every operating-system draw ends in one of these two: os.urandom
-        # serves uuid4, random._urandom serves SystemRandom and so all of
-        # `secrets`, which is also where numpy seeds an unseeded generator.
-        os.urandom = random._urandom = self.urandom
-        self.reseed()
-
-    def reseed(self) -> None:
-        """The two process-wide generators, which anything may draw from while
-        it is imported: called again once every import is done."""
-        import numpy
-        random.seed(SEED)
-        numpy.random.seed(SEED)
-
-
 def _first_draws() -> dict:
     """One draw from every source of chance, for the probe log."""
     import numpy
@@ -348,36 +251,8 @@ class _Guard:
             raise RuntimeError(f"engine run touched a file it may not: {args[0]}")
 
 
-class _Loop(asyncio.SelectorEventLoop):
-    """Time passes only when nothing is ready to run, and worker-thread jobs
-    run inline, so the order of every callback depends on the clock alone."""
-
-    def __init__(self, clock: _Clock) -> None:
-        selector = selectors.DefaultSelector()
-        real_select = selector.select
-
-        def select(timeout=None):
-            if timeout is None:
-                raise RuntimeError("engine run stalled: nothing left to wake it")
-            events = real_select(0)
-            if not events and timeout > 0:
-                clock.advance(timeout)
-            return events
-
-        selector.select = select
-        super().__init__(selector)
-
-    def run_in_executor(self, executor, func, *args):
-        done = self.create_future()
-        try:
-            done.set_result(func(*args))
-        except Exception as exc:
-            done.set_exception(exc)
-        return done
-
-
 class _Log:
-    def __init__(self, clock: _Clock) -> None:
+    def __init__(self, clock: Clock) -> None:
         self.clock = clock
         self.lines: list[str] = []
 
@@ -490,7 +365,13 @@ def _write_json(path: Path, data) -> None:
     path.write_text(json.dumps(data), encoding="utf-8")
 
 
-def _build_world(tmp: Path, song: dict, mode: str) -> dict:
+def _scenes() -> dict:
+    return {s["id"]: s for s in json.loads(
+        (FIXTURES / "pre_drop" / "his_scenes.json").read_text(encoding="utf-8"))["scenes"]}
+
+
+def _build_world(tmp: Path, song: dict, mode: str, scenes: Optional[dict] = None,
+                 categories: Optional[dict] = None) -> dict:
     """Every store the engine reads, in the temp folder. Returns the scenes."""
     from fx import device_model, light_ownership
     from spectra import config as scfg
@@ -503,10 +384,9 @@ def _build_world(tmp: Path, song: dict, mode: str) -> dict:
     device_model.CATEGORIES_FILE = tmp / "device_categories.json"
     _write_json(device_model.CATEGORIES_FILE, {
         name: {"id": name, "name": name, "virtuals": ids, "effects": []}
-        for name, ids in CATEGORIES.items()})
+        for name, ids in (categories or CATEGORIES).items()})
 
-    scenes = {s["id"]: s for s in json.loads(
-        (FIXTURES / "pre_drop" / "his_scenes.json").read_text(encoding="utf-8"))["scenes"]}
+    scenes = scenes or _scenes()
     _write_json(scfg.SCENES_FILE, scenes)
     _write_json(scfg.SEQUENCER_FILE, {"config": {"entries": {sid: {} for sid in scenes}}})
     _write_json(scfg.COLOR_SETS_FILE, _color_sets())
@@ -522,7 +402,7 @@ def _build_world(tmp: Path, song: dict, mode: str) -> dict:
     return scenes
 
 
-async def _play(song: dict, force, scenes: dict, clock: _Clock, log: _Log,
+async def _play(song: dict, force, scenes: dict, clock: Clock, log: _Log,
                 probe: bool) -> None:
     from fx import light_ownership
     from spectra.services import engine, room_controls
@@ -597,10 +477,9 @@ def _child(scenario: str, out: Path, options: dict) -> None:
     guard.install()
     if options["read"] is not None:
         Path(options["read"]).read_bytes()
-    clock = _install_clock()
-    chance = _Chance()
+    clock = install_clock()
+    chance = Chance()
     chance.install()
-    sys.path.insert(0, str(ROOT))
     if options["stir"]:
         random.random(), random.Random(), uuid.uuid4(), secrets.token_hex()
     errors = _Errors()
@@ -638,7 +517,7 @@ def _child(scenario: str, out: Path, options: dict) -> None:
     stored = trigger_engine._list_triggers(song["uri"])
     trigger_engine._list_triggers = lambda u: list(stored) if u == song["uri"] else []
 
-    loop = _Loop(clock)
+    loop = StepLoop(clock)
     asyncio.set_event_loop(loop)
     chance.reseed()
     if options["probe"]:
