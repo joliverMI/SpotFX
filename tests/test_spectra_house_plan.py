@@ -116,7 +116,9 @@ def test_undo_walks_back_press_by_press_to_where_the_light_was(client):
     assert first["changes"]["lamp"]["position"] == [30, 40]
     second = client.post("/spectra/api/house-plan/undo").json()
     # back where the map has it, so nothing is left to carry to the map
-    assert second["changes"] == {} and second["can_undo"] is False
+    lamp = second["changes"]["lamp"]
+    assert lamp["position"] == [10, 20] and lamp["waiting"] is False
+    assert second["can_undo"] is False
     assert client.post("/spectra/api/house-plan/undo").status_code == 422
     assert Path(f"{scfg.HOUSE_PLAN_CHANGES_FILE}.bak").exists()
 
@@ -125,7 +127,38 @@ def test_placing_an_unplaced_light_and_undoing_it_takes_it_off_again(client):
     _install(_export())
     assert _put(client, "new-lamp", 5, 5).json()["changes"]["new-lamp"]["on_plan"] is True
     undone = client.post("/spectra/api/house-plan/undo").json()
-    assert "new-lamp" not in undone["changes"]
+    lamp = undone["changes"]["new-lamp"]
+    assert lamp["on_plan"] is False and lamp["waiting"] is False
+
+
+def _new_export(tmp_path, version, position) -> None:
+    path = tmp_path / f"{version}.json"
+    path.write_text(json.dumps(_export(version, position=position)))
+    assert house_plan.install_map(path) == version
+
+
+@pytest.mark.parametrize("put_back", [
+    lambda client: _put(client, "lamp", 10, 20),
+    lambda client: client.post("/spectra/api/house-plan/undo"),
+], ids=["by a press", "by undo"])
+def test_a_light_put_back_before_its_move_comes_back_in_an_export_is_not_lost(
+        client, tmp_path, put_back):
+    """Intent: the rule agreed for the program that carries changes to the
+    house map, that only a new export ends a change. The map saves a move
+    minutes before the export that holds it is installed; a light put back in
+    between was dropped, and that export then showed the move for good."""
+    _new_export(tmp_path, "v1", [10.0, 20.0])
+    _put(client, "lamp", 30, 40)
+    lamp = put_back(client).json()["changes"]["lamp"]
+    assert lamp["position"] == [10, 20] and lamp["waiting"] is False
+
+    _new_export(tmp_path, "v1", [10.0, 20.0])  # the same export, installed twice
+    _new_export(tmp_path, "v2", [30.0, 40.0])  # the move the map had saved
+    lamp = _get(client)["changes"]["lamp"]
+    assert lamp["position"] == [10, 20] and lamp["waiting"] is True
+
+    _new_export(tmp_path, "v3", [10.0, 20.0])  # the put-back, carried as well
+    assert _get(client)["changes"] == {}
 
 
 def test_an_unreadable_export_still_serves_the_changes_and_refuses_presses(client):

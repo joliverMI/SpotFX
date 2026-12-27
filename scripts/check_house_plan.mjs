@@ -99,6 +99,10 @@ console.log('TWO — a change made on the view');
   ok(by(plan.fixtures, 'new-strip').count === 4, 'a new strip lights once placed');
   const off = table(data({ 'hues/One': { ...spot, on_plan: false, position: null, waiting: true } }));
   ok(!by(off.plan.fixtures, 'hues/One'), 'a light taken off the plan is not drawn');
+  const crews = { ...map, lights: [light('hues/One', [20, 20], { source: 'crew' })] };
+  const back = { ...spot, position: [20, 20], waiting: false };
+  ok(planLights(layout, { ...data({ 'hues/One': back }), map: crews }).lights[0].by === 'placed by crew',
+    'a light put back where the map has it says who placed it on the map');
 }
 
 console.log('THREE — walls');

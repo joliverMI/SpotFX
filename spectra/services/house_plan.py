@@ -6,12 +6,14 @@ and is never edited here. The CHANGES (config.HOUSE_PLAN_CHANGES_FILE) are
 his: each is one light's whole wanted place, keyed by the light's
 `spectra_id`, so it needs no replay and survives a newer export.
 
-A change is WAITING until the export agrees with it. It is dropped at the
-next write, or when a newer export is installed, so a later move made on the
-map is not overridden by an old one made here. A turn is the exception: the
-export carries no facing, so a turned light's change is kept (but not counted
-as waiting). READING NEVER WRITES: the crew may read while it may change
-nothing (ops/spectra_service `house_plan_read`).
+A change is WAITING until the export agrees with it. Only installing a new
+export that agrees drops it, so a later move made on the map is not overridden
+by an old one made here. A press or an undo never drops one: the map may
+already hold a move whose export is not here yet, and a light put back in the
+meantime has to wait again when that export arrives. A turn is the exception:
+the export carries no facing, so a turned light's change is kept (but not
+counted as waiting). READING NEVER WRITES: the crew may read while it may
+change nothing (ops/spectra_service `house_plan_read`).
 
 `install_map` is the one way a new export gets in.
 
@@ -248,10 +250,13 @@ def reached(change: dict, light: Optional[dict]) -> bool:
     return not run and _close(light["position"], change["position"])
 
 
-def _drop_reached(data: Optional[dict], store: dict) -> bool:
+def _drop_reached(data: dict, store: dict) -> bool:
     lights = _map_lights(data)
+    # Installing the same export again says nothing new about the map, so it
+    # must not drop a light put back since.
     done = [key for key, change in store["changes"].items()
-            if data is not None and not change["turn"] and reached(change, lights.get(key))]
+            if change.get("map_version") != data["map_version"]
+            and not change["turn"] and reached(change, lights.get(key))]
     for key in done:
         del store["changes"][key]
     return bool(done)
@@ -304,7 +309,6 @@ def put_changes(patch: dict[str, Spot]) -> dict:
                 "map_version": (data or {}).get("map_version"),
             }
         store["undo"] = (store["undo"] + [before])[-UNDO_DEPTH:]
-        _drop_reached(data, store)
         if len(store["changes"]) > MAX_CHANGES:
             raise ValueError(f"the plan holds at most {MAX_CHANGES} changes")
         _save_store(store)
@@ -321,14 +325,13 @@ def undo() -> dict:
         for key, spot in store["undo"].pop().items():
             store["changes"][key] = {
                 **spot, "at": _now(), "map_version": (data or {}).get("map_version")}
-        _drop_reached(data, store)
         _save_store(store)
         return _view(data, store)
 
 
 def install_map(source: Path) -> str:
     """Check a new export and put it in place, byte for byte; returns its
-    map_version. Changes it already holds are dropped."""
+    map_version. Changes it already holds are dropped, here and nowhere else."""
     raw = Path(source).read_bytes()
     data = _checked(raw)
     with _writing():
