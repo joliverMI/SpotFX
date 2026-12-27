@@ -232,6 +232,9 @@ class _State:
     masked: set = field(default_factory=set)                     # virtuals a mask is installed for
     base: dict[str, float] = field(default_factory=dict)         # virtual -> show brightness
     effect_type: dict[str, str] = field(default_factory=dict)    # virtual -> live type
+    #: the run's own clock, None until one starts. `started_at` and every
+    #: tick's cost are read on it, so the rates must be too.
+    clock: Optional[Callable[[], float]] = None
     started_at: float = 0.0
     ticks: int = 0
     writes: int = 0
@@ -664,6 +667,7 @@ async def start(room: RoomMap, spec: RoomEffectSpec,
     # Only SCALAR-driven virtuals get a starting gain: a masked one is
     # driven per pixel and never carries a single number.
     _state.gains = {v: 1.0 for v in known if v not in set(masked_virtuals)}
+    _state.clock = deps.clock
     _state.started_at = deps.clock()
     _state.ticks = 0
     _state.writes = 0
@@ -946,10 +950,11 @@ def _pct(values: list[float], q: float) -> float:
 def write_cost() -> dict:
     """The measured cost of driving this wave — the plan's named risk,
     answered with the instrument rather than with arithmetic. `per_tick_ms`
-    is the wall time of ONE seam call carrying every driven virtual, which
-    is what actually competes with the render loop."""
+    is the time ONE seam call carrying every driven virtual takes, which is
+    what actually competes with the render loop. It and both rates are on the
+    run's own clock (`RunnerDeps.clock`): wall time in production."""
     costs = [c * 1000.0 for c in _state.cost_s]
-    elapsed = max(1e-9, (time.monotonic() - _state.started_at)) if _state.started_at else 0.0
+    elapsed = max(1e-9, _state.clock() - _state.started_at) if _state.clock else 0.0
     return {
         "samples": len(costs),
         "virtuals_per_tick": len(_state.gains) + len(_state.masks),
