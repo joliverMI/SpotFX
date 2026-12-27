@@ -46,3 +46,30 @@ def test_the_live_chrome_still_matches_the_approved_mockups(tmp_path):
         pytest.skip(out.strip().splitlines()[-1])
     assert proc.returncode == 0, out
     assert "PASS" in out, out
+
+
+def test_a_page_check_that_gets_no_devtools_reply_fails_by_name_instead_of_hanging(
+        monkeypatch):
+    """Source: the captain's row "A page check can hang forever. It needs a
+    time limit." A Chromium that stops answering leaves the socket open, so
+    the reply loop must give up on its own deadline and say which call hung."""
+    import asyncio
+    import importlib.util
+
+    import pytest
+
+    spec = importlib.util.spec_from_file_location("check_ui_fidelity", SCRIPT)
+    check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check)
+    monkeypatch.setattr(check, "CDP_REPLY_TIMEOUT_S", 0.2)
+
+    class SilentSocket:
+        async def send(self, _message):
+            return None
+
+        async def recv(self):
+            await asyncio.Event().wait()
+
+    ids = iter([7])
+    with pytest.raises(RuntimeError, match="no reply to CDP Page.navigate within"):
+        asyncio.run(check.cdp(SilentSocket(), lambda: next(ids), "Page.navigate"))

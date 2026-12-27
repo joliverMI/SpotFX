@@ -376,11 +376,25 @@ def free_port() -> int:
     return port
 
 
+CDP_REPLY_TIMEOUT_S = 60.0
+
+
 async def cdp(ws, nid, method, params=None):
+    # A reply that never comes must fail this check by name, not hang the
+    # run: Chromium can stop answering without closing the socket.
     msg_id = nid()
     await ws.send(json.dumps({"id": msg_id, "method": method, "params": params or {}}))
+    deadline = asyncio.get_running_loop().time() + CDP_REPLY_TIMEOUT_S
     while True:
-        data = json.loads(await ws.recv())
+        remaining = deadline - asyncio.get_running_loop().time()
+        try:
+            if remaining <= 0:
+                raise asyncio.TimeoutError
+            raw = await asyncio.wait_for(ws.recv(), remaining)
+        except asyncio.TimeoutError:
+            raise RuntimeError(f"no reply to CDP {method} within "
+                               f"{CDP_REPLY_TIMEOUT_S:.0f}s") from None
+        data = json.loads(raw)
         if data.get("id") == msg_id:
             return data
 
