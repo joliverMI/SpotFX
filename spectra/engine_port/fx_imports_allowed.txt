@@ -1,0 +1,69 @@
+# Files under spectra/ that may import the fx package (the vendored render
+# pipeline) directly. Everything else reaches the engine through the engine
+# port, spectra/engine_port (docs/agents/engine-port.md).
+#
+# THIS LIST MAY ONLY SHRINK. scripts/check_fx_imports.py, run by
+# tests/test_fx_import_allowlist.py, fails a change that adds a direct fx
+# import outside it, adds a file to it, or leaves a file on it that no longer
+# imports fx. When a file stops importing fx, take it off in the same change.
+#
+# spectra/engine_port/in_process.py is the one file the port itself needs:
+# it is the port's in-process engine.
+spectra/api/house.py
+spectra/api/ownership.py
+spectra/api/registry.py
+spectra/api/second_account.py
+spectra/app.py
+spectra/engine_port/in_process.py
+spectra/services/ambient.py
+spectra/services/av_sync_audio_ref.py
+spectra/services/color_set_groups.py
+spectra/services/dark_fixture_watch.py
+spectra/services/dark_light.py
+spectra/services/device_console.py
+spectra/services/device_preview.py
+spectra/services/device_relocation.py
+spectra/services/device_settings.py
+spectra/services/drift_conductor.py
+spectra/services/drop_switch.py
+spectra/services/engine.py
+spectra/services/fixture_brightness.py
+spectra/services/flare_preview.py
+spectra/services/flare_preview_hold.py
+spectra/services/frame_watchdog.py
+spectra/services/fx_executor.py
+spectra/services/fx_seam.py
+spectra/services/handover.py
+spectra/services/house.py
+spectra/services/house_console.py
+spectra/services/house_energy.py
+spectra/services/house_fixtures.py
+spectra/services/house_restart.py
+spectra/services/house_voice.py
+spectra/services/live_host.py
+spectra/services/lyric_events.py
+spectra/services/night_held_dark.py
+spectra/services/night_run.py
+spectra/services/night_take.py
+spectra/services/ownership_reconciler.py
+spectra/services/param_watchdog.py
+spectra/services/phase_partner.py
+spectra/services/phase_preview.py
+spectra/services/pre_drop_play.py
+spectra/services/pulse_feed.py
+spectra/services/release.py
+spectra/services/release_fade.py
+spectra/services/room_controls.py
+spectra/services/room_effects.py
+spectra/services/room_mapping.py
+spectra/services/room_topology.py
+spectra/services/scene_compiler.py
+spectra/services/scene_console.py
+spectra/services/scene_response.py
+spectra/services/scene_transition_lead.py
+spectra/services/sconce_wait.py
+spectra/services/settings_mcp_server.py
+spectra/services/show_mods.py
+spectra/services/show_output.py
+spectra/services/sung_labels.py
+spectra/services/transcription.py
