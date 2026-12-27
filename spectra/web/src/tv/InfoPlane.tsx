@@ -14,8 +14,8 @@ export default function InfoPlane() {
   if (!feed.connected) {
     return (
       <div className="tv-info-plane" role="status" aria-live="polite">
-        <div className="tv-info-title">SPECTRA TV</div>
-        <div className="tv-info-sub">Connecting to SPECTRA…</div>
+        <div className="tv-info-title">Disco Lights TV</div>
+        <div className="tv-info-sub">Connecting to Disco Lights…</div>
       </div>
     );
   }

@@ -67,7 +67,7 @@ function usePageTitle() {
     const title = pathname === '/'
       ? 'Home'
       : PAGE_TITLES.find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? 'Home';
-    document.title = `SPECTRA — ${title}`;
+    document.title = `Disco Lights — ${title}`;
   }, [pathname]);
 }
 

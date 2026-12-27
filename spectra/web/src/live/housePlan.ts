@@ -100,7 +100,7 @@ const spotOf = (change: Spot): Spot => ({
 
 function detailOf(fixture: LiveFixture | undefined, virtual: LiveVirtual | undefined, bulb: boolean): string {
   if (bulb) return 'bulb';
-  return fixture && virtual ? detailFor(fixture, virtual) : 'not driven by Spectra now';
+  return fixture && virtual ? detailFor(fixture, virtual) : 'not driven by Disco Lights now';
 }
 
 /** Every light the map or Spectra knows, with `changes` laid over the map. A

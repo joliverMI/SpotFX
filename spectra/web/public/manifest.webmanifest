@@ -1,7 +1,7 @@
 {
-  "name": "Spectra",
-  "short_name": "Spectra",
-  "description": "SPECTRA — the drift conductor for Serenity's lights.",
+  "name": "Disco Lights",
+  "short_name": "Disco Lights",
+  "description": "Disco Lights — the drift conductor for Serenity's lights.",
   "start_url": "/spectra/",
   "scope": "/spectra/",
   "display": "standalone",

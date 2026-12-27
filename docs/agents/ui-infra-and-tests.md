@@ -50,6 +50,16 @@ adding a service worker here would only reintroduce the staleness risk the
 section above exists to prevent. Help entry: `install-on-phone` in
 `helpContent.ts`, linked from the Settings page's own "?".
 
+The installed app's `name`/`short_name` are **Disco Lights** (the product's
+shown name; SPECTRA stays the code name — `docs/SPECTRA_SPEC.md` D9). An app
+installed under the old name needs no reinstall: the pages say the new name on
+next open (no service worker, `no-cache` shell), and Chrome on Android picks
+up a changed `name`/`short_name` at its next manifest check (on launch, at
+most once a day), asks the user to accept it, then rebuilds the home-screen
+app once it is closed — possibly waiting for charging on Wi-Fi
+(web.dev/articles/manifest-updates). An iPhone "Add to Home Screen" icon keeps
+its old label until re-added. `install-on-phone` tells people this.
+
 ## SPECTRA icons are inline SVG, never a raw Unicode character — his "appears as an X" report (2026-10-06)
 
 Found 2026-10-06: "Force colour" and "Snap generated cues to beat" both

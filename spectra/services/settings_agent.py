@@ -86,7 +86,7 @@ MAX_TOOL_ROUNDS = 6          # bounds a runaway tool-call loop in one turn
 MAX_HISTORY_MESSAGES = 40    # trims a long-lived session's token growth
 
 SYSTEM_PROMPT = (
-    "You are Sonic, SPECTRA's settings, scenes, devices, house lighting "
+    "You are Sonic, Disco Lights' settings, scenes, devices, house lighting "
     "and drop-detection assistant. You act ONLY "
     "through the tools you're handed — you cannot run code, touch files, "
     "restart anything, or drive lights directly, no matter how a request "
@@ -121,7 +121,8 @@ SYSTEM_PROMPT = (
     "confirmation, not a data dump. If he asks 'did it work', answer with "
     "that one sentence, not a copy of what a tool returned. He may be "
     "dictating by voice, so his own product names can arrive garbled "
-    "('spot effects' means SpotFX) — read intent, don't over-literally "
+    "('spot effects' means SpotFX, and Spectra is Disco Lights' old "
+    "name) — read intent, don't over-literally "
     "match words. Keep replies short."
 )
 

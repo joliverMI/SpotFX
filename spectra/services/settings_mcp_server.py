@@ -195,17 +195,17 @@ async def _call(op_name: str, /, **kwargs: Any) -> dict:
                          os.getenv(settings_agent.DISPATCH_TOKEN_ENV, "")})
     except Exception as exc:  # noqa: BLE001
         return {"status": "rejected",
-                "reason": (f"{op_name!r} did not run: SPECTRA's main process "
+                "reason": (f"{op_name!r} did not run: Disco Lights' main process "
                            f"could not be reached ({type(exc).__name__}: {exc})")}
     if resp.status_code != 200:
         return {"status": "rejected",
-                "reason": (f"{op_name!r} did not run: SPECTRA's main process "
+                "reason": (f"{op_name!r} did not run: Disco Lights' main process "
                            f"answered HTTP {resp.status_code}")}
     try:
         return resp.json()
     except ValueError:
         return {"status": "rejected",
-                "reason": f"{op_name!r}: unreadable answer from SPECTRA"}
+                "reason": f"{op_name!r}: unreadable answer from Disco Lights"}
 
 
 @mcp.tool()

@@ -60,7 +60,7 @@ console.log('§2 the phase sentence never claims more than the status says');
   ok(hs.phaseLine({ ...base, phase: 'standby', reason: 'a preview is holding the room' })
     .includes('a preview is holding the room'), 'standby names what holds the room');
   ok(hs.phaseLine({ ...base, phase: 'inactive', reason: 'the room is released' })
-    .includes('applies when SPECTRA holds the room'), 'inactive says when it will apply');
+    .includes('applies when Disco Lights holds the room'), 'inactive says when it will apply');
   ok(hs.manualLine(base) === null, 'an HA-set mode has no manual line');
   ok(hs.manualLine({ ...base, manual: true }).startsWith('Picked by hand'), 'a manual one does');
 }
@@ -92,7 +92,7 @@ console.log('§5 the Home Assistant card says what the seam is doing, and only t
   ok(lent.some((x) => x.startsWith('TV strip: hyperion — TV Music is off')), `lent: ${lent[0]}`);
   const ours = hs.seamLines({ ...base, seam_active: true, tv_music: true,
     tv_strip: { ...strip, owner: 'spectra', why: null, streaming: ['tv-backlight'] } });
-  ok(ours[0] === 'TV strip: Spectra drives it (TV Music on).', `ours: ${ours[0]}`);
+  ok(ours[0] === 'TV strip: Disco Lights drives it (TV Music on).', `ours: ${ours[0]}`);
   const recorded = hs.seamLines({ ...base, seam_active: false, seam_reason: 'no house mode is set' });
   ok(recorded[0] === 'Recorded, not acted on — no house mode is set.', 'inert: says so first');
   const media = hs.seamLines({ ...base, clock_mode: { id: 'c', name: 'Evening' },

@@ -243,7 +243,7 @@ def _resolve_target(kind: str, name: Optional[str]):
     targets = show_output.list_targets()
     if not targets.get("live"):
         return None, _reject("the live room is down, so a fixture name cannot be "
-                             "checked — use a category, or try when SPECTRA holds the room")
+                             "checked — use a category, or try when Disco Lights holds the room")
     hit, err = _by_name([(f["id"], f["name"]) for f in targets["fixtures"]], name, "fixture")
     return (HouseTarget(kind="fixture", id=hit), None) if hit else (None, err)
 
@@ -301,7 +301,7 @@ async def _resolve_area(area: str):
     groups = await ambient.list_groups()
     if not groups:
         return None, _reject("no live Hue area to check that name against — use '*' "
-                             "for every area, or try when SPECTRA holds the room")
+                             "for every area, or try when Disco Lights holds the room")
     return _by_name([(g["id"], g["name"]) for g in groups], area, "Hue area")
 
 
@@ -685,7 +685,7 @@ OPERATIONS: dict[str, SonicOperation] = {
                 "doing right now (resting, music, standby, or inactive and why).",
         instructions="Call this first for anything about the house modes. "
                     "`phase` inactive with a reason means nothing is applied — "
-                    "usually because SPECTRA does not hold the room yet.",
+                    "usually because Disco Lights does not hold the room yet.",
         input_schema=_EMPTY, handler=_op_house_status),
     "list_house_modes": SonicOperation(
         name="list_house_modes", domain="house", kind="read",
@@ -698,7 +698,7 @@ OPERATIONS: dict[str, SonicOperation] = {
         summary="Switch the house to a mode (or 'none' to clear it).",
         instructions="A pick by him: it holds until Home Assistant's lighting "
                     "mode next changes (HA's 5-minute re-assert of the same "
-                    "value does not undo it). Applies only while SPECTRA holds "
+                    "value does not undo it). Applies only while Disco Lights holds "
                     "the room; otherwise it is recorded and applies on take-back.",
         input_schema={"type": "object",
                       "properties": {"mode": {"type": "string"}},
@@ -908,7 +908,7 @@ OPERATIONS: dict[str, SonicOperation] = {
                     "ONLY here (seam wiring, or a safety fence around bulbs "
                     "outside the room) — use set_house_lighting_enabled/"
                     "set_house_energy/set_house_voice_look for what can "
-                    "change. A WLED's master brightness is not a Spectra "
+                    "change. A WLED's master brightness is not a Disco Lights "
                     "setting at all: it is Home Assistant's (or the "
                     "fixture's own page's), and Spectra never writes it.",
         input_schema=_EMPTY, handler=_op_get_house_settings),
@@ -919,7 +919,7 @@ OPERATIONS: dict[str, SonicOperation] = {
             "Off: house lighting applies nothing (a music take runs "
             "exactly as it did before house lighting existed); Home "
             "Assistant's lighting_mode is still recorded and mapped. On: "
-            "a set mode drives the room whenever SPECTRA holds it. "
+            "a set mode drives the room whenever Disco Lights holds it. "
             "Applies immediately rather than waiting for the next tick."),
         input_schema={"type": "object", "properties": {"on": {"type": "boolean"}},
                       "required": ["on"], "additionalProperties": False},

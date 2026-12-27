@@ -306,7 +306,7 @@ const W = await bundle(
   ok(W.recordingLine(stoppedRecording()) === '4 min 31 s · 48.4 MB · stereo 48 kHz',
     `a list row reads length · size · format (${W.recordingLine(stoppedRecording())})`);
   ok(/1 song played/.test(W.songsLine(stoppedRecording())), 'the songs inside the window are counted and named');
-  ok(/SPECTRA fired nothing/.test(W.songsLine({ ...stoppedRecording(), songs: [] })),
+  ok(/Disco Lights fired nothing/.test(W.songsLine({ ...stoppedRecording(), songs: [] })),
     'no songs says what that means rather than printing an empty list');
   ok(W.lengthWord(null) === 'length unknown' && W.bytesWord(undefined) === '—',
     'an unknown length and an unknown size each say so');

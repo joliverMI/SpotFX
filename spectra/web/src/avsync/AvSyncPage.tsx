@@ -240,7 +240,7 @@ export default function AvSyncPage() {
           <p style={{ marginBottom: 8 }}>You are on <code>{origin}</code>. Browsers only allow camera/mic capture on an <b>https</b> address (or localhost). Two ways through:</p>
           <ol style={{ paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <li><b>Tonight, on Chrome for Android:</b> open a new tab, go to <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code>, paste exactly <code>{origin}</code> into the box, set it to <b>Enabled</b>, tap <b>Relaunch</b>, come back here.</li>
-            <li><b>The proper fix (firstmate's deploy, not a phone step):</b> put HTTPS in front of SPECTRA — on a tailnet, <code>tailscale serve</code> gives a real certificate and this page (and the Settings voice mic) work on every phone browser, no flag.</li>
+            <li><b>The proper fix (firstmate's deploy, not a phone step):</b> put HTTPS in front of Disco Lights — on a tailnet, <code>tailscale serve</code> gives a real certificate and this page (and the Settings voice mic) work on every phone browser, no flag.</li>
           </ol>
         </div>
       )}
@@ -399,10 +399,10 @@ export default function AvSyncPage() {
         <div className="card-title">Privacy — where this goes <HelpLink topic="av-sync-privacy" /></div>
         <ul style={{ paddingLeft: 18, fontSize: 13, display: 'flex', flexDirection: 'column', gap: 4 }}>
           <li><b>Raw audio and video never leave this phone.</b> The page reduces them here to two number streams — a microphone loudness envelope (~90 numbers/s) and a per-frame brightness (one mean + a 4×4 grid) — and sends only those.</li>
-          <li><b>Where:</b> over this same-origin WebSocket to SPECTRA ({location.host}) — the network you are already reaching SPECTRA on, and nowhere else. Nothing is sent to any cloud or third party.</li>
+          <li><b>Where:</b> over this same-origin WebSocket to Disco Lights ({location.host}) — the network you are already reaching Disco Lights on, and nowhere else. Nothing is sent to any cloud or third party.</li>
           <li><b>Written to disk:</b> one file, <code>storage/spectra/av_sync_measurements.json</code> — finished measurement records (the numbers, the statement, phone capability flags, browser name). Never audio, video, frames, or the streams. Kept: last 100 records.{privacy ? '' : ''}</li>
           <li><b>Kept in memory while connected:</b> ~60 s of the two number streams; dropped when you disconnect.</li>
-          <li><b>Frame tap (off):</b> <HelpLink topic="av-sync-frame-tap" /> the hook for the future camera/vision work. When switched on, small JPEG stills go to SPECTRA&apos;s memory only (≤8 held, cleared on disconnect). Nothing inspects them. {frameTap && <button onClick={() => void toggleFrameTap()} disabled={!connected} style={{ marginLeft: 6 }}>{frameTap.enabled ? 'turn frame tap OFF' : 'turn frame tap on'}</button>}</li>
+          <li><b>Frame tap (off):</b> <HelpLink topic="av-sync-frame-tap" /> the hook for the future camera/vision work. When switched on, small JPEG stills go to Disco Lights&apos; memory only (≤8 held, cleared on disconnect). Nothing inspects them. {frameTap && <button onClick={() => void toggleFrameTap()} disabled={!connected} style={{ marginLeft: 6 }}>{frameTap.enabled ? 'turn frame tap OFF' : 'turn frame tap on'}</button>}</li>
         </ul>
       </div>
     </div>

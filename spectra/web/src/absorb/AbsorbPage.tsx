@@ -113,7 +113,7 @@ export default function AbsorbPage() {
       {unreachable && (
         <div className="card absorb-error" role="alert">
           SpotFX didn&apos;t answer, so Absorb can&apos;t be read right now — it runs inside SpotFX
-          (port 8000), not SPECTRA. {errText(cfgQ.error ?? runQ.error)}
+          (port 8000), not Disco Lights. {errText(cfgQ.error ?? runQ.error)}
         </div>
       )}
 

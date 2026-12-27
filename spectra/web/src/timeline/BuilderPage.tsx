@@ -513,7 +513,7 @@ export default function BuilderPage() {
               glyph={AnalysedGlyph}
               on={showAnalysedEvents}
               onChange={() => setShowAnalysedEvents((v) => !v)}
-              title="Show/hide SPECTRA's planned scene changes and analysed flares for this song, on the graph and on the trigger strip"
+              title="Show/hide Disco Lights' planned scene changes and analysed flares for this song, on the graph and on the trigger strip"
               ariaLabel="Analysed events"
             />
             <IconToggle

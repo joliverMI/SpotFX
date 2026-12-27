@@ -70,7 +70,7 @@ export default function ReleaseButton() {
         style={{ width: SIZE, height: SIZE }}
         disabled={disabled}
         aria-label="Release the room to Home Assistant — hold for about a second to confirm"
-        title="Release ALL lights to Home Assistant — hold for ~1s to confirm. Rare and consequential: this hands the room away from SPECTRA."
+        title="Release ALL lights to Home Assistant — hold for ~1s to confirm. Rare and consequential: this hands the room away from Disco Lights."
         {...bind}
       >
         <Icon name="plug" size={14} />

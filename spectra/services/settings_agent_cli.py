@@ -247,9 +247,9 @@ def _classify_manifest(events: list[dict]) -> _ManifestVerdict:
         # module docstring's "A STALE RESTART MUST DEGRADE" section for
         # why this exact shape is safe to proceed past rather than refuse.
         return _ManifestVerdict("degraded",
-            "Sonic is running in reduced mode: SPECTRA is running older "
+            "Sonic is running in reduced mode: Disco Lights is running older "
             f"code than Sonic's tools (extra: {_names_phrase(extra)}). "
-            "Restart SPECTRA to bring Sonic fully back.")
+            "Restart Disco Lights to bring Sonic fully back.")
 
     servers = {s.get("name"): s.get("status") for s in (init.get("mcp_servers") or [])}
     if servers != {MCP_SERVER_NAME: "connected"}:

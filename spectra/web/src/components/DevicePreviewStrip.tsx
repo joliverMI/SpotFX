@@ -338,9 +338,9 @@ export default function DevicePreviewStrip() {
   const stateTitle = {
     paused: 'Paused — you clicked this. Stays this way until you click again to resume.',
     idle: "Idle — this tab isn't visible, so the connection is closed to conserve resources. It reopens on its own the moment you switch back. Clicking now pauses it manually — it'll stay paused even after you switch back.",
-    live: "Live — reading SPECTRA's own live render pipeline directly (in-process). Click to pause.",
+    live: "Live — reading Disco Lights' own live render pipeline directly (in-process). Click to pause.",
     reconnecting: (status?.source === 'none'
-      ? "Unavailable — SPECTRA doesn't currently own the lights right now (a handover is in progress, or the room's been released). Picks back up on its own once ownership settles."
+      ? "Unavailable — Disco Lights doesn't currently own the lights right now (a handover is in progress, or the room's been released). Picks back up on its own once ownership settles."
       : 'Reconnecting to the live render pipeline.'),
   }[state];
   const stateLabel = { paused: 'Paused, click to resume', idle: 'Idle, tab hidden, click to pause',

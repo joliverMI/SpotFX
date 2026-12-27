@@ -626,7 +626,7 @@ export default function RoomsPage() {
                 What you run effects on <HelpLink topic="room-builder-devices" />
               </h4>
               <p className="muted small">
-                These are the things you address in SPECTRA — one of them can span several
+                These are the things you address in Disco Lights — one of them can span several
                 fixtures (the TV mapper reaches the backlight and both sconces), and that is
                 what gets calibrated. Their spill onto the ceiling and floor is captured in
                 their footprints, so those need nothing of their own.
@@ -934,7 +934,7 @@ export default function RoomsPage() {
               )}
               {plan.sub_device && !plan.spectra_owns && (
                 <span className="plan-readout-note warn">
-                  SPECTRA is not driving the lights, so this run would be refused.
+                  Disco Lights is not driving the lights, so this run would be refused.
                 </span>
               )}
             </div>

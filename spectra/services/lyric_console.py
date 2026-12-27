@@ -181,7 +181,7 @@ http = _http
 
 def _unreachable(exc: Exception) -> dict:
     return {"status": "rejected",
-            "reason": f"the SPECTRA app's own Test Bed route did not answer: {exc}"}
+            "reason": f"the Disco Lights app's own Test Bed route did not answer: {exc}"}
 
 
 def _fingerprint(op: str, args: dict, state: dict) -> str:

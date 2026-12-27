@@ -39,7 +39,7 @@ function partialToast(act: ActivationReport): string {
   const dark = act.skipped.filter((d) => d.still_dark);
   const names = dark.map((d) => `${d.name} — ${d.why}`).join('; ');
   const gaps = Object.keys(act.virtual_gaps).length;
-  const head = `SPECTRA owns the lights again — the show is up on ${act.devices_total - dark.length}/${act.devices_total} lights`;
+  const head = `Disco Lights owns the lights again — the show is up on ${act.devices_total - dark.length}/${act.devices_total} lights`;
   const tail = gaps > 0 ? ` · ${gaps} virtual(s) never came up` : '';
   return `${head}; skipped ${dark.length}: ${names}${tail}. Rechecking every ${Math.round(act.recheck_interval_s)}s.`;
 }
@@ -90,7 +90,7 @@ export function DarkFixtureStrip({ dark }: { dark: DarkFixtureStatus | null | un
     <div className="activation-strip" role="status">
       <span className="activation-strip-lead">
         ⚠ {dark.fault_count} light{dark.fault_count === 1 ? ' is' : 's are'} dark or not answering
-        {' '}while SPECTRA streams to {dark.fault_count === 1 ? 'it' : 'them'}
+        {' '}while Disco Lights streams to {dark.fault_count === 1 ? 'it' : 'them'}
       </span>
       <ul>
         {dark.faults.map((d) => (
@@ -123,7 +123,7 @@ export function HueScopeStrip({ refusals }: { refusals: Record<string, string> |
     <div className="activation-strip" role="status">
       <span className="activation-strip-lead">
         ⚠ {entries.length} Hue area{entries.length === 1 ? ' is' : 's are'} not in the show
-        {' '}— {entries.length === 1 ? 'it holds' : 'they hold'} bulbs Spectra may not light
+        {' '}— {entries.length === 1 ? 'it holds' : 'they hold'} bulbs Disco Lights may not light
       </span>
       <ul>
         {entries.map(([did, why]) => (
@@ -154,7 +154,7 @@ export default function RoomOwnershipBar() {
           // keep saying so on the strip until they come back.
           toast(partialToast(result.activation), 'error');
         } else {
-          toast('SPECTRA owns the lights again', 'success');
+          toast('Disco Lights owns the lights again', 'success');
         }
       },
       onError: (e) => toast(`Take-back failed: ${(e as Error).message}`, 'error'),
@@ -165,10 +165,10 @@ export default function RoomOwnershipBar() {
     return (
       <div className="release-banner">
         <span className="release-banner-msg">
-          ⚠ Room released to Home Assistant — SpotFX and SPECTRA have let go
+          ⚠ Room released to Home Assistant — SpotFX and Disco Lights have let go
         </span>
         <button className="primary" onClick={doTakeBack} disabled={takeBack.isPending}>
-          {takeBack.isPending ? 'Taking back…' : '← Take back (SPECTRA)'}
+          {takeBack.isPending ? 'Taking back…' : '← Take back (Disco Lights)'}
         </button>
         <HelpLink topic="panic-release" />
       </div>

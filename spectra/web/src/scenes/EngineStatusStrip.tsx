@@ -117,7 +117,7 @@ export default function EngineStatusStrip() {
         </details>
       ) : (
         <span style={{ color: 'var(--text-muted)' }}
-          title="No scene fired through SPECTRA yet — the engine re-baselines on any real fire">
+          title="No scene fired through Disco Lights yet — the engine re-baselines on any real fire">
           no active scene
         </span>
       )}

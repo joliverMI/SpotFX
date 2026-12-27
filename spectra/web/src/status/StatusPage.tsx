@@ -5,6 +5,12 @@ import HelpLink from '../help/HelpLink';
 import { fmtAgo, fmtDuration } from '../lib/time';
 import { useAppStatus, useEngineStatus, useOwnership, useSequencerStatus } from '../queries';
 
+/** The ownership record keeps the code name `spectra` as its owner value,
+ * which programs compare; the badge shows the product's name instead. */
+function ownerLabel(owner: string): string {
+  return owner === 'spectra' ? 'Disco Lights' : owner;
+}
+
 export default function StatusPage() {
   const { data: st } = useAppStatus();
   const { data: seq } = useSequencerStatus();
@@ -18,7 +24,7 @@ export default function StatusPage() {
     <div>
       <div className="card">
         <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          SPECTRA status <HelpLink topic="status-page" />
+          Disco Lights status <HelpLink topic="status-page" />
         </div>
         {!st ? (
           <div className="empty-note">Loading…</div>
@@ -28,16 +34,16 @@ export default function StatusPage() {
             <div><div className="k">Scenes</div>{st.scenes}</div>
             <div><div className="k">Light ownership <HelpLink topic="ownership" title="Light ownership & handover" /></div>
               <span className="badge badge-gray" title="One system owns the lights at a time; the S3 handover is the owner's call">
-                {st.light_ownership}
+                {ownerLabel(st.light_ownership)}
               </span>
               <HelpLink topic="ownership-record" title="Reading the state" />
               <HelpLink topic="ownership-liveness" title="The liveness endpoint" />
               <HelpLink topic="ownership-handover" title="How the switch works" />
-              <HelpLink topic="ownership-resume" title="Restarts while SPECTRA owns" />
+              <HelpLink topic="ownership-resume" title="Restarts while Disco Lights owns" />
             </div>
             <div><div className="k">Lights at {act?.source === 'resume' ? 'restart' : 'take-back'} <HelpLink topic="take-back-skipped-light" title="A light the take-back had to skip" /></div>
               {!act ? (
-                <span style={{ opacity: 0.7 }}>— (no activation recorded — SPECTRA is not driving the lights)</span>
+                <span style={{ opacity: 0.7 }}>— (no activation recorded — Disco Lights is not driving the lights)</span>
               ) : !act.partial ? (
                 <span title={act.summary}>all {act.devices_total} lights came up · {fmtAgo(act.age_s)}</span>
               ) : (
@@ -65,7 +71,7 @@ export default function StatusPage() {
             </div>
             <div><div className="k">Streamed lights dark or not answering <HelpLink topic="dark-fixture-watch" title="A light that is dark or not answering while being streamed to" /></div>
               {!dark || dark.last_sweep_age_s === null ? (
-                <span style={{ opacity: 0.7 }}>— (not watching — SPECTRA is not driving the lights)</span>
+                <span style={{ opacity: 0.7 }}>— (not watching — Disco Lights is not driving the lights)</span>
               ) : dark.fault_count === 0 ? (
                 <span title={dark.summary}>none · {dark.summary}</span>
               ) : (
@@ -82,9 +88,9 @@ export default function StatusPage() {
                 </span>
               )}
             </div>
-            <div><div className="k">Lights painted from another address <HelpLink topic="second-writer-warning" title="A light painted from another address while SPECTRA owns the room" /></div>
+            <div><div className="k">Lights painted from another address <HelpLink topic="second-writer-warning" title="A light painted from another address while Disco Lights owns the room" /></div>
               {!second || second.last_pass_age_s === null || second.last_pass?.gate ? (
-                <span style={{ opacity: 0.7 }}>— (not checking — {second?.last_pass?.gate ?? 'SPECTRA is not driving the lights'})</span>
+                <span style={{ opacity: 0.7 }}>— (not checking — {second?.last_pass?.gate ?? 'Disco Lights is not driving the lights'})</span>
               ) : second.warning_count === 0 ? (
                 <span title={second.summary}>none · {second.summary}</span>
               ) : (
