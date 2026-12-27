@@ -33,6 +33,12 @@ jobs:
           cache: npm
           cache-dependency-path: spectra/web/package-lock.json
 
+      - name: Install the PortAudio system library
+        # sounddevice loads libportaudio at import time; without it four test files fail at collection.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libportaudio2
+
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
