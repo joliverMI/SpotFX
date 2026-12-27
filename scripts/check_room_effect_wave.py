@@ -21,10 +21,19 @@ WHAT IS PROVEN
      whole measured wave halves with it;
   3. it is BOUNDED: the room is held through flare_preview_hold, and closing
      hands back exactly the pre-effect brightness;
-  4. the WRITE COST is measured on two devices, on the real clock, because
-     the plan named it as a risk rather than an assumption;
+  4. the WRITE COST is measured on two devices, because the plan named it as
+     a risk rather than an assumption;
   5. all FOUR field kinds reduce through per_emitter_scalar, with the three
      unbuilt ones exercised as pure functions.
+
+A BUSY COMPUTER MUST NOT FAIL THIS. The render pipeline's clock is stepped one
+frame interval per frame, and the write cost is timed on
+scripts/_loop_clock.py, which counts the processor time a tick uses and the
+time it sleeps, not the time that goes by. One line does read elapsed time,
+because nothing else shows a write that blocks on a lock, a disk or the
+network: the least any tick waited. It sees a write path that blocks on every
+tick. The devices here are dummies, so how fast a real light answers is not
+measured.
 
 Run from repo root: .venv/bin/python scripts/check_room_effect_wave.py
 Isolated: temp fx config + temp SPECTRA storage, dummy devices, audio
@@ -39,6 +48,7 @@ import os
 import sys
 import tempfile
 import time
+import timeit
 from pathlib import Path
 
 import numpy as np
@@ -74,6 +84,7 @@ for name in ("SCENES_FILE", "SEQUENCER_FILE", "DRIFT_PROFILES_FILE",
     setattr(scfg, name, scfg.SPECTRA_STORAGE / f"{name.lower()}.json")
 scfg.COLOR_SETS_FILE = td / "color_sets.json"
 
+from scripts._loop_clock import LoopClock                     # noqa: E402
 from fx import facade, headless, light_ownership              # noqa: E402
 from fx.host import FxHost                                    # noqa: E402
 from spectra.models.room_map import (GRID_H, GRID_W, AxisCalibration,  # noqa: E402
@@ -82,6 +93,14 @@ from spectra.services import (flare_preview_hold, fx_seam, light_field,  # noqa:
                               room_effects)
 from spectra.services.light_field_fields import (KINDS, DimWave,       # noqa: E402
                                                  HueRotation, explode, implode)
+
+#: The clock behind every effect's own elapsed time. measure() moves it.
+#: Every brightness write rides a 1 ms tween that advances by the time since
+#: the last frame. The real render loop sleeps at least 1 ms between frames;
+#: two frames stepped here on the real clock can be closer than that, and the
+#: second then shows a half-landed write.
+RENDER_CLOCK = headless.FakeClock()
+timeit.default_timer = RENDER_CLOCK
 
 LOW, HIGH = "emitter-low", "emitter-high"
 PIXELS = 8
@@ -163,6 +182,9 @@ async def _start_host(tag: str):
             host, virtual, "singleColor",
             {"color": "#ffffff", "brightness": SHOW_BRIGHTNESS,
              "background_brightness": 0.0})
+        # The lamp paints its pixels from a thread of its own, and until that
+        # thread has run once the light is black.
+        effects[vid].effect_loop()
     return host, effects
 
 
@@ -179,14 +201,12 @@ async def _stop(host) -> None:
 
 
 def measure(host, vid) -> float:
-    """The rendered brightness of one virtual RIGHT NOW, as a 0..1 fraction
-    of full white, read off the assembled frame the device would receive."""
-    virtual = host.virtuals.get(vid)
-    frame = virtual.assemble_frame()
-    if frame is None:
-        return 0.0
-    virtual.flush(frame)
-    return float(np.asarray(frame).mean()) / 255.0
+    """The rendered brightness of one virtual in its NEXT frame, as a 0..1
+    fraction of full white, read off the assembled frame the device would
+    receive."""
+    frames = headless.render_frames(host.virtuals.get(vid), 1,
+                                    clock=RENDER_CLOCK)
+    return float(frames[0].mean()) / 255.0 if frames else 0.0
 
 
 def circular_phase(times: list[float], values: list[float], omega: float) -> float:
@@ -220,7 +240,7 @@ async def section_one(depth: float = DEPTH, speed: float = SPEED,
             await fx_seam.apply_writes(
                 [{"virtual_id": vid, "effect_type": "singleColor",
                   "config": {"brightness": show_brightness}}], transition_ms=1)
-            host.virtuals.get(vid).assemble_frame()
+            measure(host, vid)
 
     series: dict[str, list[float]] = {LOW: [], HIGH: []}
     times: list[float] = []
@@ -233,9 +253,6 @@ async def section_one(depth: float = DEPTH, speed: float = SPEED,
 
     async def step(period: float):
         now["t"] += period
-        # let the 1 ms tween the write started land, then read the pixels
-        for vid in (LOW, HIGH):
-            host.virtuals.get(vid).assemble_frame()
         times.append(now["t"])
         for vid in (LOW, HIGH):
             series[vid].append(measure(host, vid))
@@ -347,7 +364,7 @@ async def run_bounded():
         now["t"] += period
         seen["n"] += 1
         for vid in (LOW, HIGH):
-            host.virtuals.get(vid).assemble_frame()
+            measure(host, vid)
         await asyncio.sleep(0)
 
     deps = room_effects.RunnerDeps(
@@ -372,8 +389,6 @@ async def run_bounded():
           f"the room is genuinely being driven mid-run ({before:.3f} -> {mid:.3f})")
 
     await room_effects.stop(deps)
-    for vid in (LOW, HIGH):
-        host.virtuals.get(vid).assemble_frame()
     after = measure(host, LOW)
     check(not flare_preview_hold.active(), "stopping releases the hold")
     check(room_effects.holds() == set(),
@@ -387,28 +402,38 @@ async def run_bounded():
 
 
 async def run_cost():
-    print("\n== 5. the measured write cost, on two devices, on the real clock ==")
+    print("\n== 5. the measured write cost, on two devices, in processor time ==")
     host, _effects = await _start_host("cost")
     room = _room()
     spec = room_effects.RoomEffectSpec(room_id=room.id, kind="dim_wave",
                                        wavelength=WAVELENGTH, speed=SPEED,
                                        depth=0.8)
 
-    async def step(period: float):
-        for vid in (LOW, HIGH):
-            host.virtuals.get(vid).assemble_frame()
-        await asyncio.sleep(period)
+    waited: list[float] = []
+    with LoopClock() as clock:
+        woke = (time.perf_counter(), time.process_time())
 
-    deps = room_effects.RunnerDeps(
-        apply_writes=fx_seam.apply_writes, get_virtuals=fx_seam.get_virtuals,
-        open_hold=flare_preview_hold.open_program_hold,
-        close_hold=flare_preview_hold.close_hold,
-        touch_hold=flare_preview_hold.touch,
-        clock=time.monotonic, sleep=step)
-    await room_effects.start(room, spec, deps)
-    await asyncio.sleep(2.0)
-    cost = room_effects.write_cost()
-    await room_effects.stop(deps)
+        async def step(period: float):
+            nonlocal woke
+            waited.append((time.perf_counter() - woke[0])
+                          - (time.process_time() - woke[1]))
+            for vid in (LOW, HIGH):
+                measure(host, vid)
+            await clock.sleep(period)
+            woke = (time.perf_counter(), time.process_time())
+
+        deps = room_effects.RunnerDeps(
+            apply_writes=fx_seam.apply_writes,
+            get_virtuals=fx_seam.get_virtuals,
+            open_hold=flare_preview_hold.open_program_hold,
+            close_hold=flare_preview_hold.close_hold,
+            touch_hold=flare_preview_hold.touch,
+            clock=clock, sleep=step)
+        await room_effects.start(room, spec, deps)
+        while clock() < 2.0:
+            await asyncio.sleep(0)
+        cost = room_effects.write_cost()
+        await room_effects.stop(deps)
     await _stop(host)
     print(f"    {json.dumps(cost, indent=6)}")
     check(cost["samples"] > 15, "enough ticks to say anything")
@@ -419,6 +444,15 @@ async def run_cost():
     check(cost["achieved_tick_hz"] > room_effects.TICK_HZ * 0.6,
           f"the loop keeps up ({cost['achieved_tick_hz']} Hz of a "
           f"{room_effects.TICK_HZ} Hz target)")
+    # The LEAST any tick waited, not the longest gap or the tick rate. A
+    # computer that pauses this process makes some ticks wait longer than a
+    # blocked write does, and the rate fall lower, but it does not hit every
+    # tick. A write that blocks does.
+    least = max(0.0, min(waited, default=math.inf)) * 1000.0
+    check(least < 1000.0 / room_effects.TICK_HZ,
+          f"the write does not block: the least any tick waited, beyond the "
+          f"processor time it used, is {least:.2f} ms against a "
+          f"{1000.0 / room_effects.TICK_HZ:.0f} ms budget")
     return cost
 
 

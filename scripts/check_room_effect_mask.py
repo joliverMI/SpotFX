@@ -37,10 +37,10 @@ WHAT IS PROVEN
      side by side, against the 15 Hz tick budget.
 
 NO RESULT HERE DEPENDS ON HOW BUSY THE COMPUTER IS. The render pipeline's
-clock is stepped one frame interval per frame, and section five counts
-processor time, not elapsed time. A tick that WAITS without using the
-processor is therefore not caught here; scripts/check_room_effect_wave.py
-times the same loop on the real clock.
+clock is stepped one frame interval per frame, and section five is timed on
+scripts/_loop_clock.py, which counts the processor time a tick uses and the
+time it sleeps, not the time that goes by. A tick that blocks on a lock, a
+disk or the network is therefore not caught here.
 
 Run from repo root: .venv/bin/python scripts/check_room_effect_mask.py
 Isolated: temp fx config + temp SPECTRA storage, one dummy device, audio
@@ -54,7 +54,6 @@ import math
 import os
 import sys
 import tempfile
-import time
 import timeit
 from pathlib import Path
 
@@ -91,6 +90,7 @@ for name in ("SCENES_FILE", "SEQUENCER_FILE", "DRIFT_PROFILES_FILE",
     setattr(scfg, name, scfg.SPECTRA_STORAGE / f"{name.lower()}.json")
 scfg.COLOR_SETS_FILE = td / "color_sets.json"
 
+from scripts._loop_clock import LoopClock                     # noqa: E402
 from fx import facade, headless, light_ownership, virtual_gain_mask  # noqa: E402
 from fx.host import FxHost                                    # noqa: E402
 from spectra.models.room_map import (GRID_H, GRID_W, AxisCalibration,  # noqa: E402
@@ -545,29 +545,20 @@ async def section_five():
                                            wavelength=WAVELENGTH, speed=SPEED,
                                            depth=0.8)
 
-        # One clock paces the loop, times its ticks and gives its rate: the
-        # periods it slept plus the processor time it used. On elapsed time a
-        # busy computer missed ticks this loop was never given the time for.
-        slept = {"s": 0.0}
+        with LoopClock() as clock:
+            async def step(period: float):
+                frame_of(host)
+                await clock.sleep(period)
 
-        def clock() -> float:
-            return slept["s"] + time.process_time()
-
-        async def step(period: float):
-            frame_of(host)
-            slept["s"] += period
-            await asyncio.sleep(0)
-
-        deps = deps_for(clock, step)
-        began = clock()
-        started = await room_effects.start(room, spec, deps)
-        if not started.get("running"):
-            check(False, f"{label}: {started.get('reason')}")
-            continue
-        while clock() - began < 2.0:
-            await asyncio.sleep(0)
-        cost = room_effects.write_cost()
-        await room_effects.stop(deps)
+            deps = deps_for(clock, step)
+            started = await room_effects.start(room, spec, deps)
+            if not started.get("running"):
+                check(False, f"{label}: {started.get('reason')}")
+                continue
+            while clock() < 2.0:
+                await asyncio.sleep(0)
+            cost = room_effects.write_cost()
+            await room_effects.stop(deps)
         await stop_host(host)
         out[tag] = cost
         print(f"    {label}: p50 {cost['per_tick_ms']['p50']:.3f} ms, "
