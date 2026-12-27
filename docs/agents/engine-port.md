@@ -162,25 +162,6 @@ sharing found, is written as a message. None is unsolved.
 | The running effect | `spectra/services/param_watchdog.py:272, 280-281`; `show_actions.py:1053` | Each reads `virtual.active_effect` off the live host on demand. | `GetGroups`: each group's effect and config, as data. | Solved, built |
 | Freshness | `spectra/services/live_host.py:262-263` (listeners that stamp each group's last frame) | Engine-internal: the listeners stay with the engine. | `GetFreshness`: live, fresh, each group's age and any render stall. | Solved, built |
 
-## The import list and its check
-
-`scripts/check_fx_imports.py` fails a change that imports `fx` from a file
-off the list, leaves a file on the list that no longer does, adds a file to
-the list, or has `spectra/` import a module outside `spectra/` and `fx/`
-that imports `fx`, directly or through further modules. That last rule is
-what stops code from leaving the list by moving out of `spectra/`. Code that
-`spectra/` no longer imports at all is outside what the list is about.
-
-### Renaming or splitting a listed file
-
-The list is matched by path, so a new path is never added to it, and there
-is no override.
-
-- **Split:** the code that imports `fx` stays in the listed file. A new file
-  split from it reaches the engine through the port.
-- **Rename, or a split that moves the `fx` code:** first move that code onto
-  the port in the same change, then take the old path off the list.
-
 ## What the port leaves out, and why
 
 - **The engine's own work**: starting and stopping the live host
@@ -256,12 +237,27 @@ or by hand with `python scripts/check_fx_imports.py`) fails when:
   not on the list: reach the engine through `spectra/engine_port` instead;
 - a listed file no longer exists or no longer imports `fx`: take it off
   the list in the same change;
+- `spectra/` imports a module outside `spectra/` and `fx/` that imports
+  `fx`, directly or through further modules, so code cannot leave the list
+  by moving out of `spectra/`;
+- a file it has to read is not UTF-8 or does not parse;
 - the list names a file the list at the merge-base with the default branch
   did not: the list may only shrink, so there is no way to add one;
 - the list at the merge-base cannot be read.
 
 Where the list does not exist at the merge-base yet, the check says so and
 skips only the growth comparison.
+
+### Renaming or splitting a listed file
+
+The list is matched by path, so a new path is never added to it, and there
+is no override.
+
+- **Split:** the code that imports `fx` stays in the listed file. A new file
+  split from it reaches the engine through the port.
+- **Rename, or a split that moves the `fx` code:** first move that code onto
+  the port in the same change, then take the old path off the list.
+
 
 ## Catalogue of direct fx uses
 
