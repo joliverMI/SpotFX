@@ -120,8 +120,10 @@ async def get_device_proposal():
 
     Reads the stored per-device measurements and the offsets currently
     authored, and returns each device's measured offset, its intrinsic
-    arrival with today's delay subtracted back out, and the offset that
-    would line it up with the slowest device. Read-only: nothing is
+    arrival with the delay EACH RUN was taken under subtracted back out
+    (stamped on the record by av_sync_session off fx/device_timing.py, not
+    today's delay), and the offset that would line it up with the slowest
+    device. Read-only: nothing is
     written here, and nothing is written anywhere without his press.
     `after_note` states, in words, that the global shift equalizing
     introduces is absorbed by the existing room re-measure + apply loop.

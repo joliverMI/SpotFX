@@ -17,6 +17,12 @@
  * translation has one implementation) and this panel renders it; applying
  * is a press per device, through the same PUT the device page uses. That
  * is the same rule the room-lead Apply dialogue follows.
+ *
+ * THE PROPOSAL HOLDS STILL ACROSS A PRESS. Each run carries the delay that
+ * was in the light path when IT was taken, so applying an offset cannot
+ * change how an older run reads: press Apply twice with no new measurement
+ * between and the proposed numbers are identical (the Apply button turns
+ * into "already set", which is the press landing, not the proposal moving).
  */
 import { useCallback, useEffect, useState } from 'react';
 import { apiGet, apiPut } from '../api/client';
@@ -28,6 +34,11 @@ type MeasuredRow = {
   device_id: string; device_name: string; av_offset_ms: number; intrinsic_ms: number;
   applied_delay_ms: number; runs: number; sigma_ms: number | null;
   spread_ms: number | null; at_iso: string | null;
+  // 'recorded' — every counted run stamped the delay it was taken under, so
+  // this device's numbers hold still when an offset is applied. 'current' —
+  // only runs older than that stamp exist, so today's delay was subtracted
+  // from all of them; one new measurement retires it.
+  delay_source: 'recorded' | 'current'; ignored_runs: number;
 };
 type ProposalRow = {
   device_id: string; device_name: string; measured_av_offset_ms: number;
@@ -122,7 +133,10 @@ export default function DeviceEqualization({ canMeasure, measuring, onMeasure }:
                 ? `${Math.abs(m.av_offset_ms).toFixed(0)} ms ${m.av_offset_ms > 0 ? 'BEHIND' : 'AHEAD'}`
                   + ` · ${m.runs} run${m.runs === 1 ? '' : 's'}`
                   + (m.spread_ms !== null ? ` · spread ${m.spread_ms.toFixed(0)} ms` : '')
-                  + (m.applied_delay_ms ? ` · held ${m.applied_delay_ms} ms today` : '')
+                  + (m.applied_delay_ms
+                      ? ` · held ${m.applied_delay_ms} ms ${m.delay_source === 'recorded' ? 'when measured' : 'today'}`
+                      : '')
+                  + (m.ignored_runs ? ` · ${m.ignored_runs} older run${m.ignored_runs === 1 ? '' : 's'} not counted` : '')
                 : 'not measured yet'}
               {d.timing_offset_ms !== 0 && ` · offset ${d.timing_offset_ms > 0 ? '+' : ''}${d.timing_offset_ms} ms`}
             </span>

@@ -42,9 +42,9 @@ PRIVACY — where the audio and video GO, what is WRITTEN, how long it's KEPT
     sends small JPEG still frames to this process's MEMORY only.
   * Written to disk: exactly one file, config.AV_SYNC_MEASUREMENTS_FILE —
     finished measurement RECORDS (the numbers, the confidence statement,
-    phone capability flags like "captureTime available", the user-agent
-    string). Never audio, never video, never frames, never the raw
-    number streams. Bounded to MEASUREMENTS_KEEP entries, oldest evicted.
+    the per-device delay the run was taken under, phone capability flags
+    like "captureTime available", the user-agent string). Never audio,
+    never video, never frames, never the raw number streams. Bounded to MEASUREMENTS_KEEP entries, oldest evicted.
     (config.AV_SYNC_PATTERN_FILE is the pattern driver's light snapshot —
     effect configs, no media.)
   * In memory: the probe rings hold RING_SECONDS of the number streams
@@ -392,6 +392,16 @@ def _statement(av_offset_ms: Optional[float], sigma_ms: Optional[float],
 
 # ── session ────────────────────────────────────────────────────────────────
 
+def live_applied_delay_ms(device_id: str) -> int:
+    """The delay this device's frames are ACTUALLY being held for, in ms,
+    read off the render plane itself — `fx.device_timing` is the one place
+    the device flush layer reads it from (`fx/devices/__init__.py::
+    _flush_timed`), so this is what was in the light path, not a
+    re-derivation from the stored offsets that could disagree with it."""
+    from fx import device_timing
+    return int(round(device_timing.delay_s(device_id) * 1000.0))
+
+
 class Session:
     """One phone connection. `send` is the coroutine that writes a JSON
     message back to that phone (the API layer hands in ws.send_json)."""
@@ -401,7 +411,8 @@ class Session:
                  pattern: PatternDriver | None = None,
                  show_writes: Callable[[], list[dict]] | None = None,
                  clock: Callable[[], float] = time.monotonic,
-                 measurements_file: Optional[os.PathLike] = None) -> None:
+                 measurements_file: Optional[os.PathLike] = None,
+                 applied_delay_ms: Callable[[str], int] | None = None) -> None:
         self.id = uuid.uuid4().hex[:12]
         self.send = send
         self._clock = clock
@@ -409,10 +420,16 @@ class Session:
         self.pattern = pattern
         self._show_writes = show_writes or _default_show_writes
         self._measurements_file = measurements_file
+        self._applied_delay_ms = applied_delay_ms or live_applied_delay_ms
         self.clockmap = ClockMap()
         self.hello: dict = {}
         self.mode: Optional[str] = None           # "pattern" | "show"
         self.device_id: Optional[str] = None      # set while a PER-DEVICE run is live
+        # The delay that device's frames were being held for when the run
+        # STARTED — stamped on the record so the equalization can subtract
+        # the delay each run was actually taken under. None for a whole-room
+        # or passive run, which measures no single device.
+        self.applied_delay_ms: Optional[int] = None
         self.light_ref: PatternReference | ShowReference | None = None
         self.frames = FrameRing()
         self.audio_probe: deque[tuple[float, float]] = deque()       # (t_server, dB)
@@ -586,6 +603,20 @@ class Session:
         lat = ((self.hello.get("audio") or {}).get("latency_s"))
         return float(lat) if isinstance(lat, (int, float)) and 0 <= lat < 1.0 else 0.0
 
+    def _read_applied_delay(self, device_id: str | None) -> Optional[int]:
+        """The per-device delay in force as this run starts, or None when
+        the run measures no single device. A reader that raises is reported
+        as unknown rather than guessed at as 0 — an invented 0 would be
+        silently subtracted as truth."""
+        if not device_id:
+            return None
+        try:
+            return int(self._applied_delay_ms(device_id))
+        except Exception:
+            logger.exception("av_sync: could not read the applied delay for %s",
+                             device_id)
+            return None
+
     # ── measuring ─────────────────────────────────────────────────────────
     async def start_measure(self, *, mode: str = "pattern", duration_s: float | None = None,
                             device_id: str | None = None) -> None:
@@ -620,7 +651,10 @@ class Session:
             self.light_ref = PatternReference(run, self._clock)
             self.mode = "pattern"
             self.device_id = device_id
-            await self.send({"type": "measure_started", "mode": mode, **run.as_dict()})
+            self.applied_delay_ms = self._read_applied_delay(device_id)
+            await self.send({"type": "measure_started", "mode": mode,
+                             "applied_delay_ms": self.applied_delay_ms,
+                             **run.as_dict()})
         else:
             self.light_ref = ShowReference(self._show_writes, self._clock)
             self.mode = "show"
@@ -646,6 +680,7 @@ class Session:
         record = self._record(est, final=True)
         self.mode = None
         self.device_id = None
+        self.applied_delay_ms = None
         try:
             await self.send({"type": "measure_done", "mode": "pattern", "aborted": run.aborted,
                              "estimate": est.as_dict(), "measurement": record})
@@ -796,6 +831,13 @@ class Session:
             "at_iso": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "mode": self.mode,
             "device_id": self.device_id,
+            # WHAT WAS IN THE LIGHT PATH WHILE THIS RUN WAS TAKEN. The
+            # per-device equalization subtracts the delay a run was
+            # measured under, not today's, so applying an offset can never
+            # retroactively reinterpret an older measurement — that is what
+            # makes a repeated Apply leave the next proposal unchanged
+            # (spectra/services/device_equalization.py).
+            "applied_delay_ms": self.applied_delay_ms,
             "final": final,
             "ok": est.ok,
             "av_offset_ms": est.as_dict()["av_offset_ms"],
@@ -821,6 +863,7 @@ class Session:
     def status(self) -> dict:
         return {
             "session_id": self.id, "mode": self.mode, "device_id": self.device_id,
+            "applied_delay_ms": self.applied_delay_ms,
             "closed": self.closed,
             "clock": self.clockmap.as_dict(), "counts": dict(self.counts),
             "audio_ref": self.audio_ref.stats(),
