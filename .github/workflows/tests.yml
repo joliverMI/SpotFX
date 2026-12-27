@@ -49,4 +49,8 @@ jobs:
           SHARDS: 4
         run: |
           FILES=$(ls tests/test_*.py | sort | awk -v k="$SHARD" -v n="$SHARDS" 'NR % n == k')
-          python -m pytest -p no:cacheprovider -rfE $FILES
+          DESELECT=()
+          while IFS= read -r id; do
+            DESELECT+=(--deselect "$id")
+          done < <(grep -v '^#' .github/test-deselect.txt | grep -v '^$')
+          python -m pytest -p no:cacheprovider -rfE "${DESELECT[@]}" $FILES
