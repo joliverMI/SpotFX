@@ -1,8 +1,7 @@
 """The music engine tells the lights exactly what it told them before.
 
-Intent (SPEC-28 part write-golden; Javi, "be able to flip back and forth
-between old and new systems until new is all set"): a repeatable run that
-proves a later refactor changes nothing. Whole songs from the real stored
+Intent: a later refactor of the engine, or a new engine run beside it with the
+same show, must be shown to change nothing. Whole songs from the real stored
 triggers, drop sequences and scenes in tests/fixtures run dark through
 tests/engine_run.py, and every call bound for the lights is compared, in order
 and with its time, with tests/fixtures/engine_writes/. Between them the songs
