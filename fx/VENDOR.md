@@ -55,6 +55,8 @@ three registry package-name strings (`"ledfx.effects"` → `"fx.effects"`,
 `ledfx.api.websocket.` attribute references in `effects/audio.py`. Local
 variables named `ledfx` (the core object handle) are untouched.
 
+Licence notices for this directory: `fx/NOTICE.md`.
+
 ## Deviations from verbatim (complete list)
 
 1. `effects/audio.py`: `import sounddevice as sd` →

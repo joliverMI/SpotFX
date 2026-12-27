@@ -218,4 +218,7 @@ Built with FastAPI, spotipy, sounddevice, librosa, and vanilla JavaScript.
 
 ## License
 
-MIT — see [LICENSE](LICENSE)
+- The program as a whole is offered under the GNU General Public License version 3. The licence text is in [fx/LICENSE](fx/LICENSE).
+- `fx/` derives from [LedFX](https://github.com/LedFx/LedFx), which is GPL version 3. Its deviations from upstream are listed in [fx/VENDOR.md](fx/VENDOR.md). See [fx/NOTICE.md](fx/NOTICE.md).
+- Files outside `fx/` are also available under the MIT licence: [LICENSE](LICENSE).
+- The TwinkleFox port in `fx/effects/twinkle.py` (and the FastLED functions in `fx/effects/holiday_bulbs.py`) is from FastLED, which is MIT licensed. The notice is in each file.
