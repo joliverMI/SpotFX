@@ -53,6 +53,7 @@ sys.path.insert(0, str(ROOT))
 
 # fx.stepped imports nothing of fx or spectra, so it is safe ahead of the clock
 from fx.stepped import Chance, Clock, StepLoop, install_clock  # noqa: E402
+
 FIXTURES = ROOT / "tests" / "fixtures"
 
 TICK_MS = 10
