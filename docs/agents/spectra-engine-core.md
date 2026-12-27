@@ -1763,3 +1763,32 @@ about import order): `tests/test_light_mode_cold_start.py`, which spawns
 rather than relying on whatever's already in `sys.modules` inside the test
 runner.
 
+
+## The engine write golden (`tests/test_engine_write_golden.py`)
+
+Whole songs run dark through `tests/engine_run.py`, and every facade call and
+executor write is compared, in order and with its time, with
+`tests/fixtures/engine_writes/`. Per-light output calls are recorded too, but
+these songs make none, so the expected logs hold no such line.
+`test_per_light_output_calls_are_in_the_log` makes one call into each of the
+seven output modules itself and checks that it is logged: it covers the
+recorder, not anything the engine does. A refactor must leave those files
+untouched. A change that is meant to alter what the lights are told rewrites
+them with `python tests/engine_run.py --update`, and its diff is reviewed.
+
+A run must give the same logs on every machine. Each random generator gets its
+own stream, named by the module that asked for it, because libraries draw while
+they are imported and how often depends on their version (FastAPI's newer
+releases import OpenTelemetry, which draws ids). The run also fails, naming the
+file, if it opens or looks for anything beyond the code, the data files listed
+in `_Guard.DATA` and its temp folder. When two machines still differ, compare
+`python tests/engine_run.py --draws <scenario>` from each.
+
+A new public function in a per-light output module of `fx/` (`MUTATORS` in the
+harness lists the modules) must be classed there as a mutator or a reader, or
+the test fails.
+
+The harness polls the trigger clock every 10 ms, not the live 200 ms, so a
+10 ms change in when a trigger fires shows in the log. It does not cover the
+live room's render pipeline: the facade is a model of what each virtual was
+last told.
