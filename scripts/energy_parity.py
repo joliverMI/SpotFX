@@ -40,10 +40,10 @@ Usage:
   .venv/bin/python scripts/energy_parity.py --storage-root /path/to/SpotFX
   # apply it — backs up first, then writes through SPECTRA's own routes:
   .venv/bin/python scripts/energy_parity.py --storage-root /path/to/SpotFX \\
-      --apply --spectra-url http://127.0.0.1:8010
+      --apply --spectra-url http://127.0.0.1:8010/spectra
   # put back exactly what was there before an apply:
   .venv/bin/python scripts/energy_parity.py --restore <backup dir> \\
-      --spectra-url http://127.0.0.1:8010
+      --spectra-url http://127.0.0.1:8010/spectra
 --storage-root and --spectra-url have no default. --apply writes only through
 the running SPECTRA (PUT /api/room-controls, a partial update of the five
 gates; PUT /api/sequencer/curves and /config), never to a file — and BEFORE
