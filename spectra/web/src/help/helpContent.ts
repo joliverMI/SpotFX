@@ -3327,7 +3327,7 @@ export const HELP_SECTIONS: HelpSection[] = [
           'Devices → Live → House plan draws the rooms and furniture from the house map, seen from above with north up, and each light where it hangs, lit by the same live feed. An open passage between two rooms has no wall. A spot is good to about 6 inches.',
           'It is not the room map. Room map shows where each light shines in a camera\'s picture; House plan shows where the light itself is. Nothing here reaches a camera measurement, a mapping run or an effect.',
           'A light nobody has placed is not drawn: it is listed under "No spot yet". A device you add in Edit appears there by itself. A dashed outline is a suggestion: it stays unlit and does not count until you accept it.',
-          'Each light says who placed it, when you pick it or point at it. A change you make here is kept by Spectra, with a backup and undo, and reads "waiting for the house map" until the house map has it. A turn stays in Spectra, because the house map does not record which way a light faces.',
+          'Each light says who placed it, when you pick it or point at it. A change you make here is kept by Spectra, with a backup and undo, and reads "waiting for the house map" until the house map has it. A light you put back can start waiting again when a newer house map has it somewhere else; if it stays that way, move it on the plan to settle it. A turn stays in Spectra, because the house map does not record which way a light faces.',
           'If the screen says the plan is not readable, the house map file Spectra was given is damaged or of a newer format. The Status page says why.',
         ],
         table: [
