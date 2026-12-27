@@ -16,7 +16,7 @@ def main(argv: list[str] | None = None) -> int:
     from config import settings
     port = args.port or settings.capture_lane_port
     if port in TAKEN_PORTS:
-        print(f"refusing :{port}: SpotFX, SPECTRA or the guest app uses it", file=sys.stderr)
+        print(f"refusing :{port}: SpotFX, Disco Lights or the guest app uses it", file=sys.stderr)
         return 2
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     import uvicorn

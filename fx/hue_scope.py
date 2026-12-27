@@ -154,7 +154,7 @@ def stream_refusal(area: Iterable[tuple[object, Optional[str], str]]
     area = list(area)
     if not area:
         return ("refused to start the Hue entertainment stream: the area's "
-                "bulbs could not be read from the bridge, so Spectra cannot "
+                "bulbs could not be read from the bridge, so Disco Lights cannot "
                 "tell which bulbs a session would switch on")
     ok = load_allowed()
     bad = []
@@ -165,11 +165,11 @@ def stream_refusal(area: Iterable[tuple[object, Optional[str], str]]
     if not bad:
         return None
     return ("refused to start the Hue entertainment stream: this area "
-            f"includes {', '.join(bad)}, which Spectra may not light "
+            f"includes {', '.join(bad)}, which Disco Lights may not light "
             f"(not on {SCOPE_FILE.name}). Starting a session switches on "
             "every bulb in the area, so the area is not streamed at all. "
             "Remove those bulbs from the entertainment area in the Hue app "
-            "and Spectra streams the rest.")
+            "and Disco Lights streams the rest.")
 
 
 def light_id(endpoint: str) -> str:
@@ -190,7 +190,7 @@ def check(endpoint: str) -> str:
     lights = load_allowed()
     if rid not in lights:
         raise HueScopeRefused(f"refused a Hue write to light {rid}: it is not "
-                              f"on Spectra's allow-list ({SCOPE_FILE.name})")
+                              f"on Disco Lights' allow-list ({SCOPE_FILE.name})")
     return rid
 
 

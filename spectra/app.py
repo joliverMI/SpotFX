@@ -92,7 +92,7 @@ class SPAStaticFiles(StaticFiles):
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="SPECTRA", version="0.1.0")
+    app = FastAPI(title="Disco Lights", version="0.1.0")
 
     # THE KIOSK VIEW's framing header (song-layout-plan, data/ui-layout-
     # plan/report.md's kiosk section): Home Assistant hosts `/?kiosk=1` in
@@ -556,7 +556,7 @@ def _standalone() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 
-    root = FastAPI(title="SPECTRA host", lifespan=_standalone_lifespan)
+    root = FastAPI(title="Disco Lights host", lifespan=_standalone_lifespan)
     root.mount("/spectra", create_app())
 
     @root.get("/")

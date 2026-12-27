@@ -669,7 +669,7 @@ def on_release() -> None:
     r = _active()
     if r is None or r.state != RUNNING:
         return
-    _pause(r, "the room was released — resume when SPECTRA holds it again")
+    _pause(r, "the room was released — resume when Disco Lights holds it again")
     _save()
 
 

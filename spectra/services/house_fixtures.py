@@ -1475,7 +1475,7 @@ def recheck(fixtures: list[str]) -> dict:
     _clear_mains_off(names, source="recheck")
     if refusal or host is None:
         return {"status": "skipped",
-                "reason": refusal or "SPECTRA's live light stack is not up"}
+                "reason": refusal or "Disco Lights' live light stack is not up"}
     hold = show_output.standdown_reason()
     if hold:
         resolved, unknown = [], []

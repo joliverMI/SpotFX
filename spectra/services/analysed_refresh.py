@@ -304,7 +304,7 @@ def apply(plan_id: Optional[str], uri: Optional[str] = None) -> dict:
         p = _last_plan
         if p is None or p.plan_id != plan_id:
             return _refused(uri, "that dry run is not the current one (a newer "
-                                 "dry run replaced it, or SPECTRA restarted) — "
+                                 "dry run replaced it, or Disco Lights restarted) — "
                                  "run the dry run again")
         if p.scope != uri:
             return _refused(uri, f"that dry run was for {p.scope or 'the whole library'}, "

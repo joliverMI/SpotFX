@@ -94,11 +94,11 @@ class LedgerEntry:
 # ── Exact (9): the fixed-* response sentinels + "Intensity Scene" (his own example) ──
 _EXACT: list[LedgerEntry] = [
     LedgerEntry("fixed-charge", "fixed-charge", "charge", False,
-                'exact — legacy fixed charge event is SPECTRA event_class="charge"'),
+                'exact — legacy fixed charge event is Disco Lights event_class="charge"'),
     LedgerEntry("fixed-lull", "fixed-lull", "lull", False,
-                'exact — legacy fixed lull event is SPECTRA event_class="lull"'),
+                'exact — legacy fixed lull event is Disco Lights event_class="lull"'),
     LedgerEntry("fixed-drop", "fixed-drop", "drop", False,
-                'exact — legacy fixed drop event is SPECTRA event_class="drop"'),
+                'exact — legacy fixed drop event is Disco Lights event_class="drop"'),
     LedgerEntry("fixed-shape-flare", "fixed-shape-flare", "flare", False,
                 'exact per rule — "all flares are flare triggers" (shape variant)'),
     LedgerEntry("fixed-combo-flare", "fixed-combo-flare", "flare", False,

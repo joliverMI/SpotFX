@@ -69,7 +69,7 @@ WORDS = {
     "sleeping": "The house is asleep, so the hidden player rests.",
     "sleep_unknown": "Whether the house is asleep can't be read, so the hidden player rests.",
     "signed_out": "The capture account isn't signed in.",
-    "account_locked": "The second Spotify account is switched off on SPECTRA's Settings page, "
+    "account_locked": "The second Spotify account is switched off on Disco Lights' Settings page, "
                       "so the hidden player rests.",
     "lane_off": "The hidden player isn't running.",
     "busy": "The hidden player is busy.",

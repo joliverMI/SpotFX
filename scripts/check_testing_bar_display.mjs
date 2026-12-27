@@ -61,10 +61,10 @@ function paintingLine(live) {
     if (live.owner === 'released') {
       return 'your room is RELEASED — nothing is driving your lights';
     }
-    return `spot-effects owns your lights right now (SPECTRA is ${live.state})`;
+    return `spot-effects owns your lights right now (Disco Lights is ${live.state})`;
   }
   if (live.state !== 'live') {
-    return 'SPECTRA holds the room but her live stack is DOWN — that\'s a fault, not a test';
+    return 'Disco Lights holds the room but its live stack is DOWN — that\'s a fault, not a test';
   }
   const gaps = Object.keys(live.activation_gaps ?? {}).length;
   const vals = Object.values(live.virtuals ?? {});

@@ -120,7 +120,7 @@ _PAGE_HTML = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SPECTRA TV probe</title>
+<title>Disco Lights TV probe</title>
 <style>
 :root { --bg: #06040b; --surface: #140d1f; --surface2: #1f1430; --border: #372552;
         --accent: #a855f7; --text: #ece7f7; --muted: #9585b5; --ok: #4ade80; --no: #f87171; }
@@ -153,7 +153,7 @@ th { color: var(--muted); font-weight: 600; }
 </head>
 <body>
 <header>
-  <h1>SPECTRA TV probe</h1>
+  <h1>Disco Lights TV probe</h1>
   <p class="sub">Measures this browser — nothing here drives a light. Runs a short fps ladder, times a few round trips to Serenity, then watches for the screensaver. Leave this open and the remote alone for the test evening (data/tv-display-plan/report.md §1).</p>
 </header>
 <main>

@@ -577,7 +577,7 @@ async def start(room: RoomMap, spec: RoomEffectSpec,
         return {"running": False,
                 "reason": ("this room is mapped below whole-device "
                            "granularity, and a per-pixel gain is applied "
-                           "inside SPECTRA's own render loop — which is not "
+                           "inside Disco Lights' own render loop — which is not "
                            "the one driving the lights right now. Take the "
                            "room back first."),
                 "unmapped": unmapped}
@@ -628,7 +628,7 @@ async def start(room: RoomMap, spec: RoomEffectSpec,
         await _hand_back(deps)
         return {"running": False,
                 "reason": ("none of the mapped virtuals is rendering an "
-                           "effect right now — is SPECTRA driving the room?"),
+                           "effect right now — is Disco Lights driving the room?"),
                 "unmapped": unmapped}
     unsized = sorted({r.virtual_id for d in ranged for r in d.ranges
                       if r.virtual_id in types and mask_len.get(r.virtual_id, 0) <= 0})

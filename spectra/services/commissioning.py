@@ -370,7 +370,7 @@ def resolve_composition(mapper_id: str, virtuals: dict[str, dict],
     if not mapper:
         raise CompositionRefused(
             f"{mapper_id} is not rendering right now, so there is nothing to "
-            f"commission. Check SPECTRA is driving the room, then press "
+            f"commission. Check Disco Lights is driving the room, then press "
             f"Commission again.")
     rows = _segment_rows(mapper)
     if not rows:
@@ -1657,7 +1657,7 @@ async def run_commission(mapper_id: str, deps: room_mapping.RunDeps, *,
         return result
     if not deps.spectra_owns():
         result.reason = (
-            "commissioning needs SPECTRA to be driving the lights: the "
+            "commissioning needs Disco Lights to be driving the lights: the "
             "pattern lamp is an effect inside this process, and the external "
             "LedFX service does not have it. Take the room back on the "
             "ownership bar, then press Commission again.")

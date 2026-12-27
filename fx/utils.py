@@ -366,14 +366,14 @@ def wled_brightness_refusal(body) -> str:
                 "off so a WLED's brightness stays Home Assistant's")
     if "bri" in body:
         return ("refused to send a master brightness (\"bri\") — a WLED's "
-                "brightness is Home Assistant's, never Spectra's")
+                "brightness is Home Assistant's, never Disco Lights'")
     segs = body.get("seg")
     if not isinstance(segs, list):
         segs = [segs]
     for seg in segs:
         if isinstance(seg, dict) and "bri" in seg:
             return ("refused to send a segment brightness (\"seg\"[].\"bri\") — "
-                    "a WLED's brightness is Home Assistant's, never Spectra's")
+                    "a WLED's brightness is Home Assistant's, never Disco Lights'")
     return ""
 
 

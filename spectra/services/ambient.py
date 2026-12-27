@@ -685,7 +685,7 @@ async def _hue_put(client: httpx.AsyncClient, endpoint: str, body: dict) -> None
     ledge bulbs, never a group)."""
     if not room_available():
         raise RoomNotOurs(f"refused a Hue write to {endpoint}: the room is "
-                          "being released, handed over, or no longer SPECTRA's")
+                          "being released, handed over, or no longer Disco Lights'")
     from fx import hue_scope
     resp = await hue_scope.put(client, endpoint, body)
     resp.raise_for_status()

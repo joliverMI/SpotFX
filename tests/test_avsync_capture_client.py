@@ -547,7 +547,7 @@ def test_an_unreachable_spectra_is_exit_2_with_a_sentence(monkeypatch):
     status, outcome = _asyncio.run(
         cli._run_avsync(Args(), "ws://nowhere/api/av-sync/ws"))
     assert status == 2
-    assert "could not reach SPECTRA" in outcome["detail"]
+    assert "could not reach Disco Lights" in outcome["detail"]
     assert "ws://nowhere/api/av-sync/ws" in outcome["detail"]
 
 

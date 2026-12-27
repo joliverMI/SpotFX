@@ -133,7 +133,7 @@ SCONCE_MAINS_FIRST_CHECK = (
     f"FIRST: check {SCONCE_MAINS_ENTITY} for 0% — it is the kitchen sconces' "
     f"MAINS SUPPLY and it is a switch, not a dimmer (0% or 100%). At 0% both "
     f"sconces are dead and it looks exactly like a dead controller or a lost "
-    f"network. Nothing in SPECTRA can turn it on, and nothing in SPECTRA "
+    f"network. Nothing in Disco Lights can turn it on, and nothing in Disco Lights "
     f"ever turns it off — check it in Home Assistant.")
 
 

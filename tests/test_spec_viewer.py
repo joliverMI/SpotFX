@@ -30,7 +30,7 @@ def test_spec_route_is_html_and_contains_known_spec_text():
     client = _client()
     r = client.get("/spec")
     assert r.headers["content-type"].startswith("text/html")
-    assert "SPECTRA spec" in r.text
+    assert "Disco Lights spec" in r.text
     assert "Maintenance protocol" in r.text
 
 

@@ -206,9 +206,9 @@ class RecorderNotRecording(RecorderError):
 #: Why a recording ended before he asked it to, and the sentence the page
 #: shows for it (the plan's §6 table).
 INTERRUPT_SENTENCES = {
-    "spectra_exit": ("This recording stopped early when Spectra shut down. "
+    "spectra_exit": ("This recording stopped early when Disco Lights shut down. "
                      "Clips filmed inside the recorded part can still be synced."),
-    "spectra_restart": ("This recording stopped early when Spectra restarted. "
+    "spectra_restart": ("This recording stopped early when Disco Lights restarted. "
                         "Clips filmed inside the recorded part can still be synced."),
     "capture_stopped": ("This recording stopped early: the house audio source "
                         "went away, and the recorder is set never to follow it "

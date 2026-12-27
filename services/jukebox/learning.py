@@ -74,7 +74,7 @@ WORDS = {
     "lane_off": "The hidden player isn't running, so new songs play un-analysed.",
     "not_signed_in": "The capture account isn't signed in, so new songs play un-analysed.",
     "learning_off": "Learning first is off, so new songs play un-analysed.",
-    "account_locked": "The second Spotify account is switched off on SPECTRA's Settings page, "
+    "account_locked": "The second Spotify account is switched off on Disco Lights' Settings page, "
                       "so the hidden player learns nothing and new songs play un-analysed.",
 }
 

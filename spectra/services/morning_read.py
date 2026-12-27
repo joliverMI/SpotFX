@@ -230,7 +230,7 @@ def _what_waits(night: dict, cal_link: dict, state: str) -> list[str]:
         if night.get("refusal") == "not_owned":
             out.append("Take the lights back on the ownership bar — the "
                        "night never takes the room, so tonight's queue can "
-                       "only run once SPECTRA holds it.")
+                       "only run once Disco Lights holds it.")
         elif night.get("refusal") in ("no_declared_queue", "no_calibration",
                                       "bad_declaration", "nothing_declared"):
             out.append("Fix what the night is declared to run — it declined "

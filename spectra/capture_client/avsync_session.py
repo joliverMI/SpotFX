@@ -414,7 +414,7 @@ class AvSyncKioskClient:
             if reason == "no_audio_ref":
                 raise MeasurementFailed(
                     msg.get("statement")
-                    or "SPECTRA has no audio reference to measure against",
+                    or "Disco Lights has no audio reference to measure against",
                     msg)
             if (msg.get("clock") or {}).get("ready"):
                 clock_ready = True

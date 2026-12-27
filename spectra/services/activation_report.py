@@ -238,7 +238,7 @@ def _describe(device_id: str, reason: str) -> tuple[str, str, Optional[str], str
     elif "live=false" in reason:
         kind = KIND_NOT_RECEIVING
         shown = destination or configured or "it"
-        why = (f"{shown} answers but reports it is not receiving SPECTRA's "
+        why = (f"{shown} answers but reports it is not receiving Disco Lights' "
                f"stream")
     else:
         kind = KIND_UNREACHABLE

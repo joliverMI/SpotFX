@@ -905,7 +905,7 @@ def test_releasing_the_room_stands_the_check_down(tmp_path, room):
 
     status = room.recon.status()
     assert status["warning_count"] == 0
-    assert status["last_pass"]["gate"] == "SPECTRA does not own the room"
+    assert status["last_pass"]["gate"] == "Disco Lights does not own the room"
     assert "standing down" in status["summary"]
     assert "stood down" in status["recent"][-1]["how"]
 

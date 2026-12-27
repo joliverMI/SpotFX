@@ -234,7 +234,7 @@ def test_something_answers_and_it_is_not_spectra(monkeypatch):
     r = doctor.Report()
     doctor.check_url(r, "http://127.0.0.1:8000")
     last = r.findings[-1]
-    assert last.check == "SPECTRA answers" and last.verdict == doctor.FAILED
+    assert last.check == "Disco Lights answers" and last.verdict == doctor.FAILED
     assert "/spectra" in last.fix
 
 

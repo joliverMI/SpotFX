@@ -254,7 +254,7 @@ def test_start_refuses_when_no_mapped_virtual_is_rendering():
 
     result = asyncio.run(main())
     assert result["running"] is False
-    assert "is SPECTRA driving the room" in result["reason"]
+    assert "is Disco Lights driving the room" in result["reason"]
 
 
 def test_only_dim_wave_is_buildable_from_a_spec():

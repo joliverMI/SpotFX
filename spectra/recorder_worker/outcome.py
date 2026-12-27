@@ -311,7 +311,7 @@ REASONS: dict[str, str] = {
                      "again or try another clip."),
     "timed_out": ("This took too long and was stopped. The uploaded file is "
                   "kept; try again or try another clip."),
-    "interrupted": ("This job stopped when Spectra restarted. The uploaded "
+    "interrupted": ("This job stopped when Disco Lights restarted. The uploaded "
                     "file is kept — run it again."),
     "disk_budget": ("Recordings are over their disk budget and the oldest "
                     "could not be removed; free space or raise the budget in "

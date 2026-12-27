@@ -403,7 +403,7 @@ def check_python(report: Report, venv: str = "") -> None:
     if not os.path.exists(python):
         report.add("virtualenv", FAILED,
                    f"there is no virtualenv at {venv}",
-                   "scripts/install_capture_client.sh --url <SPECTRA's address>")
+                   "scripts/install_capture_client.sh --url <Disco Lights' address>")
         return
     if _run([python, "-m", "pip", "--version"])[0] != 0:
         # THE HALF-MADE VENV. A run that died inside pip leaves bin/python
@@ -422,7 +422,7 @@ def check_python(report: Report, venv: str = "") -> None:
         report.add("virtualenv", FAILED,
                    f"the virtualenv at {venv} is missing the client's "
                    f"dependencies ({out.splitlines()[-1] if out else 'import failed'})",
-                   "scripts/install_capture_client.sh --url <SPECTRA's address>")
+                   "scripts/install_capture_client.sh --url <Disco Lights' address>")
         return
     report.add("virtualenv", OK,
                f"{venv} has pip and both dependencies (httpx "
@@ -644,7 +644,7 @@ def check_video_group(report: Report, *, user: Optional[str] = None,
                        f"`SupplementaryGroups=` line in a user unit is "
                        f"refused outright — see the unit's own header). So "
                        f"without membership the service STARTS NORMALLY and "
-                       f"then cannot open the camera, and SPECTRA sees a "
+                       f"then cannot open the camera, and Disco Lights sees a "
                        f"host that is present and impaired.")
     if not member:
         report.add("video group", FAILED,
@@ -732,9 +732,9 @@ def check_url(report: Report, url: str) -> None:
     This was never checked at install time before, and the evening's URL
     branch was therefore never tested at all."""
     if not url:
-        report.add("SPECTRA's address", FAILED,
+        report.add("Disco Lights' address", FAILED,
                    "no address is configured, so this client does not know "
-                   "where SPECTRA is",
+                   "where Disco Lights is",
                    "set SPECTRA_CAPTURE_URL in the client's env file, or "
                    "re-run the installer with --url")
         return
@@ -742,7 +742,7 @@ def check_url(report: Report, url: str) -> None:
     host = parts.hostname or ""
     port = parts.port or (443 if parts.scheme == "https" else 80)
     if not host:
-        report.add("SPECTRA's address", FAILED,
+        report.add("Disco Lights' address", FAILED,
                    f"{url!r} is not an address this client can use",
                    "it should look like http://spectra:8000/spectra")
         return
@@ -769,7 +769,7 @@ def check_url(report: Report, url: str) -> None:
         report.add("address connects", FAILED,
                    f"{host}:{port} resolves but will not accept a "
                    f"connection ({exc})",
-                   f"check SPECTRA is running on that machine and that "
+                   f"check Disco Lights is running on that machine and that "
                    f"nothing is blocking port {port}")
         return
     report.add("address connects", OK, f"{host}:{port} accepts a connection")
@@ -778,36 +778,36 @@ def check_url(report: Report, url: str) -> None:
     probe = url.rstrip("/") + STATUS_PATH
     status, body, err = _get_json(probe)
     if err:
-        report.add("SPECTRA answers", FAILED,
+        report.add("Disco Lights answers", FAILED,
                    f"{host}:{port} accepted a connection but the request to "
                    f"{probe} failed ({err})",
-                   "check the address includes SPECTRA's path prefix, e.g. "
+                   "check the address includes Disco Lights' path prefix, e.g. "
                    "http://spectra:8000/spectra")
         return
     if status >= 400:
-        report.add("SPECTRA answers", FAILED,
+        report.add("Disco Lights answers", FAILED,
                    f"something is listening at {host}:{port} but "
                    f"{probe} answered HTTP {status} — this address is "
-                   f"probably missing SPECTRA's path prefix, or it is a "
+                   f"probably missing Disco Lights' path prefix, or it is a "
                    f"different server",
                    "the address usually looks like "
                    "http://<host>:8000/spectra (note the /spectra)")
         return
     if body is None:
-        report.add("SPECTRA answers", FAILED,
+        report.add("Disco Lights answers", FAILED,
                    f"{probe} answered HTTP {status} but not JSON, so "
-                   f"whatever is at this address is not SPECTRA",
-                   "check SPECTRA's address and its /spectra path prefix")
+                   f"whatever is at this address is not Disco Lights",
+                   "check Disco Lights' address and its /spectra path prefix")
         return
     if "camera_host" not in body:
-        report.add("SPECTRA answers", FAILED,
+        report.add("Disco Lights answers", FAILED,
                    f"{probe} answered JSON without a 'camera_host' key, so "
-                   f"this is not the SPECTRA capture surface (or it is much "
+                   f"this is not the Disco Lights capture surface (or it is much "
                    f"older than this client)",
-                   "check the address, and that SPECTRA is up to date")
+                   "check the address, and that Disco Lights is up to date")
         return
-    report.add("SPECTRA answers", OK,
-               f"SPECTRA answered at {probe}")
+    report.add("Disco Lights answers", OK,
+               f"Disco Lights answered at {probe}")
 
 
 # ── 6. the unit ────────────────────────────────────────────────────────────
@@ -856,7 +856,7 @@ def check_service(report: Report, unit: str = UNIT_NAME,
                  else "on this machine (system scope)")
         report.add("service", FAILED,
                    f"there is no {unit} unit installed {where}",
-                   "scripts/install_capture_client.sh --url <SPECTRA's address>"
+                   "scripts/install_capture_client.sh --url <Disco Lights' address>"
                    + ("" if scope == SCOPE_USER else " --system"))
         return
     props = {}
@@ -925,7 +925,7 @@ _EXIT_READINGS = {
     "203": ("203/EXEC — systemd could not execute the program at all: the "
             "launcher is missing, not executable, or its interpreter is "
             "gone.",
-            "scripts/install_capture_client.sh --url <SPECTRA's address>"),
+            "scripts/install_capture_client.sh --url <Disco Lights' address>"),
     "200": ("200/CHDIR — the working directory in the unit does not exist.",
             "re-run the installer to rewrite the launcher"),
 }
@@ -1258,12 +1258,12 @@ def check_server_sees_us(report: Report, url: str, host: str) -> None:
     (`spectra/services/capture_health.py`) and reports its sentence, never
     one composed here."""
     if not url:
-        report.add("SPECTRA sees this machine", UNKNOWN,
+        report.add("Disco Lights sees this machine", UNKNOWN,
                    "no address configured, so the server was not asked")
         return
     _status, body, err = _get_json(url.rstrip("/") + STATUS_PATH)
     if err or body is None:
-        report.add("SPECTRA sees this machine", UNKNOWN,
+        report.add("Disco Lights sees this machine", UNKNOWN,
                    f"the server could not be asked ({err or 'not JSON'}) — "
                    f"the address checks above say why")
         return
@@ -1274,8 +1274,8 @@ def check_server_sees_us(report: Report, url: str, host: str) -> None:
     seen = str(client.get("host") or "")
 
     if state == "never":
-        report.add("SPECTRA sees this machine", FAILED,
-                   f"SPECTRA has NEVER seen a capture client. {sentence}",
+        report.add("Disco Lights sees this machine", FAILED,
+                   f"Disco Lights has NEVER seen a capture client. {sentence}",
                    f"start the service and watch it: systemctl --user "
                    f"restart {UNIT_NAME} && journalctl --user -u "
                    f"{UNIT_NAME} -f")
@@ -1283,23 +1283,23 @@ def check_server_sees_us(report: Report, url: str, host: str) -> None:
     if seen and host and seen != host:
         # A DIFFERENT MACHINE IS THE ONE IT KNOWS. Silent otherwise, and
         # exactly the shape of "the browser tab held the lens".
-        report.add("SPECTRA sees this machine", FAILED,
-                   f"SPECTRA's camera host is {seen!r}, not this machine "
+        report.add("Disco Lights sees this machine", FAILED,
+                   f"Disco Lights' camera host is {seen!r}, not this machine "
                    f"({host!r}). {sentence}",
                    f"if this machine should be the camera, stop the other "
                    f"client (a browser tab on the Rooms page counts) and "
                    f"restart: systemctl --user restart {UNIT_NAME}")
         return
     if state in ("present", "impaired"):
-        report.add("SPECTRA sees this machine",
+        report.add("Disco Lights sees this machine",
                    OK if state == "present" else FAILED,
-                   sentence or f"SPECTRA reports this machine {state}",
+                   sentence or f"Disco Lights reports this machine {state}",
                    "" if state == "present" else
                    "the sentence above is the client's own reason; fix that "
                    "and it clears on its own")
         return
-    report.add("SPECTRA sees this machine", FAILED,
-               f"SPECTRA knows this machine but it is NOT connected right "
+    report.add("Disco Lights sees this machine", FAILED,
+               f"Disco Lights knows this machine but it is NOT connected right "
                f"now. {sentence}",
                f"systemctl --user restart {UNIT_NAME} && journalctl --user "
                f"-u {UNIT_NAME} -n 50 --no-pager")
@@ -1336,7 +1336,7 @@ def render(report: Report, *, venv: str = "", url: str = "",
     """ONE PASTE. Wide enough to read, narrow enough to survive a chat
     window, and it ends with the ONE thing to do next rather than a list he
     has to prioritise himself."""
-    out = ["== SPECTRA capture client: doctor ==",
+    out = ["== Disco Lights capture client: doctor ==",
            f"  machine   {report.host}",
            f"  platform  {platform.system()} {platform.release()} "
            f"{platform.machine()}"]
@@ -1421,7 +1421,7 @@ def await_hello(url: str, host: str, *, timeout_s: float = 45.0,
     clock = clock or _time.monotonic
     sleep = sleep or _time.sleep
     if not url:
-        return 1, ("  no SPECTRA address, so there is nothing to wait for. "
+        return 1, ("  no Disco Lights address, so there is nothing to wait for. "
                    "Set SPECTRA_CAPTURE_URL and run the installer again.")
     probe = url.rstrip("/") + STATUS_PATH
     deadline = clock() + float(timeout_s)
@@ -1452,13 +1452,13 @@ def _hello_landed(ch: dict, client: dict, state: str,
     lever = dict(client.get("lever") or {})
     if state == "impaired":
         return 1, "\n".join([
-            f"  SPECTRA SEES {who}, running {build} — and it says it CANNOT "
+            f"  Disco Lights SEES {who}, running {build} — and it says it CANNOT "
             f"do the job:",
             f"    {ch.get('unable') or ch.get('sentence') or 'no reason given'}",
             "",
             "  The connection is fine. Fix what it names above and it clears",
             "  on its own; nothing needs reinstalling."])
-    lines = [f"  CONNECTED. SPECTRA sees {who}, running {build}.",
+    lines = [f"  CONNECTED. Disco Lights sees {who}, running {build}.",
              f"    camera: {(client.get('camera') or {}).get('device') or 'reported'}",
              f"    locked: {'yes' if client.get('locked') else 'not yet'}"]
     # THE SELF-TEST VERDICT, NAMED — because a connected camera and a camera
@@ -1478,7 +1478,7 @@ def _hello_never_arrived(unit: str, last_err: str, timeout_s: float,
     """THE SERVICE'S OWN WORDS FIRST, then the honest unknown. A unit that
     could not start has an answer in its journal and there is no reason to
     make anybody go and find it."""
-    out = [f"  SPECTRA never saw this machine within {timeout_s:.0f}s."]
+    out = [f"  Disco Lights never saw this machine within {timeout_s:.0f}s."]
     report = Report()
     check_service(report, unit, detect_scope(unit))
     failed = [f for f in report.findings if f.failed]
@@ -1491,13 +1491,13 @@ def _hello_never_arrived(unit: str, last_err: str, timeout_s: float,
                 out.append(f"      fix: {f.fix}")
         return "\n".join(out)
     if last_err:
-        out.append(f"  ...and SPECTRA could not be reached either "
+        out.append(f"  ...and Disco Lights could not be reached either "
                    f"({last_err} at {probe}).")
         out.append("  The service is running; it is the address or the "
                    "network between them.")
         return "\n".join(out)
     out.append("")
-    out.append("  The service is RUNNING and SPECTRA is ANSWERING, and the "
+    out.append("  The service is RUNNING and Disco Lights is ANSWERING, and the "
                "client has still")
     out.append("  not appeared there. That is the one case neither side can "
                "explain alone:")
@@ -1532,7 +1532,7 @@ if __name__ == "__main__":                             # pragma: no cover
     _p = argparse.ArgumentParser(
         prog="doctor.py",
         description="Check every link in the chain from this machine to "
-                    "SPECTRA. Fixes nothing, starts nothing, opens no "
+                    "Disco Lights. Fixes nothing, starts nothing, opens no "
                     "camera.")
     _p.add_argument("--url", default=os.environ.get("SPECTRA_CAPTURE_URL", ""))
     _p.add_argument("--device",
@@ -1555,7 +1555,7 @@ if __name__ == "__main__":                             # pragma: no cover
     _p.add_argument("--await-hello", type=float, default=None,
                     metavar="SECONDS",
                     help="wait up to SECONDS for this machine to appear on "
-                         "SPECTRA's camera_host surface, then report what "
+                         "Disco Lights' camera_host surface, then report what "
                          "actually happened (the installer's own check)")
     _a = _p.parse_args()
     if _a.address_only:

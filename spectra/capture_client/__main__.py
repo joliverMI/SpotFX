@@ -104,7 +104,7 @@ async def _wait_locked(http: httpx.AsyncClient, timeout: float) -> tuple[bool, s
     never ours."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
-    detail = "SPECTRA never reported a capture session"
+    detail = "Disco Lights never reported a capture session"
     while loop.time() < deadline:
         try:
             body = (await http.get("/api/rooms/capture-queue")).json()
@@ -113,7 +113,7 @@ async def _wait_locked(http: httpx.AsyncClient, timeout: float) -> tuple[bool, s
                 return True, ""
             detail = view.get("refusal") or detail
         except httpx.HTTPError as exc:
-            detail = f"SPECTRA is not answering at this address ({exc})"
+            detail = f"Disco Lights is not answering at this address ({exc})"
         await asyncio.sleep(POLL_S)
     return False, detail
 
@@ -195,7 +195,7 @@ async def _run_avsync(args, ws_url: str) -> tuple[int, dict]:
         # SPECTRA is not answering at this address, or answered something
         # that is not a WebSocket. Nothing ran, so it is a 2.
         return 2, {"started": False, "ok": False,
-                   "detail": f"could not reach SPECTRA at {ws_url}: "
+                   "detail": f"could not reach Disco Lights at {ws_url}: "
                              f"{type(exc).__name__}: {exc}"}
     finally:
         await client.close_devices()
@@ -249,7 +249,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     p = argparse.ArgumentParser(
         prog="python -m spectra.capture_client",
-        description="Hold a SPECTRA capture session from a machine with a "
+        description="Hold a Disco Lights capture session from a machine with a "
                     "camera, and optionally run a declared queue of capture "
                     "runs to the end.",
         epilog=env_help(),
@@ -264,7 +264,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     # error about a missing --url would refuse the one command that could
     # have explained it. A run without an address refuses below, by name.
     p.add_argument("--url", default=env.get("url"),
-                   help="SPECTRA's address, e.g. http://spectra:8000/spectra")
+                   help="Disco Lights' address, e.g. http://spectra:8000/spectra")
     p.add_argument("--device", default=env.get("device", "/dev/video0"))
     p.add_argument("--pose-name", dest="pose_name",
                    default=env.get("pose_name", ""),
@@ -314,7 +314,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.add_argument("--synthetic", action="store_true",
                    default=bool(env.get("synthetic", False)),
                    help="a black synthetic camera that reports NO lock — for "
-                        "checking the wire reaches SPECTRA, never for a map")
+                        "checking the wire reaches Disco Lights, never for a map")
     # THE ONE COMMAND HE RUNS WHEN NOTHING IS WORKING. It checks every
     # branch of the chain — interpreter, venv+pip, the two tools, the
     # device, GROUP MEMBERSHIP and whether the user manager has it, the URL
@@ -330,7 +330,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                    default=bool(env.get("avsync", False)),
                    help="run the A/V-sync instrument (camera + microphone) "
                         "instead of the mapping session: stream the two "
-                        "reduced signals SPECTRA correlates into "
+                        "reduced signals Disco Lights correlates into "
                         "av_offset_ms")
     p.add_argument("--audio-device", dest="audio_device",
                    default=env.get("audio_device", DEFAULT_AUDIO_DEVICE),
@@ -364,7 +364,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                         "number")
     p.add_argument("--doctor", action="store_true",
                    help="check every link in the chain from this machine to "
-                        "SPECTRA, name each verdict, and stop. Writes "
+                        "Disco Lights, name each verdict, and stop. Writes "
                         "nothing, starts nothing, opens no camera or "
                         "microphone. With --avsync it also checks the "
                         "microphone that measurement needs")
@@ -394,7 +394,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                                          else ""))
 
     if not args.url:
-        print("no SPECTRA address: pass --url, or set SPECTRA_CAPTURE_URL in "
+        print("no Disco Lights address: pass --url, or set SPECTRA_CAPTURE_URL in "
               "the client's environment file. Run --doctor to check every "
               "other link in the chain at the same time.", file=sys.stderr)
         return 2

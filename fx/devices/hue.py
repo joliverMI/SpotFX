@@ -449,7 +449,7 @@ class HueDevice(NetworkedDevice):
         except Exception as exc:                          # noqa: BLE001
             return ("refused to start the Hue entertainment stream: could "
                     "not read the area's bulbs from the bridge "
-                    f"({type(exc).__name__}: {exc}), so Spectra cannot tell "
+                    f"({type(exc).__name__}: {exc}), so Disco Lights cannot tell "
                     "which bulbs a session would switch on")
         return hue_scope.stream_refusal(area)
 

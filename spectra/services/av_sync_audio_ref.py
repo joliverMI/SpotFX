@@ -115,9 +115,9 @@ class AudioReference:
             owner = light_ownership.load().owner
         except Exception:
             owner = "unknown"
-        return (f"no server audio reference: SPECTRA's live audio hub is not "
+        return (f"no server audio reference: Disco Lights' live audio hub is not "
                 f"open (light ownership = {owner!r}; the hub only runs while "
-                f"SPECTRA owns and drives the room)")
+                f"Disco Lights owns and drives the room)")
 
     # ── lifecycle ─────────────────────────────────────────────────────────
     def start(self) -> bool:

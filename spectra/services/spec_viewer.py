@@ -38,7 +38,7 @@ _PAGE_TEMPLATE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>SPECTRA spec</title>
+<title>Disco Lights spec</title>
 <style>
 :root {{
   --bg: #0a0612; --surface: #140d1f; --surface2: #1f1430; --border: #372552;
@@ -108,7 +108,7 @@ tr:last-child td {{ border-bottom: none; }}
 </head>
 <body>
 <header>
-  <span class="logo">SPECTRA</span>
+  <span class="logo">Disco Lights</span>
   <span class="path">docs/SPECTRA_SPEC.md</span>
   <a class="top" href="#top">&uarr; top</a>
 </header>

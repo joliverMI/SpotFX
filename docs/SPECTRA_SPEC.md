@@ -203,10 +203,12 @@ keep calling the product SPECTRA. **Spectra is reserved for the house avatar** â
 user-facing string, Spectra means the avatar, never this product. Help search keeps "spectra" as
 a keyword so the old name still finds its topics. `scripts/check_disco_lights_name.mjs` (run by
 `tests/test_disco_lights_visible_name.py`) builds the three web apps in memory and fails on any
-Spectra a person reads that is not in its typed list of allowed leftovers. Not yet renamed:
-messages the Python backend sends that the pages show (API reasons, status lines, the TV probe
-page), which still say SPECTRA. (Admiral edit, 2026-12-27: "rename Spectra to Disco Lights for
-now, because the house avatar is going to be named spectra")
+Spectra a person reads that is not in its typed list of allowed leftovers. The messages the Python
+side sends (API reasons, status lines, the TV probe page, command-line output) say Disco Lights
+too; `scripts/check_disco_lights_name_python.py`, run by the same test, checks them against its
+own typed list. Developer scripts under `scripts/` are not covered, and text already written into
+a stored record keeps the words it was written with. (Admiral edit, 2026-12-27: "rename Spectra to
+Disco Lights for now, because the house avatar is going to be named spectra")
 
 ---
 

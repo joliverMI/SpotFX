@@ -11,6 +11,9 @@
 // leftovers below: things a program reads, such as an address, a setting or
 // a file name.
 //
+// The messages the Python side sends are read by the other half,
+// scripts/check_disco_lights_name_python.py.
+//
 // Run: node scripts/check_disco_lights_name.mjs
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';

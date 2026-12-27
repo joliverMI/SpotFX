@@ -164,7 +164,7 @@ def prepare_for_resume() -> dict:
         if st.mode_id is None:
             return {"installed": False, "why": "no house mode is set"}
         if light_ownership.load().owner != light_ownership.SPECTRA:
-            return {"installed": False, "why": "SPECTRA does not own the room"}
+            return {"installed": False, "why": "Disco Lights does not own the room"}
         snap = load()
         if not snap:
             return {"installed": False, "why": "no snapshot"}

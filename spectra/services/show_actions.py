@@ -822,7 +822,7 @@ def _ease_param() -> Param:
     return Param("ease_s", "number", "Ease", default=ha_volume_ease.DEFAULT_EASE_S,
                  min=0, max=ha_volume_ease.MAX_EASE_S, step=0.1, unit="s",
                  help="How long the volume takes to get there, in seconds "
-                      "(0 = jump at once). SPECTRA walks snap_volume one "
+                      "(0 = jump at once). Disco Lights walks snap_volume one "
                       "whole percent at a time, at most five writes a "
                       "second (a longer span coarsens evenly instead of "
                       "writing faster); a newer volume step stops this "
@@ -885,7 +885,7 @@ register(ActionKind(
                        "set on the Jukebox page or by Sonic).")],
     help="Open the TV app via Home Assistant's script — the same action "
          "the Jukebox page's own \"Put on the TV\" button calls. "
-         "SPECTRA never talks to the TV directly; the HA script owns "
+         "Disco Lights never talks to the TV directly; the HA script owns "
          "turning it on and opening the app.",
     restore="Nothing to put back — opening the TV app is explicit, like "
             "pressing a remote.",

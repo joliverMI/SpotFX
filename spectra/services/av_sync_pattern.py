@@ -196,7 +196,7 @@ class PatternDriver:
                     (f"device {device_id!r} is not rendering anything right "
                      f"now — nothing to flash") if device_id is not None else
                     "no active virtual with an effect to flash — "
-                    "is SPECTRA driving the room?")
+                    "is Disco Lights driving the room?")
             self._snapshot = snapshot
             _save_snapshot(snapshot)
             from spectra.services import preview_pause
