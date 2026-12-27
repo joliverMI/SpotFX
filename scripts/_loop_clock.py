@@ -13,7 +13,8 @@ processor time for as long as the wait lasts.
 
 NOT SEEN: a blocking wait on anything else, such as a lock, a disk or the
 network. It uses no processor time, and from in here it looks the same as the
-computer running something else.
+computer running something else. check_room_effect_wave.py has a limit of its
+own for that, on elapsed time.
 
 Usage:
     with LoopClock() as clock:          # starts at 0; patches time.sleep

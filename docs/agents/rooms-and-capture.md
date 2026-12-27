@@ -535,24 +535,28 @@ and the id shape. Five things to know:
   primitives, and leaking that into a shared interpreter is exactly how
   another test starts passing or failing for a reason nobody can find.
 - **`check_light_field.py`, `check_room_effect_mask.py` and
-  `check_room_effect_wave.py` take no result from the real clock, and a check
-  like them should not either.** They used to fail now and then for five
-  reasons, none of them in the feature: (1) the dark and lit averages of one
-  unlit cell that holds a fraction (59.76) round differently when they cover
-  different numbers of frames, so compare a footprint's dark cells with less
-  than one camera count, never `== 0.0`; (2) a computer that pauses the process leaves the check's 60 ms
-  dark window under `MIN_FRAMES`, and the run then rightly reports that
-  emitter unmapped; (3) every brightness write rides a 1 ms tween, and two
-  frames rendered less than 1 ms apart show it half landed, so step the
-  render clock one frame interval per frame (`fx.headless.render_frames`
-  with a `FakeClock`) — the lights never show this, because `Virtual`'s
-  render loop sleeps at least 1 ms between frames; (4) a tick rate counted in
-  elapsed time falls when the computer is busy, so time a paced loop on
-  `scripts/_loop_clock.py`. That clock still sees a tick that sleeps or awaits,
-  but not one that blocks on a lock, a disk or the network: none of these
-  checks catches that; (5) a `singleColor` lamp paints from a thread of its
-  own and is black until that thread has run, so call its `effect_loop()` once
-  after `headless.attach_effect`.
+  `check_room_effect_wave.py` take no result from the real clock, with one
+  exception named under (4), and a check like them should not either.** They
+  used to fail now and then for five reasons, none of them in the feature: (1)
+  the dark and lit averages of one unlit cell that holds a fraction (59.76)
+  round differently when they cover different numbers of frames, so compare a
+  footprint's dark cells with less than one camera count, never `== 0.0`; (2)
+  a computer that pauses the process leaves the check's 60 ms dark window
+  under `MIN_FRAMES`, and the run then rightly reports that emitter unmapped;
+  (3) every brightness write rides a 1 ms tween, and two frames rendered less
+  than 1 ms apart show it half landed, so step the render clock one frame
+  interval per frame (`fx.headless.render_frames` with a `FakeClock`) — the
+  lights never show this, because `Virtual`'s render loop sleeps at least 1 ms
+  between frames; (4) a tick rate counted in elapsed time falls when the
+  computer is busy, so time a paced loop on `scripts/_loop_clock.py`. That
+  clock still sees a tick that sleeps or awaits, but not one that blocks on a
+  lock, a disk or the network. For that the wave check has one limit on
+  elapsed time, the LEAST any tick waited beyond its processor time: about 80
+  ms when every write waits 80 ms on a lock, about 0 when the computer pauses
+  the process. A tick rate or a longest gap cannot tell those two apart; (5) a
+  `singleColor` lamp paints from a thread of its own and is black until that
+  thread has run, so call its `effect_loop()` once after
+  `headless.attach_effect`.
 
 ## The COMMISSIONING ground-truth test (`POST /api/rooms/{id}/commission`)
 

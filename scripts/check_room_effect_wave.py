@@ -26,11 +26,14 @@ WHAT IS PROVEN
   5. all FOUR field kinds reduce through per_emitter_scalar, with the three
      unbuilt ones exercised as pure functions.
 
-NO RESULT HERE DEPENDS ON HOW BUSY THE COMPUTER IS. The render pipeline's
-clock is stepped one frame interval per frame, and the write cost is timed on
+A BUSY COMPUTER MUST NOT FAIL THIS. The render pipeline's clock is stepped one
+frame interval per frame, and the write cost is timed on
 scripts/_loop_clock.py, which counts the processor time a tick uses and the
-time it sleeps, not the time that goes by. A tick that blocks on a lock, a
-disk or the network is therefore not caught here.
+time it sleeps, not the time that goes by. One line does read elapsed time,
+because nothing else shows a write that blocks on a lock, a disk or the
+network: the least any tick waited. It sees a write path that blocks on every
+tick. The devices here are dummies, so how fast a real light answers is not
+measured.
 
 Run from repo root: .venv/bin/python scripts/check_room_effect_wave.py
 Isolated: temp fx config + temp SPECTRA storage, dummy devices, audio
@@ -44,6 +47,7 @@ import math
 import os
 import sys
 import tempfile
+import time
 import timeit
 from pathlib import Path
 
@@ -405,11 +409,18 @@ async def run_cost():
                                        wavelength=WAVELENGTH, speed=SPEED,
                                        depth=0.8)
 
+    waited: list[float] = []
     with LoopClock() as clock:
+        woke = (time.perf_counter(), time.process_time())
+
         async def step(period: float):
+            nonlocal woke
+            waited.append((time.perf_counter() - woke[0])
+                          - (time.process_time() - woke[1]))
             for vid in (LOW, HIGH):
                 measure(host, vid)
             await clock.sleep(period)
+            woke = (time.perf_counter(), time.process_time())
 
         deps = room_effects.RunnerDeps(
             apply_writes=fx_seam.apply_writes,
@@ -433,6 +444,15 @@ async def run_cost():
     check(cost["achieved_tick_hz"] > room_effects.TICK_HZ * 0.6,
           f"the loop keeps up ({cost['achieved_tick_hz']} Hz of a "
           f"{room_effects.TICK_HZ} Hz target)")
+    # The LEAST any tick waited, not the longest gap or the tick rate. A
+    # computer that pauses this process makes some ticks wait longer than a
+    # blocked write does, and the rate fall lower, but it does not hit every
+    # tick. A write that blocks does.
+    least = max(0.0, min(waited, default=math.inf)) * 1000.0
+    check(least < 1000.0 / room_effects.TICK_HZ,
+          f"the write does not block: the least any tick waited, beyond the "
+          f"processor time it used, is {least:.2f} ms against a "
+          f"{1000.0 / room_effects.TICK_HZ:.0f} ms budget")
     return cost
 
 
