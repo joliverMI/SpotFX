@@ -25,6 +25,28 @@ a later wiring stage. The Hue-DTLS / DDP single-sender exclusivity with the
 running LedFX service is resolved by the S3 ownership gate: the facade
 reaches live hardware only through the handover (see the S3 section above).
 
+## STEPPED MODE AND THE PICTURE RECORDS (`fx/stepped.py`, `tests/stepped_run.py`)
+
+Stepped mode draws one frame per step with a fixed clock, seeded chance and no
+threads, in an interpreter of its own. `tests/stepped_run.py` uses it to run
+whole scenes on virtual lights and compare a hash of every frame of every light
+group, and of every DDP and Hue packet, with `tests/fixtures/stepped/records/`.
+
+- `tests/test_stepped_scenes.py` runs three scenes. The sweep over all of them
+  is `python tests/stepped_run.py`: run it after changing `fx/`, a scene or
+  anything that decides what a scene is told.
+- A change meant to alter what the lights show records again with
+  `python tests/stepped_run.py --update`, for all scenes. A record holds
+  hashes only; to look at a difference, compare the `.npz` frames of the two
+  runs in the temp folder.
+- A difference is reported as scene, light group and first frame.
+- A new effect that draws from a thread of its own, or reads a clock
+  `install_clock()` does not patch, is not repeatable until stepped mode takes
+  it over: the gate's two-runs test covers only the gate's scenes.
+- The recordings' source and licence are in `tests/fixtures/stepped/SOURCE.txt`.
+- Not covered: the live drivers' pacing, DTLS, and the light groups' real
+  mapping onto hardware. Room shapes come from `tests/test_preview_layout.py`.
+
 ## A WRITE NEVER STARTS A HOST (`fx_seam.facade_host_ready`)
 
 Found 2026-10-06 when a deploy restart came back with 0 of 5 virtuals up:

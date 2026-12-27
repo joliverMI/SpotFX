@@ -4140,3 +4140,9 @@ against that commit.
      take. The dead inner None branch is gone with it. Evidence:
      `tests/test_render_dead_man.py`'s section 4 (a real headless `FxHost`
      over a vendored dummy device, in a fresh interpreter).
+114. `virtuals.py` (vendored) and `effects/temporal.py` (vendored): one turn of
+     each render loop is its own method, so stepped mode (`fx/stepped.py`,
+     SpotFX-authored) can take the turns itself. `Virtual.render_once()` is the
+     body of `thread_function`'s loop; `TemporalEffect.step_once()` runs
+     `effect_loop` once and returns the seconds until the next. Both threads
+     call them, so live behaviour is unchanged.
