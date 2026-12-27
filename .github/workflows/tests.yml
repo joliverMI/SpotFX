@@ -33,11 +33,14 @@ jobs:
           cache: npm
           cache-dependency-path: spectra/web/package-lock.json
 
-      - name: Install the PortAudio system library
-        # sounddevice loads libportaudio at import time; without it four test files fail at collection.
+      - name: Install PortAudio and a silent audio server
+        # sounddevice loads libportaudio at import time and PortAudio then connects to a PulseAudio
+        # server; without one, test files fail at collection. A null sink is virtual, not a device.
         run: |
           sudo apt-get update
-          sudo apt-get install -y libportaudio2
+          sudo apt-get install -y libportaudio2 pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1 --daemonize=yes
+          pactl load-module module-null-sink sink_name=ci_null
 
       - name: Install Python dependencies
         run: |
