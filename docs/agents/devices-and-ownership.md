@@ -119,10 +119,25 @@ proposed offsets and is the binding statement: the shared audio path
 cancels in the BETWEEN-DEVICE differences, so those are the answer; the
 SLOWEST device is the reference, so every proposal is a WAIT (>= 0,
 positive = later) and nothing is asked to fire before its frame exists;
-and **today's applied delay is subtracted back out of each measurement**
-(`intrinsic = av_offset - applied_delay`) — the per-device analogue of the
-room lead's add-don't-assign rule, without which every re-measure would
-chase its own tail. It NEVER writes: `GET /api/av-sync/device-proposal` is
+and **the delay THAT RUN was taken under is subtracted back out of it**
+(`intrinsic(run) = av_offset(run) - applied_delay_ms(run)`, the delay
+`av_sync_session._record` stamped on the record off `fx/device_timing.py`
+as the run started) — the per-device analogue of the room lead's
+add-don't-assign rule, without which every re-measure would chase its own
+tail. **PER RUN, NOT PER PRESS** (2026-12-27, his report "AV Sync proposes
+a different light delay after each Apply", found 2026-12-01): subtracting
+TODAY's delay from every stored run made the press itself change how the
+same runs read, so each Apply moved the next proposal — it DOUBLED the
+correction every press — and let the median mix runs taken under different
+delays. Stamping the delay on the run fixes both, and repeated Apply with
+no new measurement now leaves every `proposed_timing_offset_ms` identical
+(`delta_ms` falling to 0 is the press landing, not the proposal moving).
+Records written before the stamp carry none, and nothing rewrites a stored
+measurement file: per device, any stamped run means the unstamped ones are
+EXCLUDED (`ignored_runs` says how many), and a device with no stamped run
+at all falls back to the old today's-delay reading, saying so in
+`delay_source == "current"` until one new measurement retires it. It NEVER
+writes: `GET /api/av-sync/device-proposal` is
 read-only and applying is his press per device through
 `PUT /api/devices/{id}/timing`. Equalizing moves the whole room later by
 the spread; that global shift is absorbed by the EXISTING room

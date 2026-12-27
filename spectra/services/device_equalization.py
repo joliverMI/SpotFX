@@ -22,19 +22,47 @@ better-conditioned quantity than either absolute figure — which is why
 this module reports them and why the equalization depends on nothing but
 them.
 
-MEASURED WITH THE CURRENT OFFSETS ALREADY IN THE LIGHT PATH — so the
+MEASURED WITH THE OFFSETS THAT WERE IN THE LIGHT PATH AT THE TIME — so the
 proposal SUBTRACTS them, the same discipline the room lead's ADD rule
 exists for. The flash pattern's writes leave through the same delayed
 device flush as everything else, so a device already held back 100 ms
-measures 100 ms later than its own hardware would. Each device's
-INTRINSIC arrival is therefore
+measures 100 ms later than its own hardware would. Each RUN's INTRINSIC
+arrival is therefore
 
-    intrinsic(d) = av_offset_ms(d) - applied_delay(d)
+    intrinsic(run) = av_offset_ms(run) - applied_delay_ms(run)
 
-where `applied_delay(d) = offset(d) - min_j offset(j)`, exactly what
-fx/device_timing.py computes. Skipping that subtraction would make every
-re-measure chase its own tail: the correction already applied would be
-counted again.
+and a device's intrinsic arrival is the MEDIAN of its own runs' intrinsic
+values. Skipping that subtraction would make every re-measure chase its
+own tail: the correction already applied would be counted again.
+
+PER RUN, NOT PER PRESS — WHY THE PROPOSAL HOLDS STILL (2026-12-27). The
+delay subtracted is the one `av_sync_session` STAMPED ON THE RECORD when
+that run was taken (`applied_delay_ms`, read off fx/device_timing.py, the
+render plane that actually holds the frames). It is NOT today's delay. The
+earlier build subtracted today's delay from every run, which made the
+whole thing non-idempotent: pressing Apply changed the delay, the same
+stored runs then read as a different intrinsic, and the next proposal
+moved — so pressing Apply twice proposed two different things, with no new
+measurement between them. It also let the median mix runs taken under
+DIFFERENT delays as though they were comparable. Both are fixed by the
+same change: the delay belongs to the run, so applying an offset cannot
+retroactively reinterpret a measurement taken before it. **Pressing Apply
+any number of times, with no new run in between, leaves every
+`proposed_timing_offset_ms` byte-identical** (`delta_ms` does fall to 0 —
+that is the press landing, not the proposal moving).
+
+LEGACY RECORDS (taken before the stamp existed) carry no
+`applied_delay_ms`, and nothing here rewrites a stored file to invent one.
+The choice is made PER DEVICE and stated in the result (`delay_source`):
+  * any stamped run for that device -> only stamped runs are counted, and
+    the unstamped ones are EXCLUDED rather than guessed at (`ignored_runs`
+    says how many), because a run whose delay is unknown cannot be made
+    comparable to one whose delay is known;
+  * no stamped run at all -> fall back to the old reading, today's applied
+    delay subtracted from all of them (`delay_source == "current"`). That
+    is exactly the behaviour this device had before, no better and no
+    worse: it is non-idempotent for as long as a device has only legacy
+    runs, and ONE new measurement retires it.
 
 THE REFERENCE IS THE SLOWEST DEVICE, so every proposal is a WAIT. A
 fixture can only be made to wait — nothing can send a frame to a light
@@ -74,6 +102,12 @@ from spectra.models.device_settings import OFFSET_LIMIT_MS
 # a change cannot dominate.
 RUNS_PER_DEVICE = 5
 
+# The key av_sync_session stamps on a per-device run: the delay, in ms, that
+# this device's frames were actually being held for while it was measured.
+# Absent on records taken before the stamp existed; 0 is a real value (the
+# device was held for nothing), never a stand-in for absent.
+DELAY_KEY = "applied_delay_ms"
+
 AFTER_NOTE = (
     "Equalizing holds every device back to meet the slowest, so the room as "
     "a whole lands later by the spread. That global shift is absorbed by the "
@@ -85,13 +119,22 @@ AFTER_NOTE = (
 @dataclass
 class DeviceMeasurement:
     device_id: str
-    av_offset_ms: float          # as measured, with today's delay in the path
-    intrinsic_ms: float          # that, minus today's applied delay
-    applied_delay_ms: int
+    av_offset_ms: float          # median AS MEASURED, each with its own delay in the path
+    intrinsic_ms: float          # median of the runs' own (measured - delay-at-the-time)
+    applied_delay_ms: int        # the delay in the path for the NEWEST counted run
     runs: int
     sigma_ms: Optional[float] = None
     spread_ms: Optional[float] = None       # max-minus-min across its own runs
     at_iso: Optional[str] = None
+    # "recorded" — every counted run stamped its own applied delay, so this
+    # device's intrinsic arrival cannot move when an offset is applied.
+    # "current" — this device has no stamped run at all, so today's applied
+    # delay was subtracted from all of them (the pre-2026-12-27 reading; one
+    # new measurement retires it).
+    delay_source: str = "recorded"
+    # runs that would have been counted but carry no stamp, while stamped
+    # runs exist for the same device — excluded, and said out loud.
+    ignored_runs: int = 0
 
     def as_dict(self) -> dict:
         return {"device_id": self.device_id,
@@ -101,7 +144,9 @@ class DeviceMeasurement:
                 "runs": self.runs,
                 "sigma_ms": None if self.sigma_ms is None else round(self.sigma_ms, 1),
                 "spread_ms": None if self.spread_ms is None else round(self.spread_ms, 1),
-                "at_iso": self.at_iso}
+                "at_iso": self.at_iso,
+                "delay_source": self.delay_source,
+                "ignored_runs": self.ignored_runs}
 
 
 @dataclass
@@ -144,15 +189,32 @@ def applied_delays_ms(offsets: dict[str, int]) -> dict[str, int]:
     return {did: int(value) - int(base) for did, value in offsets.items()}
 
 
+def recorded_delay_ms(record: dict) -> Optional[int]:
+    """The delay THIS run was taken under, as the run itself stamped it, or
+    None for a record written before the stamp existed. 0 is a real answer
+    (nothing was held) and is never read as absent."""
+    value = record.get(DELAY_KEY)
+    if value is None:
+        return None
+    try:
+        return int(round(float(value)))
+    except (TypeError, ValueError):
+        return None
+
+
 def per_device_measurements(records: list[dict],
                             offsets: Optional[dict[str, int]] = None
                             ) -> list[DeviceMeasurement]:
     """Collapse the stored measurement log into ONE number per device: the
-    median of its newest RUNS_PER_DEVICE accepted runs, with today's
-    applied delay subtracted back out. Only records the instrument itself
-    stood behind (`ok`) and that name a device are counted — a refused run
-    contributes nothing rather than a guess."""
-    delays = applied_delays_ms(offsets or {})
+    median of its newest RUNS_PER_DEVICE accepted runs' INTRINSIC arrivals,
+    each run's own applied delay subtracted from that run. Only records the
+    instrument itself stood behind (`ok`) and that name a device are
+    counted — a refused run contributes nothing rather than a guess.
+
+    `offsets` is needed only for a device whose every run predates the
+    stamp: see the module docstring's LEGACY RECORDS paragraph for why that
+    fallback is per device and what it costs."""
+    today_delays = applied_delays_ms(offsets or {})
     by_device: dict[str, list[dict]] = {}
     for record in records:
         if not record.get("ok"):
@@ -165,21 +227,37 @@ def per_device_measurements(records: list[dict],
 
     out: list[DeviceMeasurement] = []
     for device_id, runs in by_device.items():
-        newest = runs[-RUNS_PER_DEVICE:]
+        stamped = [r for r in runs if recorded_delay_ms(r) is not None]
+        if stamped:
+            # the newest stamped runs — an unstamped run is dropped rather
+            # than folded in under a delay nobody measured
+            newest = stamped[-RUNS_PER_DEVICE:]
+            delays = [int(recorded_delay_ms(r) or 0) for r in newest]
+            delay_source = "recorded"
+            # only the unstamped runs that WOULD otherwise have been
+            # counted — an older run outside the window was never in the
+            # median anyway, and naming it would overstate what was dropped
+            ignored = sum(1 for r in runs[-RUNS_PER_DEVICE:]
+                          if recorded_delay_ms(r) is None)
+        else:
+            newest = runs[-RUNS_PER_DEVICE:]
+            delays = [int(today_delays.get(device_id, 0))] * len(newest)
+            delay_source = "current"
+            ignored = 0
         values = [float(r["av_offset_ms"]) for r in newest]
         sigmas = [float(r["sigma_ms"]) for r in newest
                   if r.get("sigma_ms") is not None]
-        measured = _median(values)
-        delay = int(delays.get(device_id, 0))
         out.append(DeviceMeasurement(
             device_id=device_id,
-            av_offset_ms=measured,
-            intrinsic_ms=measured - delay,
-            applied_delay_ms=delay,
+            av_offset_ms=_median(values),
+            intrinsic_ms=_median([v - d for v, d in zip(values, delays)]),
+            applied_delay_ms=delays[-1],
             runs=len(newest),
             sigma_ms=max(sigmas) if sigmas else None,
             spread_ms=(max(values) - min(values)) if len(values) > 1 else None,
-            at_iso=newest[-1].get("at_iso")))
+            at_iso=newest[-1].get("at_iso"),
+            delay_source=delay_source,
+            ignored_runs=ignored))
     out.sort(key=lambda m: m.intrinsic_ms)
     return out
 
