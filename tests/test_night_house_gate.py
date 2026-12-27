@@ -314,7 +314,8 @@ def test_the_mode_is_back_on_the_room_after_the_night(room):
     assert room.house.gate() == (None, None)
     assert room.house.status_dict()["phase"] == "resting"
     assert show_output.base_snapshot() == {"levels": {"dev-crystal": 0.12},
-                                           "states": {"dev-sconce": "dark"}}
+                                           "states": {"dev-sconce": "dark"},
+                                           "colors": {}}
     assert device_output.target("dev-crystal").level == pytest.approx(0.12)
     assert device_output.target("dev-sconce").state == "dark"
     assert device_output.target("dev-crystal").level_set_at == entered_at, \

@@ -19,9 +19,22 @@ every shape with examples; each call is RECORDED whatever the room's state
 and ACTED ON only while a mode drives the room):
 
   GET    /api/house/heartbeat      one-word state for HA's fallback
-  PUT    /api/house/fixture/{id}   {"state": "on"|"off"} and/or
-  POST                             {"lent_to": "hyperion"|null}
-  GET    /api/house/fixtures       every override and what was applied
+  PUT    /api/house/fixture/{id}   {"state": "on"|"off"}, a HELD COLOUR
+  POST                             {"color": "#rrggbb"|null} and/or
+                                   {"lent_to": "hyperion"|null}. A field
+                                   left out is left alone; null is not
+                                   "left out" — {"color": null} drops just
+                                   the colour, {"state": null} the whole
+                                   override. A bad colour is a 422 naming
+                                   the field and changes NOTHING
+                                   (HOUS-413-1; docs/HOUSE_HA_SEAM.md's
+                                   "Held colour" has the drop list and the
+                                   read-back fields)
+  GET    /api/house/fixtures       every override and what was applied,
+                                   plus per fixture `color` (held),
+                                   `color_showing` and `color_hidden_by`,
+                                   so a panel never shows a colour that is
+                                   not on the strip
   PUT    /api/house/tv-music       {"on": true|false} — OFF lends the TV strip
   POST                             to Hyperion, ON takes it back
   PUT    /api/house/tv-power       {"state": "<media_player state>"} — Home
@@ -262,8 +275,15 @@ async def put_select(body: ModeRequest):
 # ── phase 2: the rest of the Home Assistant seam ──────────────────────────
 
 class FixtureRequest(BaseModel):
+    """One fixture's override. Every field is OPTIONAL and "sent as null" is
+    not "left out": `{"color": null}` drops just the held colour, `{"state":
+    null}` drops the whole override, and a field left out is left alone
+    (`model_fields_set` below is what tells them apart)."""
     state: Optional[str] = None
     lent_to: Optional[str] = None
+    #: THE HELD COLOUR (HOUS-413-1): "#rrggbb" or null. No brightness field
+    #: and no list of colours — see docs/HOUSE_HA_SEAM.md's "Held colour".
+    color: Optional[str] = None
     source: str = "ha"
 
 
@@ -316,9 +336,12 @@ async def _fixture(fixture_id: str, body: FixtureRequest):
         kw["power"] = body.state
     if "lent_to" in sent:
         kw["lent_to"] = body.lent_to
-    if "power" not in kw and "lent_to" not in kw:
+    if "color" in sent:
+        kw["color"] = body.color
+    if not ({"power", "lent_to", "color"} & set(kw)):
         return JSONResponse(status_code=422, content={
-            "detail": "send \"state\" (\"on\"/\"off\") and/or \"lent_to\""})
+            "detail": "send \"state\" (\"on\"/\"off\"), \"color\" "
+                      "(\"#rrggbb\") and/or \"lent_to\""})
     res = house_fixtures.set_fixture(fixture_id, **kw)
     if res["status"] == "unknown_fixture":
         return JSONResponse(status_code=404, content={"detail": res["reason"], **res})

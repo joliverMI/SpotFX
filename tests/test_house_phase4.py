@@ -91,8 +91,10 @@ def fakes(monkeypatch):
     house.deps.playing = lambda: False
     house.deps.active_set_id = lambda: None
     monkeypatch.setattr(show_output, "set_base",
-                        lambda levels, states, fade_s=0: calls["bases"].append((levels, states)))
-    monkeypatch.setattr(show_output, "base_snapshot", lambda: {"levels": {}, "states": {}})
+                        lambda levels, states, colors=None, fade_s=0:
+                        calls["bases"].append((levels, states)))
+    monkeypatch.setattr(show_output, "base_snapshot",
+                        lambda: {"levels": {}, "states": {}, "colors": {}})
     monkeypatch.setattr(show_output, "resolve_target",
                         lambda t: (["crystal"], []))
     return calls

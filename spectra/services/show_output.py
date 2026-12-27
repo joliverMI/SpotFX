@@ -36,6 +36,19 @@ to the BASE, not to an undimmed picture — "End show returns to the current
 mode" (plan §3.3). The base is in-memory: the house layer re-pushes it on
 every tick it is active and clears it the moment it stands aside.
 
+A HELD COLOUR (HOUS-413-1) is the base layer's SECOND legal state:
+`"steady"`, with its rgb in the parallel `colors` map, derived by
+`house.build_plan()` from a fixture override's `color`. It is deliberately
+in the base and not a second overlay, so every precedence question answers
+itself from what this module already does — a Light Show hold and the voice
+already sit above the base and fall back to `base_state`/`base_color` when
+they let go; `set_base({}, {})`, which is what the music hand-in runs,
+already takes the whole resting look off the room and the hand-out already
+re-derives it; a mode's own `off` already wins inside the same dict. The ONE
+rule this module owns for it: a `"steady"` entry with no colour beside it is
+DROPPED, never pushed, because `fx/device_output.set_state` rightly refuses
+a steady with no colour.
+
 THE VOICE OVERLAY (HOUSE LIGHTING phase 2, spectra/services/house_voice.py).
 Serenity's listening / processing / responding colours sit ABOVE everything
 else on the fixtures they light: a steady colour at the voice's own level.
@@ -79,8 +92,13 @@ _brightness_mult = 1.0
 _device_virtuals: dict[str, list[str]] = {}
 #: house lighting's resting layer — device id -> level (1.0 never stored)
 _base_levels: dict[str, float] = {}
-#: house lighting's resting layer — device id -> state (only "dark" today)
+#: house lighting's resting layer — device id -> state ("dark", or
+#: "steady" for a held colour)
 _base_states: dict[str, str] = {}
+#: house lighting's resting layer — device id -> rgb, for a "steady" state
+#: (HOUS-413-1's held colour). Only ever keyed where `_base_states` says
+#: "steady": the two are written together and read together.
+_base_colors: dict[str, tuple] = {}
 #: the voice overlay — device id -> (rgb colour, level 0..MAX_LEVEL)
 _overlay: dict[str, tuple] = {}
 _was_live = False
@@ -579,6 +597,19 @@ def base_state(device_id: str) -> str:
     return _base_states.get(device_id, device_output.STATE_SHOW)
 
 
+def base_color(device_id: str) -> Optional[tuple]:
+    """The house base's held colour for a device, or None — set exactly
+    when `base_state` is "steady" (HOUS-413-1)."""
+    return _base_colors.get(device_id)
+
+
+def _push_base(did: str, fade_ms) -> None:
+    """Put a device in the house base's own look for it: its held colour if
+    the base carries one, else its base state (dark, or Show)."""
+    device_output.set_state(did, base_state(did), color=base_color(did),
+                            fade_s=_fade_s(fade_ms))
+
+
 def _push_rest(did: str, fade_ms) -> None:
     """Put a device in what it should show with NO show hold on it: the
     voice overlay if one is up, else the house base."""
@@ -587,7 +618,7 @@ def _push_rest(did: str, fade_ms) -> None:
         device_output.set_state(did, device_output.STATE_STEADY, color=ov[0],
                                 fade_s=_fade_s(fade_ms))
     else:
-        device_output.set_state(did, base_state(did), fade_s=_fade_s(fade_ms))
+        _push_base(did, fade_ms)
 
 
 # ── the voice overlay (house lighting phase 2) ─────────────────────────────
@@ -627,7 +658,7 @@ def overlay_clear(device_ids: Optional[Iterable[str]] = None, *,
         if did in st.holds:
             _push_hold(st.holds[did].model_copy(update={"fade_ms": fade_ms}))
         else:
-            device_output.set_state(did, base_state(did), fade_s=_fade_s(fade_ms))
+            _push_base(did, fade_ms)
         device_output.set_level(did, _combined_level(did, st.levels),
                                 fade_s=_fade_s(fade_ms))
     return ids
@@ -648,24 +679,49 @@ def busy_reason(device_id: str) -> Optional[str]:
 
 
 def base_snapshot() -> dict:
-    return {"levels": dict(_base_levels), "states": dict(_base_states)}
+    return {"levels": dict(_base_levels), "states": dict(_base_states),
+            "colors": {d: list(c) for d, c in _base_colors.items()}}
+
+
+def _clean_color(value) -> Optional[tuple]:
+    """An rgb triple clamped to 0..255, or None for anything unusable."""
+    try:
+        r, g, b = (float(c) for c in value)
+    except Exception:                                    # noqa: BLE001
+        return None
+    return tuple(max(0.0, min(255.0, c)) for c in (r, g, b))
 
 
 def set_base(levels: dict[str, float], states: dict[str, str], *,
-             fade_s: float = 0.0) -> list[str]:
+             colors: Optional[dict] = None, fade_s: float = 0.0) -> list[str]:
     """Replace house lighting's resting layer WHOLESALE and fade every
     device whose base changed to its new look. A device the Light Show
     holds keeps its hold — its base state applies when the hold lets go —
     but its level still moves, because a show Level multiplies the base.
     Returns the devices that changed. Never raises for an unknown device:
-    the output layer is keyed by id and a stale one is simply never read."""
-    global _base_levels, _base_states
+    the output layer is keyed by id and a stale one is simply never read.
+
+    `states` takes "dark" and "steady"; a "steady" device must have an rgb
+    triple in `colors` or its entry is DROPPED (a steady with no colour is
+    not a thing the output layer can be put in). A colour for a device that
+    is not "steady" is ignored."""
+    global _base_levels, _base_states, _base_colors
     new_levels = {str(d): max(0.0, min(device_output.MAX_LEVEL, float(v)))
                   for d, v in (levels or {}).items() if float(v) != 1.0}
-    new_states = {str(d): s for d, s in (states or {}).items()
-                  if s in (device_output.STATE_DARK,)}
-    old_levels, old_states = _base_levels, _base_states
-    _base_levels, _base_states = new_levels, new_states
+    clean_colors = {str(d): c for d, c in
+                    ((d, _clean_color(v)) for d, v in (colors or {}).items())
+                    if c is not None}
+    new_states = {}
+    new_colors = {}
+    for d, state in (states or {}).items():
+        d = str(d)
+        if state == device_output.STATE_DARK:
+            new_states[d] = state
+        elif state == device_output.STATE_STEADY and d in clean_colors:
+            new_states[d] = state
+            new_colors[d] = clean_colors[d]
+    old_levels, old_states, old_colors = _base_levels, _base_states, _base_colors
+    _base_levels, _base_states, _base_colors = new_levels, new_states, new_colors
     fade = max(0.0, min(MAX_FADE_MS / 1000.0, float(fade_s or 0.0)))
     st = show_store.state()
     changed = []
@@ -674,10 +730,13 @@ def set_base(levels: dict[str, float], states: dict[str, str], *,
         if old_levels.get(did, 1.0) != new_levels.get(did, 1.0):
             device_output.set_level(did, _combined_level(did, st.levels), fade_s=fade)
             moved = True
-        if old_states.get(did) != new_states.get(did):
+        # A held colour CHANGING on a device whose state stays "steady" is a
+        # base change too — compared as (state, colour), not state alone.
+        if (old_states.get(did), old_colors.get(did)) != \
+                (new_states.get(did), new_colors.get(did)):
             moved = True
             if did not in st.holds and did not in _overlay:
-                device_output.set_state(did, base_state(did), fade_s=fade)
+                _push_base(did, int(fade * 1000))
         if moved:
             changed.append(did)
     return changed
@@ -736,6 +795,7 @@ def on_release() -> None:
     device_output.clear_withheld()
     _base_levels.clear()
     _base_states.clear()
+    _base_colors.clear()
     _overlay.clear()
     try:
         from spectra.services import show_mods
@@ -790,9 +850,9 @@ def repush() -> dict:
                if lv.until == "time" and lv.ends_at_ms is not None and lv.ends_at_ms <= t]
     expired = [lv for lv in st.levels if lv.id in dropped]
     st.levels = [lv for lv in st.levels if lv.id not in dropped]
-    for did, state in _base_states.items():
+    for did in _base_states:
         if did not in st.holds and did not in _overlay:
-            device_output.set_state(did, state)
+            _push_base(did, 0)
     for h in st.holds.values():
         _push_hold(h.model_copy(update={"fade_ms": 0}))
     for did, (color, _lv) in _overlay.items():
@@ -912,6 +972,7 @@ def reset() -> None:
     _device_virtuals = {}
     _base_levels.clear()
     _base_states.clear()
+    _base_colors.clear()
     _overlay.clear()
     device_output.clear_all()
     device_output.clear_withheld()
@@ -942,7 +1003,7 @@ def status() -> dict:
             "suspended": device_output.suspended(),
             "standdown": standdown_reason(),
             "refusal": ownership_refusal(),
-            "base": {"levels": dict(_base_levels), "states": dict(_base_states)},
+            "base": base_snapshot(),
             "voice": overlay_snapshot(),
             "withheld": device_output.withheld(),
             "output": device_output.snapshot()}

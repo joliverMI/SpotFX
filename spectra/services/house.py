@@ -71,6 +71,12 @@ picture.
 ═══ WHAT A MODE DOES WHILE IT RESTS ═══
 
   * per-fixture LEVEL / OFF   show_output.set_base — faded over the glide
+  * a HELD COLOUR             show_output.set_base's "steady" state, from a
+                              fixture override's `color` (HOUS-413-1). It is
+                              part of THIS layer, not an overlay above it,
+                              which is what makes every precedence question
+                              answer itself — see `held_colour_stamp()` and
+                              `build_plan()`
   * frame-rate CAPS           fx/device_rate.py (VENDOR #43) — only lowers,
                               and only ONCE THE ENTRY'S GLIDE HAS FINISHED
                               (_enter's own "THE RESTING CAPS LAND AFTER THE
@@ -368,7 +374,8 @@ class HueDirective:
 class Plan:
     """A mode's fixture hooks resolved against the live room."""
     levels: dict = field(default_factory=dict)     # device -> 0..2
-    states: dict = field(default_factory=dict)     # device -> "dark"
+    states: dict = field(default_factory=dict)     # device -> "dark"/"steady"
+    colors: dict = field(default_factory=dict)     # device -> rgb ("steady")
     caps: dict = field(default_factory=dict)       # device -> fps
     motion: dict = field(default_factory=dict)     # virtual -> 0..1
     #: WLEDs the mode switches OFF (no stream) once their fade is done
@@ -507,6 +514,10 @@ class _Runtime:
     applied_mode_id: Optional[str] = None
     applied_updated_ms: Optional[int] = None
     applied_glide_s: float = 0.0
+    #: THE HELD COLOURS this layer last settled against (HOUS-413-1): a
+    #: sorted (device, rgb) tuple, so an ordinary resting tick costs ONE
+    #: dict read and no `build_plan` at all. None = not settled yet.
+    held_colour_key: Optional[tuple] = None
     entered_at: Optional[float] = None
     last_scene_at: Optional[float] = None
     #: THE RE-ROLL CLOCK (flow.colour_change == "reroll"): when the colours
@@ -650,6 +661,42 @@ def media_mode(st=None) -> Optional[HouseMode]:
         if hit is not None:
             return hit
     return None
+
+
+#: DOES A TV / TV-PAUSED MEDIA OVERLAY DROP A HELD COLOUR? (HOUS-413-1,
+#: data/fixture-color-plan/report.md §10 — the one taste call in the drop
+#: list, answered by the Admiral on 2026-12-27: "Yes, your default".)
+#:
+#: True — the shipped answer — pins a held colour to the EFFECTIVE mode, so
+#: a film starting or ending drops it along with every other part of the
+#: resting look that the TV mode replaces. False pins it to the CLOCK mode
+#: (his own pick / Home Assistant's clock) instead, so an amber dining table
+#: survives a film and only a real mode change clears it. Flipping this one
+#: name is the whole difference; nothing else in the feature reads the media
+#: overlay.
+HELD_COLOUR_DROPS_ON_MEDIA_OVERLAY = True
+
+
+def held_colour_stamp() -> Optional[str]:
+    """The mode identity a held colour is pinned to (HOUS-413-1). A colour
+    is dropped by `house_fixtures.drop_held_colors()` the moment this
+    changes — and by nothing else, which is what keeps a restart, a mode
+    edit, a season boundary, a resume after standby and the music hand-out
+    from dropping it: every one of those re-enters the SAME mode.
+
+    None when no mode is set at all. A colour recorded then is pinned to
+    "no mode" and is dropped as soon as a mode takes the room — recorded
+    while nothing was driving the room, never silently painted onto the
+    next one."""
+    mode = current_mode() if HELD_COLOUR_DROPS_ON_MEDIA_OVERLAY else clock_mode()
+    return mode.id if mode is not None else None
+
+
+def music_has_the_room() -> bool:
+    """Is the music show holding the room right now — the phase in which
+    `_hand_in()` has taken the whole resting look off it (a held colour
+    included) and the hand-out will bring it back."""
+    return _rt.phase == PHASE_MUSIC
 
 
 def current_mode() -> Optional[HouseMode]:
@@ -1485,6 +1532,17 @@ async def _tick_locked() -> None:
         await _sync_hue()
         return
 
+    # THE HELD COLOUR'S SELF-DROP (HOUS-413-1, data/fixture-color-plan/
+    # report.md §5). Asked on every tick a mode is actually DRIVING the room
+    # — after the off / refused / standby branches above have returned, so a
+    # night, a preview, a release or the cutover switch can never drop his
+    # colour — and BEFORE the entry below reads the overrides into a plan,
+    # so a colour whose mode has gone is never painted for one entry first.
+    # A no-op whenever every held colour still belongs to the mode showing,
+    # which is every restart, mode edit, season boundary, standby resume and
+    # music hand-out: all of them re-enter the same mode id.
+    _drop_stale_held_colours()
+
     now = deps.clock()
     playing = deps.playing()
     _rt.playing = playing
@@ -1669,6 +1727,17 @@ async def apply_settings_patch(body: dict) -> dict:
 
 # ── phases ─────────────────────────────────────────────────────────────────
 
+def _drop_stale_held_colours() -> list:
+    """Clear every held colour whose mode stamp is no longer the effective
+    one. Never raises: a failure here must not stop a tick."""
+    from spectra.services import house_fixtures
+    try:
+        return house_fixtures.drop_held_colors(held_colour_stamp())
+    except Exception:                                    # noqa: BLE001
+        logger.exception("house: dropping stale held fixture colours failed")
+        return []
+
+
 async def _go_inactive(why: str, *, fade_s: float, write_motion: bool) -> None:
     # The layer is stepping down (off/refused/no mode) — it is no longer
     # driving, so the room's stored display_mode governs again. Gated on
@@ -1803,7 +1872,8 @@ async def _enter(mode: HouseMode, glide_s: float, *, why: str,
     # re-installed the snapshot) needs no fade before it is switched off.
     already_dark = {d for d, state in show_output.base_snapshot()["states"].items()
                     if state == "dark"}
-    show_output.set_base(plan.levels, plan.states, fade_s=glide_s)
+    show_output.set_base(plan.levels, plan.states, colors=plan.colors,
+                         fade_s=glide_s)
     _rt.base_pushed = bool(plan.levels or plan.states)
     _rt.music_levels = {}
     _rt.music_mode_id = None
@@ -1897,9 +1967,11 @@ def _forget_pending_caps() -> None:
 
 
 async def _maintain(mode: HouseMode, now: float) -> None:
-    """While resting: the deferred resting caps, the flow clock, the colour
-    re-roll clock, and motion re-applied if someone else fired a scene
-    under the mode (a Light Show step, a pin)."""
+    """While resting: a held colour that arrived or went, the deferred
+    resting caps, the flow clock, the colour re-roll clock, and motion
+    re-applied if someone else fired a scene under the mode (a Light Show
+    step, a pin)."""
+    _settle_held_colours(mode)
     _settle_caps()
     every = mode.flow.scene_every_min
     if (every > 0 and _rt.last_scene_at is not None
@@ -1922,6 +1994,40 @@ async def _maintain(mode: HouseMode, now: float) -> None:
     await _reroll_colour(mode, now)
     if _rebaseline_key() != _rt.motion_key:
         await _apply_motion(mode, MOTION_REAPPLY_GLIDE_S)
+
+
+def _settle_held_colours(mode: HouseMode) -> None:
+    """A HELD COLOUR THAT ARRIVED, CHANGED OR WENT MID-MODE (HOUS-413-1).
+    `_enter` reads the overrides into every plan it builds, so a colour
+    sent while the mode CHANGES needs nothing; this is the other case — the
+    mode has not changed, the panel has — and it is the only reason the
+    resting layer re-pushes its own base.
+
+    Glided over the mode's button glide, the same glide a press gets. A
+    no-op whenever the held colours have not changed since this layer last
+    settled against them (`_rt.held_colour_key`), which is every ordinary
+    tick — one dict read, no `build_plan`. When they HAVE changed, the base
+    is re-pushed only if the PLAN's colours differ from what is installed,
+    so a colour held on a fixture the mode switches off (never installed,
+    by design — see `_apply_held_colours`) settles without painting
+    anything. Never raises."""
+    from spectra.services import house_fixtures, show_output
+    try:
+        held = house_fixtures.held_colors()
+        key = tuple(sorted((d, tuple(c)) for d, c in held.items()))
+        if key == _rt.held_colour_key:
+            return
+        installed = {d: tuple(c) for d, c in
+                     show_output.base_snapshot()["colors"].items()}
+        plan = build_plan(mode)
+        if plan.colors != installed:
+            show_output.set_base(plan.levels, plan.states, colors=plan.colors,
+                                 fade_s=mode.transitions.button_glide_s)
+            _rt.base_pushed = bool(plan.levels or plan.states)
+            _record("held_colour", {"mode": mode.name, "colors": plan.colors})
+        _rt.held_colour_key = key
+    except Exception:                                    # noqa: BLE001
+        logger.exception("house: re-pushing the base for a held colour failed")
 
 
 async def _sync_hue() -> None:
@@ -1986,9 +2092,47 @@ def build_plan(mode: HouseMode) -> Plan:
                     plan.states[did] = "dark"
                 if hook.fps is not None:
                     plan.caps[did] = int(hook.fps)
-    plan.power_off = _switchable(sorted(plan.states))
+    _apply_held_colours(plan)
+    # THE ONE-LINE TRAP (data/fixture-color-plan/report.md §4.2). Every key
+    # of `states` used to be a fixture to switch OFF, which was exactly
+    # right while "dark" was the only state there. With a held colour's
+    # "steady" in the same dict, an unnarrowed line here would switch off
+    # the very strip the colour is held on.
+    plan.power_off = _switchable(sorted(d for d, st in plan.states.items()
+                                        if st == "dark"))
     plan.motion = motion_targets(mode)
     return plan
+
+
+def _apply_held_colours(plan: Plan) -> None:
+    """Lay the held colours (HOUS-413-1) into a plan's base look, AFTER the
+    mode's own hooks so the mode always wins:
+
+      * a fixture the mode switches OFF keeps its "dark" — the colour is
+        simply not in the plan, so it is never painted and `power_off`
+        still names the fixture. This is the safety property House's whole
+        question rests on: a held colour can only ever be seen on a fixture
+        the current mode already leaves streamed and powered, and it cannot
+        turn anything on (report §4.1);
+      * a fixture with no `off` gets "steady" + its colour, at whatever
+        level the mode set — the colour is the mode's picture for that
+        fixture, scaled by the mode's own level and Home Assistant's
+        brightness exactly like any other frame.
+
+    Never raises: an unreadable override store leaves the plan as the
+    mode authored it."""
+    from spectra.services import house_fixtures
+    try:
+        held = house_fixtures.held_colors()
+    except Exception:                                    # noqa: BLE001
+        logger.exception("house: reading the held fixture colours failed — "
+                         "the mode's own look stands")
+        return
+    for did, rgb in held.items():
+        if plan.states.get(did) == "dark":
+            continue
+        plan.states[did] = "steady"
+        plan.colors[did] = rgb
 
 
 def resting_caps() -> dict:

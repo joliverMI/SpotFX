@@ -152,6 +152,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
@@ -184,6 +185,17 @@ TARGET_LENT = "lent"    # withheld, {"live": false} once, nothing else
 TARGET_UNPOWERED = "unpowered"  # withheld, nothing written: its mains are off
 
 CONTROLLABLE_TYPES = {"wled"}
+
+#: THE HELD COLOUR's one spelling (HOUS-413-1): "#rrggbb", case-insensitive
+#: on the wire, stored lowercase. The same spelling `HouseSettings.
+#: voice_looks[...].color` already uses — no names, no rgb triples, no
+#: brightness, no list.
+COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
+
+#: `device_output.withheld()`'s own words for a fixture that gets no stream
+#: at all, mapped to `color_hidden_by`'s vocabulary (see `_fixture_view`).
+_WITHHELD_HIDES = {"switched off": "switched_off", "mains off": "mains_off",
+                   "powering on": "powering_on"}
 
 _UNSET = object()
 
@@ -524,25 +536,42 @@ def _record(kind: str, detail: dict) -> None:
 
 
 def set_fixture(fixture: str, *, power: Any = _UNSET, lent_to: Any = _UNSET,
-                source: str = "ha") -> dict:
+                color: Any = _UNSET, source: str = "ha") -> dict:
     """Record what was asked of one fixture. `power` "on"/"off"/None (None =
-    the mode decides), `lent_to` a name or None; an argument left out is
-    left alone. Returns {"status", "fixture", ...}: recorded / unchanged /
-    unknown_fixture / invalid. Acted on by the supervisor when a mode drives
-    the room (kicked here, so it lands within a pass)."""
+    the mode decides), `lent_to` a name or None, `color` a "#rrggbb" string
+    or None (THE HELD COLOUR, HOUS-413-1 — None drops just the colour); an
+    argument left out is left alone. Returns {"status", "fixture", ...}:
+    recorded / unchanged / unknown_fixture / invalid. Acted on by the
+    supervisor when a mode drives the room (kicked here, so it lands within
+    a pass).
+
+    NOTHING IS WRITTEN UNTIL EVERY ARGUMENT HAS PASSED: an invalid colour
+    leaves the stored override exactly as it was, including any colour it
+    already carried."""
     dev, why = resolve_fixture(fixture)
     if dev is None:
         return {"status": "unknown_fixture", "fixture": fixture, "reason": why}
     did = dev["id"]
+    kind = str(dev.get("type") or "").lower()
     if power is not _UNSET and power not in (None, "on", "off"):
         return {"status": "invalid", "fixture": did,
                 "reason": "state must be \"on\" or \"off\""}
-    if (power == "off" and str(dev.get("type") or "").lower()
-            not in CONTROLLABLE_TYPES):
+    if power == "off" and kind not in CONTROLLABLE_TYPES:
         return {"status": "invalid", "fixture": did,
                 "reason": (f"{did} is a {dev.get('type')} fixture — only a WLED "
                            f"can be switched off here; a Hue area follows the "
                            f"mode's Hue looks")}
+    if color is not _UNSET and color is not None:
+        if not isinstance(color, str) or not COLOR_RE.fullmatch(color.strip()):
+            return {"status": "invalid", "fixture": did,
+                    "reason": ("color must be a \"#rrggbb\" string (e.g. "
+                               "\"#ffb070\") or null to drop it")}
+        color = color.strip().lower()
+        if kind not in CONTROLLABLE_TYPES:
+            return {"status": "invalid", "fixture": did,
+                    "reason": (f"{did} is a {dev.get('type')} fixture — only a "
+                               f"WLED can hold a colour here; a Hue area's "
+                               f"colour is the mode's Hue look")}
     if lent_to is not _UNSET and lent_to is not None:
         lent_to = str(lent_to).strip() or None
     st = house_store.state()
@@ -552,19 +581,88 @@ def set_fixture(fixture: str, *, power: Any = _UNSET, lent_to: Any = _UNSET,
         new.power = power
     if lent_to is not _UNSET:
         new.lent_to = lent_to
-    if (new.power, new.lent_to) == (cur.power, cur.lent_to) and did in st.fixtures:
+    if color is not _UNSET:
+        new.color = color
+        # THE STAMP IS TAKEN AT SET TIME (data/fixture-color-plan/report.md
+        # §5): the effective house mode the colour was asked for. Spectra
+        # drops the colour itself the moment that stamp changes, so a
+        # missed null from Home Assistant can never leave an amber dining
+        # table standing against every mode for days.
+        new.color_mode = _mode_stamp() if color is not None else None
+    if ((new.power, new.lent_to, new.color) == (cur.power, cur.lent_to, cur.color)
+            and did in st.fixtures):
         return {"status": "unchanged", "fixture": did, **_fixture_view(did)}
     new.source = source
     new.since_ms = now_ms()
-    if new.power is None and new.lent_to is None:
+    if new.power is None and new.lent_to is None and new.color is None:
         st.fixtures.pop(did, None)
     else:
         st.fixtures[did] = new
     house_store.save_state()
     _record("fixture", {"device": did, "power": new.power,
-                        "lent_to": new.lent_to, "source": source})
+                        "lent_to": new.lent_to, "color": new.color,
+                        "source": source})
     kick()
     return {"status": "recorded", "fixture": did, **_fixture_view(did)}
+
+
+def _mode_stamp() -> Optional[str]:
+    from spectra.services import house
+    try:
+        return house.held_colour_stamp()
+    except Exception:                                    # noqa: BLE001
+        logger.exception("house fixtures: reading the held-colour mode stamp "
+                         "failed — the colour is pinned to no mode")
+        return None
+
+
+def held_colors() -> dict[str, tuple]:
+    """device -> rgb for every fixture carrying a held colour right now.
+    `house.build_plan()`'s one read: it turns these into the base layer's
+    own "steady" states, so the colour lives INSIDE the mode's resting look
+    (data/fixture-color-plan/report.md §4) and inherits every precedence
+    and safety property that layer already has."""
+    out: dict[str, tuple] = {}
+    for did, ov in house_store.state().fixtures.items():
+        rgb = _rgb(ov.color)
+        if rgb is not None:
+            out[did] = rgb
+    return out
+
+
+def _rgb(value: Optional[str]) -> Optional[tuple]:
+    """"#rrggbb" -> (r, g, b) floats, or None for anything else."""
+    if not value or not COLOR_RE.fullmatch(str(value)):
+        return None
+    h = str(value)[1:]
+    return tuple(float(int(h[i:i + 2], 16)) for i in (0, 2, 4))
+
+
+def drop_held_colors(stamp: Optional[str]) -> list[str]:
+    """THE SELF-DROP (data/fixture-color-plan/report.md §5). Clear the held
+    colour of every fixture whose stored `color_mode` is not `stamp` — the
+    effective house mode has changed under it. Returns the fixtures cleared;
+    a no-op (and no write, no fire-history row) when every colour still
+    belongs to the mode showing, which is the case on a Spectra restart, a
+    mode edit, a season coming on or off, a resume after standby and the
+    music hand-out, all of which re-enter the SAME mode.
+
+    Only the colour is dropped: a power or lend override on the same record
+    is the panel's own and stands exactly as it did."""
+    st = house_store.state()
+    cleared = []
+    for did, ov in list(st.fixtures.items()):
+        if ov.color is None or ov.color_mode == stamp:
+            continue
+        ov.color = None
+        ov.color_mode = None
+        if ov.power is None and ov.lent_to is None:
+            st.fixtures.pop(did, None)
+        cleared.append(did)
+    if cleared:
+        house_store.save_state()
+        _record("fixture_color_dropped", {"devices": cleared, "mode": stamp})
+    return cleared
 
 
 def set_tv_music(on: bool, *, source: str = "ha") -> dict:
@@ -1534,13 +1632,96 @@ async def _recheck_one(did: str) -> None:
 # ── status ─────────────────────────────────────────────────────────────────
 
 def _fixture_view(did: str) -> dict:
+    """One fixture's read-back. THE HELD COLOUR's three fields (HOUS-413-1,
+    House's answer 2) are deliberately top-level and not only inside
+    `override`, so a panel never has to reach into the record to ask the one
+    question it actually has — "is the colour I sent on the strip?":
+
+      color          the held colour ("#rrggbb") or null
+      color_showing  true only when that colour is actually on the fixture
+                     right now: the house base is carrying it AND nothing
+                     above it (a Light Show hold, the voice) and nothing
+                     below it (no stream at all) is keeping it off
+      color_hidden_by  why it is not, or null — one of `_color_hidden_by`'s
+                     named reasons, so the panel can say which
+
+    `override.color_mode` is the mode stamp the colour is pinned to (§5);
+    the panel needs it for nothing and may ignore it."""
     st = house_store.state()
     ov = st.fixtures.get(did)
     applied = _rt.applied.get(did)
+    hidden = _color_hidden_by(did, ov)
     return {"override": ov.model_dump() if ov is not None else None,
+            "color": ov.color if ov is not None else None,
+            "color_showing": bool(ov is not None and ov.color and hidden is None),
+            "color_hidden_by": hidden,
             "applied": ({"target": applied.target, "outcome": applied.outcome,
                          "detail": applied.detail, "at_ms": applied.at_ms}
                         if applied is not None else None)}
+
+
+def _color_hidden_by(did: str, ov) -> Optional[str]:
+    """Why a held colour is NOT on this fixture right now, or None when it
+    is. Read from what the room is actually doing, never from the stored
+    record alone — the whole point of the field is that the panel can never
+    show a colour that is not on the strip.
+
+    The reasons, in the order they are asked and exactly as documented in
+    docs/HOUSE_HA_SEAM.md:
+
+      not_acting     no mode is driving the room (none set, house lighting
+                     switched off, or the room is not Spectra's) — the whole
+                     resting look, held colour included, is off the room
+      night          a night run, a preview or a camera run holds THIS
+                     fixture: the output layer is suspended for it and its
+                     raw frames pass straight through (#598's standby keeps
+                     the base installed but stops it being asserted)
+      lent           lent to another controller (the TV strip to Hyperion)
+      mains_off      Home Assistant reports its mains off
+      switched_off   switched off — a button override or the mode's own off
+                     has landed, so it gets no stream at all
+      powering_on    being switched back on; the stream has not resumed
+      music_show     music has the room: the hand-in took the resting look
+                     off and the hand-out will bring the colour back
+      light_show     a Light Show hold (Steady / Dark / Freeze) has it
+      voice          Serenity's voice colour is on it right now
+      mode_off       the current mode's own look has it dark
+      not_applied_yet  recorded, but the house layer has not entered since,
+                     so the base is not carrying it yet
+      unknown        the room's state could not be read (never raises)"""
+    if ov is None or not ov.color:
+        return None
+    from fx import device_output
+    from spectra.services import house, show_output, show_store
+    try:
+        if house.current_mode() is None:
+            return "not_acting"
+        kind, _why = house.gate()
+        if kind == "standby":
+            scope = device_output.suspended_scope()
+            if device_output.suspended() and (scope is None or did in scope):
+                return "night"
+        elif kind is not None:
+            return "not_acting"
+        word = device_output.withheld().get(did)
+        if word is not None:
+            return ("lent" if word.startswith("lent")
+                    else _WITHHELD_HIDES.get(word, "withheld"))
+        if house.music_has_the_room():
+            return "music_show"
+        if did in show_store.state().holds:
+            return "light_show"
+        if did in show_output.overlay_snapshot():
+            return "voice"
+        if show_output.base_state(did) == device_output.STATE_DARK:
+            return "mode_off"
+        if show_output.base_color(did) != _rgb(ov.color):
+            return "not_applied_yet"
+        return None
+    except Exception:                                    # noqa: BLE001
+        logger.exception("house fixtures: reading whether %s's held colour "
+                         "is showing failed", did)
+        return "unknown"
 
 
 def tv_strip_status() -> dict:
