@@ -1167,6 +1167,21 @@ def _isolated_ownership_record(tmp_path_factory, monkeypatch):
     yield
 
 
+@pytest.fixture(autouse=True)
+def _restored_device_categories(monkeypatch):
+    """Whatever a test points `fx.device_model.CATEGORIES_FILE` at, the next
+    test finds it where it was, including after a plain assignment.
+
+    A category file left behind decides which virtuals count as driven
+    (spectra/services/room_topology.py), so a later activation test sees its
+    own virtuals left out and reads "no gaps" from a broken chain. Setting
+    the path to its own value is what makes monkeypatch's undo put it back.
+    """
+    from fx import device_model
+    monkeypatch.setattr(device_model, "CATEGORIES_FILE",
+                        device_model.CATEGORIES_FILE)
+
+
 @pytest.fixture()
 def owned_room():
     """SPECTRA owns the lights for this test — the precondition, stated.
