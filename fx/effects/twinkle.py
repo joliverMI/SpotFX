@@ -63,7 +63,7 @@ it should only be on for house modes" — and it costs nothing to hold,
 because every music mechanism in this codebase is opt-in by effect type.
 """
 
-# Third-party notice (FastLED, MIT). This file ports that example's TwinkleFox effect.
+# Third-party notice (FastLED, MIT). This file ports the TwinkleFox effect from the example named below.
 # Upstream: FastLED's TwinkleFox example, examples/TwinkleFox/TwinkleFox.ino
 # (Mark Kriegsman, December 2015), in the FastLED library, which is MIT licensed.
 # The MIT License text follows, as FastLED's LICENSE file gives it:

@@ -11,6 +11,8 @@ description: >
 
 # Retro Chase
 
+The shared bulb module, fx/effects/holiday_bulbs.py, now carries a FastLED MIT notice header after its module docstring (see fx/NOTICE.md).
+
 The Admiral, 2026-12-01: "I want a retro chase, similar to old school
 christmas lights." Then, on the first draft: **"It must not move smoothly. It
 stutters across in blocks, slowly: discrete steps, block by block."** That
