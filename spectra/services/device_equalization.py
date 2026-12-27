@@ -229,16 +229,22 @@ def per_device_measurements(records: list[dict],
     for device_id, runs in by_device.items():
         stamped = [r for r in runs if recorded_delay_ms(r) is not None]
         if stamped:
-            # the newest stamped runs — an unstamped run is dropped rather
-            # than folded in under a delay nobody measured
-            newest = stamped[-RUNS_PER_DEVICE:]
+            # walk back from the newest run, collecting stamped runs until
+            # the window is full (or history runs out) — an unstamped run
+            # is dropped rather than folded in under a delay nobody
+            # measured, and every one skipped on this same walk is counted
+            newest = []
+            ignored = 0
+            for r in reversed(runs):
+                if recorded_delay_ms(r) is not None:
+                    newest.append(r)
+                    if len(newest) >= RUNS_PER_DEVICE:
+                        break
+                else:
+                    ignored += 1
+            newest.reverse()
             delays = [int(recorded_delay_ms(r) or 0) for r in newest]
             delay_source = "recorded"
-            # only the unstamped runs that WOULD otherwise have been
-            # counted — an older run outside the window was never in the
-            # median anyway, and naming it would overstate what was dropped
-            ignored = sum(1 for r in runs[-RUNS_PER_DEVICE:]
-                          if recorded_delay_ms(r) is None)
         else:
             newest = runs[-RUNS_PER_DEVICE:]
             delays = [int(today_delays.get(device_id, 0))] * len(newest)

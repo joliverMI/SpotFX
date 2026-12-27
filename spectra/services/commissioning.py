@@ -1319,9 +1319,10 @@ def instrument_latencies() -> dict[str, float]:
     """The PER-DEVICE instrument's own reading for each fixture, from its
     stored measurement log — row 5's ground truth. Read through
     `device_equalization`, never re-derived: that module already owns
-    subtracting today's applied delay back out, and a second copy of that
-    arithmetic is how two instruments start disagreeing for a reason
-    neither of them measured."""
+    subtracting back out the delay EACH RUN was taken under (stamped on the
+    record by av_sync_session off fx/device_timing.py, not today's delay),
+    and a second copy of that arithmetic is how two instruments start
+    disagreeing for a reason neither of them measured."""
     from spectra.services import av_sync_session, device_equalization
     try:
         from spectra.services import device_settings

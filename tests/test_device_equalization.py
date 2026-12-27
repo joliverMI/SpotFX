@@ -253,6 +253,24 @@ def test_a_device_with_any_stamped_run_ignores_its_unstamped_ones():
     assert wled.intrinsic_ms == pytest.approx(40.0)
 
 
+def test_ignored_runs_counts_every_legacy_run_outside_a_narrow_window():
+    """`stamped` can be much narrower than RUNS_PER_DEVICE, which makes the
+    window `per_device_measurements` actually draws from (`newest`) reach
+    further back into history than a fixed-size slice of the raw log would
+    — exactly the shape every device with pre-existing history hits on its
+    first post-deploy remeasurement: seven legacy runs, then one new
+    stamped one. All seven were excluded from the median, and the count
+    must say so, not just the four that fall in the last five raw runs."""
+    records = ([_rec("wled", 900.0 + i) for i in range(7)]       # legacy
+               + [_rec("wled", 40.0, delay=0)]                   # stamped
+               + [_rec("hue", 120.0, delay=0)])
+    prop = eq.proposal(records, {"hue": 0, "wled": 0})
+    wled = next(m for m in prop.measured if m.device_id == "wled")
+    assert wled.runs == 1
+    assert wled.ignored_runs == 7
+    assert wled.intrinsic_ms == pytest.approx(40.0)
+
+
 def test_a_device_with_only_legacy_runs_falls_back_to_todays_delay():
     """No stamped run at all -> exactly the behaviour this device had
     before, no better and no worse, and the result SAYS so."""
