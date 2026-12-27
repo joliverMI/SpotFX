@@ -227,11 +227,11 @@ def _overlay(entries: list[ColorSetEntry], merged: dict[str, ColorSetEntry]) -> 
     """Resolve each entry's scope to virtual ids and layer its non-None
     fields onto `merged` in place — later entries (and later calls) win
     per field, per virtual. Mirrors legacy's _execute_set_color overlay."""
-    from fx import device_model
+    from spectra.engine_port import light_engine
     for entry in entries:
-        vids = device_model.resolve_scope(entry.scope.virtual_ids,
-                                          entry.scope.categories,
-                                          entry.scope.roles)
+        vids = light_engine().resolve_groups(entry.scope.virtual_ids,
+                                             entry.scope.categories,
+                                             entry.scope.roles)
         for vid in vids:
             tgt = merged.get(vid)
             if tgt is None:

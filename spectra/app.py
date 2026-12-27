@@ -184,7 +184,7 @@ def create_app() -> FastAPI:
     async def status():
         import sys as _sys
 
-        from fx import light_ownership
+        from spectra.engine_port import light_engine
         from spectra.services import (color_journey, engine, house_plan,
                                       scene_store, sequencer_store)
         room = color_journey.load_room()
@@ -200,7 +200,7 @@ def create_app() -> FastAPI:
             "sequencer_enabled": seq.enabled,
             "bridge_connected": engine.bridge.connected,
             "engine_dark": engine.executor.mode == "recording",
-            "light_ownership": light_ownership.load().owner,
+            "light_ownership": light_engine().owner(),
             "house_plan_problem": house_plan.problem(),
             "room_journey_degrees_per_min": room.journey.degrees_per_min,
             "room_wheel_position_deg": room.wheel_position_deg,

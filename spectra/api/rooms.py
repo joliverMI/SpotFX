@@ -387,8 +387,9 @@ async def room_carriers():
 
     `hidden` names the driven carriers a camera could not see, so "where is
     radial-dummy" has an answer rather than a shrug."""
-    from spectra.services import carriers, device_console
-    listing = await device_console.list_devices()
+    from spectra.engine_port import light_engine
+    from spectra.services import carriers
+    listing = await light_engine().lights()
     entries = listing.get("devices") or []
     names = {d.get("id"): (d.get("config") or {}).get("name") or d.get("id")
              for d in entries}

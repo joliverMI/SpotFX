@@ -288,9 +288,10 @@ def _source_mode() -> str:
     its own POLL_INTERVAL_S cadence, same as it already does for
     pause/favourites."""
     from fx import light_ownership
+    from spectra.engine_port import light_engine
     from spectra.services.live_host import live
 
-    owner = light_ownership.load().owner
+    owner = light_engine().owner()
     if owner == light_ownership.SPECTRA:
         return "facade" if live.active else "none"
     return "none"

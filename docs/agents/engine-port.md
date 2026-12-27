@@ -3,13 +3,13 @@
 The one interface the music program, the Light Show and the pages use to
 reach a light engine. Today the only engine is the vendored LedFX pipeline
 (`fx/`) running inside the SPECTRA process, and SPECTRA reaches it by
-importing `fx` directly from 58 files. `spectra/engine_port/` defines the
+importing `fx` directly from many files (50 today). `spectra/engine_port/` defines the
 port and wraps today's engine in it.
 
-**Nothing is rerouted yet.** Every file catalogued below still calls `fx`
-exactly as it did, and no behaviour changed. Later parts move callers onto
-the port one file at a time, and take each moved file off the import list
-in the same change.
+**Reads are routed; writes are not yet.** The music program, the Light Show
+and the pages read who holds the lights, the light list and what the engine
+is doing through `spectra.engine_port.light_engine()`. Later parts move the
+writes, and take each moved file off the import list in the same change.
 
 ## What is where
 
@@ -144,6 +144,37 @@ callers that would send it once they move onto the port.
 | `WatchPreview` → `PreviewFrame` | a `VIRTUAL_UPDATE` listener on the live host, newest frame per group | `device_preview.py:562` |
 | `WatchSound` → `SoundFrame` | `live.hub.subscribe`, drained every `PUMP_INTERVAL_S` | `av_sync_audio_ref.py:132` |
 
+## Immediate reads
+
+Many readers cannot await, so `EngineReads` (part of `EnginePort`) has plain
+methods beside the messages. They return plain data and raise what today's
+call raises. An engine in another process answers them from its own copy.
+`GET /liveness` reads freshness with the `GetFreshness` message and the
+registry page reads `GetCatalogue`.
+
+| Read | Today's call |
+|---|---|
+| `owner`, `ownership_record`, `begin_refusal` | `light_ownership.load`, its `to_json`, `check_can_begin` |
+| `categories`, `category_groups`, `all_groups`, `resolve_groups` | the same reads in `fx.device_model` |
+| `lights` | `device_console.list_devices` (the Devices list) |
+| `running_lights`, `running_effects` | each running device's type and online flag; each group's effect type |
+| `light_delay_s`, `background_fade_s` | `device_timing.delay_s`, `background_fade.default_s` |
+| `output_state`, `output_suspended`, `withheld_lights` | `device_output.snapshot`, `suspended`, `withheld` |
+| `pulse_changes`, `gain_mask_stats` | `pulse_modulation.snapshot`, `virtual_gain_mask.stats` |
+
+### Reads left where they are
+
+| Reads | Why |
+|---|---|
+| The effect registry helpers of `fx.device_model`, `fx.device_schema` and the helpers in `fx/effects/*` (`scene_compiler.py`, `scene_response.py`, `scene_console.py`, `drift_conductor.py` and others) | They describe what an engine understands and hold no engine state; they wait for the shared contract module below. |
+| `handover.py`, `release.py`, `release_fade.py`, `live_host.py`, `frame_watchdog.py`, `ownership_reconciler.py`, `device_relocation.py`, `activation_report.py`, `dark_fixture_watch.py`'s device | The engine's own work, which an engine behind the port does for itself. |
+| `fx_seam.py`, `fx_executor.py`, `device_console.py` | The port's writes and its Devices list land on them. |
+| `param_watchdog.py`'s live effect | Needs the live object: it reads the effect's tweens in flight. |
+| `device_preview.py`'s frame listener, `av_sync_audio_ref.py`'s hub | Needs the live object: `WatchPreview` and `WatchSound` deliver differently, so moving them is its own change. |
+| `show_output.py`'s target resolution and labels, `show_mods.py`'s host | Needs the live object: house lighting calls the same functions with its own host. |
+| `preview_layout.py`'s active flags | Reads the host `device_console` picks between live and stored. |
+| `second_account.status`, `hue_scope`, `hue_freeze`, `fx.utils` address reads | Account and network settings, not engine state. |
+
 ## Uses that share a live object each frame
 
 The four named for checking are the particle hand-off, pulse changes,
@@ -204,7 +235,6 @@ until these are gone too. Line numbers are as of this change.
 |---|---|---|---|
 | `spectra/services/show_output.py` | 351, 391, 422, 429, 436, 466 | Light Show | target resolution, light labels, which lights ambient holds, the target list: `host.devices` and `host.virtuals` |
 | `spectra/services/show_mods.py` | 64, 86 | Light Show | which groups and lights a Light Show target names: `host.virtuals` and `host.devices` |
-| `spectra/services/show_actions.py` | 1047 | Light Show | each group's `active_effect`, for the pulse note |
 | `spectra/services/param_watchdog.py` | 274 | music | each group's `active_effect` |
 | `spectra/services/device_preview.py` | 539, 569 | music | the listener above, and which host it is attached to |
 | `spectra/services/device_console.py` | 104-122, 365 | music | the running host for device reads and writes |
@@ -213,7 +243,6 @@ until these are gone too. Line numbers are as of this change.
 | `spectra/services/activation_report.py` | 223, 381, 391, 407 | music | a device's config and activation, for the report |
 | `spectra/services/dark_fixture_watch.py` | 512 | music | a device, for the dark-fixture watch |
 | `spectra/services/release.py` | 159, 161 | music | the host handed to the Hue release fade |
-| `spectra/api/ownership.py` | 518, 529 | music | the running devices, for the ownership page |
 | `spectra/services/handover.py` | 530 | music | engine-side: the host handed to the facade |
 | `spectra/services/ownership_reconciler.py` | 505, 511 | music | engine-side: the running devices |
 | `spectra/services/house.py` | 2063, 2149, 2170, 2803, 2859 | house | the house's own devices and host |
@@ -227,7 +256,7 @@ until these are gone too. Line numbers are as of this change.
 ## The import list, and how it shrinks
 
 `spectra/engine_port/fx_imports_allowed.txt` names every file under
-`spectra/` that imports `fx` directly: the 58 catalogued below and
+`spectra/` that imports `fx` directly: the 50 catalogued below and
 `spectra/engine_port/in_process.py`, the port's own engine.
 `scripts/check_fx_imports.py` (run by `tests/test_fx_import_allowlist.py`,
 or by hand with `python scripts/check_fx_imports.py`) fails when:
@@ -277,9 +306,9 @@ this change; the check keeps the file list current, not the line numbers.
   room mapping and capture, the night run and take, held dark, the sconce
   wait and fixture brightness.
 
-Totals: 496 uses (one `fx` name on one line) in 337 rows across 58
-files; by kind 195 read, 96 write and 205 type only; by program 345
-music, 49 Light Show, 68 house and 34 camera and night.
+Totals: 454 uses (one `fx` name on one line) in 301 rows across 50
+files; by kind 154 read, 96 write and 204 type only; by program 315
+music, 37 Light Show, 68 house and 34 camera and night.
 
 #### `spectra/api/house.py`
 
@@ -295,26 +324,12 @@ Imports at line 147.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 216, 515 | `light_ownership.load` | read | music |
 | 278, 290, 397, 541, 552 | `light_ownership.SPECTRA` | type only | music |
 | 356, 417, 439, 495 | `light_ownership.OwnershipError` | type only | music |
 | 376, 377 | `light_ownership.WORLDS` | type only | music |
-| 416 | `light_ownership.check_can_begin` | read | music |
 | 509 | `light_ownership.recover_stale_handover` | write | music |
 | 571 | `light_ownership.HANDING_OVER` | type only | music |
 | 574 | `light_ownership.RELEASED` | type only | music |
-
-#### `spectra/api/registry.py`
-
-Imports at line 15.
-
-| Lines | fx name | Kind | Program |
-|---|---|---|---|
-| 32 | `device_model.category_effect_options` | read | music |
-| 34 | `device_model.list_categories` | read | music |
-| 37 | `device_model.effect_types` | read | music |
-| 38 | `device_model.effect_params` | read | music |
-| 41 | `device_model.pre_drop_looks` | read | music |
 
 #### `spectra/api/second_account.py`
 
@@ -324,14 +339,6 @@ Imports at line 39.
 |---|---|---|---|
 | 51, 57 | `second_account.status` | read | music |
 | 56 | `second_account.set_enabled` | write | music |
-
-#### `spectra/app.py`
-
-Imports at line 187.
-
-| Lines | fx name | Kind | Program |
-|---|---|---|---|
-| 203 | `light_ownership.load` | read | music |
 
 #### `spectra/services/ambient.py`
 
@@ -344,49 +351,13 @@ Imports at lines 295, 689, 702.
 | 690 | `hue_scope.put` | write | house |
 | 705, 735 | `hue_scope.allowed_pairs` | read | house |
 
-#### `spectra/services/av_sync_audio_ref.py`
-
-Imports at line 114.
-
-| Lines | fx name | Kind | Program |
-|---|---|---|---|
-| 115 | `light_ownership.load` | read | music |
-
-#### `spectra/services/av_sync_session.py`
-
-Imports at line 401.
-
-| Lines | fx name | Kind | Program |
-|---|---|---|---|
-| 402 | `device_timing.delay_s` | read | music |
-
-#### `spectra/services/color_set_groups.py`
-
-Imports at line 230.
-
-| Lines | fx name | Kind | Program |
-|---|---|---|---|
-| 232 | `device_model.resolve_scope` | read | music |
-
-#### `spectra/services/dark_fixture_watch.py`
-
-Imports at line 491.
-
-| Lines | fx name | Kind | Program |
-|---|---|---|---|
-| 496 | `light_ownership.SPECTRA` | type only | music |
-| 496 | `light_ownership.load` | read | music |
-
 #### `spectra/services/dark_light.py`
 
 Imports at lines 315, 367, 391.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 318 | `device_model.get_virtuals_for_category` | read | music |
 | 370 | `background_fade.fading` | write | music |
-| 374 | `background_fade.default_s` | read | music |
-| 392 | `device_model.get_all_virtual_ids` | read | music |
 
 #### `spectra/services/device_console.py`
 
@@ -415,7 +386,6 @@ Imports at lines 290, 536.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 293 | `light_ownership.load` | read | music |
 | 294 | `light_ownership.SPECTRA` | type only | music |
 | 562 | `events.Event.VIRTUAL_UPDATE` | type only | music |
 
@@ -465,8 +435,6 @@ Imports at lines 181, 182.
 | 495 | `effects.transition_program.SHOALING` | type only | music |
 | 497, 507 | `effects.transition_program.UNRAVEL` | type only | music |
 | 509 | `effects.transition_program.WIND` | type only | music |
-| 731 | `device_model.get_virtuals_for_category` | read | music |
-| 736 | `device_model.get_all_virtual_ids` | read | music |
 
 #### `spectra/services/engine.py`
 
@@ -479,7 +447,6 @@ Imports at lines 65, 390.
 | 1132 | `light_ownership.SPECTRA` | type only | music |
 | 1132 | `light_ownership.require_grant` | read | music |
 | 1156 | `light_ownership.recover_stale_handover` | write | music |
-| 1211 | `light_ownership.load` | read | music |
 
 #### `spectra/services/fixture_brightness.py`
 
@@ -807,7 +774,6 @@ Imports at lines 1613, 1954.
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
 | 1615 | `background_fade.set_default_s` | write | music |
-| 1616 | `background_fade.default_s` | read | music |
 | 1960 | `device_model.word_shape_form_min_s` | read | music |
 | 1964 | `device_model.word_shape_hold_x` | read | music |
 
@@ -818,7 +784,6 @@ Imports at line 101.
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
 | 273, 923 | `virtual_gain_mask.apply_masks` | write | music |
-| 988 | `virtual_gain_mask.stats` | read | music |
 
 #### `spectra/services/room_mapping.py`
 
@@ -829,14 +794,6 @@ Imports at line 667.
 | 668 | `light_ownership.SPECTRA` | type only | camera and night |
 | 668 | `light_ownership.load` | read | camera and night |
 
-#### `spectra/services/room_topology.py`
-
-Imports at line 42.
-
-| Lines | fx name | Kind | Program |
-|---|---|---|---|
-| 48 | `device_model.get_all_virtual_ids` | read | music |
-
 #### `spectra/services/scene_compiler.py`
 
 Imports at lines 43, 386.
@@ -846,10 +803,7 @@ Imports at lines 43, 386.
 | 70 | `device_model.get_param_meta` | read | music |
 | 100, 227 | `device_model.bg_color_blocked` | read | music |
 | 116 | `device_model.accent_param_for` | read | music |
-| 125, 152 | `device_model.resolve_scope` | read | music |
-| 145, 278 | `device_model.get_virtuals_for_category` | read | music |
 | 189 | `device_model.ONE_COLOUR_EFFECTS` | type only | music |
-| 273 | `device_model.get_all_virtual_ids` | read | music |
 | 392 | `effects.transition_program.program_name` | read | music |
 
 #### `spectra/services/scene_console.py`
@@ -963,14 +917,11 @@ Imports at lines 49, 88, 272.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 89 | `device_model.get_virtuals_for_category` | read | Light Show |
 | 117, 128 | `pulse_modulation.Mod` | type only | Light Show |
 | 135, 320, 335 | `pulse_modulation.set_mod` | write | Light Show |
-| 274, 280 | `device_output.suspended` | read | Light Show |
 | 280, 354 | `pulse_modulation.suspend` | write | Light Show |
 | 289 | `pulse_modulation.prune` | write | Light Show |
 | 323, 343, 353 | `pulse_modulation.clear` | write | Light Show |
-| 375 | `pulse_modulation.snapshot` | read | Light Show |
 
 #### `spectra/services/show_output.py`
 
@@ -978,11 +929,8 @@ Imports at lines 80, 406, 445, 913.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 113 | `light_ownership.load` | read | Light Show |
 | 116 | `light_ownership.RELEASED` | type only | Light Show |
 | 119 | `light_ownership.SPECTRA` | type only | Light Show |
-| 407 | `device_model.get_virtuals_for_category` | read | Light Show |
-| 446 | `device_model.list_categories` | read | Light Show |
 | 504, 860 | `device_output.set_state` | write | Light Show |
 | 517 | `device_output.STATE_SHOW` | type only | Light Show |
 | 530, 572, 587, 764, 781, 867 | `device_output.set_level` | write | Light Show |
@@ -996,16 +944,13 @@ Imports at lines 80, 406, 445, 913.
 | 676 | `device_output.now` | read | house |
 | 718 | `device_output.STATE_DARK` | type only | house |
 | 749 | `device_output.flash` | write | Light Show |
-| 775, 1009 | `device_output.snapshot` | read | Light Show |
 | 794, 939, 977 | `device_output.clear_all` | write | Light Show |
 | 795, 978 | `device_output.clear_withheld` | write | Light Show |
 | 860 | `device_output.STATE_STEADY` | type only | Light Show |
 | 911, 979 | `device_output.suspend` | write | Light Show |
 | 914 | `pulse_modulation.suspend` | write | Light Show |
-| 915, 1003 | `device_output.suspended` | read | Light Show |
 | 949 | `device_output.prune` | write | Light Show |
 | 958, 984 | `device_output.set_scale_provider` | write | Light Show |
-| 1008 | `device_output.withheld` | read | Light Show |
 
 #### `spectra/services/sung_labels.py`
 
@@ -1015,11 +960,3 @@ Imports at lines 74, 150.
 |---|---|---|---|
 | 151 | `effects.word_shapes.SHAPES.values` | read | music |
 | 311, 473 | `device_model.effect_types` | read | music |
-
-#### `spectra/services/transcription.py`
-
-Imports at line 127.
-
-| Lines | fx name | Kind | Program |
-|---|---|---|---|
-| 128 | `device_model.get_all_virtual_ids` | read | music |
