@@ -22,6 +22,12 @@ jobs:
         shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Some tests read older commits with git show; a shallow clone lacks them.
+          fetch-depth: 0
+
+      - name: Fetch the base branch for the tests that compare against it
+        run: git fetch --no-tags origin master:refs/remotes/origin/master
 
       - uses: actions/setup-python@v5
         with:
