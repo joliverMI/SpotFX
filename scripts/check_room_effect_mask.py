@@ -567,15 +567,13 @@ async def section_five():
         while clock() - began < 2.0:
             await asyncio.sleep(0)
         cost = room_effects.write_cost()
-        # write_cost() works its own rate out on time.monotonic.
-        cost["hz"] = round(cost["ticks"] / (clock() - began), 2)
         await room_effects.stop(deps)
         await stop_host(host)
         out[tag] = cost
         print(f"    {label}: p50 {cost['per_tick_ms']['p50']:.3f} ms, "
               f"p95 {cost['per_tick_ms']['p95']:.3f} ms, "
               f"max {cost['per_tick_ms']['max']:.3f} ms, "
-              f"{cost['hz']} Hz of {room_effects.TICK_HZ}, "
+              f"{cost['achieved_tick_hz']} Hz of {room_effects.TICK_HZ}, "
               f"{cost['writes']} writes in {cost['ticks']} ticks")
 
     budget = 1000.0 / room_effects.TICK_HZ
@@ -584,8 +582,8 @@ async def section_five():
         check(cost["per_tick_ms"]["p95"] < budget,
               f"{tag}: one tick costs p95 {cost['per_tick_ms']['p95']:.3f} ms "
               f"against a {budget:.0f} ms budget")
-        check(cost["hz"] > room_effects.TICK_HZ * 0.6,
-              f"{tag}: the loop keeps up ({cost['hz']} Hz)")
+        check(cost["achieved_tick_hz"] > room_effects.TICK_HZ * 0.6,
+              f"{tag}: the loop keeps up ({cost['achieved_tick_hz']} Hz)")
     if "cost-mask" in out and "cost-whole" in out:
         check(out["cost-mask"]["per_tick_ms"]["p50"]
               <= out["cost-whole"]["per_tick_ms"]["p50"] + 1.0,
