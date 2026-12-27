@@ -651,6 +651,89 @@ data. Hand placement itself stays a drag on the camera picture; there is
 no write op.
 
 
+## A HELD COLOUR on one fixture (HOUS-413-1, 2026-12-27)
+
+House asked (HOUS-404-1, then HOUS-413-1) whether a dashboard could give
+the crystal, the dining table, the porch rail or either kitchen sconce a
+plain colour. The design, with file:line evidence, is
+`data/fixture-color-plan/report.md` §§4–8; the wire, the read-back fields
+and the drop list are documented for House in `docs/HOUSE_HA_SEAM.md`'s
+"Held colour" section. What matters here is the one structural choice and
+its two traps.
+
+**It lives in the BASE layer, not above it.** `FixtureOverride.color` —
+one optional `#rrggbb`, stored lowercase, WLED only — is read by
+`house.build_plan()` into `show_output.set_base`'s second legal state,
+`"steady"`, with the rgb in a parallel `colors` map. The alternative (a
+second voice-style overlay) costs more and buys less: `show_output` has
+exactly one overlay channel branched on at five call sites, and an overlay
+SURVIVES `set_base({}, {})` — which is exactly what the music hand-in runs,
+so a held colour there would blot the music show out on that strip until
+something explicitly cleared it. In the base, every precedence question
+answers itself from mechanism already in place:
+
+- the music hand-in takes the whole resting look off the room, held colour
+  included, and the hand-out (`_enter(..., refire=True,
+  prefer_remembered=True)`) re-derives it — the same code path as the clock
+  look, not an analogy to it;
+- a Light Show hold and the voice overlay already sit above the base and
+  fall back to `base_state`/`base_color` when they let go;
+- a mode's own `off` wins inside the same dict, so **a held colour can only
+  ever be seen on a fixture the mode already leaves streamed and powered.
+  It cannot turn anything on** (`house_fixtures.desired()` reaches its
+  `mode_off` branch before `TARGET_ON`). Implementing it as a Light Show
+  `DeviceHold` instead would have the opposite, wrong property — a Steady
+  hold is deliberately exempt from a mode's power-off, so a colour sent to
+  a fixture Away switches off would switch that fixture back ON;
+- the #598 standby keeps the base installed for a night, and the
+  redarken's scoped suspension passes the raw engine frame through for the
+  fixtures it measures, so a held colour can neither be lost to a night nor
+  defeat one.
+
+**Trap 1 — `plan.power_off`.** It is built from `plan.states`, and every
+key of that dict used to be a fixture to switch OFF. It is now narrowed to
+`state == "dark"`; without that narrowing Spectra switches off the very
+strip the colour is held on.
+
+**Trap 2 — the drop is Spectra's, not Home Assistant's.** Nothing used to
+clear a fixture override on a mode change: one stands in `house_state.json`
+across mode changes, restarts and releases until something sends the null.
+For a power override a missed null leaves a strip off, which he sees and
+presses again; for a COLOUR it leaves an amber dining table standing
+against every mode for days. So the colour is stored with the mode stamp it
+was set under (`FixtureOverride.color_mode`, from
+`house.held_colour_stamp()`) and `house_fixtures.drop_held_colors()` clears
+it the moment that stamp changes — asked from `_tick_locked` ONLY on a tick
+a mode is actually driving the room, so a night, a preview, a release or
+the cutover switch can never throw it away. A restart, a mode edit, a
+season boundary, a standby resume and the music hand-out all re-enter the
+same mode id and keep it. Whether a TV / TV-paused overlay drops it is the
+one taste call, held behind the named constant
+`house.HELD_COLOUR_DROPS_ON_MEDIA_OVERLAY` (True — the Admiral, 2026-12-27:
+"Yes, your default"); flipping it pins the colour to `clock_mode()`
+instead, and both branches are proven in
+`tests/test_house_held_colour.py`.
+
+**A colour arriving MID-mode** re-pushes the base through
+`house._settle_held_colours()`, called from `_maintain` — the only reason
+the resting layer re-pushes its own base. It compares against the PLAN's
+colours, not the stored overrides, so a colour held on a fixture the mode
+switches off (never installed, by design) does not re-push anything either.
+
+**Read-back**: every fixture row in `GET /house/fixtures` carries `color`,
+`color_showing` and `color_hidden_by` (a named reason from
+`house_fixtures._color_hidden_by`, read from what the room is actually
+doing), so a panel can never show a colour that is not on the strip. No
+Sonic operation: this is seam wiring, exactly like `settings.
+voice_fixtures`. No brightness field — Home Assistant owns these strips'
+brightness, and a third multiplying lever makes "why is the porch dim"
+much harder to answer.
+
+**Deploy condition**: only onto a build carrying #598. On a build without
+it a night's redarken makes the gate answer `refused`, which lifts the
+whole house look for the length of the night.
+
+
 ## A resting mode's COLOURS: drift or re-roll (2026-12-01)
 
 The Admiral: "I have 3 colors for 'Standard' lighting in house modes.

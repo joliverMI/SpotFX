@@ -449,10 +449,23 @@ class FixtureOverride(BaseModel):
     power    "off" = the WLED is switched off and gets no stream; "on" or
              None = the mode decides (streamed, powered on)
     lent_to  a name ("hyperion") = Spectra stops streaming to it and lets
-             go of it until it is reclaimed; None = not lent"""
+             go of it until it is reclaimed; None = not lent
+    color    THE HELD COLOUR (HOUS-413-1): "#rrggbb", lowercase, or None.
+             A steady colour inside the mode's own base look, NOT above it
+             (data/fixture-color-plan/report.md §4) — so a light show takes
+             the room off it and the hand-out brings it back, a mode's own
+             `off` wins over it, and it can never light a fixture the mode
+             switches off. Only a WLED carries one; a Hue area's colour is
+             the mode's Hue look.
+    color_mode  the effective-mode stamp the colour was set under
+             (`house.held_colour_stamp()`). Spectra drops the colour itself
+             the moment that stamp changes (§5) — never relying on Home
+             Assistant to send the null. None on a record with no colour."""
     model_config = ConfigDict(extra="ignore")
     power: Optional[Literal["on", "off"]] = None
     lent_to: Optional[str] = None
+    color: Optional[str] = None
+    color_mode: Optional[str] = None
     source: str = ""
     since_ms: Optional[int] = None
 

@@ -58,8 +58,8 @@ Standard in the middle of the night.
 | `PUT` / `POST /house/tv-power` *(2026-12-03, fm/tv-off-spectra-owns)* | `{"state": "<media_player.lg_webos_tv_oled83c4pua_3 state>", "source": "ha"}` | `status`: recorded / unchanged / unrecognized; `tv_power`; `tv_strip` | — |
 | `PUT /house/media` | `{"source": "roku" \| "switch" \| "bluray" \| …, "state": "playing" \| "paused" \| "idle" \| "stopped"}` | `status`: applied / recorded / unchanged; `note` when no mode answers | R7 |
 | `GET` / `POST /house/media-lighting` *(2026-11-30)* | `{"on": true \| false, "source": "ha"}` | `status`: applied / recorded / unchanged; `media_lighting`: `{"on", "reported", "since_ms", "source"}` | R18 |
-| `PUT /house/fixture/{id}` | `{"state": "on" \| "off"}` and/or `{"lent_to": "hyperion" \| null}` | `status`: recorded / unchanged; `override`, `applied`, `acting` | R6, R9 |
-| `GET /house/fixtures` | — | every override, what was applied, rechecks | — |
+| `PUT /house/fixture/{id}` | `{"state": "on" \| "off"}`, `{"color": "#rrggbb" \| null}` and/or `{"lent_to": "hyperion" \| null}` | `status`: recorded / unchanged; `override`, `color`, `color_showing`, `color_hidden_by`, `applied`, `acting` | R6, R9, HOUS-413-1 |
+| `GET /house/fixtures` | — | every override, the held colour and whether it is showing, what was applied, rechecks | — |
 | `POST /house/voice` | `{"state": "listening" \| "processing" \| "responding" \| "handed_off" \| "idle"}` | `status`: painted / cleared / skipped / unchanged / released | R8 |
 | `POST /house/recheck` | `{"fixtures": ["sconce-kitchen-left", "sconce-kitchen-right"]}` | `status`: rechecking / deferred *(HOUS-310-1)* / skipped / nothing_to_recheck | R16 |
 | `PUT /house/mains` *(phase 3)* | `{"fixtures": ["sconce-kitchen-left", "sconce-kitchen-right"], "on": false \| true}` | `status`: recorded / unchanged; `mains_off`; with `on: true` also the recheck's answer | R16 |
@@ -228,6 +228,103 @@ with a 5 s timeout, and carries on if the call fails.
 - Fixture ids: `crystal`, `tv-backlight`, `porch-rail`, `dining-table`,
   `sconce-kitchen-left`, `sconce-kitchen-right`, `hue-lights`, `dining-hues`
   (a fixture's name, e.g. `"Porch Rail"`, works too).
+
+### Held colour (HOUS-413-1)
+
+One optional `color` on the same fixture override. A `#rrggbb` string,
+case-insensitive on the wire and stored lowercase — the same spelling the
+voice colours use. **No brightness field and no list of colours**: a steady
+look in Spectra is one colour per fixture, and brightness is Home
+Assistant's (below). Only a WLED carries one; a Hue area answers 422 (its
+colour is the mode's Hue look).
+
+```
+PUT /house/fixture/dining-table
+{"state": "on", "color": "#ffb070"}   colour, power left to the mode
+{"color": "#ffb070"}                  colour alone is fine too
+{"color": null}                       drop the colour, keep any power
+{"state": null}                       drop the whole override, as today
+```
+
+A bad value is a **422 naming the field and changes nothing** — including a
+colour the fixture is already holding. A field left out is left alone;
+`null` is not "left out".
+
+**It is part of the mode's own resting look, not a layer above it**
+(`show_output.set_base`'s `"steady"` state, from `house.build_plan()`).
+Everything else follows from that and needs no policy of its own:
+
+- **It can never light anything.** A held colour is only ever seen on a
+  fixture the current mode already leaves streamed and powered — a mode's
+  own `off` wins inside the same dict, and `plan.power_off` still switches
+  that fixture off. It cannot turn a fixture on.
+- **A light show wins while it runs, and the colour comes back after.** The
+  music hand-in takes the whole resting look off the room, held colour
+  included; the hand-out re-derives it over the mode's
+  `music_return_glide_s`. The Light Show proper and the voice overlay both
+  sit above the base, so a Steady / Dark / Freeze step or a voice colour
+  wins the fixture and letting go fades back into the held colour.
+- **A night never loses it and a held colour never defeats a night.** A
+  night is a `standby` for this layer (#598): no writes, the base left
+  installed, the colour not dropped. The redarken's scoped suspension
+  passes the raw engine frame — the night's own black — straight through
+  for the fixtures it measures.
+
+**Spectra drops it itself when the effective mode changes.** Do not rely on
+Home Assistant's `null` for a colour: the failure mode of a missed null is
+an amber dining table standing against every mode for days, and nobody
+pressing a panel has reason to think a second call is owed. The colour is
+stored with the mode stamp it was set under (`override.color_mode`) and is
+dropped the moment that stamp changes:
+
+- **drops it**: a clock mode change, his own manual pick, Away, and a TV /
+  TV paused overlay starting or ending (the Admiral, 2026-12-27: "Yes, your
+  default" — one named constant, `house.HELD_COLOUR_DROPS_ON_MEDIA_OVERLAY`);
+- **keeps it**: a Spectra restart, a mode edit, a season coming on or off, a
+  resume after standby, and the music hand-out — all of which re-enter the
+  same mode.
+
+Only the colour is dropped: a power or lend override on the same record
+stands. Sending the `null` from Home Assistant as well is still welcome, as
+a second belt. The colour and its stamp persist in `house_state.json`, so a
+restart keeps them; a build from before this change reads the record and
+ignores both fields.
+
+#### The read-back, per fixture in `GET /house/fixtures`
+
+So a panel can never show a colour that is not on the strip:
+
+| field | meaning |
+|---|---|
+| `color` | the held colour (`"#rrggbb"`) or `null` |
+| `color_showing` | `true` only when that colour is actually on the fixture right now: the base is carrying it AND nothing above it (a Light Show hold, the voice) and nothing below it (no stream at all) is keeping it off |
+| `color_hidden_by` | why it is not, or `null` |
+
+`color_hidden_by`'s whole vocabulary, in the order it is asked:
+
+| value | meaning |
+|---|---|
+| `not_acting` | no mode drives the room (none set, house lighting switched off, or the room is not Spectra's) |
+| `night` | a night run / preview / camera run holds this fixture; its raw frames pass straight through |
+| `lent` | lent to another controller (the TV strip to Hyperion) |
+| `mains_off` | Home Assistant reports its mains off |
+| `switched_off` | switched off — no stream at all |
+| `powering_on` | being switched back on; the stream has not resumed |
+| `withheld` | not streamed, for another reason |
+| `music_show` | music has the room; the hand-out will bring the colour back |
+| `light_show` | a Light Show hold (Steady / Dark / Freeze) has it |
+| `voice` | Serenity's voice colour is on it right now |
+| `mode_off` | the current mode's own look has it dark |
+| `not_applied_yet` | recorded, but the house layer has not entered since |
+| `unknown` | the room's state could not be read |
+
+`override.color_mode` is the mode stamp above; a panel needs it for nothing
+and may ignore it.
+
+**Deploy condition.** Ship this only onto a build that also carries SpotFX
+#598 (the night-standby gate order). On a build without it, a night's
+redarken makes the gate answer `refused`, which lifts the whole house look —
+a held colour included — for the length of the night.
 
 ### Brightness is Home Assistant's (2026-10-12)
 

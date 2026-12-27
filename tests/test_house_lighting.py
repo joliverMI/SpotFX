@@ -299,7 +299,7 @@ def test_no_mode_set_writes_nothing_and_every_hook_is_none(world):
     _mode(world, "Standard", fixtures=[FixtureHook(level=10, fps=10)])
     _run(world.house.tick())
     assert world.fires == [] and world.applies == []
-    assert show_output.base_snapshot() == {"levels": {}, "states": {}}
+    assert show_output.base_snapshot() == {"levels": {}, "states": {}, "colors": {}}
     assert device_rate.caps() == {}
     h = world.house
     assert (h.scene_deferral(), h.response_deferral(), h.journey_override(),
@@ -318,7 +318,7 @@ def test_a_mode_set_while_the_room_is_not_ours_only_records(world, monkeypatch):
     assert res["status"] == "applied"
     assert house_store.state().mode_id == std.id
     assert world.fires == [] and world.applies == []
-    assert show_output.base_snapshot() == {"levels": {}, "states": {}}
+    assert show_output.base_snapshot() == {"levels": {}, "states": {}, "colors": {}}
     assert device_rate.caps() == {}
     h = world.house
     assert (h.scene_deferral(), h.response_deferral(), h.journey_override(),
@@ -487,7 +487,7 @@ def test_clearing_the_mode_takes_the_look_off_the_room(world):
     _run(world.house.set_mode(mode="Standard", source="spectra"))
     assert show_output.base_snapshot()["levels"]
     _run(world.house.set_mode(clear=True, source="spectra"))
-    assert show_output.base_snapshot() == {"levels": {}, "states": {}}
+    assert show_output.base_snapshot() == {"levels": {}, "states": {}, "colors": {}}
     assert device_rate.caps() == {}
     # motion restored to what the scene authored
     last = {g[0]: g[2] for g in world.cond.executor.glides}
@@ -507,7 +507,7 @@ def test_show_hands_in_on_playing_and_out_after_the_debounce(world):
     world.state["playing"] = True
     _run(world.house.tick())
     assert world.house.status_dict()["phase"] == "music"
-    assert show_output.base_snapshot() == {"levels": {}, "states": {}}
+    assert show_output.base_snapshot() == {"levels": {}, "states": {}, "colors": {}}
     assert device_rate.caps() == {}
     assert world.house.scene_deferral() is None       # the show owns the room
     assert world.house.journey_override() is None
@@ -625,7 +625,7 @@ def test_a_room_release_drops_the_base():
     from spectra.services import show_output
     show_output.set_base({"dev-a": 0.3}, {})
     show_output.on_release()
-    assert show_output.base_snapshot() == {"levels": {}, "states": {}}
+    assert show_output.base_snapshot() == {"levels": {}, "states": {}, "colors": {}}
     assert device_output.target("dev-a") is None
 
 

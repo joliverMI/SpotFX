@@ -18,7 +18,7 @@ description: >
 # House lighting engine
 
 `spectra/services/house.py`'s module docstring (and docs/agents/house-lighting.md's "HOUSE
-LIGHTING" sections, phases 1-4) are the binding statements. Twelve things
+LIGHTING" sections, phases 1-4) are the binding statements. Fourteen things
 worth knowing cold:
 
 1. **INERT UNLESS THREE THINGS ARE ALL TRUE**: a mode is set, SPECTRA
@@ -296,6 +296,33 @@ worth knowing cold:
     lets go; `listening` cuts in at once and cancels the timer; a second
     `handed_off` restarts it. See `docs/agents/house-lighting.md`'s
     matching bullet and `docs/HOUSE_HA_SEAM.md`'s Voice (R8) section.
+14. **A HELD COLOUR IS PART OF THE BASE, NOT AN OVERLAY ABOVE IT
+    (HOUS-413-1, 2026-12-27)** — `FixtureOverride.color` ("#rrggbb") is
+    read by `build_plan()` into `show_output.set_base`'s second legal
+    state, `"steady"`, with the rgb in its parallel `colors` map. That one
+    choice is the whole design: a Light Show hold and the voice already sit
+    above the base, the music hand-in's `set_base({}, {})` already takes
+    the resting look off the room and the hand-out already re-derives it,
+    the #598 standby already keeps the base installed for a night, and a
+    mode's own `off` already wins inside the same dict — so a held colour
+    can never light a fixture a mode switches off. **TWO TRAPS.** (a)
+    `plan.power_off` must stay narrowed to `state == "dark"`; every key of
+    `states` used to be a fixture to switch off, and an unnarrowed line
+    there switches off the very strip the colour is held on. (b) Spectra
+    drops the colour ITSELF on an effective-mode change
+    (`house_fixtures.drop_held_colors(held_colour_stamp())`, asked from
+    `_tick_locked` only on a tick a mode is driving the room) — never rely
+    on Home Assistant's null, whose failure mode for a colour is an amber
+    dining table standing for days. Whether a TV / TV-paused overlay drops
+    it is the one named constant `HELD_COLOUR_DROPS_ON_MEDIA_OVERLAY`
+    (True; the Admiral, 2026-12-27). A colour arriving MID-mode re-pushes
+    the base through `_settle_held_colours()`, the only reason the resting
+    layer re-pushes its own base. Read-back:
+    `color`/`color_showing`/`color_hidden_by` on every fixture row, so a
+    panel can never show a colour that is not on the strip. See
+    `docs/HOUSE_HA_SEAM.md`'s "Held colour" section,
+    `data/fixture-color-plan/report.md` §§4-8 and
+    `tests/test_house_held_colour.py`.
 
 ## Sonic reach
 
