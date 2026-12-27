@@ -72,10 +72,14 @@ of three things; `messages.py`'s docstring is the authority and
   `DeviceSettings.timing_offset_ms`. No message carries a LEAD, so nothing
   on the port adds a lead to an offset.
 
-`MoveSettings` and `TellValues` arrive final: the in-process engine lands
-them through `FacadeExecutor._put` directly, so the room brightness scaling
-`FacadeExecutor.glide`/`jump` apply today (`_room_scaled`) is the sender's
-job once a caller moves onto the port.
+### Room brightness
+
+`MoveSettings` and `TellValues` carry the authored level. The in-process
+engine lands them through `FacadeExecutor.glide`/`jump`, which scale
+`brightness` and `background_brightness` by the room's brightness multiplier
+as they do for today's callers, so a sender never scales them itself.
+`SetEffects` is different: `fx_seam.apply_writes` does not scale, so its
+sender sends the levels it wants lit, as `scene_compiler.py` does today.
 
 ### Writes as they are made, and planned writes
 
@@ -91,8 +95,10 @@ planned:
   last named (`other-song`), including after `NowPlaying` named none.
 - `Timing.scene`, when set, must still be showing, checked when the write
   arrives and again just before it lands (`scene-gone`).
-- `Timing.mark`, when set, fires at most once per engine (`repeat-mark`);
-  the engine remembers the newest 4096 marks.
+- `Timing.mark`, when set, lands at most once per engine (`repeat-mark`
+  while one is waiting or after one landed). A write refused or cancelled
+  before it lands frees its mark, so it can be sent again. The engine
+  remembers the newest 4096 landed marks.
 - A moment already past lands at once: late rather than never.
 - The reply to a planned write says it was accepted and when it is due
   (`WriteResult.due_steady_s`). A refusal at the moment it lands can no
@@ -110,8 +116,8 @@ callers that would send it once they move onto the port.
 | Message | Lands on (today's call) | Today's callers |
 |---|---|---|
 | `SetEffects` | `fx_seam.apply_writes`, inside `background_fade.fading()` when `background_fade_s` is set | `scene_compiler.py:500, 503`; `flare_preview_hold.py:353, 361, 457, 699, 701, 932`; `room_preview.py:145, 194, 224`; `av_sync_pattern.py:144, 374`; `room_effects.py:767, 813, 935`; `dark_light.py:370` |
-| `MoveSettings` | `FacadeExecutor._put`: `glide_ms` > 0 glides, 0 jumps (`JUMP_MS`) | `drift_conductor.py:562, 810, 813, 1315`; `scene_response.py:1814, 1821, 1877`; `param_watchdog.py:476, 479` |
-| `TellValues` | `FacadeExecutor._put` at `JUMP_MS`: the values effects are told each tick | `pulse_feed.py:332`; `scene_response.py:2421` (the flare punch) |
+| `MoveSettings` | `FacadeExecutor.glide` when `glide_ms` > 0, else `jump` | `drift_conductor.py:562, 810, 813, 1315`; `scene_response.py:1814, 1821, 1877`; `param_watchdog.py:476, 479` |
+| `TellValues` | `FacadeExecutor.jump`: the values effects are told each tick | `pulse_feed.py:332`; `scene_response.py:2421` (the flare punch) |
 | `SetGroupConfig` | `fx_seam.set_virtual_config` | `dark_light.py:427` |
 | `SetGroupActive` | `fx_seam.set_virtual_active` (`persist` false: on live, stored off) | `room_effects.py:415, 418`; `room_mapping.py:764, 768` (`transient_activate`, which `room_effects.py:411` calls) |
 | `CreateEffect` | `fx_seam.set_virtual_effect` | `room_mapping.py:765` (`transient_activate`) |
@@ -155,6 +161,25 @@ sharing found, is written as a message. None is unsolved.
 | AV Sync's sound reference | `spectra/services/av_sync_audio_ref.py:132` (`hub.subscribe`), `71` (`live.hub`) | A subscription on the live audio hub, drained in the SPECTRA process. | `WatchSound` → `SoundFrame`: the block's centre moment, its energy in dB and its sample count. | Solved, built |
 | The running effect | `spectra/services/param_watchdog.py:272, 280-281`; `show_actions.py:1053` | Each reads `virtual.active_effect` off the live host on demand. | `GetGroups`: each group's effect and config, as data. | Solved, built |
 | Freshness | `spectra/services/live_host.py:262-263` (listeners that stamp each group's last frame) | Engine-internal: the listeners stay with the engine. | `GetFreshness`: live, fresh, each group's age and any render stall. | Solved, built |
+
+## The import list and its check
+
+`scripts/check_fx_imports.py` fails a change that imports `fx` from a file
+off the list, leaves a file on the list that no longer does, adds a file to
+the list, or has `spectra/` import a module outside `spectra/` and `fx/`
+that imports `fx`, directly or through further modules. That last rule is
+what stops code from leaving the list by moving out of `spectra/`. Code that
+`spectra/` no longer imports at all is outside what the list is about.
+
+### Renaming or splitting a listed file
+
+The list is matched by path, so a new path is never added to it, and there
+is no override.
+
+- **Split:** the code that imports `fx` stays in the listed file. A new file
+  split from it reaches the engine through the port.
+- **Rename, or a split that moves the `fx` code:** first move that code onto
+  the port in the same change, then take the old path off the list.
 
 ## What the port leaves out, and why
 

@@ -40,7 +40,7 @@ PLANNED WRITES. A write carrying `timing` is planned: it lands at
 `Timing.at_steady_s`, or `Timing.delay_ms` after the engine receives it.
 `Timing.due_steady_s()` is the one place a delay becomes a moment. A
 planned write names the song it belongs to, and may name the scene that
-must still show and a mark it fires once; the engine checks those against
+must still show and a mark that lands once; the engine checks those against
 what NowPlaying last told it, both when the write arrives and again just
 before it lands, and lands a write whose moment has already passed at once
 (late rather than never). A write with no timing lands as it arrives: the
@@ -73,7 +73,7 @@ REFUSAL_CODES = (
     "not-prepared",   # a take whose go-day preparation is missing
     "other-song",     # a planned write naming a song that is not playing
     "scene-gone",     # a planned write whose scene no longer shows
-    "repeat-mark",    # a planned write whose mark was already sent
+    "repeat-mark",    # a planned write whose mark is waiting or has landed
     "invalid",        # the engine refused the request's content
     "failed",         # the engine tried and the write did not land
 )
@@ -311,7 +311,7 @@ class Timing(Part):
     `delay_ms` (a duration from when the engine receives the write):
     exactly one. `song` is the song this write was planned for (the Light
     Show names its show); `scene`, when set, must still be showing when the
-    write lands; `mark`, when set, is fired at most once per engine."""
+    write lands; `mark`, when set, lands at most once per engine."""
     song: str
     at_steady_s: Optional[float] = None
     delay_ms: Optional[int] = None

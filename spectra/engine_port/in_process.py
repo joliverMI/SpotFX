@@ -1,8 +1,8 @@
 """InProcessEngine: EnginePort over today's calls, in this process.
 
 Each method makes exactly the call Spectra makes today for the same job —
-fx_seam.apply_writes for an effect switch, the facade executor's PUT for a
-glide or jump, fx.device_output for per-light output, fx.pulse_modulation,
+fx_seam.apply_writes for an effect switch, the facade executor's glide and
+jump, fx.device_output for per-light output, fx.pulse_modulation,
 the handover and release services, the Devices page's own functions, the
 live stack's freshness and feeds — and turns its answer into a reply
 message. What it adds:
@@ -10,7 +10,7 @@ message. What it adds:
   * a refusal comes back as a Refusal in the reply instead of an
     exception, so a remote caller can read it the same way;
   * a write carrying Timing is checked against what NowPlaying last said
-    (its song, its scene, its mark not already sent), waits on the steady
+    (its song, its scene, its mark neither landed nor on its way), waits on the steady
     clock (time.monotonic) until it is due, is checked again, then makes
     the same call; the reply comes at once with the due moment;
   * values leaving the engine are copied into plain Python values, so no
@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 #: still the one running, so a feed ends when the stack goes down.
 FEED_RECHECK_S = 0.5
 
-#: Planned-write marks remembered so each fires once; the oldest are
+#: Landed planned-write marks remembered so each fires once; the oldest are
 #: forgotten past this many, far more than one song plans.
 MARKS_KEPT = 4096
 
@@ -121,6 +121,7 @@ class InProcessEngine:
         self._song: object = _UNTOLD
         self._scene: object = _UNTOLD
         self._marks: OrderedDict[str, None] = OrderedDict()
+        self._marks_waiting: set[str] = set()
         self._refusals: deque[dict] = deque(maxlen=RECENT_REFUSALS_KEPT)
 
     # ── planned writes ──────────────────────────────────────────────────────
@@ -155,6 +156,10 @@ class InProcessEngine:
         refusal = self._timing_refusal(timing)
         result = (m.WriteResult(ok=False, refusal=refusal) if refusal is not None
                   else await self._land(apply))
+        if result.ok and timing.mark is not None:
+            self._marks[timing.mark] = None
+            while len(self._marks) > MARKS_KEPT:
+                self._marks.popitem(last=False)
         if not result.ok:
             self._refusals.append({
                 "kind": kind, "code": result.refusal.code,
@@ -169,19 +174,22 @@ class InProcessEngine:
         if timing is None:
             return await self._land(apply)
         refusal = self._timing_refusal(timing)
-        if refusal is None and timing.mark is not None and timing.mark in self._marks:
+        if refusal is None and (timing.mark in self._marks
+                                or timing.mark in self._marks_waiting):
             refusal = m.Refusal("repeat-mark", f"mark {timing.mark!r} was already sent")
         if refusal is not None:
             return m.WriteResult(ok=False, refusal=refusal)
         if timing.mark is not None:
-            self._marks[timing.mark] = None
-            while len(self._marks) > MARKS_KEPT:
-                self._marks.popitem(last=False)
+            self._marks_waiting.add(timing.mark)
         due = timing.due_steady_s(self._clock())
         task = asyncio.get_running_loop().create_task(
             self._land_at(due, msg.KIND, timing, apply), name=f"engine-port-{msg.KIND}")
         self._planned.add(task)
         task.add_done_callback(self._planned.discard)
+        # On the task, not in it: a write cancelled before it first runs
+        # never enters _land_at.
+        task.add_done_callback(
+            lambda _: self._marks_waiting.discard(timing.mark))
         return m.WriteResult(ok=True, due_steady_s=due)
 
     async def now_playing(self, msg: m.NowPlaying) -> m.WriteResult:
@@ -218,28 +226,31 @@ class InProcessEngine:
                                            cut=msg.cut, program=program)
         return await self._write(msg, msg.timing, apply)
 
-    async def _put(self, group: str, effect_type: str, params: dict,
-                   duration_ms: int) -> None:
+    async def _tune(self, group: str, effect_type: str, params: dict,
+                    glide_ms: int) -> None:
+        """A glide over `glide_ms`, or a jump at 0, through the executor's
+        own methods, which apply the room brightness."""
         from fx import facade
         from spectra.services import fx_seam
-        # The executor's own _put returns silently in both cases below; the
-        # port says so instead, because its caller may be in another process.
+        # The executor returns silently in both cases below; the port says so
+        # instead, because its caller may be in another process.
         if not fx_seam.facade_host_ready():
             raise _Refused("not-ready", "the live stack is still starting or is down")
         if facade.out_of_scope(group):
             raise _Refused("out-of-scope", f"{group} is outside the active take scope")
-        await self._executor._put(group, effect_type, copy.deepcopy(params), duration_ms)
+        params = copy.deepcopy(params)
+        if glide_ms > 0:
+            await self._executor.glide(group, effect_type, params, glide_ms)
+        else:
+            await self._executor.jump(group, effect_type, params)
 
     async def move_settings(self, msg: m.MoveSettings) -> m.WriteResult:
-        from spectra.services.fx_executor import JUMP_MS
-        duration = msg.glide_ms if msg.glide_ms > 0 else JUMP_MS
-        return await self._write(msg, msg.timing, lambda: self._put(
-            msg.group, msg.effect_type, msg.params, duration))
+        return await self._write(msg, msg.timing, lambda: self._tune(
+            msg.group, msg.effect_type, msg.params, msg.glide_ms))
 
     async def tell_values(self, msg: m.TellValues) -> m.WriteResult:
-        from spectra.services.fx_executor import JUMP_MS
-        return await self._write(msg, msg.timing, lambda: self._put(
-            msg.group, msg.effect_type, msg.values, JUMP_MS))
+        return await self._write(msg, msg.timing, lambda: self._tune(
+            msg.group, msg.effect_type, msg.values, 0))
 
     async def set_group_config(self, msg: m.SetGroupConfig) -> m.WriteResult:
         from spectra.services import fx_seam

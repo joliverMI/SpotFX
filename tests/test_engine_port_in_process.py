@@ -24,9 +24,11 @@ import pytest
 from fx import background_fade, device_output, headless, pulse_modulation, virtual_gain_mask
 from fx import light_ownership as lo
 from fx.host import FxHost
+from spectra import config
 from spectra.engine_port import messages as m
 from spectra.engine_port import port
 from spectra.engine_port.in_process import InProcessEngine
+from spectra.services import room_controls
 
 GROUP = headless.DEFAULT_VIRTUAL_ID
 SONG = "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
@@ -209,6 +211,32 @@ def test_move_settings_changes_only_the_setting_it_names(tmp_path):
     asyncio.run(main())
 
 
+@pytest.mark.parametrize("message", [
+    m.MoveSettings(GROUP, "singleColor", {"brightness": 0.8}),
+    m.MoveSettings(GROUP, "singleColor", {"brightness": 0.8}, glide_ms=100),
+    m.TellValues(GROUP, "singleColor", {"brightness": 0.8}),
+], ids=["jump", "glide", "told"])
+def test_a_settings_write_is_scaled_by_the_room_brightness(tmp_path, monkeypatch, message):
+    """Intent: the port "writes through a private call that skips room
+    brightness scaling" (review of the engine port); it must dim as the
+    executor's own glide and jump do."""
+    monkeypatch.setattr(config, "ROOM_CONTROLS_FILE", tmp_path / "room_controls.json")
+    room_controls.save_room_controls(room_controls.RoomControlState(
+        brightness_multiplier=0.5))
+
+    async def main():
+        host = await _headless_host(tmp_path)
+        _own()
+        try:
+            assert (await port.send(InProcessEngine(), message)).ok
+            effect = host.virtuals.get(GROUP).active_effect
+            assert await _rendered(lambda: effect.config["brightness"] == pytest.approx(0.4))
+        finally:
+            await _stop(host)
+
+    asyncio.run(main())
+
+
 def test_a_settings_move_with_no_live_stack_is_refused_not_dropped():
     reply = asyncio.run(InProcessEngine().tell_values(m.TellValues(
         GROUP, "pulse", {"energy": 0.6})))
@@ -371,6 +399,35 @@ def test_a_mark_fires_once():
         assert first.ok
         assert not again.ok and again.refusal.code == "repeat-mark"
         await engine.wait_planned()
+
+    asyncio.run(main())
+    assert device_output.snapshot()["lamp-1"]["level_target"] == 0.25
+
+
+def test_a_planned_write_that_did_not_land_leaves_its_mark_free():
+    """Intent: "a planned write spends its mark before it lands" (review of
+    the engine port); only a landed write spends it."""
+    clock = _SteadyClock(5123.0)
+    engine = InProcessEngine(clock=clock, sleep=clock.sleep)
+
+    def cue(level: float, scene: str) -> m.SetLevel:
+        return m.SetLevel(["lamp-1"], level, timing=m.Timing(
+            song=SONG, delay_ms=400, scene=scene, mark="drop-1"))
+
+    async def main():
+        await engine.now_playing(m.NowPlaying(song=SONG, scene="STAR"))
+        assert (await engine.set_level(cue(0.9, "STAR"))).ok
+        waiting = await engine.set_level(cue(0.9, "STAR"))
+        assert waiting.refusal.code == "repeat-mark"
+        await engine.close()                         # cancelled before it ran
+        assert (await engine.set_level(cue(0.9, "STAR"))).ok
+        await engine.now_playing(m.NowPlaying(song=SONG, scene="Fish"))
+        [refused] = await engine.wait_planned()      # refused at its moment
+        assert refused.refusal.code == "scene-gone"
+        assert (await engine.set_level(cue(0.25, "Fish"))).ok
+        await engine.wait_planned()
+        spent = await engine.set_level(cue(0.9, "Fish"))
+        assert spent.refusal.code == "repeat-mark"
 
     asyncio.run(main())
     assert device_output.snapshot()["lamp-1"]["level_target"] == 0.25
