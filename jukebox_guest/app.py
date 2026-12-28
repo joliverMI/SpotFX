@@ -195,6 +195,11 @@ def create_app(*, spotfx_url: str = SPOTFX_URL, key_file: Path = guest_key.DEFAU
                     r = await http().get(path, params=payload, headers=headers)
                 else:
                     r = await http().post(path, json=payload, headers=headers)
+            except UnicodeEncodeError:
+                # JSON's \u escapes can spell a lone surrogate, which json.loads
+                # accepts and httpx cannot encode, so it fails before sending.
+                return 400, {"status": "refused", "reason": "bad_request",
+                             "detail": SENTENCES["bad_request"]}
             except httpx.HTTPError as exc:
                 logger.warning("guest app: SpotFX unreachable (%s)", type(exc).__name__)
                 return 503, {"status": "refused", "reason": "unavailable",
