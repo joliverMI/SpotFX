@@ -91,7 +91,11 @@ DEFAULTS = {
 #: `restart`, and what a deploy may restart.  LedFX is deliberately absent:
 #: the separate LedFX program is stopped and retired (report 7.2), so there
 #: is no `restart ledfx` verb and a deploy never starts it.
-RESTARTABLE = ("spectra", "spotfx")
+RESTARTABLE = ("spectra", "spotfx", "spotfx-capture-lane", "spotfx-jukebox-guest")
+
+#: The ones among them that drive no light and carry nobody's address but
+#: their own, so restarting one is never announced as a change in the room.
+DRIVE_NOTHING = ("spotfx-capture-lane", "spotfx-jukebox-guest")
 
 #: The one compose service, and container, `music spotify-recreate` touches.
 PLAYER = "spotify"

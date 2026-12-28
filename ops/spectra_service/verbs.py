@@ -239,14 +239,14 @@ def perform_restart(service, context, units, step, words):
     """One restart of these units with the four announcements and a read-back.
 
     A restart of `spectra` re-activates the live room if SPECTRA owns it, so
-    this is an action in his physical room every time and is announced as
-    one, never as a quiet operation.
+    it is an action in his physical room every time and is announced as one,
+    never as a quiet operation.
     """
     plan = {"units": list(units), "command": service.system.systemctl + ["restart", *units]}
     if context.dry:
         return {"dry_run": True, "would": plan, "announcements": ["BEFORE", "START", "END"]}
     with service.only_one():
-        service.records.announce(context, "BEFORE", f"{words}; about 5-20 s, the room may go dark and come back")
+        service.records.announce(context, "BEFORE", f"{words}; {what_the_room_sees(units)}")
         with service.stepping(context, step, units=units) as info:
             service.records.announce(context, "START", f"{step} has begun")
             done = service.system.run(service.system.systemctl + ["restart", *units],
@@ -260,6 +260,14 @@ def perform_restart(service, context, units, step, words):
             service.records.announce(
                 context, "END", f"{step} finished; health {'good' if back['healthy'] else 'NOT good'}")
     return {"restarted": list(units), "health": back}
+
+
+def what_the_room_sees(units):
+    """The seconds are measured ones: six restarts of spectra took 9 to 35."""
+    if "spectra" in units:
+        return "about 9-35 s, the room may go dark and come back"
+    return ("the room may go dark and come back" if set(units) - set(conf.DRIVE_NOTHING)
+            else "the lights are not touched")
 
 
 def deploy(service, context, request):
@@ -299,7 +307,7 @@ def deploy(service, context, request):
         with service.stepping(context, f"deploy {commit}", units=units) as info:
             service.records.announce(context, "BEFORE",
                                      f"deploying {commit[:12]}; {', '.join(units) or 'no unit'} restarts, "
-                                     "the room may go dark and come back")
+                                     f"{what_the_room_sees(units)}")
             moved = service.system.run(service.system.git + ["merge", "--ff-only", commit],
                                        cwd=service.config["repo"], timeout=300)
             if not moved.ok:
@@ -340,23 +348,36 @@ def deploy(service, context, request):
             "pages": run["pages"], "snapshot": snapshot.get("snapshot"), "health": back}
 
 
-def units_for(service, before, commit):
-    """Which units a deploy restarts: only the ones whose code actually changed.
+#: Which units run which code, taken from what each one's entry point imports,
+#: imports inside functions too.  SpotFX imports two of the scripts, and both
+#: `key.py` files.  All four units run from one environment, and a deploy
+#: installs `requirements.txt` into it and no other list.
+#: Left out: `config.py` for spectra, which `fx/facade.py` reads only when no
+#: host was handed to it, and spectra hands it one when it takes the room.
+RUNS = (
+    (r"spectra/", ("spectra",)),
+    (r"fx/", ("spectra", "spotfx", "spotfx-capture-lane")),
+    (r"(main|config)\.py$|(api|routers|services|models|bench)/|scripts/(tune|score)_triggers\.py$",
+     ("spotfx", "spotfx-capture-lane")),
+    (r"capture_lane/", ("spotfx-capture-lane",)),
+    (r"capture_lane/key\.py$", ("spotfx",)),
+    (r"jukebox_guest/", ("spotfx-jukebox-guest",)),
+    (r"jukebox_guest/key\.py$", ("spotfx", "spotfx-capture-lane")),
+    (r"requirements\.txt$", conf.RESTARTABLE),
+)
 
+
+def units_for(service, before, commit):
+    """Which units a deploy restarts: every one that runs code that changed.
     A frontend-only change restarts nothing — it is a rebuild and a refresh.
     """
     done = service.system.run(service.system.git + ["diff", "--name-only", f"{before}..{commit}"],
                               cwd=service.config["repo"], timeout=120)
-    changed = [name for name in done.out.splitlines() if name]
-    units = []
-    if any(name.startswith("spectra/") and not name.startswith("spectra/web/") for name in changed):
-        units.append("spectra")
-    if any(re.match(r"(main\.py|config\.py|api/|routers/|services/|models/|jukebox_guest/|capture_lane/)", name)
-           for name in changed):
-        units.append("spotfx")
-    if any(name.startswith("fx/") for name in changed) and "spectra" not in units:
-        units.append("spectra")
-    return units
+    if not done.ok:
+        raise Failed(f"git did not say what changed, so nothing was: {service.clean(done.err)[:200]}")
+    changed = [name for name in done.out.splitlines() if name and not name.startswith("spectra/web/")]
+    moved = {unit for path, units in RUNS if any(re.match(path, name) for name in changed) for unit in units}
+    return [unit for unit in conf.RESTARTABLE if unit in moved]
 
 
 def build(service, context, before, commit):
@@ -401,6 +422,9 @@ def rollback(service, context, request):
     # `"units": []` meaning "restarted nothing", and `or` would read that
     # empty-but-present list the same as a missing key and restart both units.
     units = run.get("units") if run.get("units") is not None else list(conf.RESTARTABLE)
+    # And whatever else goes back with the checkout: a deploy made after this
+    # run is undone too, and its unit would go on running code that is gone.
+    units = list(units) + [unit for unit in units_for(service, previous, "HEAD") if unit not in units]
     require_restart_safe(service, units, "rolled back")
     way_back = pages.way_back(service, run, previous)
     service.authorize(context, LIVE, f"rollback {run['id']}",

@@ -141,7 +141,7 @@ config value is the only place that prefix needs to live.
 
 `status`, `logs`, `health`, `files`, `runs`, `storage`,
 `house_plan_read`, `switch_state`, `switch_export` (read);
-`restart spectra|spotfx`, `deploy <commit>`, `rollback <run>`,
+`restart spectra|spotfx|spotfx-capture-lane|spotfx-jukebox-guest`, `deploy <commit>`, `rollback <run>`,
 `room take|release`, `api`, `script`, `stand_down <switch>`,
 `come_back <switch>` (live);
 `music`, `kiosk`, `hold` (his tap);
@@ -178,8 +178,25 @@ Notable refusals, each one a test:
   checkout and every page built so far are put back to where they were.
 - **A page whose built folder cannot be copied is not built over**, so the
   deploy stops there, before any restart.
-- **A deploy restarts only the unit whose code moved**; a frontend-only
-  change restarts nothing.
+- **A deploy restarts every unit that runs code that moved, and no other**
+  (`verbs.RUNS`, read from the real imports); a frontend-only change restarts
+  nothing.
+  - `spectra/` restarts spectra.
+  - `fx/` restarts spectra, spotfx and `spotfx-capture-lane`: all three import
+    it, `fx/light_ownership.py` included.
+  - `main.py`, `config.py`, `api/`, `routers/`, `services/`, `models/`,
+    `bench/` and `scripts/tune_triggers.py` and `score_triggers.py` restart
+    spotfx and `spotfx-capture-lane`.
+  - `capture_lane/` restarts `spotfx-capture-lane` and `jukebox_guest/`
+    restarts `spotfx-jukebox-guest`. Neither drops the proxy, the music bridge
+    or a light, and both pass while Spectra owns the room. Spotfx reads both
+    keys with their `key.py` files, so those restart it as well.
+  - `requirements.txt` restarts all four, which share one environment.
+
+  So a deploy that moves `fx/` or `requirements.txt` is refused while Spectra
+  owns the room, as every spotfx restart is: release the room first.
+- **A rollback restarts the run's units and every other unit whose code goes
+  back with the checkout**, such as one a later deploy moved.
 
 **`music spotify-recreate`** (`player.py`) is the runbook's step for a
 player that says playing without sound: it runs the watchdog program's
