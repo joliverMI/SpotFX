@@ -142,6 +142,15 @@ def test_a_record_that_never_changed_engine_is_saved_with_todays_keys():
         "owner", "handover", "updated_at", "history"}
 
 
+# Intent: the pull request's review asked that the counter a way back needs
+# can be read from the ownership answer.
+def test_the_ownership_answer_reports_the_counter_the_way_back_needs():
+    lo._save(lo.OwnershipRecord(owner=lo.SPECTRA))
+    assert _run(ownership_api.get_ownership())["switch"] == 0
+    _engine(switch=3)
+    assert _run(ownership_api.get_ownership())["switch"] == 3
+
+
 def test_a_record_deleted_while_it_named_engine_drives_nothing(sides, river):
     _engine()
     lo.OWNERSHIP_FILE.unlink()

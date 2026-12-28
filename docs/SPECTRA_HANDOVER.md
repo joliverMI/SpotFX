@@ -27,8 +27,9 @@ default: **`released`** — nobody drives the room until something takes it.
 Disco Lights starts nothing on a light and sends no take or release message, the
 release handle and the Spectra service's room verbs are refused, and the only
 way back is a handover whose body carries the current counter
-(`{"to": "spectra", "switch": N}`). A stack already running when the record
-changes keeps streaming until it is stopped, and only for a short time:
+(`{"to": "spectra", "switch": N}`). `N` is the `switch` field of
+`GET /spectra/api/ownership` (0 before the engine first changes). A stack
+already running when the record changes keeps streaming until it is stopped, and only for a short time:
 `frame_watchdog` reads `engine` with a live stack as split-brain and withholds
 its pings at once, so within `WatchdogSec` (90 s) systemd kills and restarts
 Spectra, which then stays dark. A stand-down has to finish inside that time;

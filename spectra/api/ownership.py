@@ -226,6 +226,9 @@ def _record_json() -> dict:
     record = light_engine().ownership_record()
     out = {
         "owner": record["owner"],
+        # What a way back from `engine` must carry. The record omits the key
+        # until the engine first changes.
+        "switch": record.get("switch", 0),
         "handover": record["handover"],
         "updated_at": record["updated_at"],
         "armed": config.handover_armed(),
