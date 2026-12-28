@@ -236,6 +236,11 @@ export interface FlarePreviewTimeline {
    * contradiction is NAMED rather than silently honoured (the Force-Scene
    * / colour-set Preview precedent). The overlay shows a banner. */
   overrode_disabled?: boolean;
+  /** The fixtures this kind's writes reach (`lights`) and, by name, those a
+   * Light Show "Flares off" step keeps the live fire from (`off`) — the
+   * ruler draws every write, the room skips these (show_mods.
+   * flares_off_among). Absent from an older backend. */
+  flares_off?: { lights: number; off: string[] };
   /** How long the EFFECT's own animation lasts past the write, in ms, for
    * the kinds whose write is one instant poke (a Pulse flash's fade, a big
    * fish's crossing, a Sauron surge's burn-back) — and, for `word_shape`,

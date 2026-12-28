@@ -247,3 +247,28 @@ def test_open_clears_the_ceiling_lock_and_arms_a_fresh_pause(monkeypatch):
     assert r.status_code == 200
     assert fph.locked_until_reopen() is False
     assert preview_pause.active() is True
+
+
+def test_open_counts_the_lights_flares_off_keeps_this_flare_from(monkeypatch):
+    """DJ's review of the flares-off preview fix: the live fire skips a light
+    a Light Show "flares off" switch covers, while the ruler (an unfiltered
+    dark timeline) still draws the flare, so /open names those lights for
+    the panel to say so."""
+    from types import SimpleNamespace
+
+    from spectra.services import live_host, show_mods
+    from tests.test_light_show import Registry
+    dev = lambda did, name: SimpleNamespace(id=did, name=name, type="dummy", frozen=False)
+    monkeypatch.setattr(live_host.live, "host", SimpleNamespace(
+        devices=Registry({"hl": dev("hl", "Hue left"), "hr": dev("hr", "Hue right")}),
+        virtuals=Registry({"v1": SimpleNamespace(active=True, _segments=[
+            ["hl", 0, 0, False], ["hr", 0, 0, False]])})))
+    scene = _seed_scene()
+    client = _client()
+    ask = {"scene_id": scene.id, "kind_name": "spin-flare", "intensity": 1.0}
+
+    assert client.post("/api/flare-preview/open", json=ask).json()["flares_off"] == {
+        "lights": 2, "off": []}
+    show_mods.add_flare_block(["v1"], label="Flares off", source="set:flares")
+    assert client.post("/api/flare-preview/open", json=ask).json()["flares_off"] == {
+        "lights": 2, "off": ["Hue left", "Hue right"]}

@@ -136,6 +136,17 @@ function writeLabel(w: FlarePreviewWrite): string {
   return `${w.virtual_id}: ${verb} — ${params}`;
 }
 
+// The Hue bulbs share one virtual, so one flares-off step can name a dozen
+// lights: three names and a count keep the line to a line or two.
+function flaresOffLine(f: { lights: number; off: string[] }): string {
+  const n = f.off.length;
+  const one = n === 1;
+  const names = n > 3 ? `${f.off.slice(0, 3).join(', ')} and ${n - 3} more` : f.off.join(', ');
+  return `${n} of the ${f.lights} light${f.lights === 1 ? '' : 's'} this flare reaches `
+    + `${one ? 'has' : 'have'} flares switched off by a Light Show step (${names}): `
+    + `${one ? 'it gets' : 'they get'} this scene but not the flare.`;
+}
+
 export default function FlarePreviewOverlay({ sceneId, kind, onClose, onTriggerOffsetChange }: {
   sceneId: string;
   kind: FlareKind;
@@ -461,6 +472,16 @@ export default function FlarePreviewOverlay({ sceneId, kind, onClose, onTriggerO
             ⚠ This flare is switched OFF — it never fires automatically. Previewing it
             anyway (an explicit press always wins); tap its power button to turn it
             back on.
+          </div>
+        )}
+
+        {/* The ruler draws every write, but the live fire skips a light a
+            Light Show "Flares off" step holds — said here so a flare that
+            looks missing in the room is not read as a broken one. */}
+        {timeline?.flares_off && timeline.flares_off.off.length > 0 && (
+          <div style={{ fontSize: 12, color: 'var(--warning)', marginBottom: 6 }}>
+            ⚠ {flaresOffLine(timeline.flares_off)}
+            {' '}<HelpLink topic="show-flares" title="Flares on / off" />
           </div>
         )}
 

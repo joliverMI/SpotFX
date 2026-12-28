@@ -323,7 +323,11 @@ is the binding statement. Four things:
   drop burst (his ruling). Releases and the analysed scene-cue colour
   moment (`_color_jump(flare=False)`) are deliberately NOT filtered. A NEW
   flare kind or phase path must iterate `_flare_states()`, not
-  `conductor.virtuals`, or it leaks onto the Hues.
+  `conductor.virtuals`, or it leaks onto the Hues. Because the preview's
+  ruler draws that unfiltered timeline, `POST /api/flare-preview/open`
+  returns `flares_off` (`show_mods.flares_off_among`: the fixtures the
+  kind's writes reach, and by label those whose every preview virtual is
+  in `blocked_virtuals()`), and the panel prints a line when any is off.
 - **Every entity picker in the editor is `SearchSelect`**, labelled by
   `spectra/web/src/lib/pickerOptions.ts` (shared with the top bar's Force
   Scene/Colour); only short fixed enums stay `<select>`. Proofs:
