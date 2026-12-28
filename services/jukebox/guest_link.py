@@ -94,7 +94,11 @@ def new_token() -> str:
 
 def token_matches(given: Any, st: GuestLinkState) -> bool:
     """A phone's `?t=` against tonight's token (constant-time)."""
-    return bool(st.token) and isinstance(given, str) and hmac.compare_digest(given, st.token)
+    # Compared as bytes: `hmac.compare_digest` raises on a str holding a
+    # character outside ASCII, which would make the hello a 500 and show the
+    # phone "isn't answering" (503) in place of "open the party link" (403).
+    return bool(st.token) and isinstance(given, str) and hmac.compare_digest(
+        given.encode(), st.token.encode())
 
 
 def link_for(host: str, port: int, token: str) -> Optional[str]:

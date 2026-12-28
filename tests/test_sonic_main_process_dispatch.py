@@ -93,6 +93,13 @@ def test_the_route_refuses_a_missing_or_wrong_token(app):
                         json={"name": "show_status", "args": {}},
                         headers={"X-Sonic-Dispatch-Token": "wrong"})
         assert r.status_code == 403
+        # A byte outside ASCII is a wrong token too, never a 500: Starlette
+        # reads it as a non-ASCII str, which hmac.compare_digest refuses.
+        r = client.post("/api/settings-console/dispatch",
+                        json={"name": "show_status", "args": {}},
+                        headers={"X-Sonic-Dispatch-Token":
+                                 "wrong\u00e9".encode("latin-1")})
+        assert r.status_code == 403
         r = client.post("/api/settings-console/dispatch",
                         json={"name": "no_such_op", "args": {}},
                         headers={"X-Sonic-Dispatch-Token":

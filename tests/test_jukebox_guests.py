@@ -334,7 +334,10 @@ def test_the_guest_routes_need_the_guest_apps_key(monkeypatch):
     app.include_router(jukebox_router.router)
     key = guest_key.load_or_create(jukebox_guest_router.KEY_FILE)
     with TestClient(app) as c:
-        for headers in ({}, {guest_key.HEADER: "nope"}):
+        # A key byte outside ASCII is a wrong key, never a 500: Starlette reads
+        # it as a non-ASCII str, which hmac.compare_digest refuses.
+        for headers in ({}, {guest_key.HEADER: "nope"},
+                        {guest_key.HEADER: "nope\u00e9".encode("latin-1")}):
             assert c.post("/api/jukebox/guest/hello", json={}, headers=headers).status_code == 401
             assert c.get("/api/jukebox/guest/view", headers=headers).status_code == 401
         r = c.post("/api/jukebox/guest/hello", json={"token": "x"}, headers={guest_key.HEADER: key})

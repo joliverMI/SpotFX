@@ -224,6 +224,17 @@ def test_a_big_body_is_refused_before_anything_is_sent(tmp_path, dist):
     assert sp.calls == []
 
 
+def test_a_lone_surrogate_is_a_bad_request_never_a_500(tmp_path, dist):
+    """A phone's JSON can spell a lone surrogate with a \\u escape: valid
+    JSON, but not text that can be sent on to SpotFX."""
+    sp = SpotFX()
+    with _client(tmp_path, dist, sp) as c:
+        r = c.post("/g/hello", content=b'{"token": "wrong-guess\\ud800"}',
+                   headers={"Content-Type": "application/json"})
+        assert (r.status_code, r.json()["reason"]) == (400, "bad_request")
+    assert sp.calls == []
+
+
 # ═══ 4. when SpotFX can't answer, and the page itself ═════════════════════
 
 def test_spotfx_down_is_a_sentence_not_a_stack_trace(tmp_path, dist):
