@@ -589,8 +589,8 @@ async def post_come_back(
     the other side has stopped. 401 without the switch's token. The take
     itself refuses any counter but the record's current one. Every answer
     the take gives carries `strips` and `strip_warning`, read just before
-    it (stand_down.strips_before_come_back); a refusal raised before the
-    take carries only the log line."""
+    it (stand_down.strips_before_come_back), its refusals included; a
+    refusal before the read has no readings to carry."""
     await _name_the_caller(request, port_messages.OWNER_SPECTRA)
     _authorise_switch(authorization, "come-back")
     if not body.other_side_stopped:
@@ -602,9 +602,17 @@ async def post_come_back(
         raise HTTPException(
             409, f"nothing to come back from: the owner is {record['owner']}")
     strips = await stand_down_svc.strips_before_come_back()
-    answer = await _handover(
-        HandoverRequest(to=port_messages.OWNER_SPECTRA, switch=body.switch,
-                        wait=body.wait), request, from_come_back=True)
+    try:
+        answer = await _handover(
+            HandoverRequest(to=port_messages.OWNER_SPECTRA,
+                            switch=body.switch, wait=body.wait),
+            request, from_come_back=True)
+    except HTTPException as refusal:
+        # `detail` stays where FastAPI puts it, so a caller reading the
+        # refusal reads it as before.
+        return JSONResponse({"detail": refusal.detail, **strips},
+                            status_code=refusal.status_code,
+                            headers=refusal.headers)
     if isinstance(answer, JSONResponse):
         return JSONResponse({**json.loads(bytes(answer.body)), **strips},
                             status_code=answer.status_code)

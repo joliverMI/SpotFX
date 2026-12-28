@@ -93,8 +93,11 @@ live with frames arriving `looks_written`: Disco Lights sends nothing while
 the record names `engine`, so someone else is. `strip_warning` and one WARNING
 log line name every such strip, a lent one with its lend, and the take goes
 ahead. A strip at 0 fps proves nothing: a strip held on one colour gets no
-frames while it is driven. A refusal raised before the take carries no
-`strips`; the log line still names them.
+frames while it is driven. A refusal from the take carries `strips` and
+`strip_warning` too, beside its own `detail` or `result`, such as a 409 for an
+old counter or for a stand-down begun meanwhile. A refusal before the read (no
+token, `other_side_stopped` not true, or a record that does not name `engine`)
+has no readings to carry.
 
 The house layer keeps each strip's power from before the take, and the powers it
 applied, aside while the record names `engine`. They come back into use when the

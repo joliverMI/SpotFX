@@ -231,9 +231,10 @@ async def _stand_down(switch: int):
     return response.status_code, json.loads(bytes(response.body))
 
 
-async def _come_back(switch: int, stopped: bool = True):
+async def _come_back(switch: int, stopped: bool = True, wait: bool = True):
     return await api.post_come_back(api.ComeBackRequest(
-        switch=switch, other_side_stopped=stopped), authorization=SWITCH_AUTH)
+        switch=switch, other_side_stopped=stopped, wait=wait),
+        authorization=SWITCH_AUTH)
 
 
 async def _refused(call) -> int:
@@ -387,8 +388,8 @@ def test_old_counters_are_refused_and_come_back_runs_the_take(lights, river):
         assert (await _stand_down(4))[0] == 200
         silent = len(lights.sent)
         assert await _refused(_stand_down(3)) == 409
-        assert await _refused(_come_back(3)) == 409
-        assert await _refused(_come_back(5)) == 409
+        assert (await _come_back(3)).status_code == 409
+        assert (await _come_back(5)).status_code == 409
         assert await _refused(_come_back(4, stopped=False)) == 409
         assert lo.load().owner == lo.ENGINE and lo.load().switch == 4
         assert lights.sent[silent:] == [] and river == []
@@ -460,15 +461,30 @@ HELD = {"live": True, "lm": "DDP", "lip": "127.0.0.1",
 LENT_READER = {"live": True, "lm": "DDP", "lip": "192.0.2.60",
                "leds": {"count": 8, "rgbw": False, "fps": 21}}
 TV_LEND = "lent — TV Music is off — Hyperion drives the strip"
+#: How come-back reports those readings.
+READ_BACK = {
+    "crystal": {"answered": True, "live": True, "lm": "DDP",
+                "lip": "192.0.2.50", "fps": 29, "looks_written": True},
+    "porch-rail": {"answered": True, "live": True, "lm": "DDP",
+                   "lip": "127.0.0.1", "fps": 0, "looks_written": False},
+    "tv-backlight": {"answered": True, "live": True, "lm": "DDP",
+                     "lip": "192.0.2.60", "fps": 21, "looks_written": True,
+                     "lent": TV_LEND},
+}
+WARNING_NAMES = f"crystal, tv-backlight ({TV_LEND}) still look written"
 
 
-def test_come_back_reports_each_strip_and_names_one_still_written(
-        lights, river, monkeypatch, caplog):
+def _the_reviews_readings(lights, monkeypatch) -> None:
     lights.info = {STRIPS["crystal"]: OTHER_ENGINE,
                    STRIPS["porch-rail"]: HELD,
                    STRIPS["tv-backlight"]: LENT_READER}
     monkeypatch.setattr(ownership_reconciler, "lent_fixtures",
                         lambda: {"tv-backlight": TV_LEND})
+
+
+def test_come_back_reports_each_strip_and_names_one_still_written(
+        lights, river, monkeypatch, caplog):
+    _the_reviews_readings(lights, monkeypatch)
 
     async def body():
         assert (await _stand_down(1))[0] == 200
@@ -479,24 +495,46 @@ def test_come_back_reports_each_strip_and_names_one_still_written(
         assert {ip for ip, owner in lights.info_reads
                 if owner == lo.ENGINE} == set(STRIPS.values())
         assert answer["result"] == "committed"
-        assert answer["strips"] == {
-            "crystal": {"answered": True, "live": True, "lm": "DDP",
-                        "lip": "192.0.2.50", "fps": 29,
-                        "looks_written": True},
-            "porch-rail": {"answered": True, "live": True, "lm": "DDP",
-                           "lip": "127.0.0.1", "fps": 0,
-                           "looks_written": False},
-            "tv-backlight": {"answered": True, "live": True, "lm": "DDP",
-                             "lip": "192.0.2.60", "fps": 21,
-                             "looks_written": True, "lent": TV_LEND},
-        }
+        assert answer["strips"] == READ_BACK
         warning = answer["strip_warning"]
-        assert warning.startswith(f"crystal, tv-backlight ({TV_LEND}) still "
-                                  "look written")
+        assert warning.startswith(WARNING_NAMES)
         assert "porch-rail" not in warning
         assert [r.getMessage() for r in caplog.records
                 if r.name == stand_down_svc.logger.name
                 and r.levelname == "WARNING"] == [f"come-back: {warning}"]
+
+    _room(lights, body)
+
+
+# Intent (the review of the strip read, non-blocking item 3): a come-back
+# that answers 409 once it has read the strips carries those readings, beside
+# the refusal's own words, and the record stays `engine`.
+@pytest.mark.parametrize("refusal", [
+    "an old counter", "an old counter without waiting",
+    "a Hue area still streaming"])
+def test_a_409_come_back_carries_the_strips_it_read(
+        lights, river, monkeypatch, refusal):
+    _the_reviews_readings(lights, monkeypatch)
+    monkeypatch.setattr(stand_down_svc, "HUE_STATUS_GAP_S", 0.0)
+
+    async def body():
+        assert (await _stand_down(2))[0] == 200
+        if refusal == "a Hue area still streaming":
+            lights.streamer = "someone-else"
+            answer = await _come_back(2)
+        else:
+            answer = await _come_back(
+                1, wait=refusal == "an old counter")
+        assert answer.status_code == 409
+        carried = json.loads(bytes(answer.body))
+        if refusal == "a Hue area still streaming":
+            assert carried["result"] == "refused-other-engine-writing"
+        else:
+            assert "current counter" in carried["detail"]
+        assert carried["strips"] == READ_BACK
+        assert carried["strip_warning"].startswith(WARNING_NAMES)
+        assert (lo.load().owner, lo.load().switch) == (lo.ENGINE, 2)
+        assert river == []
 
     _room(lights, body)
 
@@ -518,10 +556,10 @@ def test_a_stand_down_that_begins_during_the_check_stops_the_come_back(
     async def body():
         assert (await _stand_down(1))[0] == 200
         lights.busy_reads = 3
-        come_back = asyncio.create_task(_refused(_come_back(1)))
+        come_back = asyncio.create_task(_come_back(1))
         await _until(lambda: lights.busy_reads < 3)
         with handover_svc.standing_down():
-            assert await come_back == 409
+            assert (await come_back).status_code == 409
         assert lo.load().owner == lo.ENGINE and river == []
 
     _room(lights, body)
@@ -550,7 +588,7 @@ def test_nothing_takes_the_lights_back_while_the_stack_is_closing(
 
     async def take_back_mid_teardown(self, **kwargs):
         if kwargs:
-            seen.append(await _refused(_come_back(1)))
+            seen.append((await _come_back(1)).status_code)
             seen.append(await _refused(_stand_down(1)))
         await real_deactivate(self, **kwargs)
 
