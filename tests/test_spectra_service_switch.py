@@ -2,8 +2,8 @@
 
 The calls and their checks are the switch plan's own: read the switch
 state, a read that answers with the master switch off; stand down and come
-back, live calls under the service's existing gates with the night rule on
-come-back; and an export for the copy step with every Hue sign-in and other
+back, live calls under the service's existing gates with no switch at
+night; and an export for the copy step with every Hue sign-in and other
 secret removed.  Disco Lights' stand-down and come-back routes check a
 shared secret sent as a bearer, so both calls send it, keep it out of every
 record, and say plainly when it is missing or refused.
@@ -279,31 +279,27 @@ def test_neither_call_goes_while_a_capture_is_running(tmp_path, call, body, owne
 
 @pytest.mark.parametrize("hour,minute,night", [
     (22, 29, False), (22, 30, True), (2, 0, True), (8, 29, True), (8, 30, False)])
-def test_come_back_keeps_the_night_rule(tmp_path, hour, minute, night):
-    """Plan: come back keeps the night rule, no take between 22:30 and 08:30."""
-    system, tap = FakeSystem(now=at_local(hour, minute)), FakeTap()
+@pytest.mark.parametrize("call,body,owner,path,answer", [
+    ("stand_down", {"switch": 4}, "spectra", STAND_DOWN, stood_down_answer(4)),
+    ("come_back", {"switch": 3, "other_side_stopped": True}, "engine", COME_BACK,
+     came_back_answer(3))])
+def test_no_switch_runs_at_night(tmp_path, hour, minute, night, call, body, owner, path, answer):
+    """Plan: no switch runs between 22:30 and 08:30, either way, and come back
+    keeps the night rule; refused before the testing switch or his phone is
+    asked."""
+    system, tap = FakeSystem(now=at_local(hour, minute)), FakeTap(allow=True)
     service = build_service(tmp_path, system=system, tap=tap)
-    disco(system, service, owner="engine", switch=3)
+    disco(system, service, owner=owner, switch=3)
     with_token(service)
-    write_testing(service)
-    system.answer("POST", service.config["spectra_url"] + COME_BACK, 200, came_back_answer(3))
-    request = {"switch": 3, "other_side_stopped": True}
+    write_testing(service, state="closed")
+    system.answer("POST", service.config["spectra_url"] + path, 200, answer)
     if night:
-        refused(service, "come_back", request, "between 22:30 and 08:30")
+        refused(service, call, body, "between 22:30 and 08:30")
         assert posts(system) == [] and tap.asked == []
     else:
-        assert verbs.handle(service, ctx(), "come_back", request)["came_back"] is True
-
-
-def test_a_stand_down_is_not_held_to_the_night_rule(tmp_path):
-    """Standing down lights nothing: the lights hold their last picture."""
-    system = FakeSystem(now=at_local(23, 0))
-    service = build_service(tmp_path, system=system)
-    disco(system, service, owner="spectra", switch=3)
-    with_token(service)
-    write_testing(service)
-    system.answer("POST", service.config["spectra_url"] + STAND_DOWN, 200, stood_down_answer(4))
-    assert verbs.handle(service, ctx(), "stand_down", {"switch": 4})["stood_down"] is True
+        done = "stood_down" if call == "stand_down" else "came_back"
+        assert verbs.handle(service, ctx(), call, body)[done] is True
+        assert len(tap.asked) == 1 and len(posts(system)) == 1
 
 
 @pytest.mark.parametrize("stopped", [None, False, "true", 1])
@@ -498,6 +494,10 @@ def test_stand_down_then_come_back_send_the_bearer_and_write_it_nowhere(door, tm
     assert strips_report()["strip_warning"] in channel.splitlines()[-1]
     run = service.records.load_run(down["run"])
     assert run["undo"] == {"action": "come_back", "switch": 4, "other_side_stopped": True}
+    steps = [json.loads(line) for line in
+             open(os.path.join(service.config["public_dir"], "steps.log")).read().splitlines()]
+    assert [(step["step"], step["switch"], step["result"]) for step in steps] == [
+        ("stand down 4", "open", "done"), ("come back 4", "open", "done")]
 
     written = [path for path in files_under(service.config["state_dir"],
                                             service.config["public_dir"],

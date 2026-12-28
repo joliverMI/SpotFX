@@ -163,9 +163,9 @@ def test_the_room_verb_announces_nothing_while_the_new_engine_holds(tmp_path, re
 
 
 def test_a_take_is_refused_while_a_handover_is_in_flight(tmp_path):
-    """A review of the two-writer check found it: with the record naming a
-    handover in flight and liveness answering `released`, the take used to
-    go ahead."""
+    """With the record naming a handover in flight and liveness answering
+    `released`, a take is refused before any announcement, phone ask or
+    POST."""
     system, tap = FakeSystem(now=_at(14, 0)), FakeTap()
     service = build_service(tmp_path, system=system, tap=tap)
     room_is(system, service, owner=light_ownership.HANDING_OVER, state="released")

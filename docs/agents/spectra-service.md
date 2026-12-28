@@ -93,8 +93,11 @@ tested without a running service.
   cannot be read. Disco Lights judges each call itself too; this only keeps
   a call it would refuse off his phone.
 - **The night rule**: 22:30–08:30 local, no fixture switched from off to on,
-  so a take of a room Spectra does not already hold, and every `come_back`,
-  is refused outright in those hours.
+  so a take of a room Spectra does not already hold is refused outright in
+  those hours. No switch between engines runs in those hours either:
+  `stand_down` and `come_back` are both refused, because a stand-down at
+  night would leave the new engine holding the lights until a come-back is
+  allowed again at 08:30.
 - **Busy**: a running night run (`storage/spectra/night_runs.json`) or a
   running capture (`GET /api/rooms/capture-queue`) refuses every restart,
   deploy and rollback — one shared check, `verbs.require_restart_safe` — and
@@ -196,10 +199,10 @@ and back. These are the four calls it makes here:
 Order of the checks on both live calls, each before anything is announced or
 anyone is asked: the counter is a whole number from 1 (and `come_back` has
 `other_side_stopped: true`); the master switch; `gates.switch_refused` on
-the record; busy; for `come_back`, the night rule; the shared secret is
-there. Then `Service.authorize` at `LIVE`, unchanged — the testing switch
-open or his tap on this exact step, and `waiting` with the phone not asked
-while the house sleeps or the sleeping switch cannot be read. A dry run
+the record; busy; the night rule; the shared secret is there. Then
+`Service.authorize` at `LIVE`, unchanged — the testing switch open or his
+tap on this exact step, and `waiting` with the phone not asked while the
+house sleeps or the sleeping switch cannot be read. A dry run
 (`dry_run: true`, or the global mode) stops there, having sent nothing, and
 answers what it would post, the hidden bearer, the record it would start
 from and the testing switch as it reads now. A live call takes the one-run
@@ -249,7 +252,8 @@ in a LedFX device's config — `username`, `clientkey`, `hue_application_id`
 
 - `/var/tmp/spectra-service/requests.log` — one line per call, public.
 - `/var/tmp/spectra-service/steps.log` — one JSON line per restart, deploy,
-  rollback, take, music action and emergency window.
+  rollback, room take or release, script, music action, kiosk update,
+  emergency window, stand-down and come-back.
 - `/var/tmp/spectra-service/emergency-commands.log` — append-only, every
   command of an emergency window.
 - `~/.local/state/spectra-service/runs/` — a run record per change, with its

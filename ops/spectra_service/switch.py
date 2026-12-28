@@ -20,8 +20,10 @@ Both live calls sit under the gates every live verb has, unchanged: the
 master switch, then the House testing switch or his tap on this exact step,
 and waiting while the house sleeps (`Service.authorize`).  Before any of
 that is asked, each is checked against the ownership record's own rules
-(`gates.switch_refused`) and the busy check restarts share, and `come_back`
-keeps the night rule, because it lights the room.
+(`gates.switch_refused`), the busy check restarts share and the night
+rule: no switch runs between 22:30 and 08:30, either way, because a
+stand-down at night would leave the new engine holding the lights until a
+come-back is allowed again in the morning.
 
 Disco Lights checks a shared secret on both routes (`SPECTRA_SWITCH_TOKEN`
 in its own environment), sent as `Authorization: Bearer`.  The service
@@ -40,6 +42,9 @@ from .errors import Failed, Refused
 from .records import new_run_id, stamp, write_json_whole
 
 LAST_STAND_DOWN = "last-stand-down.json"
+NIGHT = "%02d:%02d and %02d:%02d" % (*conf.NIGHT_START, *conf.NIGHT_END)
+NEEDS = ("the House testing switch open or his tap, with the house awake, and not between "
+         + NIGHT)
 
 
 def counter(request):
@@ -120,8 +125,8 @@ def switch_export(service, context, request):
 
 def ready(service, context, switch, coming_back):
     """Every check a live call makes before his yes is asked, in order: the
-    master switch, the record's own rules, the busy check, the night rule for
-    a come-back, and the shared secret.  Returns (ownership, the secret)."""
+    master switch, the record's own rules, the busy check, the night rule,
+    and the shared secret.  Returns (ownership, the secret)."""
     gates.require_access(service.crew_access())
     ownership = service.ownership()
     refused = gates.switch_refused(ownership, switch, coming_back)
@@ -131,8 +136,8 @@ def ready(service, context, switch, coming_back):
     busy = verbs.busy_because(service)
     if busy:
         raise Refused(f"{busy}, so the lights do not change engine until it finishes")
-    if coming_back:
-        gates.require_not_night(service.system.localtime(), "coming back")
+    if gates.in_night(service.system.localtime()):
+        raise Refused(f"no switch between engines runs between {NIGHT}, so nothing is sent")
     token = service.switch_token()
     if not token:
         raise Refused(
@@ -193,7 +198,7 @@ def stand_down(service, context, request):
             "header": "Authorization: Bearer [hidden]",
             "from": {"owner": gates.room_owner(ownership), "switch": ownership.get("switch", 0)},
             "then": f"the record names engine at switch {switch} and Disco Lights stops drawing",
-            "needs": "the House testing switch open or his tap, with the house awake",
+            "needs": NEEDS,
             "testing": gates.switch_word(*service.testing()),
             "keeps": LAST_STAND_DOWN}}
     with service.only_one():
@@ -201,7 +206,7 @@ def stand_down(service, context, request):
             context, "BEFORE",
             f"standing Disco Lights down for the new engine at switch {switch}: the lights hold "
             "their last picture until the new engine draws")
-        with service.stepping(context, f"stand down {switch}", switch=switch) as info:
+        with service.stepping(context, f"stand down {switch}") as info:
             service.records.announce(context, "START", "the stand-down has begun")
             code, body = service.system.http(
                 "POST", service.app_url("spectra") + "/api/ownership/stand-down",
@@ -248,14 +253,13 @@ def come_back(service, context, request):
             "header": "Authorization: Bearer [hidden]",
             "from": {"owner": gates.room_owner(ownership), "switch": ownership.get("switch", 0)},
             "then": "Disco Lights takes the lights back and draws again",
-            "needs": "the House testing switch open or his tap, with the house awake, "
-                     "outside 22:30 to 08:30",
+            "needs": NEEDS,
             "testing": gates.switch_word(*service.testing())}}
     with service.only_one():
         service.records.announce(
             context, "BEFORE",
             f"bringing Disco Lights back from the new engine at switch {switch}: lights change")
-        with service.stepping(context, f"come back {switch}", switch=switch) as info:
+        with service.stepping(context, f"come back {switch}") as info:
             service.records.announce(context, "START", "the come-back has begun")
             code, body = service.system.http(
                 "POST", service.app_url("spectra") + "/api/ownership/come-back",

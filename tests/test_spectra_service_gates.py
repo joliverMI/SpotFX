@@ -146,10 +146,9 @@ def test_two_writers_is_refused_and_an_unreadable_room_is_too():
 
 
 def test_a_handover_part_way_through_is_not_a_room_to_touch():
-    """A review of this check found it: the record spells a handover in
-    flight the way `fx.light_ownership.HANDING_OVER` does, and the check once
-    compared it with another spelling, so a liveness read of `dark` let a
-    room verb through in the middle of a handover."""
+    """A record naming a handover in flight, spelt as
+    `fx.light_ownership.HANDING_OVER` spells it, refuses a room verb whatever
+    liveness answers, `dark` included."""
     in_flight = {"owner": light_ownership.HANDING_OVER,
                  "handover": {"from": "released", "to": "spectra", "step": "quiescing"}}
     with pytest.raises(Refused, match="handover is part way through"):
