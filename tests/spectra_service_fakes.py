@@ -140,6 +140,8 @@ def build_service(tmp_path, system=None, ha=None, tap=None, **overrides):
         "channel_status": str(tmp_path / "parent-replies.status"),
         "key_file": str(tmp_path / "no-such-token"),
         "switch_token_file": str(tmp_path / "no-such-switch-token"),
+        "player_watchdog_log": str(tmp_path / "watchdog.log"),
+        "player_watchdog_saves": str(tmp_path / "diag"),
         # No absolute folder at all, so `files` cannot walk his real home.
         "files_absolute": [],
         "owner_user_id": "his-user-id",

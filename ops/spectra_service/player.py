@@ -5,14 +5,85 @@ state, then recreate that one container.  `spotify-watchdog.service` does the
 same on its own when it finds the fault; restarting that unit recreates
 nothing, so this call never goes through it.
 
+The watchdog's limits (one recreate in 10 minutes, three in an hour) do not
+know about this call, so the call keeps out of its way: `held_off` refuses for
+10 minutes after a recreate of the watchdog's own.
+
 What the call answers is read back from docker, never taken from the exit
 code of the command that was meant to do it.
 """
-from . import config as conf
-from .errors import Failed
+import json
+import os
+import re
+import time
 
-NOT_DONE = ("the source is not selected and play is not pressed: do both from Home Assistant, "
-            "and never press play while the player says Paused")
+from . import config as conf
+from . import gates
+from .errors import Failed, Refused
+from .records import stamp
+
+#: The watchdog's log holds 1 MiB before it rolls over.
+LOG_MOST = 2_000_000
+
+#: Its log line for each of its two kinds of recreate, a silent player and a
+#: playlist that ran out, and how the save it takes just before gives the
+#: reason.  A save made by hand, this call's own included, says "hand restart".
+LOGGED = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ [A-Z]+ "
+                    r"(?:RECOVERY: recreating|QUIET RESTART: playlist end)", re.M)
+SAVED = ("watchdog rebuild", "quiet restart")
+
+
+def not_done(service):
+    return (f"the music will not resume until someone selects the {service.config['player_source']} "
+            "source and presses play in Home Assistant; this call does neither")
+
+
+def logged(service):
+    """When the watchdog's log says it recreated the player, or None when the
+    log cannot be read.  A log that has just rolled over has them in `.1`."""
+    path, seen = service.config["player_watchdog_log"], []
+    for name in (path + ".1", path):
+        try:
+            text = gates.read_plain(name, LOG_MOST, whole=True)
+        except (OSError, ValueError):
+            if name == path:
+                return None
+            continue
+        seen += [time.mktime(time.strptime(at, "%Y-%m-%d %H:%M:%S")) for at in LOGGED.findall(text)]
+    return seen
+
+
+def saved(service):
+    """When the watchdog saved the player's state before a recreate of its
+    own, or None when its saves cannot be read."""
+    folder, seen = service.config["player_watchdog_saves"], []
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return None
+    for name in names:
+        try:
+            meta = json.loads(gates.read_plain(os.path.join(folder, name, "meta.json")))
+            if str(meta["reason"]).startswith(SAVED):
+                seen.append(float(meta["saved_at_epoch"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return seen
+
+
+def held_off(service):
+    """Why the player is not recreated now, or None when it may be.  Either
+    record is enough to go by; with neither, it is not known and refused."""
+    records = [seen for seen in (logged(service), saved(service)) if seen is not None]
+    if not records:
+        return ("neither the player watchdog's log nor its saves can be read, so it is not known whether "
+                "it recreated the player in the last 10 minutes, and nothing is recreated")
+    now = service.system.now()
+    recent = [at for seen in records for at in seen if now - conf.PLAYER_REST < at <= now]
+    if not recent:
+        return None
+    return (f"spotify-watchdog recreated the player at {stamp(max(recent))}, and the player is not recreated "
+            f"again within 10 minutes of that: ask after {stamp(max(recent) + conf.PLAYER_REST)}")
 
 
 def recreate_argv(service):
@@ -59,6 +130,10 @@ def recreate(service, context, info):
     if before is None:
         raise Failed("docker did not say which player container there is, so nothing was recreated")
     info["diagnostics"] = save_diagnostics(service, context)
+    # Read again: the answer on the phone and the save both take their time.
+    why_not = held_off(service)
+    if why_not:
+        raise Refused(why_not)
     done = service.system.run(recreate_argv(service), cwd=service.config["player_compose_dir"],
                               timeout=conf.PLAYER_WAIT)
     info["code"] = done.code
@@ -79,7 +154,7 @@ def recreate(service, context, info):
         raise Failed(f"the player has a new container, but it is {after['state']}, not running{why}")
     answer = {"recreated": conf.PLAYER, "container": after["id"][:12],
               "replaced": (before["id"] or "")[:12] or None,
-              "diagnostics": info["diagnostics"], "not_done": NOT_DONE}
+              "diagnostics": info["diagnostics"], "not_done": not_done(service)}
     if why:
         answer["warning"] = why.removeprefix("; ")
     return answer

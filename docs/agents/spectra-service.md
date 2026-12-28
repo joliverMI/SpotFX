@@ -189,8 +189,19 @@ is answered only when `docker ps` shows a different container id than
 before, still running `health_gap` seconds later. The same container, none,
 one that is not running, or a docker that does not answer is `failed` with
 which it was, and with compose's own last line. A save that fails is named in
-`diagnostics` and does not hold up the repair. The call neither selects the
-source nor presses play; `not_done` in its answer says so.
+`diagnostics` and does not hold up the repair. The music does not resume by
+itself afterwards: the call neither selects the source nor presses play, and
+`not_done` in its answer says that someone has to do both.
+
+It refuses for 10 minutes after `spotify-watchdog` recreated the player,
+because that program's own limits (one in 10 minutes, three in an hour) do not
+count this call. Both of the watchdog's kinds of recreate hold it off, the one
+for a silent player and the one after a playlist ran out. They are read from
+its log (`player_watchdog_log`) and from the saves it takes just before
+(`player_watchdog_saves`), once before the phone is asked and once more just
+before the recreate. One of the two is enough to go by; when neither can be
+read the call refuses. A save made by hand, this call's own included, is not a
+recreate of the watchdog's.
 
 Every live verb takes `dry_run: true`, and `config["dry_run"]` (or
 `--dry-run` on the unit's command line) forces it on for the whole service.

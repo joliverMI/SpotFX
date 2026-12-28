@@ -603,12 +603,19 @@ def music(service, context, request):
     if what not in ("snapserver-restart", "spotify-recreate"):
         raise Refused("music takes snapserver-restart or spotify-recreate")
     gates.require_awake(service.asleep(), f"music {what}")
+    gates.require_access(service.crew_access())
+    # Refused before his phone is asked; `player.recreate` looks again after it.
+    why_not = player.held_off(service) if what == "spotify-recreate" else None
+    if why_not and not (context.dry or service.dry):
+        raise Refused(why_not)
     service.authorize(context, TAP, f"music {what}",
                       "restart snapserver, putting every client's volume back"
                       if what == "snapserver-restart" else "recreate the Spotify container")
     if context.dry:
         would = {"music": what}
-        if what == "spotify-recreate":
+        if why_not:
+            would = {"refuse": why_not}
+        elif what == "spotify-recreate":
             would["argv"] = player.recreate_argv(service)
         return {"dry_run": True, "would": would}
     with service.only_one(), service.stepping(context, f"music {what}") as info:

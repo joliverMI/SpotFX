@@ -65,6 +65,11 @@ DEFAULTS = {
     # `--save-diag` keeps the player's state before a recreate destroys it.
     "player_compose_dir": "/home/javi/spotify-stack",
     "player_watchdog": "/home/javi/spotify-stack/watchdog/watchdog.py",
+    # Where that program writes that it recreated the player itself.
+    "player_watchdog_log": "/var/tmp/spotify-watchdog/watchdog.log",
+    "player_watchdog_saves": "~/.local/state/spotify-watchdog/diag",
+    # What the player is called where a person picks it as the source.
+    "player_source": "Serenity",
 
     "tap_timeout": 600,
     "restart_wait": 600,
@@ -99,6 +104,9 @@ PLAYER = "spotify"
 #: after about 30, so 60 only ends one that hangs.
 PLAYER_WAIT = 180
 PLAYER_SAVE_WAIT = 60
+#: Seconds the call leaves between a recreate by the watchdog and its own:
+#: the watchdog's own limit is one in this time.
+PLAYER_REST = 600
 
 #: `logs` may read these, and no others.
 READ_UNITS = ("spotfx", "spectra", "spotfx-capture-lane", "spotfx-jukebox-guest",
@@ -194,6 +202,6 @@ def load_config(path):
     with open(path) as file:
         settings = {**DEFAULTS, **json.load(file)}
     for key in ("state_dir", "key_file", "switch_token_file", "repo", "channel_status",
-                "testing_dir"):
+                "testing_dir", "player_watchdog_saves"):
         settings[key] = os.path.expanduser(settings[key])
     return settings
