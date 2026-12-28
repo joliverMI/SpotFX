@@ -3,7 +3,7 @@ device must not be able to keep his entire room dark."
 
 What happened, read off his live ownership record and journal (never his
 data — read-only): six take-backs from `released` in one night aborted on
-`dining-table`, a WLED whose mDNS name `wled-8a3534.local` would not
+`dining-table`, a WLED whose mDNS name `wled-000004.local` would not
 resolve ("could not confirm live state: ValueError('WLED None: Failed to
 connect')"), each abort tearing down the twenty devices that HAD come up;
 the morning before, the same abort on two kitchen sconces with VALID

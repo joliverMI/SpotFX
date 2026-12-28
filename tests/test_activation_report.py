@@ -108,7 +108,7 @@ def _room(fake_live, dark: _FakeDevice):
 # ── describing a skipped device ─────────────────────────────────────────────
 
 def test_unresolved_device_is_described_by_its_configured_address(fake_live):
-    dark = _FakeDevice("dining-table", "Dining Table", "wled-8a3534.local",
+    dark = _FakeDevice("dining-table", "Dining Table", "wled-000004.local",
                        destination=None, wled=_FakeWled(unreachable=True))
     _room(fake_live, dark)
     report = ar.record_from_live(
@@ -121,8 +121,8 @@ def test_unresolved_device_is_described_by_its_configured_address(fake_live):
     entry = report.skipped["dining-table"]
     assert entry.name == "Dining Table"
     assert entry.kind == ar.KIND_UNRESOLVED
-    assert entry.address == "wled-8a3534.local"
-    assert entry.why == ("address 'wled-8a3534.local' did not resolve — the "
+    assert entry.address == "wled-000004.local"
+    assert entry.why == ("address 'wled-000004.local' did not resolve — the "
                          "light is not reachable on the network")
     assert "Dining Table" in report.summary() and "did not resolve" in report.summary()
 
@@ -264,7 +264,7 @@ def test_recheck_on_a_resolved_device_only_reasks_and_recovers_on_live_true(fake
 
 
 def test_recheck_refreshes_why_when_a_name_resolves_but_the_light_stays_silent(fake_live):
-    dark = _FakeDevice("dining-table", "Dining Table", "wled-8a3534.local",
+    dark = _FakeDevice("dining-table", "Dining Table", "wled-000004.local",
                        destination=None, wled=_FakeWled(unreachable=True))
     _room(fake_live, dark)
     report = ar.record_from_live(ar.SOURCE_TAKE_BACK, {}, {"dining-table": "could not confirm live state: ValueError('WLED None: Failed to connect')"})

@@ -58,7 +58,7 @@ def _fake_get_config(bodies):
     return get_config
 
 
-def _patch_contact(monkeypatch, *, reported_name: str, mac: str = "68:25:dd:48:8b:80"):
+def _patch_contact(monkeypatch, *, reported_name: str, mac: str = "02:00:00:00:00:03"):
     """One fixture, reachable at its pinned address, reporting its OWN
     `name` (the thing that used to clobber a user rename)."""
     import fx.devices as devices_module

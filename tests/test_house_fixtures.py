@@ -1247,7 +1247,7 @@ def test_a_fixture_that_does_not_confirm_is_retried_then_dropped_and_named(seam)
 
 # ═══ 11. duplicate hardware (sconce-flicker-tv-mode, 2026-10-07) ════════════
 
-def _add_duplicate_sconce(seam, monkeypatch, *, mac="e08cfe5c3a78",
+def _add_duplicate_sconce(seam, monkeypatch, *, mac="020000000001",
                           in_mode_off=False):
     """Mirrors his real fx-live config: the left sconce exists twice —
     `sconce-kitchen-left` (the real row, backs a virtual, same MAC) and

@@ -29,8 +29,8 @@ from fx.devices import wled as wled_module         # noqa: E402
 from fx.devices.wled import WLEDDevice             # noqa: E402
 from spectra.services import device_relocation     # noqa: E402
 
-#: His own left sconce, from the backlog card.
-MAC = "e0:8c:fe:5c:3a:78"
+#: Placeholder for the left sconce.
+MAC = "02:00:00:00:00:01"
 #: TEST-NET-3 (RFC 5737) standing in for his 192.168.40.112 — the stale pin.
 STALE_PIN = "203.0.113.112"
 
