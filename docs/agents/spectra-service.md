@@ -221,7 +221,12 @@ its log (`player_watchdog_log`) and from the saves it takes just before
 (`player_watchdog_saves`), once before the phone is asked and once more just
 before the recreate. One of the two is enough to go by; when neither can be
 read the call refuses. A save made by hand, this call's own included, is not a
-recreate of the watchdog's.
+recreate of the watchdog's. A record counts as read only when all of it was:
+a rolled-over log longer than the call reads, a line whose date is no date, or
+a save that is cut short leaves it to the other record. The log's times carry
+no offset, so in the hour that comes twice when summer time ends a line counts
+as either. The watchdog keeps its ten newest saves; more than ten within the
+ten minutes, with a log that cannot be read, could hide a recreate.
 
 Every live verb takes `dry_run: true`, and `config["dry_run"]` (or
 `--dry-run` on the unit's command line) forces it on for the whole service.
