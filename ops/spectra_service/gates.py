@@ -39,7 +39,11 @@ TESTING_STALE = 180         # the panel must have checked the state this recentl
 TESTING_SKEW = 5            # a `checked` this far in the future is still allowed
 
 
-def read_plain(path, limit=64_000, whole=False):
+class NotPrivate(OSError):
+    """A secret's file that another account could read or replace."""
+
+
+def read_plain(path, limit=64_000, whole=False, private=False):
     """The text of a small plain file another account wrote.
 
     `O_NOFOLLOW` so a symlink planted where the state file goes cannot aim
@@ -47,12 +51,25 @@ def read_plain(path, limit=64_000, whole=False):
     fifo cannot hang the service.  `whole` refuses a file longer than
     `limit` instead of reading its first `limit` bytes, for a reader that
     would otherwise take a cut-off file for a broken one.
+
+    `private` is for a file that holds a secret: it raises `NotPrivate`
+    unless the file belongs to the account the service runs as and has no
+    group or other permission bit (mode 600, or 400).  Whoever can read
+    it holds the secret, and whoever can write it chooses what the service
+    sends.  The mode and owner are judged on the descriptor that is then
+    read, so the file cannot be swapped between the check and the read.
     """
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as file:
         info = os.fstat(file.fileno())
         if not stat.S_ISREG(info.st_mode):
             raise OSError("not a plain file")
+        if private and info.st_uid != os.getuid():
+            raise NotPrivate("it belongs to another account; it must be this service's own, "
+                             "mode 600")
+        if private and info.st_mode & 0o077:
+            raise NotPrivate(f"other accounts may open it (mode {stat.S_IMODE(info.st_mode):o}); "
+                             "it must be mode 600")
         if whole and info.st_size > limit:
             raise OSError(f"larger than {limit} bytes")
         return file.read(limit).decode()

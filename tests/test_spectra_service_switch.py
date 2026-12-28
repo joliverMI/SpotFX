@@ -57,11 +57,20 @@ def disco(system, service, owner="spectra", switch=3, handover=None, capturing=F
     system.answer("GET", base + "/api/rooms/capture-queue", 200, {"running": capturing})
 
 
+def secret_file(service, content, mode=0o600):
+    """The service's shared-secret file holding `content`, at `mode`."""
+    path = service.config["switch_token_file"]
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode), "w") as file:
+        file.write(content)
+    os.chmod(path, mode)        # whatever the umask took off at creation
+    return path
+
+
 def with_token(service, token=None):
-    """A shared secret in the service's token file, as the installer leaves it."""
+    """A shared secret in the service's token file, as its owner leaves it:
+    the service account's own file, mode 600."""
     token = token or secrets.token_urlsafe(32)
-    with open(service.config["switch_token_file"], "w") as file:
-        file.write(token + "\n")
+    secret_file(service, token + "\n")
     return token
 
 
@@ -333,12 +342,31 @@ def test_a_missing_secret_is_refused_by_name_before_anyone_is_asked(tmp_path, ca
     service = build_service(tmp_path, system=system, tap=tap)
     disco(system, service, owner=owner, switch=3)
     if content is not None:
-        with open(service.config["switch_token_file"], "w") as file:
-            file.write(content)
+        secret_file(service, content)
     write_testing(service, state="closed")
     said = refused(service, call, body, "no shared secret")
     assert service.config["switch_token_file"] in said
     assert posts(system) == [] and tap.asked == []
+
+
+@pytest.mark.parametrize("call,body,owner", [
+    ("stand_down", {"switch": 4}, "spectra"),
+    ("come_back", {"switch": 3, "other_side_stopped": True}, "engine")])
+def test_a_secret_other_accounts_may_open_is_refused_by_name_before_anyone_is_asked(
+        tmp_path, call, body, owner):
+    """A follow-up to the review of #637: the secret's mode 600 was written down and
+    not held, so a file the whole machine could read was sent as the bearer.
+    The refusal names the file and the mode, and never the value."""
+    system, tap = FakeSystem(now=at_local(14, 0)), FakeTap(allow=True)
+    service = build_service(tmp_path, system=system, tap=tap)
+    disco(system, service, owner=owner, switch=3)
+    path = secret_file(service, "correct-horse-battery-staple\n", mode=0o644)
+    write_testing(service)
+    said = refused(service, call, body, "not used: other accounts may open it")
+    assert path in said and "(mode 644)" in said and "it must be mode 600" in said
+    assert "correct-horse-battery-staple" not in said
+    assert posts(system) == [] and tap.asked == []
+    assert not os.path.exists(service.config["channel_status"])
 
 
 @pytest.mark.parametrize("call,body,owner,path", [
@@ -428,8 +456,46 @@ def test_a_come_back_in_dry_run_changes_nothing(tmp_path):
     answer = verbs.handle(service, ctx(dry=True), "come_back",
                           {"switch": 3, "other_side_stopped": True})
     assert answer["would"]["body"] == {"switch": 3, "other_side_stopped": True, "wait": True}
+    assert answer["would"]["live_would_be_refused"] == []
     assert posts(system) == [] and tap.asked == []
     assert not os.path.exists(service.config["channel_status"])
+
+
+NIGHT_SENTENCE = "no switch between engines runs between 22:30 and 08:30"
+
+
+@pytest.mark.parametrize("call,body,owner", [
+    ("stand_down", {"switch": 4}, "spectra"),
+    ("come_back", {"switch": 3, "other_side_stopped": True}, "engine")])
+@pytest.mark.parametrize("hour,secret,night", [
+    (23, None, True), (2, 0o644, True), (8, 0o600, True), (14, None, False)],
+    ids=["23h-no-secret", "02h-secret-644", "08h-secret-600", "14h-no-secret"])
+def test_a_dry_run_needs_no_secret_and_rehearses_at_night(tmp_path, call, body, owner, hour,
+                                                         secret, night):
+    """A follow-up to the review of #637: a dry run sends nothing, so neither the
+    night rule nor a missing or refused secret stops it.  Its plan names
+    each of the two a live call sent now would be refused for."""
+    system, tap = FakeSystem(now=at_local(hour, 0)), FakeTap()
+    service = build_service(tmp_path, system=system, tap=tap)
+    disco(system, service, owner=owner, switch=3)
+    path = service.config["switch_token_file"]
+    if secret is not None:
+        secret_file(service, "correct-horse-battery-staple\n", mode=secret)
+    write_testing(service)
+    answer = verbs.handle(service, ctx(dry=True), call, body)
+    assert answer["dry_run"] is True
+    expected = [NIGHT_SENTENCE] if night else []
+    if secret is None:
+        expected.append(f"there is no shared secret in {path}, and Disco Lights refuses a "
+                        "stand-down or a come-back without it")
+    elif secret == 0o644:
+        expected.append(f"the shared secret in {path} is not used: other accounts may open it "
+                        "(mode 644); it must be mode 600")
+    assert answer["would"]["live_would_be_refused"] == expected
+    assert "correct-horse-battery-staple" not in json.dumps(answer)
+    assert posts(system) == [] and tap.asked == [] and system.commands == []
+    assert not os.path.exists(service.config["channel_status"])
+    assert os.listdir(os.path.join(service.config["state_dir"], "runs")) == []
 
 
 # ---------------------------------------------------------------- live, through the door
@@ -489,9 +555,13 @@ def test_stand_down_then_come_back_send_the_bearer_and_write_it_nowhere(door, tm
         (base + COME_BACK, {"switch": 4, "other_side_stopped": True, "wait": True},
          {"Authorization": f"Bearer {token}"})]
     channel = open(service.config["channel_status"]).read()
+    # A follow-up to the review of #637: the come-back closes the action in his
+    # room that the stand-down opened, as `room release` closes its own.
     assert [line.split(":")[0] for line in channel.splitlines()] == [
-        "BEFORE", "START", "END", "BEFORE", "START", "END"]
-    assert strips_report()["strip_warning"] in channel.splitlines()[-1]
+        "BEFORE", "START", "END", "BEFORE", "START", "END", "RELEASE"]
+    assert strips_report()["strip_warning"] in channel.splitlines()[-2]
+    assert channel.splitlines()[-1] == (
+        "RELEASE: [spectra service] SPEC-12 the room is back with Disco Lights")
     run = service.records.load_run(down["run"])
     assert run["undo"] == {"action": "come_back", "switch": 4, "other_side_stopped": True}
     steps = [json.loads(line) for line in
@@ -508,6 +578,21 @@ def test_stand_down_then_come_back_send_the_bearer_and_write_it_nowhere(door, tm
     for path in written:
         assert token not in open(path, errors="replace").read(), path
     assert token not in json.dumps(down) and token not in json.dumps(back)
+
+
+def test_a_dry_run_at_night_with_no_secret_is_answered_as_a_dry_run(door):
+    """A follow-up to the review of #637: where the answer and its request line
+    said the night rule or the missing secret, both now say dry run."""
+    service, system = door.service, door.service.system
+    system.clock = at_local(23, 0)
+    write_testing(service)
+    disco(system, service, owner="spectra", switch=3)
+    answer = ask(door, {"action": "stand_down", "task": "SPEC-12", "switch": 4, "dry_run": True})
+    assert answer["ok"] is True and answer["status"] == "done" and answer["dry_run"] is True
+    assert "message" not in answer
+    logged = open(os.path.join(service.config["public_dir"], "requests.log")).read()
+    assert logged.splitlines()[-1].endswith(" -> dry run")
+    assert posts(system) == []
 
 
 def test_the_secret_is_hidden_by_value_even_when_it_does_not_look_like_one(tmp_path):
@@ -586,6 +671,26 @@ def test_a_come_back_refused_before_the_take_says_nothing_of_the_strips(tmp_path
     message = refused(service, "come_back", {"switch": 3, "other_side_stopped": True},
                       "409.*nothing to come back from")
     assert "strips" not in message
+
+
+@pytest.mark.parametrize("code,answer", [
+    (409, {"detail": "nothing to come back from: the owner is spectra"}),
+    (0, "TimeoutError"),
+    (500, {"detail": "Internal Server Error"})])
+def test_a_come_back_that_did_not_land_writes_no_release(tmp_path, code, answer):
+    """A follow-up to the review of #637: RELEASE says the room is back, so a
+    come-back Disco Lights refused or never answered leaves the action the
+    stand-down opened still open."""
+    system = FakeSystem(now=at_local(14, 0))
+    service = build_service(tmp_path, system=system)
+    disco(system, service, owner="engine", switch=3)
+    with_token(service)
+    write_testing(service)
+    system.answer("POST", service.config["spectra_url"] + COME_BACK, code, answer)
+    with pytest.raises(Refused):
+        verbs.handle(service, ctx(), "come_back", {"switch": 3, "other_side_stopped": True})
+    channel = open(service.config["channel_status"]).read()
+    assert [line.split(":")[0] for line in channel.splitlines()] == ["BEFORE", "START", "END"]
 
 
 # ---------------------------------------------------------------- the export

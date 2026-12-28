@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import tarfile
 import threading
 
@@ -37,24 +38,42 @@ READ, LIVE, TAP = "read", "live", "tap"
 
 
 def read_token(path):
-    """His Home Assistant token, from a file outside this repository.
+    """A secret from its own file outside this repository, as (value, why not).
 
-    Absent means the service runs with no token at all: every switch then
-    reads as unreadable, which the gates treat as closed, so the service
-    degrades to refusing rather than to allowing.
+    Both secrets the service holds come through here: his Home Assistant
+    token (`key_file`) and the engine switch's shared secret
+    (`switch_token_file`).  The file is read through `gates.read_plain` with
+    `private`, so a symlink, anything but a plain file, a file another
+    account owns and a file with any group or other permission bit set are
+    all not used.
+
+    The value is "" whenever there is none to use.  `why` is None when the
+    file was read or is simply absent, and otherwise the plain reason it was
+    not used, naming no part of its content.  With no Home Assistant token
+    every switch reads as unreadable, which the gates treat as closed, so
+    the service degrades to refusing rather than to allowing.
     """
     try:
-        with open(os.path.expanduser(path)) as file:
-            return file.read().strip()
-    except OSError:
-        return ""
+        return gates.read_plain(os.path.expanduser(path), whole=True, private=True).strip(), None
+    except FileNotFoundError:
+        return "", None
+    except gates.NotPrivate as error:
+        return "", str(error)
+    except OSError as error:
+        return "", f"it cannot be read ({error.strerror or error})"
+    except UnicodeDecodeError:
+        return "", "it is not text"
 
 
 class Service:
     def __init__(self, config, system=None, ha=None, records=None, tap=None):
         self.config = config
         self.system = system or System()
-        self.token = read_token(config["key_file"])
+        self.token, why = read_token(config["key_file"])
+        if why:
+            print(f"the Home Assistant token in {config['key_file']} is not used: {why}. Every "
+                  "switch reads as unreadable until the file is put right and the service "
+                  "restarted", file=sys.stderr, flush=True)
         self.ha = ha if ha is not None else HA(config["ha_url"], self.token)
         self.records = records if records is not None else records_mod.Records(
             config, secrets_held=[self.token])
@@ -254,16 +273,17 @@ class Service:
 
     def switch_token(self):
         """The shared secret Disco Lights' stand-down and come-back routes
-        check, read at call time from its own file, or "" when there is none.
+        check, read at call time from its own file, as `read_token` answers
+        it: (value, why not).
 
         Every value read is added to the secrets every record and answer is
         scrubbed with, before it is used, so it is hidden by value wherever
         it could turn up afterwards.
         """
-        token = read_token(self.config["switch_token_file"])
+        token, why = read_token(self.config["switch_token_file"])
         if token and token not in self.records.secrets:
             self.records.secrets.append(token)
-        return token
+        return token, why
 
     def clean(self, value):
         return redact.scrub(value, [self.token, *self.records.secrets])

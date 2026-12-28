@@ -97,7 +97,8 @@ tested without a running service.
   those hours. No switch between engines runs in those hours either:
   `stand_down` and `come_back` are both refused, because a stand-down at
   night would leave the new engine holding the lights until a come-back is
-  allowed again at 08:30.
+  allowed again at 08:30. A dry run of either sends nothing, so the night
+  rule does not stop it (see the engine switch's calls below).
 - **Busy**: a running night run (`storage/spectra/night_runs.json`) or a
   running capture (`GET /api/rooms/capture-queue`) refuses every restart,
   deploy and rollback — one shared check, `verbs.require_restart_safe` — and
@@ -162,7 +163,13 @@ Notable refusals, each one a test:
   `come_back` is the way back.
 - **While a handover is in flight** (`handing-over`, or a `handover`
   block), every room verb, `stand_down` and `come_back` are refused, before
-  any announcement or approval.
+  any announcement or approval. `restart spectra` is not, and it is the way
+  out when a crash leaves the record at `handing-over`: Disco Lights lands a
+  handing-over record older than two minutes
+  (`fx.light_ownership.HANDOVER_STALE_S`) back at the owner it came from
+  when it starts (`recover_stale_handover`, from the engine's start), so
+  restarting spectra clears the orphan and the refusals with it. A younger
+  record may be a handover still running; wait out the two minutes first.
 - **Restarting spotfx is refused while Spectra owns the room** — whether
   that restart comes from `restart spotfx`, a `deploy` whose units include
   `spotfx`, or a `rollback` of a run that restarted it. spot-effects runs
@@ -367,12 +374,20 @@ the record; busy; the night rule; the shared secret is there. Then
 `Service.authorize` at `LIVE`, unchanged — the testing switch open or his
 tap on this exact step, and `waiting` with the phone not asked while the
 house sleeps or the sleeping switch cannot be read. A dry run
-(`dry_run: true`, or the global mode) stops there, having sent nothing, and
-answers what it would post, the hidden bearer, the record it would start
-from and the testing switch as it reads now. A live call takes the one-run
-lock, writes BEFORE / START / END, a steps line and a run record whose undo
-is the other call (`come_back` at N for a stand-down, `stand_down` at N+1
-for a come-back).
+(`dry_run: true`, or the global mode) is held back by neither the night
+rule nor the shared secret: it needs no secret, runs at night too, and its
+request line reads `dry run`. It stops at `authorize`, having sent nothing,
+and answers what it would post, the hidden bearer, the record it would
+start from, the testing switch as it reads now, and `live_would_be_refused`:
+which of those two checks a live call sent now would be refused for (empty
+when neither). A live call takes the one-run lock, writes BEFORE / START /
+END, a steps line and a run record whose undo is the other call
+(`come_back` at N for a stand-down, `stand_down` at N+1 for a come-back). A
+come-back that lands also writes RELEASE after its END, as `room release`
+does: the stand-down's BEFORE opened an action in his room that lasts as
+long as the new engine holds the lights, and this closes it. A come-back
+Disco Lights refused or did not answer writes no RELEASE, because the room
+is not back.
 
 **The shared secret.** Disco Lights checks a bearer on both routes, the way
 its night-run and pre-take routes already do, against `SPECTRA_SWITCH_TOKEN`
@@ -387,10 +402,23 @@ mode 600, outside this repository) and sends `Authorization: Bearer ...`.
 `Service.switch_token` adds the value to the secrets every record and answer
 is scrubbed with before it is used, and `System.http` follows no redirect
 on a call that carries `Authorization` (urllib would copy the header onto
-the redirected request). A missing or empty file is a refusal naming the
-file, before anyone is asked; a 401 from Disco Lights is a refusal naming
-the file and saying the two secrets do not match or Disco Lights holds none.
+the redirected request). A missing or empty file is a refusal of a live call
+naming the file, before anyone is asked; a 401 from Disco Lights is a
+refusal naming the file and saying the two secrets do not match or Disco
+Lights holds none.
 `FILES_CLOSED` closes `switch_token` wherever it appears.
+
+**Mode 600 is enforced, for both token files.** `core.read_token` reads this
+file and the Home Assistant token's (`key_file`) through `gates.read_plain`
+with `private`: a symlink, anything but a plain file, a file another account
+owns, and a file with any group or other permission bit set are not used.
+The mode and owner are read off the open descriptor, so the file cannot be
+swapped between the check and the read. A refused switch secret is a
+refusal of a live call that names the file and the reason, never the
+content. A refused Home Assistant token leaves the service with no token —
+every switch then reads as unreadable, so every gate is closed — and the
+service says so in its own journal at start; it reads that file only then,
+so a fixed file needs a restart of the service.
 
 **Answers Disco Lights gives instead of doing it**: 401, 403 (not armed),
 409, 412 and 422 are `refused` with Disco Lights' own reason; no answer at
@@ -485,7 +513,8 @@ and name the devices in the answer (`verified: false`) and in RELEASE.
   END / RELEASE for anything that touches his physical room, and NOTE for
   what the deadline found without being asked, in the same
   shape a crewmate writes, so firstmate reads a crew action the same way
-  (fleet `AGENTS.md` section 9).
+  (fleet `AGENTS.md` section 9). `room release` and a come-back that lands
+  write RELEASE, each when the room is back under its own owner.
 
 Everything is redacted through `redact.scrub` before a byte is written.
 `records.log` is the one record that **raises** when it cannot be written: a
