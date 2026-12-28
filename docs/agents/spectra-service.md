@@ -566,8 +566,9 @@ quietly stopped working would not pass silently.
 The Home Assistant token is read at call time from
 `~/.config/spectra-service/ha_token` (mode 600, outside this repository). It
 is never an `Environment=` line in the unit, because the unit is checked into
-a public repository. Absent or empty means every switch reads as unreadable,
-which every gate treats as closed — the service degrades to **refusing**.
+a public repository. Absent, empty, or not this account's own file at mode
+600 means every switch reads as unreadable, which every gate treats as
+closed — the service degrades to **refusing**.
 The switch's shared secret follows the same rule from its own file (see the
 engine switch's calls above).
 
