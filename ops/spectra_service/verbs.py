@@ -20,10 +20,10 @@ import os
 import re
 
 from . import config as conf
-from . import files_view, gates, player, readback, switch
+from . import files_view, gates, player, switch
 from .core import LIVE, READ, TAP
 from .errors import Failed, Refused
-from . import pages
+from . import pages, readback
 from .records import new_run_id, stamp
 from . import take
 
