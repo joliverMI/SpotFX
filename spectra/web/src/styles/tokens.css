@@ -1832,7 +1832,7 @@ kbd {
 .review-entry-list { display: flex; flex-direction: column; gap: 4px; max-height: 420px; overflow-y: auto; }
 .review-entry-row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 10px;
   padding: 6px 8px;
   border-radius: 6px;
@@ -1844,7 +1844,9 @@ kbd {
 .review-entry-row.selected { border-color: var(--accent); background: var(--surface2); }
 .review-entry-row.note { color: var(--accent2); font-weight: 600; }
 .review-entry-pos { font-family: monospace; color: var(--text-muted); flex-shrink: 0; width: 44px; }
-.review-entry-event-text { display: inline-flex; align-items: center; gap: 5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Wraps, never cuts: a phone has no hover that would show the rest. Baseline
+ * here and on both row kinds keeps the time and the dot on the first line. */
+.review-entry-event-text { display: inline-flex; align-items: baseline; gap: 5px; color: var(--text-muted); overflow-wrap: anywhere; }
 .review-entry-note-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .review-note-detail-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
@@ -1855,7 +1857,7 @@ kbd {
 .review-note-detail-context-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px; }
 .review-note-detail-context-row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 10px;
   padding: 4px 6px;
   font-size: 13px;

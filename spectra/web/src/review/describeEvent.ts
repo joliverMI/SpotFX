@@ -359,6 +359,11 @@ export function describeEvent(item: ReviewEventItem): string {
         const why = d.detail as string | undefined;
         return `Held by the house mode: ${housePutOffWhat(item.key, d)}${why ? ` — ${why}` : ''}`;
       }
+      if (d.reason === 'preview') {
+        // scene_sequencer.fire_scene_by_id, the one writer. Its entry has no
+        // seconds left: the hold lasts as long as the Preview is open.
+        return `Held by a Preview: the scene change to ${(d.scene_name as string | undefined) ?? item.key}`;
+      }
       const name = (d.scene_name as string | undefined) ?? item.key;
       const remaining = d.remaining_dwell_s as number | undefined;
       const result = d.update_result as string | undefined;
