@@ -65,3 +65,6 @@ build/
 # TypeScript incremental build
 web/tsconfig.tsbuildinfo
 storage/cache/
+
+# The copies of a built page that ops/spectra_service/pages.py keeps for a rollback
+*dist.bak-*/

@@ -9,6 +9,7 @@ that is what happened.
 
 A copy is never deleted here.
 """
+import hashlib
 import os
 import shutil
 import time
@@ -21,21 +22,38 @@ BUILD_WAIT = 1800
 
 class Page(NamedTuple):
     name: str
-    folder: str      # where the build runs, and whose changes it is built for
+    folder: str      # where the build runs
     dist: str
     command: tuple
+    sources: tuple   # a changed path that starts with one of these builds it
+    others: tuple = ()   # unless it starts with one of these
 
+
+# Three builds share `spectra/web`, and `npm run build` there makes only the
+# first.  `vite.harness.config.ts` is a development tool; no deploy builds it.
+SPECTRA_WEB = "spectra/web/"
+SHARED = tuple(SPECTRA_WEB + name for name in ("package.json", "package-lock.json", "tsconfig.json"))
+TV = tuple(SPECTRA_WEB + name for name in ("tv/", "src/tv/", "vite.tv.config.ts"))
+GUEST = tuple(SPECTRA_WEB + name for name in ("guest/", "src/guest/", "vite.guest.config.ts"))
+HARNESS = tuple(SPECTRA_WEB + name for name in ("harness/", "vite.harness.config.ts"))
 
 PAGES = (
-    Page("web", "web", "web/dist", ("npx", "vite", "build")),
-    Page("spectra", "spectra/web", "spectra/web/dist", ("npx", "vite", "build")),
+    Page("web", "web", "web/dist", ("npm", "run", "build"), ("web/",)),
+    Page("spectra", "spectra/web", "spectra/web/dist", ("npm", "run", "build"),
+         (SPECTRA_WEB,), TV + GUEST + HARNESS),
+    # The TV app draws its join code with `src/lib/qr.ts`.
+    Page("tv", "spectra/web", "spectra/web/tv-dist", ("npx", "vite", "build", "-c", "vite.tv.config.ts"),
+         TV + SHARED + (SPECTRA_WEB + "src/lib/",)),
+    Page("guest", "spectra/web", "spectra/web/guest-dist",
+         ("npx", "vite", "build", "-c", "vite.guest.config.ts"), GUEST + SHARED),
 )
 
 
 def touched(changed):
     """The pages whose source is among these changed files."""
     return [page for page in PAGES
-            if any(name.startswith(page.folder + "/") for name in changed)]
+            if any(name.startswith(page.sources) and not (page.others and name.startswith(page.others))
+                   for name in changed)]
 
 
 def changed_files(service, before, after):
@@ -99,19 +117,55 @@ def put_back(service, page, made):
     shutil.rmtree(gone, ignore_errors=True)
 
 
-def build(service, page):
-    """Copy, then build.  {"page", "copy", "ok", "why"}; nothing is built
-    over a folder that could not be copied."""
-    row = {"page": page.name, "copy": None, "ok": False, "why": ""}
+def served(service, page):
+    """A short hash of the page a browser is given, or None.  Its file names
+    carry the hashes of what it loads, so it moves when any of them does."""
+    try:
+        with open(os.path.join(inside(service, page.dist), "index.html"), "rb") as file:
+            return hashlib.sha256(file.read()).hexdigest()[:12]
+    except OSError:
+        return None
+
+
+def written(service, page):
+    try:
+        found = os.stat(os.path.join(inside(service, page.dist), "index.html"))
+    except OSError:
+        return None
+    return found.st_ino, found.st_mtime_ns
+
+
+def build(service, page, installed):
+    """Install, copy, build, and look at what was written.
+
+    {"page", "copy", "before", "after", "ok", "why"}: the hashes are of the
+    served page.  Nothing is built over a folder that could not be copied.
+    `installed` holds the folders whose packages this deploy or rollback has
+    put in place already.
+    """
+    row = {"page": page.name, "copy": None, "before": served(service, page), "after": None,
+           "ok": False, "why": ""}
+    if page.folder not in installed:
+        done = service.system.run(["npm", "install"], cwd=inside(service, page.folder), timeout=BUILD_WAIT)
+        if not done.ok:
+            row["why"] = f"npm install failed, so it was not built: {service.clean(done.err)[:200]}"
+            return row
+        installed.add(page.folder)
     try:
         row["copy"] = copy(service, page)
     except OSError as error:
         row["why"] = f"its folder could not be copied, so it was not built: {error}"
         return row
+    before = written(service, page)
     done = service.system.run(list(page.command), cwd=inside(service, page.folder), timeout=BUILD_WAIT)
-    row["ok"] = done.ok
+    row["after"] = served(service, page)
     if not done.ok:
-        row["why"] = service.clean(done.err)[:200]
+        row["why"] = service.clean(done.err or done.out)[-300:]
+    elif written(service, page) in (None, before):
+        # The exit code alone has said yes to a build of some other page.
+        row["why"] = f"the build ended well but wrote nothing in {page.dist}"
+    else:
+        row["ok"] = True
     return row
 
 
@@ -156,7 +210,7 @@ def way_back(service, run, previous):
 def go_back(service, plan, previous):
     """Carry the way back out, with the checkout already at `previous`.
     {name: {"did": "restored" | "rebuilt" | "nothing", ...}}."""
-    out = {}
+    out, installed = {}, set()
     for page, made in plan:
         if made:
             try:
@@ -165,7 +219,7 @@ def go_back(service, plan, previous):
             except OSError as error:
                 out[page.name] = {"did": "nothing", "why": f"{made} could not be put back: {error}"}
             continue
-        row = build(service, page)
+        row = build(service, page, installed)
         if row["ok"]:
             out[page.name] = {"did": "rebuilt", "at": previous,
                               "why": "there is no copy of it from before that deploy"}

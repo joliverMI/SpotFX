@@ -14,7 +14,7 @@ from ops.spectra_service import config as conf
 from ops.spectra_service import verbs
 from ops.spectra_service.errors import Context, Failed, Off, Refused, Waiting
 from ops.spectra_service.system import Result
-from tests.spectra_service_fakes import FakeHA, FakeSystem, FakeTap, build_service, write_testing
+from tests.spectra_service_fakes import CheckoutSystem, FakeHA, FakeSystem, FakeTap, build_service, write_testing
 
 
 def ctx(task="SPEC-12", user="infinitary", dry=False):
@@ -337,13 +337,11 @@ def test_a_deploy_restarts_only_the_unit_whose_code_moved(tmp_path):
 
 
 def test_a_frontend_only_deploy_restarts_nothing(tmp_path):
-    system = FakeSystem()
+    system = CheckoutSystem(tmp_path / "repo")
     service = build_service(tmp_path, system=system)
     room_is(system, service)
-    _deploy_ready(system, service)
-    system.reply(["git", "diff", "--name-only"], Result(0, "spectra/web/src/app.tsx\n"))
     write_testing(service)
-    answer = verbs.deploy(service, ctx(), {"commit": "abc1234"})
+    answer = verbs.deploy(service, ctx(), {"commit": system.commit({"spectra/web/src/page.txt": "two"})})
     assert answer["units"] == []
     assert not system.ran("restart")
 
@@ -444,9 +442,9 @@ def test_a_failed_web_build_stops_the_deploy_before_any_restart(tmp_path):
     room_is(system, service)
     _deploy_ready(system, service)
     system.reply(["git", "diff", "--name-only"], Result(0, "spectra/web/src/app.tsx\nspectra/x.py\n"))
-    system.reply(["npx", "vite", "build"], Result(1, "", "build error"))
+    system.reply(["npm", "run", "build"], Result(1, "", "build error"))
     write_testing(service)
-    with pytest.raises(Exception, match="nothing was restarted"):
+    with pytest.raises(Exception, match="nothing was restarted: the spectra page: build error"):
         verbs.deploy(service, ctx(), {"commit": "abc1234"})
     assert not system.ran("restart", "spectra")
     assert system.ran("reset", "--hard", "0001111")
@@ -545,18 +543,16 @@ def test_a_rollback_of_a_frontend_only_deploy_restarts_nothing(tmp_path):
     """A deploy that restarted nothing records `"units": []`, not a missing
     key — rolling it back must restart nothing either, not fall through to
     "restart everything"."""
-    system = FakeSystem()
+    system = CheckoutSystem(tmp_path / "repo")
     service = build_service(tmp_path, system=system)
     room_is(system, service)
-    _deploy_ready(system, service)
-    system.reply(["git", "diff", "--name-only"], Result(0, "spectra/web/src/app.tsx\n"))
     write_testing(service)
-    done = verbs.deploy(service, ctx(), {"commit": "abc1234"})
+    done = verbs.deploy(service, ctx(), {"commit": system.commit({"spectra/web/src/page.txt": "two"})})
     assert done["units"] == []
     answer = verbs.rollback(service, ctx(), {"run": done["run"]})
     assert answer["units"] == []
     assert not system.ran("restart")
-    assert system.ran("reset", "--hard", "0001111")
+    assert system.ran("reset", "--hard", system.first)
 
 
 # the room.
