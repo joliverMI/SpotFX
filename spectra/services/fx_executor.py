@@ -1,16 +1,19 @@
 """The evolution engine's ONE execution seam — every glide and jump the S2
 engine emits (drift legs, surge patches, colour jumps) passes through an
-Executor. Two implementations, same surface:
+Executor. Three implementations, same surface:
 
   RecordingExecutor — the S2 PRODUCTION default. The engine is DARK against
       real lights until the S3 handover: calls are recorded (bounded log +
       modeled current values for the status surface) and go nowhere. No
       LedFX I/O of any kind lives behind this class.
 
-  FacadeExecutor — the real path, driving the shared library's tween engine
-      through fx.facade.handle() (in-process, zero HTTP). Headless tests
-      prove the engine on it today; S3 points production at it when SPECTRA
-      owns the lights. A glide is ONE PUT per virtual per leg
+  PortExecutor — what production runs when SPECTRA owns the lights: every
+      glide, jump and told value goes to the engine through the engine port,
+      and this side records what was written.
+
+  FacadeExecutor — what the port lands those writes on, driving the shared
+      library's tween engine through fx.facade.handle() (in-process, zero
+      HTTP). A glide is ONE PUT per virtual per leg
       (transition_ms tween — numeric lerp, colour/gradient hue-arc at LUT
       level, mid-tween retarget without snap); a jump is a 1 ms tween,
       which the tween engine lands on the next render frame — the design's
@@ -24,7 +27,7 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 from spectra.services import room_controls
 
@@ -92,17 +95,22 @@ class RecordingExecutor:
         self.current.setdefault(virtual_id, {}).update(params)
 
     async def glide(self, virtual_id: str, effect_type: str,
-                    params: dict[str, Any], duration_ms: int) -> None:
-        if params:
-            self._record("glide", virtual_id, effect_type,
-                         self._room_scaled(params), duration_ms)
+                    params: dict[str, Any], duration_ms: int) -> Optional[dict]:
+        """Tween `params` over `duration_ms`; the values as written, or None
+        when there was nothing to write."""
+        if not params:
+            return None
+        params = self._room_scaled(params)
+        self._record("glide", virtual_id, effect_type, params, duration_ms)
+        return params
 
     async def jump(self, virtual_id: str, effect_type: str,
-                   params: dict[str, Any]) -> None:
-        if params:
-            self._record("jump", virtual_id, effect_type,
-                         self._room_scaled(params), JUMP_MS)
-
+                   params: dict[str, Any]) -> Optional[dict]:
+        if not params:
+            return None
+        params = self._room_scaled(params)
+        self._record("jump", virtual_id, effect_type, params, JUMP_MS)
+        return params
 
 class FacadeExecutor(RecordingExecutor):
     """Real executor: same record/model discipline, plus the actual tween
@@ -176,17 +184,64 @@ class FacadeExecutor(RecordingExecutor):
         return resp.json().get(virtual_id, {}).get("effect") or None
 
     async def glide(self, virtual_id: str, effect_type: str,
-                    params: dict[str, Any], duration_ms: int) -> None:
+                    params: dict[str, Any], duration_ms: int) -> Optional[dict]:
         if not params:
-            return
+            return None
         params = self._room_scaled(params)
         await self._put(virtual_id, effect_type, params, duration_ms)
         self._record("glide", virtual_id, effect_type, params, duration_ms)
+        return params
 
     async def jump(self, virtual_id: str, effect_type: str,
-                   params: dict[str, Any]) -> None:
+                   params: dict[str, Any]) -> Optional[dict]:
         if not params:
-            return
+            return None
         params = self._room_scaled(params)
         await self._put(virtual_id, effect_type, params, JUMP_MS)
         self._record("jump", virtual_id, effect_type, params, JUMP_MS)
+        return params
+
+
+class PortExecutor(RecordingExecutor):
+    """The live engine's executor: every glide, jump and told value goes to
+    the engine through the port, which applies the room's brightness and
+    writes it. This side keeps the model and the record of what was written."""
+
+    mode = "facade"
+
+    async def _send(self, kind: str, virtual_id: str, effect_type: str,
+                    params: dict[str, Any], duration_ms: int) -> None:
+        from spectra.engine_port import light_engine, messages as m
+        params = m.plain_copy(params)
+        if kind == "tell":
+            written = await light_engine().apply(
+                m.TellValues(virtual_id, effect_type, params))
+            kind = "jump"
+        else:
+            written = await light_engine().apply(m.MoveSettings(
+                virtual_id, effect_type, params,
+                glide_ms=duration_ms if kind == "glide" else 0,
+                untweened=kind == "glide" and duration_ms == 0))
+        self._record(kind, virtual_id, effect_type, written, duration_ms)
+
+    async def glide(self, virtual_id: str, effect_type: str,
+                    params: dict[str, Any], duration_ms: int) -> None:
+        if params:
+            await self._send("glide", virtual_id, effect_type, params, duration_ms)
+
+    async def jump(self, virtual_id: str, effect_type: str,
+                   params: dict[str, Any]) -> None:
+        if params:
+            await self._send("jump", virtual_id, effect_type, params, JUMP_MS)
+
+    async def tell(self, virtual_id: str, effect_type: str,
+                   values: dict[str, Any]) -> None:
+        if values:
+            await self._send("tell", virtual_id, effect_type, values, JUMP_MS)
+
+
+async def tell(executor, virtual_id: str, effect_type: str,
+               values: dict[str, Any]) -> None:
+    """Tell an effect its values through `executor`. An executor that only
+    knows glide and jump is told by a jump, which lands the same way."""
+    await getattr(executor, "tell", executor.jump)(virtual_id, effect_type, values)

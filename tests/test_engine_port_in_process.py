@@ -24,11 +24,11 @@ import pytest
 from fx import background_fade, device_output, headless, pulse_modulation, virtual_gain_mask
 from fx import light_ownership as lo
 from fx.host import FxHost
-from spectra import config
+from spectra import config, engine_port
 from spectra.engine_port import messages as m
 from spectra.engine_port import port
 from spectra.engine_port.in_process import InProcessEngine
-from spectra.services import room_controls
+from spectra.services import device_console, fx_seam, room_controls
 
 GROUP = headless.DEFAULT_VIRTUAL_ID
 SONG = "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
@@ -517,6 +517,59 @@ def test_group_categories_are_set_through_the_devices_page_functions(tmp_path, m
         assert "Strip" in refused.refusal.detail
     finally:
         device_model.refresh()
+
+
+# ── the direct write face, for callers inside this process ──────────────────
+#
+# Intent: "no behaviour change". A caller that moved onto the port meets the
+# same exception it met calling today's function, where a transport's caller
+# gets a reply.
+
+def test_a_direct_write_on_a_released_room_raises_as_the_seam_does(tmp_path):
+    async def main():
+        host = await _headless_host(tmp_path)
+        _own(lo.RELEASED)
+        try:
+            with pytest.raises(fx_seam.RoomReleased):
+                await InProcessEngine().apply(m.SetEffects(
+                    writes=[m.GroupWrite(GROUP, "power", {"gradient": "#00ff00"})]))
+            assert host.virtuals.get(GROUP).active_effect.type == "singleColor"
+        finally:
+            await _stop(host)
+
+    asyncio.run(main())
+
+
+def test_a_direct_settings_call_raises_the_devices_pages_own_error(tmp_path, monkeypatch):
+    from fx import device_model
+    monkeypatch.setattr(device_model, "CATEGORIES_FILE", tmp_path / "device_categories.json")
+    device_model.CATEGORIES_FILE.write_text(json.dumps({
+        "cat-strips": {"id": "cat-strips", "name": "Strips", "parent_id": None,
+                       "virtuals": [], "effects": [], "sort_order": 0, "role": None}}))
+    device_model.refresh()
+    try:
+        with pytest.raises(device_console.DeviceOpError, match="Chandelier"):
+            InProcessEngine().apply_now(m.DeleteCategory("Chandelier"))
+    finally:
+        device_model.refresh()
+
+
+def test_reset_gives_the_next_caller_an_engine_that_was_told_nothing():
+    """Intent: review of pull request 621, N4 (the engine singleton has a
+    reset for tests)."""
+    def planned_for_another_song():
+        return engine_port.light_engine().set_level(m.SetLevel(
+            ["strip-2"], 1.0,
+            timing=m.Timing(delay_ms=0, song="spotify:track:other")))
+
+    async def told_then_asked():
+        await engine_port.light_engine().now_playing(m.NowPlaying(song=SONG))
+        return await planned_for_another_song()
+
+    refused = asyncio.run(told_then_asked())
+    assert refused.refusal.code == "other-song"
+    engine_port.reset_light_engine()
+    assert asyncio.run(planned_for_another_song()).ok
 
 
 # ── reads and feeds carry plain values only ─────────────────────────────────

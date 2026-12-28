@@ -41,6 +41,7 @@ from random import Random
 from typing import Any, Mapping, Optional
 
 from fx import device_model
+from spectra import engine_port
 from spectra.engine_port import light_engine
 from spectra.models.binding import ValueBinding
 from spectra.models.scene import SceneDeviceConfig, SceneV2
@@ -496,11 +497,11 @@ async def fire_scene(scene: SceneV2, *, intensity: float = 0.5,
             # The hard cut: only this caller passes the flag, so every other
             # fire (and every test double of apply_writes) keeps the exact
             # old call shape.
-            await fx_seam.apply_writes(live_writes, transition_ms=0, cut=True,
-                                       **program_kw)
+            await engine_port.apply_writes(live_writes, transition_ms=0, cut=True,
+                                           **program_kw)
         else:
-            await fx_seam.apply_writes(live_writes, transition_ms=entry_ramp_ms,
-                                       **program_kw)
+            await engine_port.apply_writes(live_writes, transition_ms=entry_ramp_ms,
+                                           **program_kw)
         logger.info("SPECTRA scene '%s' fired at intensity %.2f: %d virtual "
                     "writes%s", scene.name, intensity, len(writes),
                     f" (colour set '{color_set.name}')" if color_set else "")

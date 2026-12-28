@@ -1,7 +1,7 @@
 """THE LIGHT SHOW's device half — what "make the crystal dark", "hold the
 sconces steady", "dim the strips to 30% for ten seconds" and "flash the
-porch" MEAN, on top of the per-device output layer in fx/device_output.py
-(read that module's docstring first: it is where a frame is actually
+porch" MEAN, on top of the per-device output layer in fx/device_output.py,
+reached through the engine port (read that module's docstring first: it is where a frame is actually
 changed, and why there).
 
 This module owns:
@@ -77,8 +77,8 @@ import logging
 import time
 from typing import Iterable, Optional
 
-from fx import device_output, light_ownership
 from spectra.engine_port import light_engine
+from spectra.engine_port import messages as port
 from spectra.models.light_show import DeviceHold, LevelHold, now_ms
 from spectra.services import show_store
 
@@ -114,10 +114,10 @@ def ownership_refusal() -> Optional[str]:
         owner = light_engine().owner()
     except Exception:                                    # noqa: BLE001
         return "the light-ownership record could not be read"
-    if owner == light_ownership.RELEASED:
+    if owner == port.OWNER_RELEASED:
         return ("the room is released — Disco Lights is not driving the lights. "
                 "The Light Show never takes the room; take it back first.")
-    if owner != light_ownership.SPECTRA:
+    if owner != port.OWNER_SPECTRA:
         return (f"Disco Lights does not own the lights right now (owner: {owner}). "
                 f"The Light Show never takes the room.")
     from spectra.services.live_host import live
@@ -498,10 +498,30 @@ def _fade_s(ms) -> float:
     return max(0, min(MAX_FADE_MS, int(ms or 0))) / 1000.0
 
 
+# ── writes to the output layer ─────────────────────────────────────────────
+
+def _set_output(device_id: str, state: str, *, color: Optional[tuple] = None,
+                fade_s: float = 0.0) -> None:
+    # Only a steady takes a colour; a hold may carry one in any state.
+    light_engine().apply_now(port.SetOutputState(
+        [device_id], state,
+        color=port.plain_copy(color) if state == port.STATE_STEADY else None,
+        fade_s=max(0.0, float(fade_s))))
+
+
+def _set_level(device_id: str, level: float, *, fade_s: float = 0.0) -> None:
+    light_engine().apply_now(port.SetLevel(
+        [device_id], max(0.0, float(level)), fade_s=max(0.0, float(fade_s))))
+
+
+def _clear_output(*, settled_only: bool = False, withheld: bool = False) -> None:
+    light_engine().apply_now(port.ClearOutput(settled_only=settled_only,
+                                              withheld=withheld))
+
+
 def _push_hold(h: DeviceHold) -> None:
     color = tuple(h.color) if h.color else None
-    device_output.set_state(h.device_id, h.state, color=color,
-                            fade_s=_fade_s(h.fade_ms))
+    _set_output(h.device_id, h.state, color=color, fade_s=_fade_s(h.fade_ms))
 
 
 def set_state(device_ids: Iterable[str], state: str, *,
@@ -513,7 +533,7 @@ def set_state(device_ids: Iterable[str], state: str, *,
     for did in device_ids:
         note = "held by Hue Hold — the show cannot change it until Hue Hold lets go" \
             if held_by_ambient(did) else None
-        if state == device_output.STATE_SHOW:
+        if state == port.STATE_SHOW:
             had = st.holds.pop(did, None)
             _push_rest(did, fade_ms)
             out.append({"device": did, "name": device_label(did), "state": state,
@@ -526,7 +546,7 @@ def set_state(device_ids: Iterable[str], state: str, *,
         if _overlay.pop(did, None) is not None:
             # The show takes the fixture over: the voice ends here, and its
             # level gives way to the show's own.
-            device_output.set_level(did, _combined_level(did, st.levels),
+            _set_level(did, _combined_level(did, st.levels),
                                     fade_s=_fade_s(fade_ms))
         _push_hold(hold)
         out.append({"device": did, "name": device_label(did), "state": state,
@@ -539,12 +559,12 @@ def set_state(device_ids: Iterable[str], state: str, *,
 def _combined_level(device_id: str, levels: list[LevelHold]) -> float:
     ov = _overlay.get(device_id)
     if ov is not None:
-        return max(0.0, min(device_output.MAX_LEVEL, float(ov[1])))
+        return max(0.0, min(port.MAX_LEVEL, float(ov[1])))
     v = _base_levels.get(device_id, 1.0)
     for lv in levels:
         if device_id in lv.device_ids:
             v *= lv.level
-    return max(0.0, min(device_output.MAX_LEVEL, v))
+    return max(0.0, min(port.MAX_LEVEL, v))
 
 
 def add_level(device_ids: list[str], level: float, *, fade_in_ms: int = 0,
@@ -568,7 +588,7 @@ def add_level(device_ids: list[str], level: float, *, fade_in_ms: int = 0,
                    until=until, ends_at_ms=ends, source=source)
     st.levels.append(lv)
     for did in lv.device_ids:
-        device_output.set_level(did, _combined_level(did, st.levels),
+        _set_level(did, _combined_level(did, st.levels),
                                 fade_s=_fade_s(lv.fade_in_ms))
     _mark_started()
     show_store.save_state()
@@ -583,7 +603,7 @@ def end_level(level_id: str, *, fade_ms: Optional[int] = None) -> bool:
     st.levels = [x for x in st.levels if x.id != level_id]
     fade = lv.fade_out_ms if fade_ms is None else fade_ms
     for did in lv.device_ids:
-        device_output.set_level(did, _combined_level(did, st.levels),
+        _set_level(did, _combined_level(did, st.levels),
                                 fade_s=_fade_s(fade))
     show_store.save_state()
     return True
@@ -593,7 +613,7 @@ def end_level(level_id: str, *, fade_ms: Optional[int] = None) -> bool:
 
 def base_state(device_id: str) -> str:
     """What a device shows when the Light Show holds nothing on it."""
-    return _base_states.get(device_id, device_output.STATE_SHOW)
+    return _base_states.get(device_id, port.STATE_SHOW)
 
 
 def base_color(device_id: str) -> Optional[tuple]:
@@ -605,7 +625,7 @@ def base_color(device_id: str) -> Optional[tuple]:
 def _push_base(did: str, fade_ms) -> None:
     """Put a device in the house base's own look for it: its held colour if
     the base carries one, else its base state (dark, or Show)."""
-    device_output.set_state(did, base_state(did), color=base_color(did),
+    _set_output(did, base_state(did), color=base_color(did),
                             fade_s=_fade_s(fade_ms))
 
 
@@ -614,7 +634,7 @@ def _push_rest(did: str, fade_ms) -> None:
     voice overlay if one is up, else the house base."""
     ov = _overlay.get(did)
     if ov is not None:
-        device_output.set_state(did, device_output.STATE_STEADY, color=ov[0],
+        _set_output(did, port.STATE_STEADY, color=ov[0],
                                 fade_s=_fade_s(fade_ms))
     else:
         _push_base(did, fade_ms)
@@ -632,13 +652,13 @@ def overlay_set(device_ids: Iterable[str], color: tuple, level: float, *,
     Returns the devices it landed on. The caller (house_voice) has already
     skipped fixtures the Light Show holds."""
     color = tuple(float(max(0, min(255, c))) for c in color)
-    level = max(0.0, min(device_output.MAX_LEVEL, float(level)))
+    level = max(0.0, min(port.MAX_LEVEL, float(level)))
     out = []
     for did in device_ids:
         _overlay[did] = (color, level)
-        device_output.set_state(did, device_output.STATE_STEADY, color=color,
+        _set_output(did, port.STATE_STEADY, color=color,
                                 fade_s=max(0.0, float(fade_s)))
-        device_output.set_level(did, level, fade_s=max(0.0, float(fade_s)))
+        _set_level(did, level, fade_s=max(0.0, float(fade_s)))
         out.append(did)
     return out
 
@@ -658,7 +678,7 @@ def overlay_clear(device_ids: Optional[Iterable[str]] = None, *,
             _push_hold(st.holds[did].model_copy(update={"fade_ms": fade_ms}))
         else:
             _push_base(did, fade_ms)
-        device_output.set_level(did, _combined_level(did, st.levels),
+        _set_level(did, _combined_level(did, st.levels),
                                 fade_s=_fade_s(fade_ms))
     return ids
 
@@ -671,8 +691,7 @@ def busy_reason(device_id: str) -> Optional[str]:
         return "the Light Show holds it"
     if any(device_id in lv.device_ids for lv in st.levels):
         return "a Light Show Level is on it"
-    tg = device_output.target(device_id)
-    if tg is not None and tg.flash is not None and not tg.flash.done(device_output.now()):
+    if light_engine().light_flashing(device_id):
         return "the Light Show is flashing it"
     return None
 
@@ -705,7 +724,7 @@ def set_base(levels: dict[str, float], states: dict[str, str], *,
     not a thing the output layer can be put in). A colour for a device that
     is not "steady" is ignored."""
     global _base_levels, _base_states, _base_colors
-    new_levels = {str(d): max(0.0, min(device_output.MAX_LEVEL, float(v)))
+    new_levels = {str(d): max(0.0, min(port.MAX_LEVEL, float(v)))
                   for d, v in (levels or {}).items() if float(v) != 1.0}
     clean_colors = {str(d): c for d, c in
                     ((d, _clean_color(v)) for d, v in (colors or {}).items())
@@ -714,9 +733,9 @@ def set_base(levels: dict[str, float], states: dict[str, str], *,
     new_colors = {}
     for d, state in (states or {}).items():
         d = str(d)
-        if state == device_output.STATE_DARK:
+        if state == port.STATE_DARK:
             new_states[d] = state
-        elif state == device_output.STATE_STEADY and d in clean_colors:
+        elif state == port.STATE_STEADY and d in clean_colors:
             new_states[d] = state
             new_colors[d] = clean_colors[d]
     old_levels, old_states, old_colors = _base_levels, _base_states, _base_colors
@@ -727,7 +746,7 @@ def set_base(levels: dict[str, float], states: dict[str, str], *,
     for did in sorted(set(old_levels) | set(old_states) | set(new_levels) | set(new_states)):
         moved = False
         if old_levels.get(did, 1.0) != new_levels.get(did, 1.0):
-            device_output.set_level(did, _combined_level(did, st.levels), fade_s=fade)
+            _set_level(did, _combined_level(did, st.levels), fade_s=fade)
             moved = True
         # A held colour CHANGING on a device whose state stays "steady" is a
         # base change too — compared as (state, colour), not state alone.
@@ -745,9 +764,12 @@ def flash(device_ids: Iterable[str], *, color=(255, 255, 255), amount=1.0,
           attack_ms=50, hold_ms=100, decay_ms=400) -> list[str]:
     ids = list(device_ids)
     for did in ids:
-        device_output.flash(did, color=tuple(color), amount=amount,
-                            attack_s=attack_ms / 1000.0, hold_s=hold_ms / 1000.0,
-                            decay_s=decay_ms / 1000.0)
+        light_engine().apply_now(port.Flash(
+            [did], color=port.plain_copy(tuple(color)),
+            amount=max(0.0, min(1.0, float(amount))),
+            attack_s=max(0.0, attack_ms / 1000.0),
+            hold_s=max(0.0, hold_ms / 1000.0),
+            decay_s=max(0.0, decay_ms / 1000.0)))
     return ids
 
 
@@ -760,7 +782,7 @@ def release_device(device_id: str, fade_ms: int = DEFAULT_RELEASE_FADE_MS) -> di
         lv.device_ids = [d for d in lv.device_ids if d != device_id]
     st.levels = [lv for lv in st.levels if lv.device_ids]
     _push_rest(device_id, fade_ms)
-    device_output.set_level(device_id, _combined_level(device_id, st.levels),
+    _set_level(device_id, _combined_level(device_id, st.levels),
                             fade_s=_fade_s(fade_ms))
     show_store.save_state()
     return {"device": device_id, "released": bool(had or touched)}
@@ -777,7 +799,7 @@ def release_all(fade_ms: int = DEFAULT_RELEASE_FADE_MS) -> list[str]:
     for did in devices:
         # Back to the house mode's resting look, not to an undimmed picture.
         _push_rest(did, fade_ms)
-        device_output.set_level(did, _combined_level(did, []),
+        _set_level(did, _combined_level(did, []),
                                 fade_s=_fade_s(fade_ms))
     show_store.save_state()
     # Pulse modulations and flare switches (show_mods.py) end with them.
@@ -790,8 +812,7 @@ def on_release() -> None:
     """The room is being released: drop everything, abruptly, before the
     release fade, so the room lets go of its TRUE state. The house layer's
     base goes too — it is re-pushed when the house is active again."""
-    device_output.clear_all()
-    device_output.clear_withheld()
+    _clear_output(withheld=True)
     _base_levels.clear()
     _base_states.clear()
     _base_colors.clear()
@@ -856,14 +877,14 @@ def repush() -> dict:
         _push_hold(h.model_copy(update={"fade_ms": 0}))
     for did, (color, _lv) in _overlay.items():
         if did not in st.holds:
-            device_output.set_state(did, device_output.STATE_STEADY, color=color)
+            _set_output(did, port.STATE_STEADY, color=color)
     devices = ({d for lv in st.levels for d in lv.device_ids} | set(_base_levels)
                | set(_overlay))
     # A dropped level's devices are reset too: within one process (a stack
     # that came back without a restart) the layer may still carry it.
     devices |= {d for lv in expired for d in lv.device_ids}
     for did in devices:
-        device_output.set_level(did, _combined_level(did, st.levels))
+        _set_level(did, _combined_level(did, st.levels))
     if dropped:
         show_store.save_state()
     from spectra.services import show_mods
@@ -892,6 +913,16 @@ def _safe_refresh() -> None:
         _refresh_failed = True
 
 
+def _suspend(suspended: bool, *, lights: Optional[Iterable[str]] = None,
+             groups: Optional[Iterable[str]] = None, outputs: bool = True,
+             pulses: bool = True) -> None:
+    light_engine().apply_now(port.SetSuspension(
+        suspended,
+        lights=port.plain_copy(sorted(lights)) if lights is not None else None,
+        groups=port.plain_copy(sorted(groups)) if groups is not None else None,
+        outputs=outputs, pulses=pulses))
+
+
 def tick() -> None:
     """One supervisor pass (also callable directly from tests)."""
     global _was_live
@@ -907,12 +938,11 @@ def tick() -> None:
     # every other stand-down reason and for a redarken with no resolvable
     # scope (the whole-room fallback), so this is byte-identical there.
     reason = suspension_reason()
-    device_output.suspend(reason is not None,
-                          scope=_redarken_suspend_scope() if reason else None)
-    from fx import pulse_modulation
-    pulse_modulation.suspend(
-        light_engine().output_suspended(),
-        scope=_redarken_suspend_virtual_scope() if reason else None)
+    _suspend(reason is not None,
+             lights=_redarken_suspend_scope() if reason else None, pulses=False)
+    _suspend(light_engine().output_suspended(),
+             groups=_redarken_suspend_virtual_scope() if reason else None,
+             outputs=False)
     try:
         from spectra.services import show_arms
         show_arms.tick()
@@ -935,7 +965,7 @@ def tick() -> None:
         except Exception:                                # noqa: BLE001
             logger.exception("light show: re-push after the stack came up failed")
     elif not is_live and _was_live:
-        device_output.clear_all()
+        _clear_output()
     _was_live = is_live
     if not is_live:
         return
@@ -945,7 +975,7 @@ def tick() -> None:
     for lv in list(st.levels):
         if lv.until == "time" and lv.ends_at_ms is not None and lv.ends_at_ms <= t:
             end_level(lv.id)
-    device_output.prune()
+    _clear_output(settled_only=True)
     try:
         from spectra.services import show_mods
         show_mods.tick()
@@ -954,7 +984,7 @@ def tick() -> None:
 
 
 async def run_supervised() -> None:
-    device_output.set_scale_provider(steady_scale)
+    light_engine().follow_steady_scale(steady_scale)
     while True:
         try:
             tick()
@@ -973,14 +1003,13 @@ def reset() -> None:
     _base_states.clear()
     _base_colors.clear()
     _overlay.clear()
-    device_output.clear_all()
-    device_output.clear_withheld()
-    device_output.suspend(False)
+    _clear_output(withheld=True)
+    _suspend(False, pulses=False)
     from spectra.services import show_mods
     show_mods.reset()
 
 
-device_output.set_scale_provider(steady_scale)
+light_engine().follow_steady_scale(steady_scale)
 
 
 def status() -> dict:

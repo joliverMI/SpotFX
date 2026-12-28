@@ -198,6 +198,7 @@ def test_a_delay_becomes_a_moment_on_the_steady_clock_in_one_place():
 def test_output_states_are_the_engines_own():
     from fx import device_output
     assert m.OUTPUT_STATES == device_output.STATES
+    assert m.MAX_LEVEL == device_output.MAX_LEVEL
 
 
 def test_a_look_is_named_by_its_key_and_kept_once():

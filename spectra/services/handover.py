@@ -495,7 +495,7 @@ class SpectraSide:
     async def activate(self) -> None:
         from fx import facade
         from spectra.services import engine
-        from spectra.services.fx_executor import FacadeExecutor
+        from spectra.services.fx_executor import PortExecutor
         from spectra.services.live_host import live
 
         # A new activation attempt starts from a clean report — whatever
@@ -545,7 +545,7 @@ class SpectraSide:
             logger.warning("handover: QUIET activation — the stack is up and "
                            "black; the engine stays dark (executor unchanged)")
         else:
-            engine.go_live(FacadeExecutor(), grant)
+            engine.go_live(PortExecutor(), grant)
         # The crystal lazy-activation class (report gate e3, folded in as
         # first-class alongside the reconciler, 2026-08-13): give EVERY
         # config-declared virtual its best chance to come up (a Hue DTLS

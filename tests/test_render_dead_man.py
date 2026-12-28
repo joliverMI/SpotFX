@@ -418,12 +418,9 @@ def _liveness_body(stack, tmp_path, monkeypatch, owner=lo.SPECTRA):
 
     from spectra.app import create_app
     from spectra.services import live_host
-    import spectra.api.ownership as ownership_api
-
     monkeypatch.setattr(lo, "OWNERSHIP_FILE", tmp_path / "ownership.json")
     lo._save(lo.OwnershipRecord(owner=owner))
     monkeypatch.setattr(live_host, "live", stack)
-    monkeypatch.setattr(ownership_api, "live", stack)
     client = TestClient(create_app())
     return client.get("/api/liveness")
 
@@ -457,6 +454,30 @@ def test_a_healthy_plane_carries_a_null_stall(tmp_path, monkeypatch):
     body = _liveness_body(stack, tmp_path, monkeypatch).json()
     assert body["render_stall"] is None
     assert body["healthy"] is True
+
+
+def test_liveness_reads_its_gaps_from_the_same_stack_as_the_rest_of_the_answer(
+        tmp_path, monkeypatch):
+    """Intent: review of pull request 621, N1 (liveness reads the live stack
+    through two references). Only the stack itself is replaced here."""
+    from fastapi.testclient import TestClient
+
+    from spectra.app import create_app
+    from spectra.services import live_host
+
+    clock = Clock()
+    stack = _stack([FakeVirtual("crystal-mapper")],
+                   marks={"crystal-mapper": clock.now - 0.1},
+                   expected={"crystal-mapper", "porch-rail"}, clock=clock)
+    monkeypatch.setattr(lo, "OWNERSHIP_FILE", tmp_path / "ownership.json")
+    lo._save(lo.OwnershipRecord(owner=lo.SPECTRA))
+    monkeypatch.setattr(live_host, "live", stack)
+
+    response = TestClient(create_app()).get("/api/liveness")
+    body = response.json()
+
+    assert "porch-rail" in body["activation_gaps"]
+    assert body["healthy"] is False and response.status_code == 503
 
 
 def test_the_two_virtual_sets_and_their_deliberate_difference_are_pinned():

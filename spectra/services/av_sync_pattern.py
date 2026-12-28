@@ -68,7 +68,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from spectra import config
+from spectra import config, engine_port
 from spectra.services.av_sync_correlate import random_edge_schedule
 
 logger = logging.getLogger(__name__)
@@ -140,8 +140,7 @@ class PatternDriver:
         if self._apply_writes is not None:
             await self._apply_writes(writes, transition_ms=transition_ms)
             return
-        from spectra.services import fx_seam
-        await fx_seam.apply_writes(writes, transition_ms=transition_ms)
+        await engine_port.apply_writes(writes, transition_ms=transition_ms)
 
     # ── status ────────────────────────────────────────────────────────────
     @property
@@ -370,8 +369,7 @@ async def recover_stale_pattern(apply_writes: Callable | None = None) -> bool:
         if apply_writes is not None:
             await apply_writes(writes, transition_ms=REVERT_TRANSITION_MS)
         else:
-            from spectra.services import fx_seam
-            await fx_seam.apply_writes(writes, transition_ms=REVERT_TRANSITION_MS)
+            await engine_port.apply_writes(writes, transition_ms=REVERT_TRANSITION_MS)
         logger.warning("av_sync pattern: recovered a stale pre-pattern snapshot at startup "
                        "(%d virtual(s)) — landed back", len(snap))
     except Exception:

@@ -21,8 +21,8 @@ another (his `hues` virtual drives BOTH Hue areas) takes the other one with
 it, and the step's outcome NAMES those fixtures.
 
 PULSE MODULATION. Stacked per virtual — reactivities multiply, the highest
-floor and the lowest ceiling win — and pushed into `fx/pulse_modulation.py`
-with the hold's fade, which `fx/effects/pulse.py` reads every frame. A
+floor and the lowest ceiling win — and pushed through the engine port into
+`fx/pulse_modulation.py` with the hold's fade, which `fx/effects/pulse.py` reads every frame. A
 virtual not running Pulse right now is unaffected, and picks the
 modulation up the moment it does while the hold lasts. Suspended (reads
 untouched, targets kept) whenever the per-device output layer is: a preview,
@@ -44,9 +44,10 @@ lifts every flare switch touching the targeted virtuals.
 from __future__ import annotations
 
 import logging
-from typing import Iterable, Optional
+from typing import Iterable, NamedTuple, Optional
 
-from fx import pulse_modulation
+from spectra.engine_port import light_engine
+from spectra.engine_port import messages as port
 from spectra.models.light_show import FlareBlock, PulseModHold, now_ms
 from spectra.services import show_store
 
@@ -62,6 +63,31 @@ def _fade_s(ms) -> float:
 def _host():
     from spectra.services.live_host import live
     return live.host
+
+
+# ── writes to Pulse modulation ─────────────────────────────────────────────
+
+class Modulation(NamedTuple):
+    reactivity: float
+    floor: float
+    ceiling: float
+
+
+def _unit(value: float) -> float:
+    return max(0.0, min(1.0, float(value)))
+
+
+def _set_pulse(vid: str, m: Modulation = Modulation(1.0, 0.0, 1.0),
+               *, fade_s: float = 0.0) -> None:
+    """The default modulation is the one that changes nothing."""
+    light_engine().apply_now(port.SetPulseMod(
+        port.plain_copy(vid), _unit(m.reactivity), _unit(m.floor), _unit(m.ceiling),
+        fade_s=max(0.0, float(fade_s))))
+
+
+def _clear_pulses(groups: Optional[list] = None, *, settled_only: bool = False) -> None:
+    light_engine().apply_now(port.ClearPulseMods(
+        groups=port.plain_copy(groups), settled_only=settled_only))
 
 
 # ── targets → virtuals ─────────────────────────────────────────────────────
@@ -85,7 +111,6 @@ def resolve_virtuals(target: dict) -> tuple[list[str], str, list[str], list[str]
     tid = (target or {}).get("id")
     host = _host()
     if kind == "category":
-        from spectra.engine_port import light_engine
         vids = list(light_engine().category_groups(tid or ""))
         if not vids:
             return [], str(tid), [], [f"no category called {tid!r} (or it has no virtuals)"]
@@ -114,7 +139,7 @@ def resolve_virtuals(target: dict) -> tuple[list[str], str, list[str], list[str]
 
 # ── Pulse modulation ───────────────────────────────────────────────────────
 
-def combined(vid: str, mods: Iterable[PulseModHold]) -> pulse_modulation.Mod:
+def combined(vid: str, mods: Iterable[PulseModHold]) -> Modulation:
     r, floor, ceiling = 1.0, 0.0, 1.0
     for m in mods:
         if vid not in m.virtual_ids:
@@ -125,15 +150,13 @@ def combined(vid: str, mods: Iterable[PulseModHold]) -> pulse_modulation.Mod:
             floor = max(floor, m.floor)
         if m.ceiling is not None:
             ceiling = min(ceiling, m.ceiling)
-    return pulse_modulation.Mod(r, floor, ceiling)
+    return Modulation(r, floor, ceiling)
 
 
 def _push_pulse(vids: Iterable[str], fade_ms) -> None:
     st = show_store.state()
     for vid in vids:
-        m = combined(vid, st.pulse_mods)
-        pulse_modulation.set_mod(vid, reactivity=m.reactivity, floor=m.floor,
-                                 ceiling=m.ceiling, fade_s=_fade_s(fade_ms))
+        _set_pulse(vid, combined(vid, st.pulse_mods), fade_s=_fade_s(fade_ms))
 
 
 def _ends(until: str, duration_s: Optional[float]) -> tuple[str, Optional[int]]:
@@ -269,7 +292,6 @@ def tick() -> None:
     Pulse effect keeps its own floor/ceiling during a held room's redarken
     whether this runs through `show_output.tick()` or on its own (as the
     tests that call it directly still do)."""
-    from spectra.engine_port import light_engine
     scope = None
     if light_engine().output_suspended():
         try:
@@ -277,7 +299,10 @@ def tick() -> None:
             scope = show_output._redarken_suspend_virtual_scope()
         except Exception:                                # noqa: BLE001
             scope = None
-    pulse_modulation.suspend(light_engine().output_suspended(), scope=scope)
+    light_engine().apply_now(port.SetSuspension(
+        light_engine().output_suspended(),
+        groups=port.plain_copy(sorted(scope)) if scope is not None else None,
+        outputs=False))
     st = show_store.state()
     t = now_ms()
     for m in list(st.pulse_mods):
@@ -286,7 +311,7 @@ def tick() -> None:
     for b in list(st.flare_blocks):
         if b.until == "time" and b.ends_at_ms is not None and b.ends_at_ms <= t:
             end_flare_block(b.id)
-    pulse_modulation.prune()
+    _clear_pulses(settled_only=True)
 
 
 def on_scene_change() -> list[str]:
@@ -316,11 +341,9 @@ def repush() -> dict:
         show_store.save_state()
     vids = {v for m in st.pulse_mods for v in m.virtual_ids}
     for vid in vids:
-        m = combined(vid, st.pulse_mods)
-        pulse_modulation.set_mod(vid, reactivity=m.reactivity, floor=m.floor,
-                                 ceiling=m.ceiling, fade_s=0.0)
+        _set_pulse(vid, combined(vid, st.pulse_mods))
     for vid in {v for m in expired for v in m.virtual_ids} - vids:
-        pulse_modulation.clear(vid)
+        _clear_pulses([vid])
     return {"pulse_mods": len(st.pulse_mods), "flare_blocks": len(st.flare_blocks)}
 
 
@@ -332,7 +355,7 @@ def release_all(fade_ms: int) -> dict:
     st.pulse_mods.clear()
     st.flare_blocks.clear()
     for vid in vids:
-        pulse_modulation.set_mod(vid, fade_s=_fade_s(fade_ms))
+        _set_pulse(vid, fade_s=_fade_s(fade_ms))
     if n_mods or n_blocks:
         show_store.save_state()
     return {"pulse_mods": n_mods, "flare_blocks": n_blocks}
@@ -340,7 +363,7 @@ def release_all(fade_ms: int) -> dict:
 
 def on_release() -> None:
     """The room is being released: drop everything at once."""
-    pulse_modulation.clear()
+    _clear_pulses()
     st = show_store.state()
     if st.pulse_mods or st.flare_blocks:
         st.pulse_mods.clear()
@@ -350,8 +373,8 @@ def on_release() -> None:
 
 def reset() -> None:
     """Tests."""
-    pulse_modulation.clear()
-    pulse_modulation.suspend(False)
+    _clear_pulses()
+    light_engine().apply_now(port.SetSuspension(False, outputs=False))
 
 
 def status() -> dict:
@@ -362,7 +385,6 @@ def status() -> dict:
         return (round((h.ends_at_ms - t) / 1000.0, 1)
                 if h.ends_at_ms is not None else None)
 
-    from spectra.engine_port import light_engine
     return {
         "pulse_mods": [{"id": m.id, "virtual_ids": m.virtual_ids, "label": m.label,
                         "reactivity": m.reactivity, "floor": m.floor,

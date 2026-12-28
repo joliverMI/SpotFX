@@ -65,9 +65,12 @@ OWNER_HANDING_OVER = "handing-over"
 OWNER_RELEASED = "released"
 OWNER_ENGINE = "engine"
 
-#: fx.device_output.STATES, spelled out because a message module must not
-#: import fx; tests/test_engine_port_messages.py holds the two equal.
+#: fx.device_output.STATES and MAX_LEVEL, spelled out because a message
+#: module must not import fx; tests/test_engine_port_messages.py holds them
+#: equal.
 OUTPUT_STATES = ("show", "steady", "freeze", "dark")
+STATE_SHOW, STATE_STEADY, STATE_FREEZE, STATE_DARK = OUTPUT_STATES
+MAX_LEVEL = 2.0
 
 REFUSAL_CODES = (
     "released",       # the room is released; writes wait for the way back
@@ -98,6 +101,11 @@ class UnknownKind(MessageError):
     """A message kind this version does not define."""
 
 
+class OwnershipRefused(RuntimeError):
+    """The ownership record refused a take or a release, raised by the port's
+    direct calls; a reply carries it as the "ownership" refusal."""
+
+
 # ── field checking ──────────────────────────────────────────────────────────
 
 def _plain(value: Any, where: str) -> Any:
@@ -122,6 +130,31 @@ def _plain(value: Any, where: str) -> Any:
         return out
     raise MessageError(
         f"{where}: {t.__module__}.{t.__qualname__} is not a plain value")
+
+
+def plain_copy(value: Any) -> Any:
+    """`value` as a message can carry it: str, int and float subclasses and
+    numpy numbers and arrays become the plain type, tuples become lists.
+    Anything else is left for the message to refuse."""
+    if isinstance(value, dict):
+        return {plain_copy(k): plain_copy(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [plain_copy(v) for v in value]
+    if type(value).__module__ == "numpy":
+        return value.tolist() if hasattr(value, "tolist") else value
+    if isinstance(value, str) and type(value) is not str:
+        return str.__str__(value)
+    for base in (int, float):
+        if isinstance(value, base) and type(value) not in (base, bool):
+            return base(value)
+    return value
+
+
+def group_writes(writes: typing.Iterable[dict]) -> tuple["GroupWrite", ...]:
+    """fx_seam.apply_writes' dicts as GroupWrites. A caller's other keys
+    (which entry chose the effect, its colour mode) stay behind."""
+    return tuple(GroupWrite(plain_copy(w["virtual_id"]), plain_copy(w["effect_type"]),
+                            plain_copy(w["config"])) for w in writes)
 
 
 def _coerce(tp: Any, value: Any, where: str) -> Any:
@@ -394,7 +427,8 @@ class SetEffects(Message):
     timing: Optional[Timing] = None
 
     def _check(self) -> None:
-        _require(len(self.writes) > 0, "SetEffects.writes", "name at least one write")
+        # No writes is allowed: the engine still refuses it on a room that is
+        # not ours, which a caller with nothing to change relies on hearing.
         _require(self.transition_ms >= 0, "SetEffects.transition_ms", "not negative")
         if self.background_fade_s is not None:
             _require(self.background_fade_s >= 0, "SetEffects.background_fade_s",
@@ -405,13 +439,16 @@ class SetEffects(Message):
 @dataclass(frozen=True)
 class MoveSettings(Message):
     """Glide (`glide_ms` > 0) or jump (`glide_ms` == 0) some settings of the
-    effect running on one light group. Only the settings named change.
-    `params` arrive final: the engine does not apply the room's brightness
-    dimmer to them again."""
+    effect running on one light group. Only the settings named change. The
+    engine applies the room's brightness dimmer to `params` as it writes, so
+    they arrive unscaled. A jump is a 1 ms tween, landing on the next frame;
+    `untweened` with `glide_ms` 0 writes with no tween at all, which is what
+    a glide over no time does."""
     group: str
     effect_type: str
     params: dict[str, Any]
     glide_ms: int = 0
+    untweened: bool = False
     timing: Optional[Timing] = None
 
     def _check(self) -> None:
@@ -439,13 +476,18 @@ class TellValues(Message):
 @dataclass(frozen=True)
 class SetGroupConfig(Message):
     """Merge keys into a light group's own config (not its effect's), such
-    as {"dark_lock": true}. Only the keys named change."""
+    as {"dark_lock": true}. Only the keys named change.
+    `background_fade_s` is SetEffects' override, for this write only."""
     group: str
     patch: dict[str, Any]
+    background_fade_s: Optional[float] = None
     timing: Optional[Timing] = None
 
     def _check(self) -> None:
         _require(len(self.patch) > 0, "SetGroupConfig.patch", "name at least one key")
+        if self.background_fade_s is not None:
+            _require(self.background_fade_s >= 0, "SetGroupConfig.background_fade_s",
+                     "not negative")
 
 
 @_kind("set-group-active")
@@ -550,10 +592,13 @@ class ClearOutput(Message):
 @dataclass(frozen=True)
 class SetSuspension(Message):
     """Suspend (or lift) per-light output targets and pulse changes, for
-    every light or only the named `lights` and `groups`."""
+    every light or only the named `lights` and `groups`. `outputs` and
+    `pulses` false leave that half as it is."""
     suspended: bool
     lights: Optional[Names] = None
     groups: Optional[Names] = None
+    outputs: bool = True
+    pulses: bool = True
 
 
 @_kind("set-steady-scale")
@@ -663,9 +708,13 @@ class WriteResult(Message):
 @dataclass(frozen=True)
 class Take(Message):
     """Take the room. `groups` narrows which light groups the take brings
-    up (None is the whole room); `quiet` brings them up dark."""
+    up (None is the whole room); `quiet` brings them up dark. `to_owner` is
+    one of the engine's take_targets(). `switch` is the ownership record's
+    counter, needed only while the record names OWNER_ENGINE."""
     groups: Optional[Names] = None
     quiet: bool = False
+    to_owner: str = OWNER_SPECTRA
+    switch: Optional[int] = None
 
 
 @_kind("release")

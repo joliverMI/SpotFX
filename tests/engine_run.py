@@ -20,7 +20,7 @@ One log line is `<ms since song start> <call> <arguments as JSON>`:
   <fx module>.<function>    every per-light output call (MUTATORS below); the
                             songs here make none
 
-The engine runs on a FacadeExecutor, a RecordingExecutor that also makes the
+The engine runs on a PortExecutor, a RecordingExecutor that also makes the
 facade call a live room would get, over a facade model that holds only what
 each virtual was last told.
 
@@ -408,9 +408,9 @@ async def _play(song: dict, force, scenes: dict, clock: Clock, log: _Log,
     from fx import light_ownership
     from spectra.services import engine, room_controls
     from spectra.services import trigger_engine as triggers
-    from spectra.services.fx_executor import FacadeExecutor
+    from spectra.services.fx_executor import PortExecutor
 
-    class LoggedExecutor(FacadeExecutor):
+    class LoggedExecutor(PortExecutor):
         def _record(self, kind, virtual_id, effect_type, params, duration_ms):
             log.add(f"exec {kind}", {"virtual_id": virtual_id,
                                      "effect_type": effect_type,

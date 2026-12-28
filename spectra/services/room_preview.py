@@ -31,8 +31,9 @@ already debounced 200ms (react-gcolor-picker), and the frontend keeps at
 most one in-flight /update request, dropping (not queueing) a drag tick
 that arrives before the previous one's response — see ColorSetsPage.tsx.
 
-Applying and reverting both write via fx_seam directly (apply_writes /
-get_virtuals), NOT through drift_conductor/the engine's executor: a
+Applying and reverting both write through the engine port's apply_writes
+(reading with fx_seam.get_virtuals), NOT through drift_conductor/the
+engine's executor: a
 preview must never touch the room's persisted active_set_id/wheel
 position or fire_history (it isn't a real "fire", it's a look-and-decide),
 and going through the same seam dark_light.py already uses keeps revert
@@ -53,6 +54,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from spectra import engine_port
 from spectra.services.color_sets import ColorSetCard
 
 logger = logging.getLogger(__name__)
@@ -129,7 +131,7 @@ async def _revert_locked() -> None:
     """Caller must hold _lock. Writes the held snapshot back and clears all
     session state — safe to call with an empty/already-cleared snapshot."""
     global _snapshot, _hold, _revert_task
-    from spectra.services import fx_seam, preview_pause
+    from spectra.services import preview_pause
     snap = _snapshot
     _snapshot = None
     _hold = False
@@ -142,7 +144,7 @@ async def _revert_locked() -> None:
     writes = [{"virtual_id": vid, "effect_type": s["type"], "config": s["config"]}
              for vid, s in snap.items()]
     try:
-        await fx_seam.apply_writes(writes, transition_ms=0)
+        await engine_port.apply_writes(writes, transition_ms=0)
     except Exception:
         logger.exception("room_preview: revert failed for %s", sorted(snap))
 
@@ -191,7 +193,7 @@ async def start(card: ColorSetCard, *, hold: bool) -> dict:
                     "expires_in_s": 0,
                     "overrode_disabled": overrode_disabled,
                     "overrode_force_color": overrode_force_color}
-        await fx_seam.apply_writes(writes, transition_ms=0)
+        await engine_port.apply_writes(writes, transition_ms=0)
         global _snapshot, _hold, _revert_task
         _snapshot = snapshot
         _hold = hold
@@ -221,7 +223,7 @@ async def update(card: ColorSetCard) -> dict:
         writes, _ = await _writes_for(card, live)
         if not writes:
             return {"applied": False, "virtuals": []}
-        await fx_seam.apply_writes(writes, transition_ms=0)
+        await engine_port.apply_writes(writes, transition_ms=0)
         return {"applied": True, "virtuals": sorted(w["virtual_id"] for w in writes)}
 
 
