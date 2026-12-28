@@ -1460,6 +1460,20 @@ applies to the render stall ALONE — an ownership fault (a live stack while
 the record says `released`: a rogue writer) still stops the pings on the
 first sample.
 
+**THE LET-GO WINDOW.** A release (`release.release_room`) and a stand-down
+(`stand_down.stand_down`) move the record first and take the stack down
+last, so for those seconds the dead-man used to log CRITICAL and write a
+`watchdog` trip record on every ordinary release. Each now runs its record
+move and teardown inside `frame_watchdog.letting_go(owner)`: while it runs,
+for at most `LETTING_GO_BUDGET_S` (30 s), a split-brain verdict AT THAT OWNER
+logs one WARNING and keeps pinging, with no trip record. The rule itself is
+untouched: `evaluate_detail` still answers split-brain, a dead-man already
+tripped stays tripped, a window excuses no other owner, it ends with its
+step, and a teardown still up past the budget trips exactly as before. A new
+step that moves the record before it stops the stack needs the same window;
+never widen one to cover work after the teardown. Tests:
+`tests/test_render_dead_man.py` section 8.
+
 **AND A SOURCE, CLOSED AT ITS SOURCE** (`fx/VENDOR.md` #113): `Virtual.
 set_effect(None)` used to clear the active effect, attach the None, log
 "Skipping activation" at WARNING and return — leaving an ACTIVE virtual

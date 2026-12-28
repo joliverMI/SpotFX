@@ -455,9 +455,11 @@ bulb's entertainment session IS stopped and restarted (HOUS-319-1 round 4,
 reverted from an attempt in HOUS-319-3 to hold it too, which broke the
 NEXT activation's DTLS handshake on a bridge not told the old session had
 ended — a worse regression than the brief gap this causes). Separately
-held (frozen) Hue areas stay held either way. The sconces' own realtime
-timeout is 2.5 s; `scripts/set_wled_realtime_timeout.py --apply` raises it
-to 50 s (an operator step on the fixtures, not run by Spectra).
+held (frozen) Hue areas stay held either way. The realtime timeout is 50 s
+on the crystal and the porch rail only, and 2.5 s on the TV strip, the dining
+table, the holiday strip and both kitchen sconces;
+`scripts/set_wled_realtime_timeout.py --apply` raises the sconces' to 50 s (an
+operator step on the fixtures, not run by Spectra).
 
 ### Night run — the quiet redarken (HOUS-319-1)
 

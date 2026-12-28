@@ -26,14 +26,18 @@ default: **`released`** — nobody drives the room until something takes it.
 `switch` counter goes up with each change of engine. While it names `engine`,
 Disco Lights starts nothing on a light and sends no take or release message, the
 release handle and the Spectra service's room verbs are refused, and the only
-way back is a handover whose body carries the current counter
-(`{"to": "spectra", "switch": N}`). `N` is the `switch` field of
+way back is come-back (below), whose body carries the current counter `N`.
+The handover route refuses every take while the record names `engine` and
+names come-back in its answer. `N` is the `switch` field of
 `GET /spectra/api/ownership` (0 before the engine first changes). A stack
 already running when the record changes keeps streaming until it is stopped, and only for a short time:
 `frame_watchdog` reads `engine` with a live stack as split-brain and withholds
 its pings at once, so within `WatchdogSec` (90 s) systemd kills and restarts
-Spectra, which then stays dark. A stand-down has to finish inside that time;
-the same rule is the backstop when it fails. Deleting the record leaves
+Spectra, which then stays dark. A stand-down's own teardown is excused for at
+most 30 seconds (`frame_watchdog.letting_go`, which a release uses too): it
+logs a WARNING instead of tripping, and a stack still up past that trips as
+above. A stand-down has to finish inside that time; the same rule is the
+backstop when it fails. Deleting the record leaves
 `released`, from which an ordinary take works again.
 
 ## Stand-down and come-back
@@ -41,13 +45,24 @@ the same rule is the backstop when it fails. Deleting the record leaves
 The switch between engines uses two calls. Each carries the switch's counter,
 and a counter older than the record's is refused.
 
+Both calls need the switch's shared secret as
+`Authorization: Bearer <token>`. Disco Lights reads it from
+`SPECTRA_SWITCH_TOKEN` in its own environment at each call, compares it in
+constant time and never logs what was presented. Without the right token, or
+while the variable is unset, both calls answer 401 and change nothing. The
+release handle (`POST /spectra/api/ownership/release`) needs no token: it is
+the panic handle.
+
 `POST /spectra/api/ownership/stand-down` with `{"switch": N}` records `engine`
 at `N` in the same step as it stops handing frames to any light, so a light
 held off or dimmed stays as it was. It then stops the drawing stack without
 telling a strip to let go and without fading a Hue bulb: a strip keeps its
 last picture for its own realtime timeout, and each Hue session is stopped, so
-the bulbs keep the last colour they were sent. Nothing is sent to River. The
-answer's `report` is read from the running objects and the Hue bridges:
+the bulbs keep the last colour they were sent. The realtime timeout is a WLED
+setting: 50 seconds on the crystal and the porch rail only, and 2.5 seconds on
+the TV strip, the dining table, the holiday strip and both kitchen sconces.
+Nothing is sent to River. The answer's `report` is read from the running
+objects and the Hue bridges:
 `drawing_stack_down`, `senders_closed` and `no_hue_session_open`, with what is
 still open named. All three true answers 200; anything else answers 207 with
 the record still naming `engine`, and the same call asks again. It is refused
@@ -62,13 +77,24 @@ message before a take and `wait` behave as they do on the handover route. It
 has no clock check of its own: the night rule is applied by whatever calls it,
 as it is for the take.
 
-The way back from `engine`, by either route, also reads every configured Hue
-area's status before the take. While an area is still streaming it answers 409
+Come-back also reads every configured Hue area's status before the take.
+While an area is still streaming it answers 409
 `refused-other-engine-writing`, naming it, and the record stays `engine`. A
 bridge that does not answer is not counted. With `"wait": false` that refusal is
-only logged. Strips are not read: one holding its last picture reads live
-whoever sent it, so waiting for that to lapse would leave the lights dark. For
-strips the proof is the other engine's own report that its senders are closed.
+only logged.
+
+No strip can refuse come-back: one holding its last picture reads live whoever
+sent it, so waiting for that to lapse would leave the lights dark. For strips
+the proof is the other engine's own report that its senders are closed. Just
+before the take, come-back reads each configured WLED's `json/info` once and
+puts it in its answer as `strips`: `live`, `lm`, `lip` and `fps` (WLED's
+`leds.fps`) per strip, or `"answered": false` with the error. A strip that is
+live with frames arriving `looks_written`: Disco Lights sends nothing while
+the record names `engine`, so someone else is. `strip_warning` and one WARNING
+log line name every such strip, a lent one with its lend, and the take goes
+ahead. A strip at 0 fps proves nothing: a strip held on one colour gets no
+frames while it is driven. A refusal raised before the take carries no
+`strips`; the log line still names them.
 
 The house layer keeps each strip's power from before the take, and the powers it
 applied, aside while the record names `engine`. They come back into use when the
@@ -97,7 +123,11 @@ leaving `engine` sends nothing by itself. To close it:
    and removes the marker. The next night run's exit does the same.
 
 Until then River holds the away automations, and her own morning routine is what
-restores the house. Deleting the marker tells nobody and leaves her window open.
+restores the house. That morning restore does not yet know the `engine` owner
+and stands aside only while the record names `spectra`, so until SPEC-58 teaches
+it, a window still open when it runs means River restores the house over lights
+the other engine holds. Deleting the marker tells nobody and leaves her window
+open.
 
 ## STANDING DESIGN (Admiral, 2026-09-07): the latch stays ARMED
 

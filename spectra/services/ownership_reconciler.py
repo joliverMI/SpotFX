@@ -895,3 +895,32 @@ async def run_supervised() -> None:
         except Exception as exc:
             logger.error("ownership reconciler tick crashed (retrying): %r", exc)
         await asyncio.sleep(TICK_S)
+
+
+# ── one read of the strips, for come-back ──────────────────────────────────
+
+async def strip_readings(addresses: dict[str, str]) -> dict[str, dict]:
+    """{device id: `live`, `lm`, `lip` and `leds.fps` from its WLED's
+    `json/info`}, read once, concurrently and off the event loop. It needs no
+    live host: come-back reads the strips while no stack of ours is up. A
+    fixture that does not answer reads `{"answered": False, "error": ...}`.
+    It decides nothing; `stand_down.strips_before_come_back` says what the
+    readings mean."""
+    from fx.utils import WLED
+
+    ids = sorted(addresses)
+    answers = await asyncio.gather(
+        *(wled_offloop.call(WLED(addresses[did]).get_info) for did in ids),
+        return_exceptions=True)
+    out: dict[str, dict] = {}
+    for did, info in zip(ids, answers):
+        if isinstance(info, BaseException) or not isinstance(info, dict):
+            out[did] = {"answered": False,
+                        "error": repr(info) if isinstance(info, BaseException)
+                        else "json/info is not an object"}
+            continue
+        leds = info.get("leds")
+        out[did] = {"answered": True, "live": bool(info.get("live")),
+                    "lm": info.get("lm"), "lip": info.get("lip"),
+                    "fps": leds.get("fps") if isinstance(leds, dict) else None}
+    return out

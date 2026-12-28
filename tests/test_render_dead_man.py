@@ -1306,3 +1306,151 @@ def test_a_write_to_a_sconces_own_virtual_evicts_and_restores_it_cleanly(
         "a virtual that has just come back owes its first frame, not a "
         "withheld watchdog ping")
     assert sequence_probe["fresh_once_it_draws"] is True
+
+
+# ── 8. the let-go window: a release or stand-down tearing its own stack down ─
+#
+# Intent (the review of the stand-down change, section 7): a release and a
+# stand-down move the record before the stack comes down, so the dead-man
+# read their own teardown as split-brain: a CRITICAL line and a trip record
+# on every ordinary release. Each now declares a narrow, expiring let-go
+# window under which that verdict logs one WARNING and keeps pinging; the
+# split-brain rule itself is not relaxed.
+
+def _split_brain(tmp_path, monkeypatch, owner):
+    """A live, fresh stack while the record names `owner`."""
+    clock = Clock()
+    stack = _stack([FakeVirtual("crystal-mapper")],
+                   marks={"crystal-mapper": clock.now - 0.1}, clock=clock)
+    pings = _drive_watchdog(monkeypatch, stack, clock, owner=owner,
+                            tmp_path=tmp_path)
+    return clock, stack, pings
+
+
+def _trips():
+    from spectra.services import fire_history
+    return [e for e in fire_history.load_show_log()
+            if e.get("bucket") == frame_watchdog.FIRE_HISTORY_BUCKET]
+
+
+def _lines(caplog, level):
+    return [r.getMessage() for r in caplog.records
+            if r.name == frame_watchdog.logger.name and r.levelno == level]
+
+
+@pytest.mark.parametrize("owner", [lo.RELEASED, lo.ENGINE])
+def test_inside_its_window_a_teardown_warns_once_and_keeps_pinging(
+        tmp_path, monkeypatch, caplog, owner):
+    import logging
+
+    clock, stack, pings = _split_brain(tmp_path, monkeypatch, owner)
+    # A budget past one ping interval, so the window can be seen to keep the
+    # pings' own cadence.
+    with caplog.at_level(logging.WARNING), frame_watchdog.letting_go(
+            owner, budget_s=2 * frame_watchdog.TICK_S):
+        for _ in range(int(frame_watchdog.TICK_S
+                           / frame_watchdog.SAMPLE_S) + 1):
+            frame_watchdog._tick()
+            clock.now += frame_watchdog.SAMPLE_S
+    assert frame_watchdog.tripped() is False
+    assert pings == ["WATCHDOG=1", "WATCHDOG=1"]
+    assert _lines(caplog, logging.CRITICAL) == []
+    assert len(_lines(caplog, logging.WARNING)) == 1
+    assert f"owner={owner}" in _lines(caplog, logging.WARNING)[0]
+    assert _trips() == []
+
+
+def test_a_teardown_still_up_past_its_budget_trips_as_before(
+        tmp_path, monkeypatch, caplog):
+    import logging
+
+    clock, stack, pings = _split_brain(tmp_path, monkeypatch, lo.RELEASED)
+    with caplog.at_level(logging.WARNING), \
+            frame_watchdog.letting_go(lo.RELEASED, budget_s=5.0):
+        frame_watchdog._tick()
+        clock.now += 5.0
+        pings.clear()
+        frame_watchdog._tick()
+    assert frame_watchdog.tripped() is True
+    assert pings == []
+    assert len(_lines(caplog, logging.CRITICAL)) == 1
+    assert len(_trips()) == 1
+
+
+def test_a_window_excuses_only_the_owner_it_names(tmp_path, monkeypatch):
+    clock, stack, pings = _split_brain(tmp_path, monkeypatch, lo.ENGINE)
+    with frame_watchdog.letting_go(lo.RELEASED):
+        frame_watchdog._tick()
+    assert frame_watchdog.tripped() is True
+    assert pings == []
+
+
+def test_a_window_ends_with_its_step(tmp_path, monkeypatch):
+    clock, stack, pings = _split_brain(tmp_path, monkeypatch, lo.RELEASED)
+    with frame_watchdog.letting_go(lo.RELEASED):
+        pass
+    frame_watchdog._tick()
+    assert frame_watchdog.tripped() is True
+    assert pings == []
+
+
+def test_a_window_does_not_untrip_a_dead_man_already_tripped(
+        tmp_path, monkeypatch):
+    clock, stack, pings = _split_brain(tmp_path, monkeypatch, lo.RELEASED)
+    frame_watchdog._tick()
+    assert frame_watchdog.tripped() is True
+    with frame_watchdog.letting_go(lo.RELEASED):
+        clock.now += frame_watchdog.SAMPLE_S
+        frame_watchdog._tick()
+    assert frame_watchdog.tripped() is True
+    assert pings == []
+
+
+def _sample_at_teardown(stack, seen):
+    """What the dead-man says at the last moment the stack is still up,
+    then the stack comes down."""
+    frame_watchdog._tick()
+    seen.append((lo.load().owner, frame_watchdog.tripped()))
+    stack.host = None
+
+
+def test_a_release_declares_its_window_until_the_stack_comes_down(
+        tmp_path, monkeypatch, caplog):
+    import logging
+
+    from spectra.services import release
+
+    clock, stack, pings = _split_brain(tmp_path, monkeypatch, lo.SPECTRA)
+    seen: list[tuple] = []
+
+    async def teardown():
+        _sample_at_teardown(stack, seen)
+
+    monkeypatch.setattr(release, "_release_spectra_devices", teardown)
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(release.release_room("spec: the let-go window"))
+    assert seen == [(lo.RELEASED, False)]
+    assert pings == ["WATCHDOG=1"]
+    assert _lines(caplog, logging.CRITICAL) == []
+    assert _trips() == []
+
+
+def test_a_stand_down_declares_its_window_until_the_stack_comes_down(
+        tmp_path, monkeypatch, caplog):
+    import logging
+
+    from spectra.services import handover, stand_down
+
+    clock, stack, pings = _split_brain(tmp_path, monkeypatch, lo.SPECTRA)
+    seen: list[tuple] = []
+
+    async def deactivate(self, **kwargs):
+        _sample_at_teardown(stack, seen)
+
+    monkeypatch.setattr(handover.SpectraSide, "deactivate", deactivate)
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(stand_down.stand_down(1))
+    assert seen == [(lo.ENGINE, False)]
+    assert pings == ["WATCHDOG=1"]
+    assert _lines(caplog, logging.CRITICAL) == []
+    assert _trips() == []

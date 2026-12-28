@@ -144,9 +144,9 @@ asks for it. A dash means the engine keeps it for a later part.
 | `SetBackgroundFade` | `background_fade.set_default_s` | `room_controls.py:1616` |
 | `SetGainMasks` | `virtual_gain_mask.apply_masks` with fresh arrays | - (`room_effects.py:274, 924` call it and stay on today's engine) |
 | `NowPlaying` | kept by the engine for the planned-write checks | - |
-| `Take` | `handover.run_handover(to_owner, production_sides(...))`, refused `not-armed` unless the handover latch is armed | `api/ownership.py:433, 455` (`prepare_take`) |
-| `Release` | `release.release_room` | `api/ownership.py:570` |
-| `RecoverHandover` | `light_ownership.recover_stale_handover` | `engine.py:1158`; `api/ownership.py:585` |
+| `Take` | `handover.run_handover(to_owner, production_sides(...))`, refused `not-armed` unless the handover latch is armed | `api/ownership.py:455, 477` (`prepare_take`) |
+| `Release` | `release.release_room` | `api/ownership.py:620` |
+| `RecoverHandover` | `light_ownership.recover_stale_handover` | `engine.py:1158`; `api/ownership.py:635` |
 | `GetLights` | `device_console.list_devices`, which also carries the light types and their fields (`device_schema`) and the applied delays | `api/devices.py`, `api/av_sync.py`, `api/rooms.py`, `av_sync_pattern.py` (the `lights` read) |
 | `SaveLight` | `device_console.create_device` (`light_type`) or `update_device` (`light`) | `api/devices.py:76, 103`; `device_console.py:601, 609, 615` (Sonic's operations) |
 | `SetLightOffset` | `device_console.set_timing_offset_ms` | `api/devices.py:94`; `device_console.py:621` |
@@ -154,7 +154,7 @@ asks for it. A dash means the engine keeps it for a later part.
 | `CreateCategory`, `RenameCategory`, `DeleteCategory` | `device_console.create_device_category`, `rename_device_category`, `delete_device_category` | `device_console.py:641, 648, 653` (Sonic's operations) |
 | `GetCatalogue` | `device_model.list_categories`, `category_effect_options`, `effect_types`, `effect_params`, `pre_drop_looks` and the `*_EFFECTS` sets; each category's groups | `api/registry.py`; the category reads are immediate reads (below) |
 | `GetGroups` | `fx_seam.get_virtuals` (each group's effect and config) | - (`room_preview.py`, `room_effects.py`, `commissioning.py` call `fx_seam`) |
-| `GetFreshness` | `live.render_stall`, `live.liveness` | `api/ownership.py:593` |
+| `GetFreshness` | `live.render_stall`, `live.liveness` | `api/ownership.py:643` |
 | `GetStatus` | `light_ownership.load`, `device_output.snapshot`/`withheld`/`suspended`, `pulse_modulation.snapshot`, `device_timing.delays_ms`, `background_fade.default_s`, `virtual_gain_mask.stats`, `fx_seam.stats`, `activation_report.status`, `live.audio_status` | - (the callers use the immediate reads) |
 | `WatchPreview` → `PreviewFrame` | a `VIRTUAL_UPDATE` listener on the live host, newest frame per group | - (`device_preview.py:563` listens itself) |
 | `WatchSound` → `SoundFrame` | `live.hub.subscribe`, drained every `PUMP_INTERVAL_S` | - (`av_sync_audio_ref.py:132` subscribes itself) |
@@ -347,7 +347,7 @@ until these are gone too. Line numbers are as of this change.
 | `spectra/services/release.py` | 160, 162 | music | the host handed to the Hue release fade |
 | `spectra/services/handover.py` | 606 | music | engine-side: the host handed to the facade |
 | `spectra/services/ownership_reconciler.py` | 505, 511 | music | engine-side: the running devices |
-| `spectra/services/stand_down.py` | 70, 103, 121, 145, 151, 158, 180-182 | music | engine-side: the devices and groups the stopping stack held, to stop them and report what is still open |
+| `spectra/services/stand_down.py` | 73, 106, 124, 149, 154, 161, 183-185 | music | engine-side: the devices and groups the stopping stack held, to stop them and report what is still open |
 | `spectra/services/house.py` | 2063, 2149, 2170, 2803, 2859 | house | the house's own devices and host |
 | `spectra/services/house_restart.py` | 73, 131, 291, 334 | house | the house's own devices and host |
 | `spectra/services/house_energy.py` | 199, 259, 284, 310 | house | the house's own devices and host |
@@ -457,8 +457,8 @@ list current, not the line numbers.
   room mapping and capture, the night run and take, held dark, the sconce
   wait and fixture brightness.
 
-Totals: 398 uses (one `fx` name on one line) in 274 rows across 46
-files; by kind 154 read, 63 write and 181 type only; by program 310 music,
+Totals: 400 uses (one `fx` name on one line) in 275 rows across 46
+files; by kind 155 read, 63 write and 182 type only; by program 312 music,
 54 house and 34 camera and night.
 
 #### `spectra/api/house.py`
@@ -612,14 +612,14 @@ Imports at line 221.
 
 #### `spectra/services/frame_watchdog.py`
 
-Imports at line 78.
+Imports at line 90.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 234, 289 | `light_ownership.SPECTRA` | type only | music |
-| 240 | `light_ownership.HANDING_OVER` | type only | music |
-| 242 | `light_ownership.RELEASED` | type only | music |
-| 293 | `light_ownership.load` | read | music |
+| 282, 337 | `light_ownership.SPECTRA` | type only | music |
+| 288 | `light_ownership.HANDING_OVER` | type only | music |
+| 290 | `light_ownership.RELEASED` | type only | music |
+| 342 | `light_ownership.load` | read | music |
 
 #### `spectra/services/fx_executor.py`
 
@@ -825,13 +825,14 @@ Imports at lines 359, 487.
 
 #### `spectra/services/ownership_reconciler.py`
 
-Imports at lines 175, 502.
+Imports at lines 175, 502, 909.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
 | 531 | `utils.get_local_ip` | read | music |
 | 571 | `light_ownership.load` | read | music |
 | 572 | `light_ownership.SPECTRA` | type only | music |
+| 913 | `utils.WLED` | read | music |
 
 #### `spectra/services/param_watchdog.py`
 
@@ -887,14 +888,14 @@ Imports at line 66.
 
 #### `spectra/services/release.py`
 
-Imports at line 121.
+Imports at line 122.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 217 | `light_ownership.OwnershipRecord` | type only | music |
-| 235 | `light_ownership.load` | read | music |
-| 236 | `light_ownership.release` | write | music |
-| 240 | `light_ownership.RELEASED` | type only | music |
+| 218 | `light_ownership.OwnershipRecord` | type only | music |
+| 238 | `light_ownership.load` | read | music |
+| 242 | `light_ownership.release` | write | music |
+| 241, 246 | `light_ownership.RELEASED` | type only | music |
 
 #### `spectra/services/release_fade.py`
 

@@ -6,9 +6,11 @@ up in between; the report is read from real state; a sender that will not
 close makes it false with the record still naming `engine`; come-back runs the
 ordinary take, at the current counter only, once the other side has stopped;
 an older counter is refused. From the review of the `engine` owner: come-back
-checks the Hue bridges for another writer, not only the caller's word. Strips
-are not read, so that the picture they hold does not lapse before the take.
-Hue areas already held over the bridge stay as they are.
+checks the Hue bridges for another writer, not only the caller's word. From
+its review (section 4): come-back reads `live`, `lm`, `lip` and `leds.fps` off
+each strip and reports them, with a warning naming any strip that still looks
+written, and never refuses on them, so the picture they hold does not lapse
+before the take. Hue areas already held over the bridge stay as they are.
 
 A real FxHost and the real WLED, DDP and Hue drivers on fake lights: every
 byte bound for a light lands in one list instead of a socket.
@@ -34,9 +36,11 @@ from fx.devices import hue as hue_driver
 from spectra import config as scfg
 from spectra.api import ownership as api
 from spectra.services import handover as handover_svc
+from spectra.services import ownership_reconciler
 from spectra.services import stand_down as stand_down_svc
 from spectra.services.live_host import LiveLights, live
 from tests.test_ambient import _install_bridge
+from tests.test_engine_owner import SWITCH_AUTH, SWITCH_TOKEN
 from tests.test_engine_owner import river  # noqa: F401
 
 STRIPS = {"crystal": "127.0.0.21", "porch-rail": "127.0.0.22",
@@ -56,6 +60,13 @@ class Lights:
         #: status reads for which the bridge still shows someone streaming
         self.busy_reads = 0
         self.frames: collections.Counter = collections.Counter()
+        #: per strip address: what its `json/info` says instead of the
+        #: default, a strip holding Disco Lights' last picture
+        self.info: dict[str, dict] = {}
+        #: strip addresses that do not answer
+        self.silent: set[str] = set()
+        #: (address, the record's owner) for each `json/info` read
+        self.info_reads: list[tuple[str, str]] = []
 
     def hue_request(self, device, method, endpoint, data=None, ssl=False):
         if method == "PUT":
@@ -102,9 +113,15 @@ def lights(tmp_path, monkeypatch):
                            **kwargs):
         if method is not fx_utils.requests.get:
             rig.sent.append(("http", ip_address, endpoint, kwargs.get("json")))
-        body = {"brand": "WLED", "live": True, "lip": "127.0.0.1", "fps": 40,
-                "vid": 2405180, "name": "strip", "mac": "",
-                "leds": {"count": 8, "rgbw": False}, "if": {"sync": {}}}
+        if ip_address in rig.silent:
+            raise ValueError(f"WLED {ip_address}: Failed to connect")
+        body = {"brand": "WLED", "live": True, "lm": "DDP",
+                "lip": "127.0.0.1", "vid": 2405180, "name": "strip", "mac": "",
+                "leds": {"count": 8, "rgbw": False, "fps": 0},
+                "if": {"sync": {}}}
+        if endpoint == "json/info":
+            rig.info_reads.append((ip_address, lo.load().owner))
+            body.update(rig.info.get(ip_address, {}))
         return httpx.Response(200, json=body)
 
     def send_out(sock, dest, port, data, *args, **kwargs):
@@ -142,6 +159,7 @@ def lights(tmp_path, monkeypatch):
     monkeypatch.setattr(scfg, "FX_LIVE_CONFIG_DIR", config_dir)
     headless.silence_audio()
     monkeypatch.setenv("SPECTRA_HANDOVER_ARMED", "1")
+    monkeypatch.setenv("SPECTRA_SWITCH_TOKEN", SWITCH_TOKEN)
     monkeypatch.setattr(
         handover_svc, "production_sides",
         lambda **kw: {lo.SPECTRA: handover_svc.SpectraSide(open_audio=False)})
@@ -208,13 +226,14 @@ def _room(rig, body):
 
 
 async def _stand_down(switch: int):
-    response = await api.post_stand_down(api.StandDownRequest(switch=switch))
+    response = await api.post_stand_down(api.StandDownRequest(switch=switch),
+                                         authorization=SWITCH_AUTH)
     return response.status_code, json.loads(bytes(response.body))
 
 
 async def _come_back(switch: int, stopped: bool = True):
     return await api.post_come_back(api.ComeBackRequest(
-        switch=switch, other_side_stopped=stopped))
+        switch=switch, other_side_stopped=stopped), authorization=SWITCH_AUTH)
 
 
 async def _refused(call) -> int:
@@ -429,6 +448,69 @@ def test_come_back_goes_ahead_while_strips_still_hold_the_last_picture(
         assert all(any(frame[2]) for frame in since if frame[0] == "ddp")
 
     _room(lights, body)
+
+
+#: The review's own readings off his strips (section 4): another engine
+#: animating the crystal, the porch rail holding a picture, the TV backlight
+#: painted by the reader it is lent to.
+OTHER_ENGINE = {"live": True, "lm": "DDP", "lip": "192.0.2.50",
+                "leds": {"count": 8, "rgbw": False, "fps": 29}}
+HELD = {"live": True, "lm": "DDP", "lip": "127.0.0.1",
+        "leds": {"count": 8, "rgbw": False, "fps": 0}}
+LENT_READER = {"live": True, "lm": "DDP", "lip": "192.0.2.60",
+               "leds": {"count": 8, "rgbw": False, "fps": 21}}
+TV_LEND = "lent — TV Music is off — Hyperion drives the strip"
+
+
+def test_come_back_reports_each_strip_and_names_one_still_written(
+        lights, river, monkeypatch, caplog):
+    lights.info = {STRIPS["crystal"]: OTHER_ENGINE,
+                   STRIPS["porch-rail"]: HELD,
+                   STRIPS["tv-backlight"]: LENT_READER}
+    monkeypatch.setattr(ownership_reconciler, "lent_fixtures",
+                        lambda: {"tv-backlight": TV_LEND})
+
+    async def body():
+        assert (await _stand_down(1))[0] == 200
+        lights.info_reads.clear()
+        with caplog.at_level("WARNING"):
+            answer = await _come_back(1)
+        # Each strip was read while the record still named `engine`.
+        assert {ip for ip, owner in lights.info_reads
+                if owner == lo.ENGINE} == set(STRIPS.values())
+        assert answer["result"] == "committed"
+        assert answer["strips"] == {
+            "crystal": {"answered": True, "live": True, "lm": "DDP",
+                        "lip": "192.0.2.50", "fps": 29,
+                        "looks_written": True},
+            "porch-rail": {"answered": True, "live": True, "lm": "DDP",
+                           "lip": "127.0.0.1", "fps": 0,
+                           "looks_written": False},
+            "tv-backlight": {"answered": True, "live": True, "lm": "DDP",
+                             "lip": "192.0.2.60", "fps": 21,
+                             "looks_written": True, "lent": TV_LEND},
+        }
+        warning = answer["strip_warning"]
+        assert warning.startswith(f"crystal, tv-backlight ({TV_LEND}) still "
+                                  "look written")
+        assert "porch-rail" not in warning
+        assert [r.getMessage() for r in caplog.records
+                if r.name == stand_down_svc.logger.name
+                and r.levelname == "WARNING"] == [f"come-back: {warning}"]
+
+    _room(lights, body)
+
+
+def test_a_strip_that_does_not_answer_is_reported_and_warns_of_nothing(
+        lights, river):
+    lights.silent = {STRIPS["tv-backlight"]}
+    lights.info = {STRIPS["crystal"]: HELD, STRIPS["porch-rail"]: HELD}
+    report = asyncio.run(stand_down_svc.strips_before_come_back())
+    assert report["strip_warning"] is None
+    assert report["strips"]["tv-backlight"]["answered"] is False
+    assert "Failed to connect" in report["strips"]["tv-backlight"]["error"]
+    assert [report["strips"][d]["looks_written"]
+            for d in ("crystal", "porch-rail")] == [False, False]
 
 
 def test_a_stand_down_that_begins_during_the_check_stops_the_come_back(

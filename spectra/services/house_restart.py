@@ -8,8 +8,8 @@ own cause and its own fix here:
      Now a planned stop while a mode drives the room (`hold_on_shutdown`)
      tears down with `live.deactivate(hold_last_frame=True)` — no release,
      and each fixture keeps its last frame for its own realtime timeout
-     (crystal / TV / porch 50 s; the sconces' 2.5 s is a WLED setting —
-     scripts/set_wled_realtime_timeout.py raises it).
+     (crystal and porch rail 50 s; TV strip, dining table, holiday strip and
+     sconces 2.5 s — scripts/set_wled_realtime_timeout.py raises it).
   2. THE FIRST FRAMES WERE AT FULL BRIGHTNESS. The resting layer's levels,
      its "off" fixtures, its frame-rate caps and the withheld (lent / off)
      fixtures are in-memory, re-pushed by the house supervisor only after

@@ -1,9 +1,10 @@
 """THE OTHER ENGINE OWNS THE LIGHTS — `owner: engine` on the ownership record.
 
 Intent (the ask this file proves): while the record names `engine`, Disco
-Lights writes to no light and tells nobody it took or released them; a
-handover back needs the switch's current counter; a record deleted while it
-named `engine` gives no writes.
+Lights writes to no light and tells nobody it took or released them; the
+way back is come-back, at the switch's current counter, and the handover
+route takes nothing; a record deleted while it named `engine` gives no
+writes.
 
 Fake fixtures, a mock Hue bridge and a mock River only: every write and every
 message lands in a list, and the list is what is asserted. The same fakes
@@ -50,6 +51,12 @@ _real_ownership_refusal = show_output.ownership_refusal
 
 def _run(coro):
     return asyncio.run(coro)
+
+
+#: A test fixture, not his: the real token lives only in the service's
+#: environment.
+SWITCH_TOKEN = "a-test-switch-token-not-his"
+SWITCH_AUTH = f"Bearer {SWITCH_TOKEN}"
 
 
 def _engine(switch: int = 3) -> None:
@@ -108,6 +115,7 @@ class _Side:
 def sides(monkeypatch):
     log: list[str] = []
     monkeypatch.setenv("SPECTRA_HANDOVER_ARMED", "1")
+    monkeypatch.setenv("SPECTRA_SWITCH_TOKEN", SWITCH_TOKEN)
     monkeypatch.setattr(handover, "production_sides",
                         lambda **kw: {lo.SPECTRA: _Side(log)})
 
@@ -177,28 +185,64 @@ def test_a_record_deleted_while_it_named_engine_drives_nothing(sides, river):
     assert (sides, river) == ([], [])
 
 
-# ── the way back needs the counter ──────────────────────────────────────────
+# ── the way back is come-back, and it needs the counter ─────────────────────
+
+def _come_back(**body):
+    return ownership_api.post_come_back(ownership_api.ComeBackRequest(
+        other_side_stopped=True, **body), authorization=SWITCH_AUTH)
+
 
 @pytest.mark.parametrize("wait", [True, False])
-@pytest.mark.parametrize("switch", [None, 2, 4])
+@pytest.mark.parametrize("switch", [2, 4])
 def test_a_take_without_the_current_counter_is_refused_before_any_message(
         sides, river, wait, switch):
     _engine(switch=3)
     before = lo.OWNERSHIP_FILE.read_text()
     with pytest.raises(HTTPException) as refused:
-        _post(to="spectra", wait=wait, switch=switch)
+        _run(_come_back(wait=wait, switch=switch))
     assert refused.value.status_code == 409
     assert (sides, river) == ([], [])
     assert lo.OWNERSHIP_FILE.read_text() == before
 
 
+# Intent (the review of the stand-down change, section 5): the counter is on
+# GET /ownership for anyone to read, so the handover route takes nothing from
+# `engine`, even at the current counter, and names come-back instead.
 @pytest.mark.parametrize("wait", [True, False])
-def test_the_current_counter_runs_the_ordinary_take(sides, river, wait):
+def test_the_handover_route_takes_nothing_from_engine_at_its_counter(
+        sides, river, wait):
+    _engine(switch=3)
+    before = lo.OWNERSHIP_FILE.read_text()
+    with pytest.raises(HTTPException) as refused:
+        _post(to="spectra", wait=wait, switch=3)
+    assert refused.value.status_code == 409
+    assert "/api/ownership/come-back" in refused.value.detail
+    assert (sides, river) == ([], [])
+    assert lo.OWNERSHIP_FILE.read_text() == before
+
+
+def test_a_caller_over_http_cannot_claim_to_be_come_back(sides, river):
+    from fastapi.testclient import TestClient
+    from spectra.app import create_app
+
+    _engine(switch=3)
+    before = lo.OWNERSHIP_FILE.read_text()
+    answer = TestClient(create_app()).post(
+        "/api/ownership/handover?from_come_back=true",
+        json={"to": "spectra", "switch": 3, "from_come_back": True})
+    assert answer.status_code == 409
+    assert "/api/ownership/come-back" in answer.json()["detail"]
+    assert (sides, river) == ([], [])
+    assert lo.OWNERSHIP_FILE.read_text() == before
+
+
+@pytest.mark.parametrize("wait", [True, False])
+def test_come_back_at_the_current_counter_runs_the_ordinary_take(
+        sides, river, wait):
     _engine(switch=3)
 
     async def scenario():
-        await ownership_api.post_handover(ownership_api.HandoverRequest(
-            to="spectra", wait=wait, switch=3))
+        await _come_back(wait=wait, switch=3)
         await asyncio.gather(*ownership_api._BACKGROUND_HANDOVERS)
 
     _run(scenario())
