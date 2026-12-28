@@ -167,6 +167,20 @@ def test_a_holding_mode_defers_the_analysed_colour_event(monkeypatch):
     assert res["skipped"] == "house_mode"
 
 
+def test_a_colour_change_a_house_mode_puts_off_is_named_in_the_show_log(monkeypatch):
+    """Every put-off scene change is logged, never silent — the interim-hold
+    rule (docs/agents/sonic-and-colour.md, "NEVER SILENT"), which the
+    Absorb hold of this same moment already keeps."""
+    from spectra.services import engine, fire_history, house
+    monkeypatch.setattr(house, "scene_deferral", lambda: "house mode 'Night' keeps its look")
+    _run(engine.fire_analysed_color_event(0.5, 0.5, "scene-7"))
+    deferred = [e for e in fire_history.load_show_log() if e.get("bucket") == "deferred"]
+    assert [(e["key"], e["detail"]) for e in deferred] == [
+        ("analysed_colour", {"scene_id": "scene-7", "reason": "house_mode",
+                             "detail": "house mode 'Night' keeps its look"})]
+    assert fire_history.load_all()["deferred"]["analysed_colour"]["count"] == 1
+
+
 # ── the music-device gate reaches the Light Show's High/Low cue arms too ──
 # (the Admiral, 2026-10-09; firstmate's confirmation: cue crossings must
 # not arm a Light Show set from playback on a disallowed device, even
