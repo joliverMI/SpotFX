@@ -592,3 +592,35 @@ def test_the_sound_feed_is_the_reference_av_sync_reads():
     assert frame.centre_steady_s == pytest.approx(5123.0 - 0.5 * 512 / rate)
     # A sine of amplitude 0.25 has a mean square of 0.25**2 / 2: -15.05 dB.
     assert frame.energy_db == pytest.approx(-15.05, abs=0.05)
+
+
+# ── house looks ─────────────────────────────────────────────────────────────
+
+def _look(scene: str, color_set: str, version: str, effect: str) -> m.Look:
+    return m.Look(key=m.look_key(scene, color_set, 0.25), version=version,
+                  scene=scene, color_set=color_set, energy=0.25,
+                  writes=[m.GroupWrite("crystal-mapper", effect, {"brightness": 0.85})])
+
+
+def test_the_engine_keeps_the_looks_it_is_sent_until_told_otherwise():
+    engine = InProcessEngine()
+    # House Star and House Fish in Night Light, by their stored ids
+    star = _look("18a7dc94-b968-56fb-9267-e169c3f28036",
+                 "b3f9093d-f653-546a-b224-614ad5b1fee5", "a1", "radial")
+    fish = _look("3bf5672d-a233-5b06-9f37-01cf3f006d64",
+                 "b3f9093d-f653-546a-b224-614ad5b1fee5", "b1", "fish")
+    star_saved = m.Look.from_dict({**star.to_dict(), "version": "a2"})
+
+    async def main():
+        return (await engine.keep_looks(m.KeepLooks(looks=[star, fish], whole=True)),
+                await engine.keep_looks(m.KeepLooks(looks=[star_saved], drop=[fish.key])),
+                await engine.get_looks(m.GetLooks(keys=[fish.key, star.key])),
+                await engine.keep_looks(m.KeepLooks(looks=[fish], whole=True)),
+                await engine.get_looks(m.GetLooks()))
+
+    first, saved, asked, whole, every = asyncio.run(main())
+    assert first.versions == {star.key: "a1", fish.key: "b1"}
+    assert saved.versions == {star.key: "a2"}
+    assert asked.looks == (star_saved,)
+    assert whole.versions == {fish.key: "b1"}
+    assert every.looks == (fish,)

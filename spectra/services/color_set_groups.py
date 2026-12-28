@@ -292,7 +292,6 @@ def _resolve_group_fire(card: ColorSetCard) -> Optional[ColorSetCard]:
     no usable member (empty, or every member id is stale/not-a-set) —
     callers fall back exactly the way an unresolved plain set id already
     does."""
-    from spectra.services import color_sets
     chosen_id = _pick_member(card)
     if not chosen_id:
         # LOUD, not silent: a group whose members are ALL disabled (or all
@@ -303,10 +302,20 @@ def _resolve_group_fire(card: ColorSetCard) -> Optional[ColorSetCard]:
                        "callers fall back to the room's active set",
                        card.name)
         return None
-    member = color_sets.get_by_id(chosen_id)
+    return resolve_group_member(card, chosen_id)
+
+
+def resolve_group_member(card: ColorSetCard, member_id: str) -> Optional[ColorSetCard]:
+    """The group `card` as a fire wears it once it has picked `member_id`:
+    the member's own card overlaid by the group's override entries. The
+    picking is _pick_member's; this neither picks nor moves the group's
+    cursor, so house_looks can work out every member a fire could land on.
+    None when the member is missing or not a set."""
+    from spectra.services import color_sets
+    member = color_sets.get_by_id(member_id)
     if member is None or member.kind != "set":
         logger.warning("colour group '%s' member %s missing or not a set",
-                       card.name, chosen_id)
+                       card.name, member_id)
         return None
     if not card.entries:
         return member

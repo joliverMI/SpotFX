@@ -889,6 +889,112 @@ class EngineStatus(Message):
     recent_refusals: tuple[dict[str, Any], ...]
 
 
+# ── house looks ─────────────────────────────────────────────────────────────
+
+#: A look's energy is kept to this many decimals, in its key and its field,
+#: so 0.25 sent as 0.25000000001 is still the same look.
+LOOK_ENERGY_DECIMALS = 3
+
+
+def look_energy(energy: float) -> float:
+    """`energy` as a look keeps it."""
+    return round(float(energy), LOOK_ENERGY_DECIMALS)
+
+
+def look_key(scene: str, color_set: str, energy: float,
+             member: Optional[str] = None) -> str:
+    """The one name of a look: the scene, the colour card the house named
+    (a set or a group), the set a group wore, and the energy. Ids never
+    hold "|", so no two looks share a key."""
+    return f"{scene}|{color_set}|{member or ''}|{look_energy(energy):.{LOOK_ENERGY_DECIMALS}f}"
+
+
+@dataclass(frozen=True)
+class Look(Part):
+    """One house scene worked out as light settings: the base writes that
+    show `scene` in `color_set` at `energy`, in the order the scene fire
+    sends them, with no music state. `member` is the set a group card wore
+    (None for a set named by its own id). `version` changes whenever the
+    scene, the colour cards or the code that built the look changes.
+    `rolled` says the scene has random values: these writes hold one roll
+    of them, where a fire rolls again each time. A look shows by sending
+    its writes as one SetEffects (`set_effects()`). A scene that reaches
+    no light group makes a look with no writes, which shows nothing and
+    has no SetEffects."""
+    key: str
+    version: str
+    scene: str
+    color_set: str
+    energy: float
+    writes: tuple[GroupWrite, ...]
+    member: Optional[str] = None
+    scene_name: str = ""
+    color_set_name: str = ""
+    rolled: bool = False
+
+    def _check(self) -> None:
+        _require(0.0 <= self.energy <= 1.0, "Look.energy", "between 0 and 1")
+        _require(self.version != "", "Look.version", "name the version")
+        _require(self.key == look_key(self.scene, self.color_set, self.energy,
+                                      self.member),
+                 "Look.key", "the key is look_key(scene, color_set, energy, member)")
+
+    def set_effects(self, transition_ms: int = 0) -> "SetEffects":
+        """The SetEffects that shows this look, blending in over
+        `transition_ms` (the house glide)."""
+        return SetEffects(writes=self.writes, transition_ms=transition_ms)
+
+
+@_kind("keep-looks")
+@dataclass(frozen=True)
+class KeepLooks(Message):
+    """Bring the engine's copy of the looks up to date. Each look in
+    `looks` replaces the one under its key; each key in `drop` is
+    forgotten; `whole` says `looks` is every look there is, so the engine
+    forgets every key it does not name."""
+    looks: tuple[Look, ...] = ()
+    drop: Names = ()
+    whole: bool = False
+
+    def _check(self) -> None:
+        keys = [look.key for look in self.looks]
+        _require(len(set(keys)) == len(keys), "KeepLooks.looks", "one look per key")
+        _require(not set(keys) & set(self.drop), "KeepLooks.drop",
+                 "a key is kept or dropped, not both")
+        _require(not (self.whole and self.drop), "KeepLooks.drop",
+                 "a whole copy drops what it does not name")
+
+
+@_kind("looks-held")
+@dataclass(frozen=True)
+class LooksHeld(Message):
+    """The reply to KeepLooks: the version of every look the engine now
+    holds, by key."""
+    ok: bool
+    versions: dict[str, str] = dataclasses.field(default_factory=dict)
+    refusal: Optional[Refusal] = None
+
+    def _check(self) -> None:
+        _require(self.ok == (self.refusal is None), "LooksHeld",
+                 "a reply is ok or carries a refusal, never both")
+
+
+@_kind("get-looks")
+@dataclass(frozen=True)
+class GetLooks(Message):
+    """The looks the engine holds. `keys` narrows the answer; None is
+    every look."""
+    keys: Optional[Names] = None
+
+
+@_kind("looks")
+@dataclass(frozen=True)
+class Looks(Message):
+    """The looks the engine holds, in key order; a key it does not hold is
+    left out."""
+    looks: tuple[Look, ...] = ()
+
+
 # ── feeds ───────────────────────────────────────────────────────────────────
 
 @_kind("watch-preview")

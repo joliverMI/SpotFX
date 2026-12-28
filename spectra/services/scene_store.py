@@ -159,6 +159,12 @@ def _load_raw() -> dict:
     return {}
 
 
+def raw_scenes() -> dict[str, dict]:
+    """Every scene exactly as stored, by id: no model defaults filled in,
+    no group refs expanded. A fresh copy, the caller's to keep."""
+    return {k: v for k, v in _load_raw().items() if isinstance(v, dict)}
+
+
 def _save_raw(data: dict) -> None:
     path = config.SCENES_FILE
     path.parent.mkdir(parents=True, exist_ok=True)

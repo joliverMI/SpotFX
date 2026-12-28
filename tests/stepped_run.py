@@ -124,6 +124,22 @@ def run_name(energy: float, fps: int) -> str:
     return f"energy{round(energy * 100):02d}_fps{fps}"
 
 
+def child_env(tmp: str, hash_seed: str = "0") -> dict:
+    """The environment a run's interpreter starts with: no inherited
+    settings, its storage in `tmp`, and numpy held to baseline processor
+    features."""
+    # numpy and its OpenBLAS pick code by processor, and the paths round
+    # differently; a fish's course amplifies that into another picture.
+    # Both read these only while they are first imported.
+    from numpy._core._multiarray_umath import __cpu_dispatch__
+    return {"PATH": "/usr/bin:/bin", "HOME": tmp, "PYTHONHASHSEED": hash_seed,
+            "TZ": "UTC", "LANG": "C.UTF-8", "OMP_NUM_THREADS": "1",
+            "OPENBLAS_NUM_THREADS": "1",
+            "OPENBLAS_CORETYPE": "Nehalem",
+            "NPY_DISABLE_CPU_FEATURES": " ".join(__cpu_dispatch__),
+            "SPECTRA_STORAGE_DIR": str(Path(tmp) / "spectra")}
+
+
 def run(scene: str, energy: float, fps: int, *, seconds: int = SECONDS,
         hash_seed: str = "0", default: Optional[list] = None,
         reach_out: Optional[str] = None, frames: Optional[Path] = None,
@@ -137,16 +153,7 @@ def run(scene: str, energy: float, fps: int, *, seconds: int = SECONDS,
         out = Path(tmp) / "hashes.json"
         frames = frames or frames_root() / scene
         frames.mkdir(parents=True, exist_ok=True)
-        # numpy and its OpenBLAS pick code by processor, and the paths round
-        # differently; a fish's course amplifies that into another picture.
-        # Both read these only while they are first imported.
-        from numpy._core._multiarray_umath import __cpu_dispatch__
-        env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "PYTHONHASHSEED": hash_seed,
-               "TZ": "UTC", "LANG": "C.UTF-8", "OMP_NUM_THREADS": "1",
-               "OPENBLAS_NUM_THREADS": "1",
-               "OPENBLAS_CORETYPE": "Nehalem",
-               "NPY_DISABLE_CPU_FEATURES": " ".join(__cpu_dispatch__),
-               "SPECTRA_STORAGE_DIR": str(Path(tmp) / "spectra")}
+        env = child_env(tmp, hash_seed)
         options = {"scene": scene, "energy": energy, "fps": fps,
                    "seconds": seconds, "default": default,
                    "reach_out": reach_out,
@@ -356,6 +363,14 @@ def _all_scenes() -> dict:
     return {sid: {**s, "disabled": False} for sid, s in scenes.items()}
 
 
+def baseline_numpy() -> None:
+    """Stop the run unless child_env held numpy to baseline features."""
+    from numpy._core._multiarray_umath import __cpu_dispatch__, __cpu_features__
+    wider = [f for f in __cpu_dispatch__ if __cpu_features__.get(f)]
+    if wider:
+        raise SystemExit(f"numpy is still using processor features {wider}")
+
+
 def _change_default(effect_type: str, key: str, value) -> None:
     import voluptuous as vol
     from fx import device_model
@@ -364,51 +379,86 @@ def _change_default(effect_type: str, key: str, value) -> None:
     marker.default = vol.default_factory(value)
 
 
+class Room:
+    """The stepped room, live: every light group on virtual lights, Wire in
+    place of each driver, Spectra holding the room with the production
+    engine wiring. `record()` keeps one frame of every stream."""
+
+    def __init__(self, host, source, wires: dict, virtuals: list, real) -> None:
+        self.host, self.source, self.wires = host, source, wires
+        self.virtuals, self.real = virtuals, real
+        self.streams = {f"light:{v.id}": [] for v in virtuals}
+        self.streams.update({f"wire:{did}": [] for did in wires})
+        self.pictures = {v.id: [] for v in virtuals}
+
+    @classmethod
+    async def open(cls, tmp: str, room: dict, fps: int, rate: int, clock) -> "Room":
+        from fx import facade, light_ownership
+        from fx.audio_ingest import HubMelbankSource
+        from fx.effects import audio as fx_audio
+        from fx.host import FxHost
+        from spectra.services import engine
+        from spectra.services.fx_executor import FacadeExecutor
+        from spectra.services.preview_stream import profile_cell_index
+
+        fx_audio.AudioAnalysisSource = HubMelbankSource
+        _write_fx_config(Path(tmp) / "fx", room, fps)
+        host = FxHost(str(Path(tmp) / "fx"))
+        source = host.audio = HubMelbankSource(host, input_rate=rate)
+        await host.start()
+        host.audio = source
+        facade.set_host(host)
+
+        wires = {}
+        for d in room["devices"]:
+            if d["type"] in WIRE_KINDS:
+                wires[d["id"]] = Wire(WIRE_KINDS[d["type"]])
+                host.devices.get(d["id"]).flush = wires[d["id"]].flush
+        virtuals = [host.virtuals.get(v["id"]) for v in room["virtuals"]]
+        missing = [v["id"] for v, built in zip(room["virtuals"], virtuals)
+                   if built is None or not built.active]
+        if missing:
+            raise SystemExit(f"virtual lights did not come up: {missing}")
+        real = profile_cell_index("crystal-mapper", 2664, 37)
+
+        handover = light_ownership.begin_handover(light_ownership.SPECTRA)
+        light_ownership.mark_quiesced(handover.token)
+        light_ownership.commit(handover.token)
+        engine.go_live(FacadeExecutor(clock=clock.seconds),
+                       light_ownership.mint_activation_grant(light_ownership.SPECTRA))
+        return cls(host, source, wires, virtuals, real)
+
+    def record(self) -> None:
+        import numpy as np
+        for v in self.virtuals:
+            frame = v.assembled_frame if v.active else None
+            shown = np.zeros((0, 3), np.uint8) if frame is None else np.asarray(frame).astype(np.uint8)
+            if v.id == "crystal-mapper" and frame is not None:
+                shown = shown[self.real]
+            self.streams[f"light:{v.id}"].append(hashlib.sha256(shown.tobytes()).hexdigest())
+            self.pictures[v.id].append(shown.copy())
+        for did, wire in self.wires.items():
+            sent = b"".join(len(p).to_bytes(4, "big") + p for p in wire.take())
+            self.streams[f"wire:{did}"].append(hashlib.sha256(sent).hexdigest())
+
+    def save_pictures(self, path: str) -> None:
+        import numpy as np
+        np.savez_compressed(path, **{
+            vid: np.stack(seen) for vid, seen in self.pictures.items()
+            if len({f.shape for f in seen}) == 1})
+
+
 async def _play(options: dict, song: dict, room: dict, clock, stepped) -> dict:
-    import numpy as np
     import soundfile
 
-    from fx import facade, light_ownership
-    from fx.audio_ingest import HubMelbankSource
-    from fx.effects import audio as fx_audio
-    from fx.host import FxHost
     from spectra.services import engine
     from spectra.services import trigger_engine as triggers
-    from spectra.services.fx_executor import FacadeExecutor
-    from spectra.services.preview_stream import profile_cell_index
 
     fps, seconds = options["fps"], options["seconds"]
     pcm, rate = soundfile.read(SONG, dtype="float32")
-    fx_audio.AudioAnalysisSource = HubMelbankSource
-    _write_fx_config(Path(options["tmp"]) / "fx", room, fps)
-    host = FxHost(str(Path(options["tmp"]) / "fx"))
-    source = host.audio = HubMelbankSource(host, input_rate=rate)
-    await host.start()
-    host.audio = source
-    facade.set_host(host)
-
-    wires = {}
-    for d in room["devices"]:
-        if d["type"] in WIRE_KINDS:
-            wires[d["id"]] = Wire(WIRE_KINDS[d["type"]])
-            host.devices.get(d["id"]).flush = wires[d["id"]].flush
-    virtuals = [host.virtuals.get(v["id"]) for v in room["virtuals"]]
-    missing = [v["id"] for v, built in zip(room["virtuals"], virtuals)
-               if built is None or not built.active]
-    if missing:
-        raise SystemExit(f"virtual lights did not come up: {missing}")
-    real = profile_cell_index("crystal-mapper", 2664, 37)
-
-    handover = light_ownership.begin_handover(light_ownership.SPECTRA)
-    light_ownership.mark_quiesced(handover.token)
-    light_ownership.commit(handover.token)
-    engine.go_live(FacadeExecutor(clock=clock.seconds),
-                   light_ownership.mint_activation_grant(light_ownership.SPECTRA))
+    lit = await Room.open(options["tmp"], room, fps, rate, clock)
     triggers.TICK_S = engine_run.TICK_MS / 1000.0
 
-    streams = {f"light:{v.id}": [] for v in virtuals}
-    streams.update({f"wire:{did}": [] for did in wires})
-    pictures = {v.id: [] for v in virtuals}
     tasks = [asyncio.create_task(c) for c in (
         engine.conductor.run(), engine._run_trigger_engine(), engine._run_pulse_feed())]
     began = clock.ns
@@ -420,25 +470,14 @@ async def _play(options: dict, song: dict, room: dict, clock, stepped) -> dict:
                           "is_playing": True, "duration_ms": song["duration_ms"],
                           "genres": []}})
         await asyncio.sleep((began + (n + 1) * 10**9 // fps - clock.ns) / 1e9)
-        source.ingest(pcm[n * rate // fps:(n + 1) * rate // fps])
-        stepped.step(virtuals)
-        for v in virtuals:
-            frame = v.assembled_frame if v.active else None
-            shown = np.zeros((0, 3), np.uint8) if frame is None else np.asarray(frame).astype(np.uint8)
-            if v.id == "crystal-mapper" and frame is not None:
-                shown = shown[real]
-            streams[f"light:{v.id}"].append(hashlib.sha256(shown.tobytes()).hexdigest())
-            pictures[v.id].append(shown.copy())
-        for did, wire in wires.items():
-            sent = b"".join(len(p).to_bytes(4, "big") + p for p in wire.take())
-            streams[f"wire:{did}"].append(hashlib.sha256(sent).hexdigest())
+        lit.source.ingest(pcm[n * rate // fps:(n + 1) * rate // fps])
+        stepped.step(lit.virtuals)
+        lit.record()
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
-    np.savez_compressed(options["frames"], **{
-        vid: np.stack(seen) for vid, seen in pictures.items()
-        if len({f.shape for f in seen}) == 1})
-    return streams
+    lit.save_pictures(options["frames"])
+    return lit.streams
 
 
 def _child(out: Path, options: dict) -> None:
@@ -452,10 +491,7 @@ def _child(out: Path, options: dict) -> None:
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", ("127.0.0.1", 9))
     if options["reach_out"] == "sound":
         import sounddevice  # noqa: F401
-    from numpy._core._multiarray_umath import __cpu_dispatch__, __cpu_features__
-    wider = [f for f in __cpu_dispatch__ if __cpu_features__.get(f)]
-    if wider:
-        raise SystemExit(f"numpy is still using processor features {wider}")
+    baseline_numpy()
     errors = engine_run._Errors()
     logging.getLogger().addHandler(errors)
 

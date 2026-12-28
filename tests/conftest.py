@@ -911,6 +911,17 @@ def _isolated_lyric_labels(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_house_looks():
+    """The look export's kept looks are module state, filled by the
+    process lifespan's watcher: without this, one test's looks would be
+    the next test's starting copy."""
+    from spectra.services import house_looks
+    house_looks.reset()
+    yield
+    house_looks.reset()
+
+
+@pytest.fixture(autouse=True)
 def _isolated_room_light_field(tmp_path, monkeypatch):
     """The room light-field map store, the room-effects spec store, AND the
     room-effects layer's process-global running state.

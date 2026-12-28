@@ -26,6 +26,20 @@ from spectra.engine_port import port
 _TIMING = m.Timing(song="spotify:track:4uLU6hMCjMI75M1A2tKUQC",
                    delay_ms=180, scene="STAR", mark="drop-1@96000")
 _OWNERSHIP = m.Ownership(owner="spectra", updated_wall_s=1798400000.5)
+# House Star in the Calm group wearing its purple member, as the look export
+# keeps it.
+_STAR, _CALM = "18a7dc94-b968-56fb-9267-e169c3f28036", "77426cff-a1ff-4e7c-8c0a-91028964270b"
+_LOOK = m.Look(
+    key=m.look_key(_STAR, _CALM, 0.25, "p"),
+    version="5d0c3b8a41f2e6c79a1d08e4b3f5a2c6e9d7b1a0f4c8e2d6b9a3f7c1e5d0b4a8",
+    scene=_STAR, color_set=_CALM, energy=0.25, member="p",
+    writes=[m.GroupWrite("crystal-mapper", "radial",
+                         {"edges": 6, "star": 0.3, "spin": 0,
+                          "gradient": "linear-gradient(90deg, #ff00b3 21.00%,#0000ff 100.00%)",
+                          "background_color": "#ffcf46", "background_brightness": 0.8}),
+            m.GroupWrite("single-color-effect", "gradient",
+                         {"modulate": True, "modulation_speed": 0.8, "gradient": "#ffd37d"})],
+    scene_name="House Star", color_set_name="Calm")
 EXAMPLES: dict[str, m.Message] = {
     "set-effects": m.SetEffects(
         writes=[m.GroupWrite("crystal-mapper", "radial",
@@ -98,6 +112,10 @@ EXAMPLES: dict[str, m.Message] = {
                     "out_of_scope_skipped": 0, "first_effects_set": 0},
         activation=None,
         song=None, scene=None, planned_writes=0, recent_refusals=()),
+    "keep-looks": m.KeepLooks(looks=[_LOOK], drop=[m.look_key(_STAR, "p", 0.25)]),
+    "looks-held": m.LooksHeld(ok=True, versions={_LOOK.key: _LOOK.version}),
+    "get-looks": m.GetLooks(keys=[_LOOK.key]),
+    "looks": m.Looks(looks=[_LOOK]),
     "watch-preview": m.WatchPreview(["crystal-mapper"]),
     "preview-frame": m.PreviewFrame("strips", 1, 2, "AAAA////", 5123.0),
     "watch-sound": m.WatchSound(),
@@ -180,3 +198,20 @@ def test_a_delay_becomes_a_moment_on_the_steady_clock_in_one_place():
 def test_output_states_are_the_engines_own():
     from fx import device_output
     assert m.OUTPUT_STATES == device_output.STATES
+
+
+def test_a_look_is_named_by_its_key_and_kept_once():
+    wire = _LOOK.to_dict()
+    with pytest.raises(m.MessageError, match=r"Look\.key"):
+        m.Look.from_dict({**wire, "member": "g"})
+    with pytest.raises(m.MessageError, match=r"Look\.energy"):
+        m.Look.from_dict({**wire, "energy": 1.25, "key": m.look_key(_STAR, _CALM, 1.25, "p")})
+    with pytest.raises(m.MessageError, match=r"KeepLooks\.looks"):
+        m.KeepLooks(looks=[_LOOK, _LOOK])
+    with pytest.raises(m.MessageError, match=r"KeepLooks\.drop"):
+        m.KeepLooks(looks=[_LOOK], drop=[_LOOK.key])
+    with pytest.raises(m.MessageError, match=r"KeepLooks\.drop"):
+        m.KeepLooks(looks=[_LOOK], drop=[m.look_key(_STAR, "p", 0.25)], whole=True)
+    # 0.25 and 0.2500000001 are the same look
+    assert m.look_key(_STAR, _CALM, 0.2500000001, "p") == _LOOK.key
+    assert _LOOK.set_effects(5000) == m.SetEffects(writes=_LOOK.writes, transition_ms=5000)
