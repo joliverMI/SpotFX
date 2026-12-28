@@ -27,8 +27,8 @@ import pytest
 from fx import device_identity as ident
 from spectra.services import device_relocation as relocation
 
-MAC = "e0:8c:fe:5c:3a:78"
-BARE = "e08cfe5c3a78"
+MAC = "02:00:00:00:00:01"
+BARE = "020000000001"
 PINNED = "203.0.113.112"      # TEST-NET-3, mirroring his real .40.112
 ACTUAL = "203.0.113.110"      # ...and his real .40.110
 
@@ -125,14 +125,14 @@ def test_only_the_device_that_changed_is_touched(tmp_path):
     """Every other entry — including a non-WLED and its untouched keys — is
     byte-identical afterwards."""
     moved = FakeDevice("sconce-kitchen-left", found_at=ACTUAL)
-    still = FakeDevice("crystal", mac="68:25:dd:48:8b:80")
+    still = FakeDevice("crystal", mac="02:00:00:00:00:03")
     host = FakeHost(tmp_path, [moved, still], entries=[
         {"id": "sconce-kitchen-left", "type": "wled",
          "config": {"ip_address": PINNED, "name": "left",
                     "hardware_id": BARE, "sync_mode": "DDP"}},
         {"id": "crystal", "type": "wled",
          "config": {"ip_address": "203.0.113.48", "name": "crystal",
-                    "hardware_id": "6825dd488b80"}},
+                    "hardware_id": "020000000003"}},
         {"id": "hue-lights", "type": "hue",
          "config": {"ip_address": "203.0.113.215", "name": "hue"}},
     ])

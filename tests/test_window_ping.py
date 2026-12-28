@@ -187,8 +187,8 @@ class _Clock:
         self.t += seconds
 
 
-LEFT_MAC = "e08cfe5c3a78"
-RIGHT_MAC = "e08cfe5c3a79"
+LEFT_MAC = "020000000001"
+RIGHT_MAC = "020000000002"
 
 
 def _fx_config(tmp_path, devices=None):
@@ -353,7 +353,7 @@ def test_a_relocated_fixture_is_found_by_identity_not_by_its_old_address(
     net.at("192.168.40.110", LEFT_MAC)
     # right moved: its pin is dead, its mDNS name resolves to the new place
     net.at("192.168.40.117", RIGHT_MAC)
-    net.hosts["wled-5c3a79.local"] = "192.168.40.117"
+    net.hosts["wled-000002.local"] = "192.168.40.117"
 
     result = _run(sconce_wait.wait_for_fixtures(
         config_dir=_fx_config(tmp_path), budget_ms=10_000,
@@ -416,7 +416,7 @@ def test_a_new_address_is_written_back_so_the_next_restart_finds_it(tmp_path):
     net = _Net(clock)
     net.at("192.168.40.110", LEFT_MAC)
     net.at("192.168.40.117", RIGHT_MAC)
-    net.hosts["wled-5c3a79.local"] = "192.168.40.117"
+    net.hosts["wled-000002.local"] = "192.168.40.117"
     config_dir = _fx_config(tmp_path)
 
     result = _run(sconce_wait.wait_for_fixtures(

@@ -30,7 +30,7 @@ only where it is absent.
     .venv/bin/python scripts/seed_wled_hardware_ids.py
     .venv/bin/python scripts/seed_wled_hardware_ids.py --apply
     .venv/bin/python scripts/seed_wled_hardware_ids.py \\
-        --mac sconce-kitchen-left=e0:8c:fe:5c:3a:78 --apply
+        --mac sconce-kitchen-left=02:00:00:00:00:01 --apply
 """
 from __future__ import annotations
 

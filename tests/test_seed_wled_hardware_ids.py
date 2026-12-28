@@ -21,8 +21,8 @@ import pytest
 
 from tests.test_device_identity import DEAD_ADDRESS, FakeWled
 
-LEFT_BARE = "e08cfe5c3a78"
-CRYSTAL_BARE = "6825dd488b80"
+LEFT_BARE = "020000000001"
+CRYSTAL_BARE = "020000000003"
 
 
 def _seeder():
@@ -104,7 +104,7 @@ def test_an_explicit_mac_always_wins_and_a_bad_one_is_refused(
          "config": {"ip_address": DEAD_ADDRESS, "name": "Left"}}])
 
     after = _run(monkeypatch, path, "--no-discover", "--apply",
-                 "--mac", "sconce-kitchen-left=e0:8c:fe:5c:3a:78")
+                 "--mac", "sconce-kitchen-left=02:00:00:00:00:01")
     assert after["devices"][0]["config"]["hardware_id"] == LEFT_BARE
 
     module = _seeder()

@@ -516,7 +516,7 @@ def test_a_driver_rebuilt_as_engine_arrives_is_not_started():
 def test_a_light_found_elsewhere_as_engine_arrives_keeps_its_old_address(
         monkeypatch):
     _patch_network(monkeypatch, {ACTUAL: LEFT_SCONCE_BARE},
-                   names={"wled-5c3a78.local": ACTUAL})
+                   names={"wled-000001.local": ACTUAL})
     answer = wled_module.read_info
 
     def answer_and_flip(address, timeout):

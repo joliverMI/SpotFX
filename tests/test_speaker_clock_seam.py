@@ -15,6 +15,7 @@ THE TWO THINGS THIS FILE EXISTS TO PIN:
 """
 from __future__ import annotations
 
+import sys
 import time
 
 import pytest
@@ -27,6 +28,32 @@ from spectra.services import player_clock as pc
 from spectra.services import room_controls as rc
 from spectra.services import speaker_clock as sc
 from spectra.services.speaker_clock import Calibration
+
+#: One instant for both clocks the seam reads. The buffer term is a
+#: whole-millisecond function of how long ago the player last reported, so
+#: on the real clock the expected 59_800 is a coin toss against 59_801.
+_MONO_S = 1_000_000.0
+_WALL_S = 1_700_000_000.0
+
+
+class _FrozenTime:
+    """Stands in for the `time` module wherever this file's seam reads it."""
+
+    def monotonic(self) -> float:
+        return _MONO_S
+
+    def time(self) -> float:
+        return _WALL_S
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+@pytest.fixture(autouse=True)
+def _frozen_clock(monkeypatch):
+    frozen = _FrozenTime()
+    for module in (sys.modules[__name__], engine, sc, pc, kb):
+        monkeypatch.setattr(module, "time", frozen)
 
 
 @pytest.fixture(autouse=True)
@@ -211,13 +238,9 @@ def test_current_show_clock_is_the_same_reader(monkeypatch):
     # lock_reference below), so the comparison below needs it done first
     # or both reads would fall back to "bridge" on a cold reference.
     engine._compose_show_clock(record=True)
-    # Within a couple of milliseconds, not exactly equal: both read the
-    # player's position against the real monotonic clock, which advances
-    # between the two calls. What matters is that there is ONE composition
-    # and both go through it — a second computation would differ by the
-    # whole delta, not by a tick.
-    assert engine.current_show_clock_ms() == pytest.approx(
-        engine._compose_show_clock()[1], abs=5)
+    # Both reads see the same frozen clock, so they must agree exactly. A
+    # second computation would differ by the whole delta, not by a tick.
+    assert engine.current_show_clock_ms() == engine._compose_show_clock()[1]
 
 
 def test_a_pure_read_never_moves_the_lock_reference(monkeypatch):

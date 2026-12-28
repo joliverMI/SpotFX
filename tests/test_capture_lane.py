@@ -654,17 +654,30 @@ def test_the_capture_client_never_reads_or_writes_the_main_token(monkeypatch):
     monkeypatch.setattr(SpotifyOAuth, "refresh_access_token", fake_refresh)
 
     real_open = open
+    real_os_open = os.open
     opened: list[str] = []
+
+    def _refuse_main(p: str) -> None:
+        if p == str(cap.MAIN_TOKEN_CACHE):
+            raise AssertionError("the capture client's auth manager opened the MAIN token cache")
 
     def spying_open(path, *a, **k):
         p = str(path)
         opened.append(p)
-        if p == str(cap.MAIN_TOKEN_CACHE):
-            raise AssertionError("the capture client's auth manager opened the MAIN token cache")
+        _refuse_main(p)
         return real_open(path, *a, **k)
+
+    def spying_os_open(path, *a, **k):
+        # spotipy 2.26.1 reads its cache with os.open + os.fdopen, not open(),
+        # so a spy on open() alone never sees the capture cache being read.
+        p = str(path)
+        opened.append(p)
+        _refuse_main(p)
+        return real_os_open(path, *a, **k)
 
     with monkeypatch.context() as m:
         m.setattr("builtins.open", spying_open)
+        m.setattr(os, "open", spying_os_open)
         client = cap.capture_client()
         access = client.auth_manager.get_access_token(as_dict=False)
 

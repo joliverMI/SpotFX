@@ -32,9 +32,9 @@ from fx import device_identity as ident
 from fx.devices import wled as wled_module
 from fx.devices.wled import WLEDDevice
 
-LEFT_SCONCE_MAC = "e0:8c:fe:5c:3a:78"      # his own, from the backlog card
-LEFT_SCONCE_BARE = "e08cfe5c3a78"
-OTHER_MAC = "68:25:dd:48:8b:80"            # the crystal — a real non-match
+LEFT_SCONCE_MAC = "02:00:00:00:00:01"      # placeholder for the left sconce
+LEFT_SCONCE_BARE = "020000000001"
+OTHER_MAC = "02:00:00:00:00:03"            # placeholder for the crystal, a non-match
 
 
 # ── a real WLED, on loopback ───────────────────────────────────────────────
@@ -99,13 +99,13 @@ DEAD_ADDRESS = "127.0.0.1:1"      # nothing listens on port 1
 def test_a_mac_is_normalized_from_every_spelling_a_human_or_device_uses():
     """The backlog card records his MACs colon-separated; WLED reports them
     bare. One identity, however it was written down."""
-    for spelling in (LEFT_SCONCE_MAC, "E0-8C-FE-5C-3A-78", LEFT_SCONCE_BARE,
-                     "E08CFE5C3A78", "e0 8c fe 5c 3a 78"):
+    for spelling in (LEFT_SCONCE_MAC, "02-00-00-00-00-01", LEFT_SCONCE_BARE,
+                     "020000000001", "02 00 00 00 00 01"):
         assert ident.normalize_mac(spelling) == LEFT_SCONCE_BARE
 
 
 def test_a_thing_that_is_not_a_mac_never_becomes_one():
-    for junk in (None, "", 12, "not-a-mac", "e08cfe5c3a", "e08cfe5c3a789",
+    for junk in (None, "", 12, "not-a-mac", "0200000000", "0200000000019",
                  "zzzzzzzzzzzz"):
         assert ident.normalize_mac(junk) is None
 
@@ -114,13 +114,13 @@ def test_the_mdns_name_is_derived_from_the_mac_not_stored_beside_it():
     """WLED's own default. Deriving it is what keeps one identity from
     becoming two that can disagree — and it matches his real config, which
     already pins two devices by exactly these names."""
-    assert ident.mdns_name_for_mac(LEFT_SCONCE_MAC) == "wled-5c3a78.local"
-    assert ident.mdns_name_for_mac("b0:cb:d8:8a:35:34") == "wled-8a3534.local"
+    assert ident.mdns_name_for_mac(LEFT_SCONCE_MAC) == "wled-000001.local"
+    assert ident.mdns_name_for_mac("02:00:00:00:00:04") == "wled-000004.local"
     assert ident.mdns_name_for_mac("nonsense") is None
 
 
 def test_a_literal_ip_is_not_a_hostname_and_a_local_name_is():
-    assert ident.looks_like_hostname("wled-5c3a78.local")
+    assert ident.looks_like_hostname("wled-000001.local")
     assert not ident.looks_like_hostname("192.168.40.112")
     assert not ident.looks_like_hostname("192.168.40.112:80")
     assert not ident.looks_like_hostname("")
@@ -139,7 +139,7 @@ def test_the_sweep_is_the_old_pins_own_slash_24_nearest_first():
 
 def test_there_is_no_neighbourhood_to_sweep_for_a_name_or_an_ipv6():
     """Inventing one would be a scan, not a lookup."""
-    assert ident.subnet_candidates("wled-5c3a78.local") == []
+    assert ident.subnet_candidates("wled-000001.local") == []
     assert ident.subnet_candidates("fe80::1") == []
     assert ident.subnet_candidates(None) == []
 
@@ -182,11 +182,11 @@ def test_a_healthy_pin_is_confirmed_and_nothing_moves():
 
 def test_his_own_failure_the_pin_is_dead_and_mdns_finds_it():
     """2026-09-04, reproduced: config says .112, nothing is there, the
-    device is at .110, and `wled-5c3a78.local` is what says so."""
+    device is at .110, and `wled-000001.local` is what says so."""
     found = _locate(
         LEFT_SCONCE_MAC, "192.168.40.112",
         macs={"192.168.40.110": LEFT_SCONCE_BARE},
-        names={"wled-5c3a78.local": "192.168.40.110"})
+        names={"wled-000001.local": "192.168.40.110"})
     assert found is not None
     assert (found.address, found.via, found.moved) == \
         ("192.168.40.110", "mdns", True)
@@ -201,7 +201,7 @@ def test_a_name_that_resolves_to_the_wrong_host_is_refused():
         LEFT_SCONCE_MAC, "192.168.40.112",
         macs={"192.168.40.99": ident.normalize_mac(OTHER_MAC),   # stale
               "192.168.40.113": LEFT_SCONCE_BARE},
-        names={"wled-5c3a78.local": "192.168.40.99"})
+        names={"wled-000001.local": "192.168.40.99"})
     assert found is not None
     assert (found.address, found.via) == ("192.168.40.113", "sweep")
 
@@ -246,9 +246,9 @@ def test_no_identity_is_no_lookup():
 def test_a_pin_that_is_already_an_identity_handle_is_resolved_as_the_pin():
     """Two of his devices are pinned `wled-xxxxxx.local` already. Resolving
     that name IS the pinned check — it must not read as a move."""
-    found = _locate(LEFT_SCONCE_MAC, "wled-5c3a78.local",
+    found = _locate(LEFT_SCONCE_MAC, "wled-000001.local",
                     macs={"192.168.40.110": LEFT_SCONCE_BARE},
-                    names={"wled-5c3a78.local": "192.168.40.110"})
+                    names={"wled-000001.local": "192.168.40.110"})
     assert found is not None
     assert (found.address, found.via, found.moved) == \
         ("192.168.40.110", "pinned", False)
@@ -341,7 +341,7 @@ def test_a_device_with_no_stored_identity_reconciles_nothing(monkeypatch):
     """The backward-compatibility guarantee, stated as a test: his config
     carries no `hardware_id` today, so every path must be a no-op."""
     _patch_network(monkeypatch, {ACTUAL: LEFT_SCONCE_BARE},
-                   names={"wled-5c3a78.local": ACTUAL})
+                   names={"wled-000001.local": ACTUAL})
     device = _device()
     assert device.hardware_id is None
     assert asyncio.run(device.reconcile_address()) is None
@@ -362,7 +362,7 @@ def test_a_relocated_device_is_re_found_and_every_sender_follows(monkeypatch):
     client, the resolved destination and the streaming subdevice all have to
     move, or frames keep going to the old address forever."""
     _patch_network(monkeypatch, {ACTUAL: LEFT_SCONCE_BARE},
-                   names={"wled-5c3a78.local": ACTUAL})
+                   names={"wled-000001.local": ACTUAL})
     device = _device(hardware_id=LEFT_SCONCE_MAC)
     device._destination = PINNED
     device.wled = wled_module.WLED(PINNED)
@@ -387,7 +387,7 @@ def test_initialization_relocates_instead_of_reporting_failed_to_connect(
     monkeypatch.setattr(devices_module, "resolve_destination",
                         _passthrough_resolver())
     _patch_network(monkeypatch, {ACTUAL: LEFT_SCONCE_BARE},
-                   names={"wled-5c3a78.local": ACTUAL})
+                   names={"wled-000001.local": ACTUAL})
     monkeypatch.setattr(wled_module.WLED, "get_config", _fake_get_config(
         {ACTUAL: {"brand": "WLED", "mac": LEFT_SCONCE_BARE,
                             "name": "Sconce", "vid": 2405180,
