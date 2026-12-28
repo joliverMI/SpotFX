@@ -157,8 +157,12 @@ async def remove_set(set_id: str, force: bool = False):
             "was_used_in_sequences": refs["used_in_sequences"]}
 
 
-def _gate_or_none() -> Optional[JSONResponse]:
-    reason = show_output.refusal()
+def _gate_or_none(actions: list[ShowAction], *,
+                  set_id: Optional[str] = None) -> Optional[JSONResponse]:
+    """The 409 when the gate holds the whole run back. A run with a step
+    that needs no room (a Home Assistant step) fires anyway, and its own
+    per-step gate refuses each light step, named on the run."""
+    reason = show_actions.held_by_gate(show_output.refusal(), actions, set_id=set_id)
     if reason:
         return JSONResponse(status_code=409, content={
             "detail": f"The Light Show is standing down: {reason}",
@@ -171,7 +175,7 @@ async def fire_set(set_id: str):
     s = show_store.find_set(set_id)
     if s is None:
         return JSONResponse(status_code=404, content={"detail": "no such set"})
-    if (blocked := _gate_or_none()) is not None:
+    if (blocked := _gate_or_none(s.actions, set_id=s.id)) is not None:
         return blocked
     try:
         run = await show_actions.fire_set(s.id)
@@ -199,7 +203,7 @@ async def fire_actions(body: FireBody):
         if reason is not None:
             return JSONResponse(status_code=410, content={
                 "detail": f"the lease is not live: {reason}", "reason": reason})
-    if (blocked := _gate_or_none()) is not None:
+    if (blocked := _gate_or_none(body.actions)) is not None:
         return blocked
     run = await show_actions.fire(body.actions, name=body.name, source="button")
     await _broadcast()

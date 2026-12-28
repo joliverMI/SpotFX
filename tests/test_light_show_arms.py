@@ -335,6 +335,43 @@ def test_a_home_assistant_step_runs_whoever_holds_the_lights(room, monkeypatch):
     assert done.status == "fired" and done.last_outcome["run_state"] == "partial"
 
 
+def test_the_recent_list_says_when_a_fired_arm_had_light_steps_refused(room, monkeypatch):
+    """DJ's review of the arm fix: a once arm that fired through a shut gate
+    ends with a reason naming its refused light steps, since the Armed
+    board's Recent list prints only the status and that reason."""
+    from spectra.services import ha_client
+
+    async def answers(domain, service, data=None, *, client=None):
+        return ha_client.HAResult(status=ha_client.STATUS_SENT, http_status=200,
+                                  detail="ok")
+    monkeypatch.setattr(ha_client, "call_service", answers)
+    s = _set("Music Mode and blackout", [
+        A("ha_activate_scene", scene="scene.music_mode"),
+        A("device_state", target={"kind": "category", "id": "Strips"},
+          state="dark", fade_ms=0)])
+    arm = show_arms.arm(set_id=s.id, on="scene_change")
+    room.gate["reason"] = "the room is released"
+    _scene_changes(("a", "b"))
+    done = next(a for a in show_store.state().arms if a.id == arm.id)
+    assert (done.status, done.end_reason) == (
+        "fired", "fired on scene change; 1 step refused (the room is released)")
+
+
+def test_an_arm_whose_set_was_emptied_expires_with_the_reason(room):
+    """DJ's review of the arm fix: a set emptied on the Build view after it
+    was armed can never run, so its arm ends, saying why, rather than
+    retrying on every scene change until the 12-hour expiry."""
+    s = _set()
+    arm = show_arms.arm(set_id=s.id, on="scene_change")
+    show_store.put_set(s.model_copy(update={"actions": []}))
+    _scene_changes(("a", "b"))
+    assert show_arms.active_arms() == []
+    ended = next(a for a in show_store.state().arms if a.id == arm.id)
+    assert (ended.status, ended.end_reason) == (
+        "expired", "its set could not run: set 'Blackout' has no steps")
+    assert _arm_fired_records(arm.id) == []
+
+
 def test_arming_tells_a_home_assistant_set_it_will_not_wait(room):
     """The same rule as the page shows it: arming with the room released
     answers the reason it will wait only for a set of light steps — a set

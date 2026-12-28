@@ -53,10 +53,14 @@ End show writes each one back ONLY while the current value still equals
 what the show last wrote; anything he changed by hand since is left alone
 and NAMED. Changing a setting twice keeps the FIRST original.
 
-THE GATE. Every step except a pause asks `show_output.refusal()` first: the
-show acts only while SPECTRA owns the lights and is live, and stands down
-while a preview, camera run or night run has the room. It never takes or
-releases the room and has no action that could.
+THE GATE. Every step whose kind needs the room asks `show_output.refusal()`
+first: the show acts only while SPECTRA owns the lights and is live, and
+stands down while a preview, camera run or night run has the room. It never
+takes or releases the room and has no action that could. A step that needs
+no room (a Home Assistant step) is never held back for who holds the
+lights, so every way of firing a set asks `held_by_gate` before it starts:
+it holds the whole run back only when nothing in it could run, and
+otherwise lets the run's own per-step gate refuse each light step.
 
 A SET NEVER HALF-FAILS SILENTLY: firing returns one outcome per step
 (applied / skipped / refused / failed, each with a sentence) and the run
@@ -1611,6 +1615,43 @@ async def _execute(run: Run, steps: list) -> None:
         raise
     _finish(run)
     run.ready.set()
+
+
+def needs_no_room(actions: list[ShowAction], *, set_id: Optional[str] = None) -> bool:
+    """Do these steps hold one the gate must never hold back — a kind with
+    `needs_room=False`, a pause aside? Expanded exactly as `fire` expands
+    them (`set_id` is its root), so a Home Assistant step inside a called
+    set counts, while a call itself never does: an enabled, resolvable
+    call is replaced by its set's own steps, and the two forms one survives
+    in (switched off, or broken with a `problem`) are skipped here."""
+    from spectra.services import show_refs
+    for e in show_refs.expand(actions, show_store.list_sets(), root_id=set_id):
+        a = e.action
+        if e.problem or not a.enabled or a.kind == "pause":
+            continue
+        kind = ACTION_KINDS.get(a.kind)
+        if kind is not None and not kind.needs_room:
+            return True
+    return False
+
+
+def held_by_gate(reason: Optional[str], actions: list[ShowAction], *,
+                 set_id: Optional[str] = None) -> Optional[str]:
+    """`reason` (show_output.refusal(), read once by the caller) when the
+    gate holds this whole run back, else None: a run with a step that needs
+    no room starts anyway, and `_execute` refuses each light step itself."""
+    if reason and not needs_no_room(actions, set_id=set_id):
+        return reason
+    return None
+
+
+def set_held_by_gate(reason: Optional[str], set_id: Optional[str]) -> Optional[str]:
+    """`held_by_gate` for a stored set. A set that no longer exists has
+    nothing that could run, so the gate's reason holds it."""
+    s = show_store.get_set(set_id) if set_id else None
+    if s is None:
+        return reason
+    return held_by_gate(reason, s.actions, set_id=s.id)
 
 
 async def fire(actions: list[ShowAction], *, name: str, set_id: Optional[str] = None,

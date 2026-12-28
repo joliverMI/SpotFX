@@ -73,7 +73,9 @@ does not start it again (`blocked_context`), until the context changes.
 THE ROOM. Every fire and arm goes through the Light Show's ONE gate
 (`show_output.refusal()`): while SPECTRA does not hold the room, or a
 preview / camera run / night run has it, an arm waits and says so, and a
-song-start fire is refused and recorded. A room release PAUSES the run,
+song-start fire is refused and recorded — unless its set has a Home
+Assistant step (show_actions.held_by_gate): that set fires, the step runs
+and the run refuses each light step itself. A room release PAUSES the run,
 named, before show_arms expires its arms (show_output.on_release); Resume
 re-applies the playing song's entry. Nothing here takes or releases the
 room.
@@ -461,9 +463,16 @@ def _spawn_fire(run_id: str, o: StepOutcome) -> None:
     _spawn(loop, _fire_step(run_id, o))
 
 
+def _held(o: StepOutcome) -> Optional[str]:
+    """Why the gate holds this step's whole set back, or None — a set with
+    a Home Assistant step runs it whoever holds the lights."""
+    from spectra.services import show_actions
+    return show_actions.set_held_by_gate(_refusal(), o.set_id)
+
+
 async def _fire_step(run_id: str, o: StepOutcome, *, by_hand: bool = False) -> None:
     from spectra.services import show_actions
-    reason = _refusal()
+    reason = _held(o)
     r = run()
     if reason:
         o.status = "refused"
@@ -830,7 +839,7 @@ async def fire_step(step_id: str) -> PlaylistRun:
     o = next((x for x in r.song_steps + r.start_steps if x.step_id == step_id), None)
     if o is None:
         raise PlaylistError("that step is not part of the song playing")
-    reason = _refusal()
+    reason = _held(o)
     if reason:
         raise PlaylistError(f"The Light Show is standing down: {reason}")
     if o.arm_id:

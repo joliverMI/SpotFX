@@ -113,13 +113,23 @@ the next occurrence.
   hold a Home Assistant step back for who holds the lights, which
   show_actions.py's Home Assistant section rules out: those steps must
   still work from a released or dark room. An arm with nothing but light
-  steps still waits as above, with no run started.
+  steps still waits as above, with no run started. The rule is
+  show_actions.held_by_gate, which every other way of firing a set asks
+  too (the page's Fire, Sonic, a sequence's instant item and Fire now, a
+  playlist's song-start step and its fire by hand).
+
+  A run that counts as fired with steps refused or failed says so in the
+  arm's end reason (`_short_of`), which is what the Recent list prints.
+
+  AN ARM WHOSE SET CAN NEVER RUN EXPIRES. show_actions.ActionError from
+  fire_set (the set was emptied after it was armed) ends the arm with the
+  reason, the way a deleted set does; any other raise leaves it armed.
 
   A RUN THAT CHANGED NOTHING DOES NOT USE THE ARM UP. A run whose state is
   "failed" or "refused" (show_actions._finish: no step applied), or that
-  raised, leaves the arm armed and uncounted — no fire_count, no
-  "arm_fired" record, no sequence or playlist advance — with the reason on
-  its card as a wait, and the next occurrence tries again. A "partial" run
+  raised anything but ActionError, leaves the arm armed and uncounted — no
+  fire_count, no "arm_fired" record, no sequence or playlist advance — with
+  the reason on its card as a wait, and the next occurrence tries again. A "partial" run
   did change something, so it counts as fired: re-running it would repeat
   the steps that landed (a relative volume step twice).
 
@@ -406,35 +416,14 @@ def _record(what: str, a: ShowArm, data: dict) -> None:
 
 # ── firing ─────────────────────────────────────────────────────────────────
 
-def _needs_no_room(arm: ShowArm) -> bool:
-    """Does this arm have a step the gate must never hold — one whose kind
-    needs no room (`needs_room=False`), a pause aside? Expanded exactly as
-    show_actions.fire expands it, so a Home Assistant step inside a called
-    set counts. A deleted set answers False: it has nothing to run."""
-    from spectra.services import show_actions, show_refs
-    if arm.action is not None:
-        actions, root_id = [arm.action], None
-    else:
-        s = show_store.get_set(arm.set_id) if arm.set_id else None
-        if s is None:
-            return False
-        actions, root_id = s.actions, s.id
-    for e in show_refs.expand(actions, show_store.list_sets(), root_id=root_id):
-        a = e.action
-        if e.problem or not a.enabled or a.kind == "pause":
-            continue
-        kind = show_actions.ACTION_KINDS.get(a.kind)
-        if kind is not None and not kind.needs_room:
-            return True
-    return False
-
-
 def held_by_gate(arm: ShowArm, reason: Optional[str]) -> Optional[str]:
     """The gate's `reason` (show_output.refusal()) when it holds this whole
-    arm back, else None."""
-    if reason and not _needs_no_room(arm):
-        return reason
-    return None
+    arm back, else None — show_actions.held_by_gate, the one rule every way
+    of firing a set follows. A deleted set has nothing to run: held."""
+    from spectra.services import show_actions
+    if arm.action is not None:
+        return show_actions.held_by_gate(reason, [arm.action])
+    return show_actions.set_held_by_gate(reason, arm.set_id)
 
 
 def _changed_nothing(run: dict) -> Optional[str]:
@@ -447,6 +436,22 @@ def _changed_nothing(run: dict) -> Optional[str]:
                    if s.get("status") == state and s.get("detail")), None)
     said = "its run was refused" if state == "refused" else "its run failed"
     return f"{said}: {detail}" if detail else said
+
+
+def _short_of(run: dict) -> str:
+    """What a run that counts as fired still did not do, for the end reason
+    the Armed board's Recent list prints: its refused and failed steps,
+    each kind counted with the first one's reason. Empty for a clean run."""
+    steps = run.get("steps") or []
+    said = []
+    for status in ("refused", "failed"):
+        hit = [s for s in steps if s.get("status") == status]
+        if hit:
+            n = len(hit)
+            detail = hit[0].get("detail")
+            said.append(f"{n} step{'' if n == 1 else 's'} {status}"
+                        + (f" ({detail})" if detail else ""))
+    return f"; {' and '.join(said)}" if said else ""
 
 
 async def _fire(a: ShowArm, trigger: dict) -> None:
@@ -471,6 +476,13 @@ async def _fire(a: ShowArm, trigger: dict) -> None:
         else:
             run = await show_actions.fire([a.action], name=a.label or "armed action",
                                           source=f"arm:{a.id}")
+    except show_actions.ActionError as exc:
+        # The set can never run as it stands (emptied on the Build view
+        # after it was armed): retrying on every occurrence until the
+        # 12-hour expiry would only repeat this sentence.
+        _end(a, EXPIRED, f"its set could not run: {exc}")
+        _save()
+        return
     except Exception as exc:                             # noqa: BLE001
         logger.exception("light show: arm %s failed", a.id)
         a.last_outcome = {"at_ms": now_ms(), "status": "waiting",
@@ -490,7 +502,7 @@ async def _fire(a: ShowArm, trigger: dict) -> None:
     a.fire_count += 1
     _record("fired", a, outcome)
     if not a.repeat:
-        _end(a, FIRED, f"fired on {a.on.replace('_', ' ')}")
+        _end(a, FIRED, f"fired on {a.on.replace('_', ' ')}{_short_of(run)}")
     _save()
     if is_sequence_arm_source(a.source):
         try:

@@ -199,6 +199,46 @@ def test_an_instant_fire_refused_by_the_gate_retries_on_the_tick(world):
     run_async(go)
 
 
+def _music_mode(world):
+    """A set with a Home Assistant step and a light step, beside the
+    fixture's light-only sets A-D (a pause holds no room either)."""
+    world["ids"]["Music Mode"] = show_store.put_set(ActionSet(name="Music Mode", actions=[
+        ShowAction(kind="ha_activate_scene", params={"scene": "scene.music_mode"}),
+        ShowAction(kind="device_state", params={
+            "target": {"kind": "category", "id": "Strips"}, "state": "dark"})])).id
+
+
+def test_an_instant_home_assistant_item_fires_whoever_holds_the_lights(world):
+    """DJ's rule 1.47 on a sequence: the gate holds an instant item back only
+    when its set has nothing but light steps."""
+    _music_mode(world)
+    s = seq("Show", S(world, "Music Mode"), S(world, "A"))
+    world["gate"]["reason"] = "the room is released"
+
+    async def go():
+        show_sequence.start(s.id)
+        await settle()
+        assert world["fired"] == ["Music Mode"]
+        assert cur().index == 1 and cur().waiting_reason == "the room is released"
+    run_async(go)
+
+
+def test_fire_now_runs_a_home_assistant_item_whoever_holds_the_lights(world):
+    _music_mode(world)
+    s = seq("Show", S(world, "Music Mode", "high"), S(world, "A", "high"))
+    world["gate"]["reason"] = "a preview is holding the room"
+
+    async def go():
+        show_sequence.start(s.id)
+        await show_sequence.fire_now()
+        assert world["fired"] == ["Music Mode"] and cur().index == 1
+        with pytest.raises(show_sequence.SequenceError,
+                           match="standing down: a preview is holding the room"):
+            await show_sequence.fire_now()
+        assert world["fired"] == ["Music Mode"] and cur().index == 1
+    run_async(go)
+
+
 # ── every Wait kind ────────────────────────────────────────────────────────
 
 def test_duration_wait(world, monkeypatch):

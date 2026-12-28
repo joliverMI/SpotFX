@@ -344,6 +344,52 @@ def test_the_gate_holds_arms_waiting_and_refuses_song_start_fires(world):
     run_async(go)
 
 
+def _music_mode(world):
+    """A set with a Home Assistant step and a light step, beside the
+    fixture's light-only sets (a pause holds no room either)."""
+    world["ids"]["Music Mode"] = show_store.put_set(ActionSet(name="Music Mode", actions=[
+        ShowAction(kind="ha_activate_scene", params={"scene": "scene.music_mode"}),
+        ShowAction(kind="device_state", params={
+            "target": {"kind": "category", "id": "Strips"}, "state": "dark"})])).id
+
+
+def test_a_home_assistant_song_start_step_fires_whoever_holds_the_lights(world):
+    """DJ's rule 1.47 on a playlist: the gate refuses a song-start step only
+    when its set has nothing but light steps."""
+    _music_mode(world)
+    program(world, songs=[SongEntry(uri=ONE, steps=[step(world, "Music Mode", "song_start"),
+                                                    step(world, "Heavy Calm", "song_start")])])
+    world["gate"]["reason"] = "SPECTRA does not hold the room"
+
+    async def go():
+        state(world, ONE)
+        show_playlists.after_track_state()
+        await settle()
+        ss = {o.set_name: o for o in show_playlists.run().song_steps}
+        assert (ss["Music Mode"].status, ss["Music Mode"].detail) == ("fired", "ran: done")
+        assert ss["Heavy Calm"].status == "refused"
+        assert world["fired"] == ["Music Mode"]
+    run_async(go)
+
+
+def test_firing_a_home_assistant_step_by_hand_works_whoever_holds_the_lights(world):
+    _music_mode(world)
+    program(world, songs=[SongEntry(uri=ONE, steps=[step(world, "Music Mode", "high"),
+                                                    step(world, "Heavy Calm", "high")])])
+
+    async def go():
+        state(world, ONE)
+        world["gate"]["reason"] = "a preview is holding the room"
+        ss = {o.set_name: o for o in show_playlists.run().song_steps}
+        await show_playlists.fire_step(ss["Music Mode"].step_id)
+        assert world["fired"] == ["Music Mode"]
+        with pytest.raises(show_playlists.PlaylistError,
+                           match="standing down: a preview is holding the room"):
+            await show_playlists.fire_step(ss["Heavy Calm"].step_id)
+        assert world["fired"] == ["Music Mode"]
+    run_async(go)
+
+
 def test_a_room_release_pauses_and_resume_reapplies(world):
     program(world)
 

@@ -349,3 +349,83 @@ def test_ha_scenes_route_reports_unconfigured_without_raising(room, monkeypatch)
     body = r.json()
     assert body["configured"] is False
     assert body["scenes"] == []
+
+
+# ── every way a set fires: a Home Assistant step is never held back ─────────
+# DJ's rule 1.47 ("never hold back a show's Home Assistant step because of
+# who holds the lights"), which show_arms already kept for an armed set: the
+# page's Fire and Sonic's fire_show_set hold a run back only when nothing in
+# it could run, and otherwise let the run refuse each light step itself.
+
+def _music_mode_and_blackout():
+    from spectra.models.light_show import ActionSet
+    from spectra.services import show_store
+    return show_store.put_set(ActionSet(name="Music Mode and blackout", actions=[
+        A("ha_activate_scene", scene="scene.music_mode"),
+        A("device_state", target={"kind": "category", "id": "Strips"},
+          state="dark", fade_ms=0)]))
+
+
+def _blackout():
+    from spectra.models.light_show import ActionSet
+    from spectra.services import show_store
+    return show_store.put_set(ActionSet(name="Blackout", actions=[
+        A("device_state", target={"kind": "category", "id": "Strips"},
+          state="dark", fade_ms=0)]))
+
+
+def _steps(run):
+    return [(st["kind"], st["status"], st["detail"]) for st in run["steps"]]
+
+
+def test_the_pages_fire_runs_a_home_assistant_step_whoever_holds_the_lights(room, ha_calls):
+    from fastapi.testclient import TestClient
+    from spectra.app import create_app
+    from spectra.services import show_store
+    calls, _ = ha_calls
+    client = TestClient(create_app())
+    room.gate["reason"] = "the room is released"
+    both, lights = _music_mode_and_blackout(), _blackout()
+    run = client.post(f"/api/light-show/sets/{both.id}/fire")
+    assert run.status_code == 200
+    assert _steps(run.json()) == [
+        ("ha_activate_scene", "applied", "HA scene activated: scene.music_mode"),
+        ("device_state", "refused", "the room is released")]
+    assert calls == [{"domain": "scene", "service": "turn_on",
+                      "data": {"entity_id": "scene.music_mode"}}]
+    assert show_store.state().holds == {}
+    held = client.post(f"/api/light-show/sets/{lights.id}/fire")
+    assert held.status_code == 409
+    assert held.json()["reason"] == "the room is released"
+    assert len(calls) == 1
+
+
+def test_the_pages_ad_hoc_fire_runs_a_home_assistant_step_whoever_holds_the_lights(room, ha_calls):
+    from fastapi.testclient import TestClient
+    from spectra.app import create_app
+    calls, _ = ha_calls
+    client = TestClient(create_app())
+    room.gate["reason"] = "a preview is holding the room"
+    r = client.post("/api/light-show/fire", json={"actions": [
+        {"kind": "ha_volume_absolute", "params": {"volume": 52, "ease_s": 0}},
+        {"kind": "display_mode", "params": {"mode": "dark"}}]})
+    assert r.status_code == 200
+    assert [(k, s) for k, s, _ in _steps(r.json())] == [
+        ("ha_volume_absolute", "applied"), ("display_mode", "refused")]
+    assert calls == [{"domain": "script", "service": "music_volume_set",
+                      "data": {"volume": 52}}]
+
+
+def test_sonic_fires_a_home_assistant_set_whoever_holds_the_lights(room, ha_calls):
+    calls, _ = ha_calls
+    room.gate["reason"] = "the room is released"
+    both, lights = _music_mode_and_blackout(), _blackout()
+    result = _run(show_console._op_fire_show_set(both.name))
+    assert result["status"] == "applied"
+    assert result["summary"] == ("fired 'Music Mode and blackout'; "
+                                 "1 light step refused: the room is released")
+    assert calls == [{"domain": "scene", "service": "turn_on",
+                      "data": {"entity_id": "scene.music_mode"}}]
+    held = _run(show_console._op_fire_show_set(lights.name))
+    assert held["status"] == "refused" and held["reason"] == "the room is released"
+    assert len(calls) == 1
