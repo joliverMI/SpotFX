@@ -41,7 +41,7 @@ class Camera(FakeSystem):
     def run(self, argv, cwd=None, timeout=120, stdin=None):
         done = super().run(argv, cwd, timeout, stdin)
         if argv[0] == "rsync":
-            assert argv[1:4] == ["-a", "--delete", "-s"]
+            assert argv[1:5] == ["-a", "-c", "-s", "--delete"]
             if "rsync" in self.broken:
                 return Result(23, "", "some files could not be transferred")
             host, folder = argv[-1].split(":", 1)
@@ -61,6 +61,8 @@ class Camera(FakeSystem):
             self.did.append(f"asked {scope}")
             if scope in self.silent:
                 return Result(1, "", "Failed to connect to bus")
+            if "keeps falling over" in self.broken and "sent" in self.did:
+                self.start(scope)
             return Result(0, f"LoadState={unit['load']}\nActiveState={'active' if unit['pid'] else 'inactive'}\n"
                              f"MainPID={unit['pid']}\n")
         if " restart " in words:
@@ -68,6 +70,8 @@ class Camera(FakeSystem):
             if "restart" in self.broken:
                 return Result(1, "", "sudo: a password is required")
             self.did.append(f"restarted {scope}")
+            if "says yes and does nothing" in self.broken:
+                return Result(0)
             self.start(scope)
             if "falls over" in self.broken:
                 unit["pid"] = 0
@@ -113,7 +117,7 @@ def no_code_there(camera):
 @pytest.mark.parametrize("camera,spoil,why", [
     (Camera(), None, "runs in no scope"),
     (Camera(user=HOME, system="/home/camera/other"), None, "runs in both scopes"),
-    (Camera(system=HOME), unclear, "does not say how the client runs in the user scope"),
+    (Camera(system=HOME), unclear, r"how the client runs \(user: Failed to connect to bus\)"),
     (Camera(system=HOME), no_code_there, "holds no client"),
 ])
 def test_nothing_is_sent_when_it_is_not_clear_where_it_runs(tmp_path, camera, spoil, why):
@@ -148,19 +152,41 @@ def test_the_camera_computer_is_not_even_asked_while_crew_access_is_off(tmp_path
     assert camera.commands == []
 
 
-def test_the_client_is_not_restarted_under_a_night_run(tmp_path):
-    camera = Camera(system=HOME)
+def night_run(tmp_path):
     write_json(str(tmp_path / "repo/storage/spectra/night_runs.json"),
                {"nights": [{"run_id": "a", "state": "running"}]})
+
+
+def test_the_client_is_not_restarted_under_a_night_run(tmp_path):
+    camera, tap = Camera(system=HOME), FakeTap()
+    night_run(tmp_path)
     with pytest.raises(Refused, match="night run"):
-        update(tmp_path, camera)
-    assert camera.did == []
+        update(tmp_path, camera, tap=tap)
+    assert camera.did == [] and tap.asked == []
+
+
+class SlowTap(FakeTap):
+    """A phone answered after a night run has begun."""
+
+    def ask(self, context, what, words, timeout=None):
+        super().ask(context, what, words, timeout)
+        night_run(self.folder)
+
+
+def test_nor_under_one_that_began_while_the_phone_was_asked(tmp_path):
+    camera, tap = Camera(system=HOME), SlowTap()
+    tap.folder = tmp_path
+    with pytest.raises(Refused, match="night run"):
+        update(tmp_path, camera, tap=tap)
+    assert len(tap.asked) == 1 and "sent" not in camera.did
 
 
 @pytest.mark.parametrize("broken,why,runs", [
     ("rsync", "the old client was left running", "old"),
     ("restart", "would not restart and is not running it", "old"),
     ("falls over", "no new client stayed up", "new"),
+    ("keeps falling over", "no new client stayed up", "new"),
+    ("says yes and does nothing", "no new client stayed up", "old"),
 ])
 def test_a_step_that_fails_is_never_reported_as_an_update(tmp_path, broken, why, runs):
     camera = Camera(system=HOME)

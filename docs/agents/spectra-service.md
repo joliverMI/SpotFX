@@ -199,9 +199,12 @@ decides. The code goes into `spectra/capture_client` under the folder that
 process runs from, and the same manager restarts the unit (`sudo -n` for the
 system's). It refuses, before a file is sent or anyone is asked, when a
 manager does not answer, when the client runs in both scopes or in neither,
-when the folder holds no client, and during a night run or a capture. It
-answers `updated` only when a new process was still up a few seconds later.
-Its dry run asks the same questions and says the folder and the scope.
+when the folder holds no client, and during a night run or a capture (looked
+at again after the phone has answered). It answers `updated` only when a new
+process was still up a few seconds later. Its dry run asks the same questions
+and says the folder and the scope. It sends code only: a change to
+`requirements-capture-client.txt` still needs `scripts/install_capture_client.sh`
+there.
 
 Every live verb takes `dry_run: true`, and `config["dry_run"]` (or
 `--dry-run` on the unit's command line) forces it on for the whole service.

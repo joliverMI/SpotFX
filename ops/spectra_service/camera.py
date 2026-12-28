@@ -32,21 +32,28 @@ def remote(service, words, timeout=60):
                               timeout=timeout)
 
 
+def said(service, done):
+    """The end of what a command complained of: ssh prints banners first."""
+    return service.clean(done.err).strip()[-200:] or f"it answered {done.code}"
+
+
 def status(service, scope):
     """{"LoadState", "ActiveState", "MainPID"} from this scope's manager, or
-    None when it did not say."""
+    {"unread": why} when it did not say."""
     done = remote(service, f"{SCOPES[scope][0]} show -p LoadState -p ActiveState -p MainPID {UNIT}")
     shown = dict(line.split("=", 1) for line in done.out.splitlines() if "=" in line)
-    return shown if done.ok and {"LoadState", "ActiveState", "MainPID"} <= set(shown) else None
+    if done.ok and {"LoadState", "ActiveState", "MainPID"} <= set(shown):
+        return shown
+    return {"unread": said(service, done)}
 
 
 def where(service):
     """{"scope", "pid", "folder"} of the client that is running."""
     seen = {scope: status(service, scope) for scope in SCOPES}
-    unread = [scope for scope, shown in seen.items() if shown is None]
+    unread = [f"{scope}: {shown['unread']}" for scope, shown in seen.items() if "unread" in shown]
     if unread:
-        raise Refused(f"the camera computer does not say how the client runs in the {' or the '.join(unread)} "
-                      "scope, so nothing is sent")
+        raise Refused(f"the camera computer does not say how the client runs ({'; '.join(unread)}), "
+                      "so nothing is sent")
     running = [scope for scope, shown in seen.items()
                if shown["ActiveState"] == "active" and shown["MainPID"] not in ("", "0")]
     if len(running) != 1:
@@ -67,24 +74,26 @@ def where(service):
 def update(service, found, info):
     """Send, restart, and read back that a new client is running."""
     source = os.path.join(service.config["repo"], CODE) + "/"
+    # `-c`: by default a file of the same size and second counts as sent, and
+    # the old code would then be restarted as an update.
     # `-s`: the folder's name is taken as it is, whichever rsync is there.
     # Quoting it instead is right for an old one and wrong for a new one.
     sent = service.system.run(
-        ["rsync", "-a", "--delete", "-s", "-e", "ssh -o BatchMode=yes", source,
+        ["rsync", "-a", "-c", "-s", "--delete", "-e", "ssh -o BatchMode=yes", source,
          f"{service.config['kiosk_ssh']}:{found['folder']}/"], timeout=600)
     info["code"] = sent.code
     if not sent.ok:
         raise Failed("the camera client's code did not all arrive, and the old client was left running: "
-                     + service.clean(sent.err)[:200])
+                     + said(service, sent))
     done = remote(service, f"{SCOPES[found['scope']][1]} restart {UNIT}", timeout=300)
     info["restart_code"] = done.code
     if not done.ok:
         raise Failed("the new code is on the camera computer, but the client would not restart and is not "
-                     f"running it: {service.clean(done.err)[:200]}")
+                     f"running it: {said(service, done)}")
     pids = []
     for _ in range(2):
         service.system.sleep(SETTLE / 2)
-        now = status(service, found["scope"]) or {}
+        now = status(service, found["scope"])
         pids.append(now.get("MainPID") if now.get("ActiveState") == "active" else None)
     if None in pids or pids[0] != pids[1] or pids[0] == found["pid"]:
         raise Failed("the new code is on the camera computer and the restart was accepted, but no new "

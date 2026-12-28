@@ -663,17 +663,23 @@ def kiosk(service, context, request):
         raise Refused("kiosk takes update-client")
     if not service.config.get("kiosk_ssh"):
         raise Refused("the service does not know the kiosk, so nothing is sent")
+
+    def free():
+        busy = busy_because(service)
+        if busy:
+            raise Refused(f"{busy}, so the camera client is not restarted until it finishes")
+
     # Before the camera computer is asked anything at all.
     gates.require_access(service.crew_access())
-    busy = busy_because(service)
-    if busy:
-        raise Refused(f"{busy}, so the camera client is not restarted until it finishes")
+    free()
     found = camera.where(service)
     service.authorize(context, TAP, "kiosk update-client",
                       f"send the deployed camera client to {found['folder']} on the kiosk and restart "
                       f"its {found['scope']} unit")
     if context.dry:
         return {"dry_run": True, "would": {"send_to": found["folder"], "restart": found["scope"]}}
+    # The answer on the phone can come minutes after the question.
+    free()
     with service.only_one(), service.stepping(context, "kiosk update-client") as info:
         return camera.update(service, found, info)
 
