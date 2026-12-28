@@ -273,22 +273,75 @@ def test_a_take_that_left_no_trace_never_claims_the_next_one(spectra, answer, re
     assert len(spectra.said("NOTE")) == 1 and "did not make" in spectra.said("NOTE")[0]
 
 
-def test_a_service_that_died_while_asking_claims_only_what_began_soon_after(spectra):
-    """Nothing settled this attempt, so only the time tells whose take it is."""
-    def ask():
-        take.arm(spectra.service, Context("infinitary", "SPEC-12"), "a check", 30)
-        return spectra.start()
-    spectra.system.clock += 1
-    again = ask()
-    spectra.system.clock += 20
-    spectra.somebody_takes()
-    spectra.later(31, service=again)
-    assert spectra.owner == "released"
-    again = ask()
-    spectra.system.clock += 4 * MINUTE             # down all this time
+class Killed(BaseException):
+    """The service's process ends here: nothing after it is run."""
+
+
+def killed_at(spectra, monkeypatch, moment):
+    """A take cut off when this is said, or at the request itself, and the
+    service that is started after it."""
+    def killed(*_):
+        raise Killed
+    if moment == "request":
+        spectra.system.answer_with("POST", spectra.base + "/ownership/handover", killed)
+    else:
+        say = spectra.service.records.announce
+        monkeypatch.setattr(spectra.service.records, "announce",
+                            lambda context, event, words: killed() if event == moment
+                            else say(context, event, words))
+    with pytest.raises(Killed):
+        spectra.take(minutes=30)
+    return spectra.start()
+
+
+@pytest.mark.parametrize("seconds,owner", [(25, "released"), (35, "spectra"), (170, "spectra")])
+def test_a_service_that_died_while_asking_claims_only_what_began_soon_after(spectra, monkeypatch, seconds, owner):
+    """Nothing settled this attempt, so only the time tells whose take it is.
+    A handover of ours begins within about 22 seconds; the review of the
+    deadline found a stranger's of three minutes later released as ours."""
+    again = killed_at(spectra, monkeypatch, "request")
+    spectra.system.clock += seconds
     spectra.somebody_takes()
     spectra.later(40, service=again)
-    assert spectra.owner == "spectra" and len(spectra.releases) == 1
+    assert spectra.owner == owner
+
+
+@pytest.mark.parametrize("moment", ["BEFORE", "START"])
+def test_a_service_that_died_before_it_asked_claims_nothing(spectra, monkeypatch, moment):
+    """Intent: the review of the deadline.  The attempt is on file and Spectra
+    was never asked, so a take that follows at once is somebody else's."""
+    again = killed_at(spectra, monkeypatch, moment)
+    spectra.system.clock += 2
+    spectra.somebody_takes()
+    spectra.later(40, service=again)
+    assert spectra.owner == "spectra" and spectra.releases == []
+    assert len(spectra.said("NOTE")) == 1 and "did not make" in spectra.said("NOTE")[0]
+
+
+def test_a_take_that_got_no_answer_never_claims_one_that_began_meanwhile(spectra):
+    """Intent: the review of the deadline.  The request is lost, and somebody
+    else takes the room while the service still waits for its answer."""
+    def lost():
+        spectra.system.clock += 40
+        spectra.somebody_takes()
+        return 0, "TimeoutError"
+    spectra.system.answer_with("POST", spectra.base + "/ownership/handover", lost)
+    with pytest.raises(Failed, match="nothing here releases it"):
+        spectra.take(minutes=30)
+    spectra.later(40)
+    assert spectra.owner == "spectra" and spectra.releases == []
+
+
+def test_a_take_that_was_slow_to_begin_and_answered_yes_is_released(spectra):
+    """The wait before a take can be set as high as 30 seconds on top of Home
+    Assistant's answer (`SPECTRA_PRETAKE_SETTLE_MS`)."""
+    def slow():
+        spectra.system.clock += 45
+        return spectra.handover()
+    spectra.system.answer_with("POST", spectra.base + "/ownership/handover", slow)
+    spectra.take(minutes=5)
+    spectra.later(6)
+    assert spectra.owner == "released" and len(spectra.said("RELEASE")) == 1
 
 
 def test_the_deadline_waits_for_another_run_to_finish(spectra):
@@ -324,13 +377,22 @@ def test_a_refused_take_leaves_the_deadline_of_the_one_before_it(spectra):
     assert spectra.owner == "released"
 
 
-def test_no_deadline_on_file_means_no_take(spectra, monkeypatch):
-    def full(*_):
-        raise OSError("No space left on device")
-    monkeypatch.setattr(take, "write_json_whole", full)
+@pytest.mark.parametrize("written,said", [(0, []), (1, ["BEFORE", "START", "END"])])
+def test_no_deadline_on_file_means_no_take(spectra, monkeypatch, written, said):
+    """The disk fills up before the first write, or before the one that says
+    the request goes out."""
+    write, room = take.write_json_whole, [None] * written
+
+    def filling(*args):
+        if not room:
+            raise OSError("No space left on device")
+        room.pop()
+        write(*args)
+    monkeypatch.setattr(take, "write_json_whole", filling)
     with pytest.raises(Failed, match="so the room was not taken"):
         spectra.take()
-    assert spectra.owner == "released" and spectra.said("BEFORE") == []
+    assert spectra.owner == "released"
+    assert [event for event in ("BEFORE", "START", "END") if spectra.said(event)] == said
 
 
 def test_a_release_spectra_could_not_confirm_is_a_release_and_says_which(spectra):

@@ -41,6 +41,11 @@ LATE = 180
 #: The deadline file is read, changed and written back under this.
 LOCK = threading.Lock()
 
+#: Seconds from the request within which a handover of ours begins.  Before it
+#: writes the beginning down, Spectra looks the caller up and waits for Home
+#: Assistant's answer: about 22 seconds together at the worst.
+BEGAN_WITHIN = 30
+
 ASKED = re.compile(r'handover: REQUESTED to=\S+ by (?P<who>.*)')
 
 
@@ -91,20 +96,23 @@ def still_ours(take, ownership):
     return now_held is not None and now_held["at"] == take["hold"]
 
 
-def began(ownership, asked):
-    """What came of a take asked for at `asked`: the row it was committed in,
-    the row it began in while it is still under way, or None.
+def began(ownership, attempt):
+    """What came of `attempt`: the row it was committed in, the row it began
+    in while it is still under way, or None.
 
-    One handover runs at a time, so the first one begun after the asking is
-    the asker's own, unless the asking never arrived.  `LATE` is all the time
-    a begin can need: one that comes later answers somebody else.
+    One handover runs at a time, so the first one begun after the request
+    went out is ours, unless the request never arrived.  One that begins more
+    than `BEGAN_WITHIN` later answers somebody else, and an attempt that was
+    never `posted` asked for nothing.
     """
-    begin = None
+    posted, begin = attempt.get("posted"), None
+    if posted is None:
+        return None
     for row in history(ownership):
         event = row.get("event")
         if begin is None:
-            if event == "handover_begin" and row["at"] >= asked:
-                if row["at"] > asked + LATE:
+            if event == "handover_begin" and row["at"] >= posted:
+                if row["at"] > posted + BEGAN_WITHIN:
                     return None
                 begin = row
         elif event == "handover_commit":
@@ -122,6 +130,19 @@ def arm(service, context, reason, minutes):
     now = service.system.now()
     attempt = {"asked": now, "until": now + minutes * 60, "minutes": minutes, "reason": reason,
                "task": context.task, "user": context.user}
+    write_down(service, attempt)
+    return attempt
+
+
+def posting(service, attempt):
+    """Write down that the request goes out now.  An attempt left on file by a
+    service that died before this never reached Spectra, so whatever hold
+    came next is somebody else's."""
+    attempt["posted"] = service.system.now()
+    write_down(service, attempt)
+
+
+def write_down(service, attempt):
     with LOCK:
         state = load(service)
         state["attempt"] = attempt
@@ -130,7 +151,6 @@ def arm(service, context, reason, minutes):
         except OSError as error:
             raise Failed("the deadline could not be written down, so the room was not taken: "
                          f"{type(error).__name__}") from None
-    return attempt
 
 
 @contextlib.contextmanager
@@ -153,6 +173,9 @@ def settle(service, attempt, code):
     now: a take that shows there may still land, and its deadline stands.
     One that does not show, or a record that cannot be read, is let go,
     because the next take could be anybody's and would be released as ours.
+
+    A yes is Spectra's word that the hold she is under now is ours, however
+    long she took to begin it.
     """
     ownership = service.ownership()
     with LOCK:
@@ -160,8 +183,8 @@ def settle(service, attempt, code):
         if code in (200, 202):
             attempt["until"] = service.system.now() + attempt["minutes"] * 60
         state["attempt"] = attempt
-        if code in (200, 202) or (not 400 <= code < 500 and began(ownership, attempt["asked"])):
-            promote(state, ownership)
+        if code in (200, 202) or (not 400 <= code < 500 and began(ownership, attempt)):
+            promote(state, ownership, answered_yes=code in (200, 202))
         else:
             state.pop("attempt")
             attempt = None
@@ -169,10 +192,12 @@ def settle(service, attempt, code):
         return attempt and attempt["until"]
 
 
-def promote(state, ownership):
-    """Turn a settled attempt into the take it became.  True when it did."""
+def promote(state, ownership, answered_yes=False):
+    """Turn an attempt into the take it became.  True when it did."""
     attempt, now_held = state.get("attempt"), hold(ownership)
-    if not attempt or not now_held or began(ownership, attempt["asked"]) != now_held:
+    if not attempt or not now_held:
+        return False
+    if not (answered_yes and now_held["at"] >= attempt["posted"]) and began(ownership, attempt) != now_held:
         return False
     state["take"] = {**attempt, "hold": now_held["at"]}
     state.pop("attempt")
