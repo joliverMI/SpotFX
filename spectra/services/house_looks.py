@@ -35,8 +35,9 @@ touches a light.
 
 VERSION. A SHA-256 of the scene as stored, the colour cards the look
 wears (the card, the member, and every group whose entries overlay a set
-named by its own id), the energy, the light-group layout the scene and
-colours resolve against, and CODE_FILES, the code that builds a look.
+named by its own id), the energy, the display mode the house fires at, the
+light-group layout the scene and colours resolve against, and CODE_FILES,
+the code that builds a look.
 Saving a scene changes the version of that scene's looks and no others;
 saving a colour set changes the looks that wear it.
 
@@ -45,7 +46,9 @@ scene, colour-set, house-mode and season stores every WATCH_EVERY_S
 (spot-effects saves colour sets from another process, and scripts write
 scenes.json directly, so a save is noticed on the file, not on a call),
 and refresh()es when one changed, and every FULL_EVERY_S regardless.
-refresh() rebuilds only the looks whose version changed and sends the
+The first look at them comes one WATCH_EVERY_S after the start, clear of
+the process coming up. refresh() reads each store once, however many looks
+it builds, rebuilds only the looks whose version changed and sends the
 engine what changed (KeepLooks), the whole set the first time and
 whenever the engine's reply shows its copy differs.
 
@@ -205,10 +208,11 @@ class _Snapshot:
         colours = self.colour_inputs(choice)
         if scene is None or colours is None:
             return None
+        from spectra.services.scene_sequencer import HOUSE_DISPLAY_MODE
         return hashlib.sha256(_canonical({
             "scene": scene, "colours": colours,
             "energy": m.look_energy(choice.energy), "layout": self.layout,
-            "code": code_digest(),
+            "display_mode": HOUSE_DISPLAY_MODE, "code": code_digest(),
         })).hexdigest()
 
 
@@ -281,21 +285,19 @@ def _find_card(ref: str, cards: list):
     return next((c for c in cards if c.name.strip().lower() == low), None)
 
 
-async def _build(choice: Choice, version: str):
-    """The look for `choice`, through the house's own fire path stopped at
-    the write seam."""
+async def _build(choice: Choice, version: str, snap: _Snapshot):
+    """The look for `choice` from the stores as `snap` read them, through
+    the house's own fire path stopped at the write seam."""
     from spectra.services import color_set_groups, color_sets, scene_compiler, scene_store
     from spectra.services.scene_sequencer import HOUSE_DISPLAY_MODE
-    scene = scene_store.get_by_id(choice.scene)
-    if scene is None:
-        raise LookRefused(f"unknown scene {choice.scene!r}", missing=True)
-    card = color_sets.get_by_id(choice.color_set)
-    if card is None:
-        raise LookRefused(f"unknown colour set {choice.color_set!r}", missing=True)
-    if card.kind == "group":
-        worn = color_set_groups.resolve_group_member(card, choice.member)
-    else:
-        worn = color_set_groups.resolve_for_fire(card)
+    card = snap.cards[choice.color_set]
+    # Loading the scene and resolving the card look cards up in the store.
+    with color_sets.holding(snap.cards.values()):
+        scene = scene_store.from_raw(snap.scenes[choice.scene])
+        if card.kind == "group":
+            worn = color_set_groups.resolve_group_member(card, choice.member)
+        else:
+            worn = color_set_groups.resolve_for_fire(card)
     if worn is None:
         raise LookRefused(f"colour group {card.name!r}: member {choice.member!r} "
                           "is missing or not a set", missing=True)
@@ -416,6 +418,9 @@ async def refresh() -> dict:
         changed: list[m.Look] = []
         kept: dict[str, m.Look] = {}
         for key, choice in wanted.items():
+            # One look at a time, built or only checked: the house's own
+            # loop keeps running.
+            await asyncio.sleep(0)
             version = snap.version(choice)
             if version is None:
                 problems.append(f"{key}: its scene or colour set is gone")
@@ -425,14 +430,12 @@ async def refresh() -> dict:
                 kept[key] = old
                 continue
             try:
-                look = await _build(choice, version)
+                look = await _build(choice, version, snap)
             except (LookRefused, m.MessageError) as exc:
                 problems.append(f"{key}: {exc}")
                 continue
             kept[key] = look
             changed.append(look)
-            # One look at a time: the house's own loop keeps running.
-            await asyncio.sleep(0)
         dropped = sorted(set(_export.looks) - set(kept))
         for key in dropped:
             _export.requested.pop(key, None)
@@ -459,7 +462,7 @@ async def build_look(scene: str, color_set: str, energy: float,
                               missing=True)
         old = _export.looks.get(choice.key)
         look = old if old is not None and old.version == version \
-            else await _build(choice, version)
+            else await _build(choice, version, snap)
         _export.requested[choice.key] = choice
         _export.requested.move_to_end(choice.key)
         changed = [] if look is old else [look]
@@ -520,15 +523,16 @@ class Watcher:
 
 
 async def run_supervised() -> None:
-    """Refresh at start, then whenever a store's file changes, and every
-    FULL_EVERY_S. Reads stores; writes nothing but the engine's copy."""
+    """Refresh one WATCH_EVERY_S after the start, then whenever a store's
+    file changes, and every FULL_EVERY_S. Reads stores; writes nothing but
+    the engine's copy."""
     watcher = Watcher()
     while True:
+        await asyncio.sleep(WATCH_EVERY_S)
         try:
             await watcher.step()
         except Exception:                                # noqa: BLE001
             logger.exception("house looks: refresh failed")
-        await asyncio.sleep(WATCH_EVERY_S)
 
 
 def reset() -> None:

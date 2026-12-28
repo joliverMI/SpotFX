@@ -8,7 +8,11 @@ scene, its colour cards and the code that built it, so saving one scene or
 colour set rebuilds just the looks that use it; one look is built on request
 for any scene, colour set and energy, and an unknown name is refused by name;
 the engine is sent its copy through EnginePort; and nothing in the house
-changes, because the export only records.
+changes, because the export only records. From the review of pull request
+625: a refresh runs on the loop that times the lights' triggers, so it
+parses each store once, not once a look; the display mode the house fires at
+is part of a version; and the watcher's first refresh waits one interval, so
+it does not land while the process is starting.
 
 His house content as the seed scripts write it (tests/house_world.py), in
 tmp_path. Nothing here reaches a light, the live services or the network.
@@ -21,6 +25,8 @@ import asyncio
 import json
 import os
 import shutil
+from collections import Counter
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -31,7 +37,7 @@ from spectra import config
 from spectra.engine_port import light_engine
 from spectra.engine_port import messages as m
 from spectra.engine_port.in_process import InProcessEngine
-from spectra.services import fx_seam, house_looks
+from spectra.services import fx_seam, house_looks, scene_sequencer
 
 STORES = ("SCENES_FILE", "COLOR_SETS_FILE", "HOUSE_MODES_FILE", "SEASONS_FILE")
 
@@ -182,6 +188,32 @@ def test_a_change_to_the_code_that_builds_looks_changes_every_version(world, tmp
     assert not [k for k in after if after[k] == before[k]]
 
 
+def test_a_change_to_the_display_mode_the_house_fires_at_changes_every_version(
+        world, monkeypatch):
+    asyncio.run(house_looks.refresh())
+    before = _versions()
+    monkeypatch.setattr(scene_sequencer, "HOUSE_DISPLAY_MODE", "light")
+    done = asyncio.run(house_looks.refresh())
+    after = _versions()
+    assert sorted(done["built"]) == sorted(before)
+    assert not [k for k in after if after[k] == before[k]]
+
+
+def test_a_refresh_reads_scenes_and_colour_sets_once_however_many_looks_it_builds(
+        world, monkeypatch):
+    reads: Counter = Counter()
+    read_text = Path.read_text
+
+    def counted(path, *args, **kwargs):
+        reads[path] += 1
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counted)
+    done = asyncio.run(house_looks.refresh())
+    assert len(done["built"]) > 1
+    assert (reads[config.SCENES_FILE], reads[config.COLOR_SETS_FILE]) == (1, 1)
+
+
 def test_a_look_on_request_is_built_kept_and_sent_for_a_scene_outside_the_pools(world):
     hole = house_world.by_name(world["scenes"], "Black Hole V2")
     star = house_world.by_name(world["scenes"], "House Star")
@@ -279,6 +311,19 @@ def test_the_watcher_rebuilds_on_a_save_it_was_not_told_about(world):
     first, idle, saved, was, now = asyncio.run(main())
     assert (first, idle, saved) == (True, False, True)
     assert now != was
+
+
+def test_the_watcher_waits_one_interval_before_its_first_refresh(world, monkeypatch):
+    async def refreshed_within_a_few_turns(interval: float) -> bool:
+        monkeypatch.setattr(house_looks, "WATCH_EVERY_S", interval)
+        task = asyncio.create_task(house_looks.run_supervised())
+        for _ in range(1000):
+            await asyncio.sleep(0)
+        task.cancel()
+        return house_looks.status()["refreshed_wall_s"] is not None
+
+    assert not asyncio.run(refreshed_within_a_few_turns(3600.0))
+    assert asyncio.run(refreshed_within_a_few_turns(0.0))
 
 
 def test_building_looks_writes_no_store_and_sends_no_light(world, tmp_path, monkeypatch):

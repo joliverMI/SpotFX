@@ -181,14 +181,19 @@ def _save_raw(data: dict) -> None:
         raise
 
 
+def from_raw(raw: dict) -> SceneV2:
+    """The scene a stored record (raw_scenes) loads as."""
+    return _expand_group_refs(SceneV2(**raw))
+
+
 def list_all() -> list[SceneV2]:
-    return [_expand_group_refs(SceneV2(**v)) for v in _load_raw().values()]
+    return [from_raw(v) for v in _load_raw().values()]
 
 
 def get_by_id(scene_id: str) -> Optional[SceneV2]:
     raw = _load_raw()
     if scene_id in raw:
-        return _expand_group_refs(SceneV2(**raw[scene_id]))
+        return from_raw(raw[scene_id])
     return None
 
 

@@ -18,6 +18,9 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
@@ -96,7 +99,28 @@ class ColorSetCard(BaseModel):
     model_config = {"extra": "ignore"}
 
 
+_held: ContextVar[Optional[list[ColorSetCard]]] = ContextVar(
+    "color_sets_held", default=None)
+
+
+@contextmanager
+def holding(cards: Iterable[ColorSetCard]) -> Iterator[None]:
+    """Inside this block list_all() and get_by_id() answer with `cards`
+    instead of reading and parsing the whole file again. For a caller that
+    resolves many cards from one read (house_looks). A context variable, so
+    every other task and thread keeps reading the file. The cards are the
+    caller's own objects: nothing in the block may change one in place."""
+    token = _held.set(list(cards))
+    try:
+        yield
+    finally:
+        _held.reset(token)
+
+
 def list_all() -> list[ColorSetCard]:
+    held = _held.get()
+    if held is not None:
+        return list(held)
     path = config.COLOR_SETS_FILE
     if not path.exists():
         return []
