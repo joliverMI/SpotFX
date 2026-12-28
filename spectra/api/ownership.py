@@ -353,7 +353,7 @@ async def _name_the_caller(request: Optional[Request], to_world: str) -> None:
 
 
 async def _run_handover_background(to_world: str, sides, quiet: bool,
-                                   switch: Optional[int] = None) -> None:
+                                   counter: dict) -> None:
     """The `wait: false` half of `POST /ownership/handover`: the caller
     already got its 202, so every outcome here can only be LOGGED, never
     returned — `GET /ownership` is where a poller finds out what actually
@@ -364,7 +364,7 @@ async def _run_handover_background(to_world: str, sides, quiet: bool,
     named instead of vanishing into an unawaited task."""
     try:
         await handover_svc.run_handover(to_world, sides, quiet=quiet,
-                                        switch=switch)
+                                        **counter)
     except light_ownership.OwnershipError as exc:
         logger.warning("handover (background): %s refused — %s",
                        to_world, exc)
@@ -414,6 +414,9 @@ async def post_handover(body: HandoverRequest, request: Request = None):
     kwargs: dict = {"quiet": True} if quiet else {}
     if scope is not None:
         kwargs["scope"] = scope.scope.virtual_ids
+    # Named only when the caller sent one, so a request without it makes the
+    # same calls as before the counter existed.
+    counter: dict = {} if body.switch is None else {"switch": body.switch}
     if not body.wait:
         # THE 500 THIS EXISTS FOR: a slow activation (two unreachable
         # sconces' own retries, ~50 s in the field) outran Home Assistant's
@@ -433,7 +436,7 @@ async def post_handover(body: HandoverRequest, request: Request = None):
                 {"result": "refused-preparation-missing", "error": refusal,
                  "record": _record_json()}, status_code=412)
         task = asyncio.get_running_loop().create_task(
-            _run_handover_background(body.to, sides, quiet, body.switch),
+            _run_handover_background(body.to, sides, quiet, counter),
             name=f"handover-background-{body.to}")
         _BACKGROUND_HANDOVERS.add(task)
         task.add_done_callback(_BACKGROUND_HANDOVERS.discard)
@@ -447,7 +450,7 @@ async def post_handover(body: HandoverRequest, request: Request = None):
     try:
         sides = handover_svc.production_sides(**kwargs)
         record = await handover_svc.run_handover(body.to, sides, quiet=quiet,
-                                                 switch=body.switch)
+                                                 **counter)
     except light_ownership.OwnershipError as exc:
         raise HTTPException(409, str(exc))
     except handover_svc.HandoverRefused as exc:
