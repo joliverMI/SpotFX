@@ -37,9 +37,20 @@ TWO MODES, AND THE FIRST IS THE RED CONTROL:
              the stall longer.
   coalesced  the shipped default. It must pass the bar below.
 
-THE BAR, per scenario: the preview first shows the event within ONSET_MAX_S
-of the lights (the link's half round trip and one 33 ms tick fit well
-inside), and shows it for at least COVERAGE_MIN of the time the lights do.
+THE BAR, per scenario, is counted in the lights' own frames as the red
+control is, so its verdict on the fixed code is the same on a heavily loaded
+machine as on an idle one: the writes, the stream and the render threads
+share the machine's processors, and a bar in milliseconds failed the fixed
+code there.
+  * Its writes leave the preview behind for at most STALL_SHARE_MAX of the
+    frames the red control's writes do in the same run. No frame can be sent
+    while writes hold the loop, in either mode; what the defect changes is
+    how many frames the lights paint meanwhile.
+  * Once its writes are done, the preview shows the event in at least
+    COVERAGE_MIN of the frames the lights show it in. This is judged when
+    the lights show it in MIN_STALLED_FRAMES frames or more after the
+    writes: on a machine too busy to finish a flare's writes inside its
+    hold, the flare ends with them and the first part alone judges it.
 
     .venv/bin/python scripts/check_preview_flare_skip.py
 
@@ -49,8 +60,10 @@ the first failure.
 from __future__ import annotations
 
 import asyncio
+import bisect
 import json
 import os
+import shutil
 import statistics
 import sys
 import tempfile
@@ -95,10 +108,16 @@ CROSSFADE_S = 0.5
 # control is held to at least this per save: on a disk fast enough to save
 # quicker, the lights would paint too few frames during its writes to count.
 SAVE_COST_S = 0.025
-# Frames the lights must paint while the red control's writes run for "the
-# preview was sent none of them" to mean anything.
+# The fewest light frames a count is read from: the lights must paint this
+# many while the red control's writes run for "the preview was sent none of
+# them" to mean anything, and show the event this many after the fixed
+# code's writes for the share the preview showed to be judged.
 MIN_STALLED_FRAMES = 5
-ONSET_MAX_S = 0.15
+# Measured: idle, the fixed code's writes left the preview behind for no
+# light frame; with six copies of this check and twelve busy loops sharing
+# one to four processors, for at most 8% of the red control's frames in the
+# same run. With the fix undone the share is about 1.
+STALL_SHARE_MAX = 0.25
 COVERAGE_MIN = 0.5
 SETTLE_S = 2.0
 LIGHT = "crystal"           # the crystal's real device (976 cells)
@@ -237,7 +256,8 @@ async def scenario_flare(ex, viewer, lights, loop_lag) -> dict:
     covered = shown_overlap(frames, l_on, l_off, lambda m: m >= threshold)
     return {"burst_ms": burst * 1000, "lights_ms": (l_off - l_on) * 1000,
             "onset_ms": onset * 1000, "coverage": covered / max(l_off - l_on, 1e-3),
-            "loop_lag_ms": _held(loop_lag, t0, writes_done), **stalled}
+            "loop_lag_ms": _held(loop_lag, t0, writes_done), **stalled,
+            **_shown_after(viewer, lights, t0 + burst, l_off, lambda m: m >= threshold)}
 
 
 async def scenario_transition(ex, viewer, lights, loop_lag) -> dict:
@@ -276,7 +296,8 @@ async def scenario_transition(ex, viewer, lights, loop_lag) -> dict:
     return {"burst_ms": burst * 1000, "lights_ms": (l_off - l_on) * 1000,
             "onset_ms": onset * 1000, "coverage": covered / max(l_off - l_on, 1e-3),
             "preview_frames": len(seen), "lights_frames": len(mid),
-            "loop_lag_ms": _held(loop_lag, t0, writes_done), **stalled}
+            "loop_lag_ms": _held(loop_lag, t0, writes_done), **stalled,
+            **_shown_after(viewer, lights, writes_done, l_off, lambda m: lo_m < m < hi_m)}
 
 
 VIRTUALS: dict[str, str] = {}   # every active virtual -> its effect type
@@ -287,6 +308,32 @@ def _while_writing(viewer, lights, start, end) -> dict:
     scenario's writes ran."""
     return {"painted": sum(1 for t, _ in lights if start < t <= end),
             "sent": sum(1 for t in viewer.sent_at if start < t <= end)}
+
+
+def _shown_after(viewer, lights, writes_done, l_off, inside) -> dict:
+    """Crystal frames the lights painted showing the event after the
+    scenario's writes, and how many of them the preview was showing it in
+    (a preview frame is shown from its arrival to the next)."""
+    arrivals = [t for t, _ in viewer.frames]
+    lit = [t for t, m in lights if writes_done < t <= l_off and inside(m)]
+    shown = 0
+    for t in lit:
+        i = bisect.bisect_right(arrivals, t) - 1
+        if i >= 0 and inside(viewer.frames[i][1]):
+            shown += 1
+    return {"lit_after": len(lit), "shown_after": shown}
+
+
+def skipped(r, red) -> str | None:
+    """Why the preview skipped the event, by THE BAR, or None."""
+    if r["painted"] > STALL_SHARE_MAX * red["painted"]:
+        return (f"its writes left it behind for {r['painted']} light frames, more than "
+                f"{STALL_SHARE_MAX:.0%} of the red control's {red['painted']}")
+    if (r["lit_after"] >= MIN_STALLED_FRAMES
+            and r["shown_after"] < COVERAGE_MIN * r["lit_after"]):
+        return (f"after its writes it showed the event in {r['shown_after']} of the "
+                f"{r['lit_after']} frames the lights did")
+    return None
 
 
 def _held(loop_lag, t0, writes_done) -> float:
@@ -386,6 +433,9 @@ async def main() -> None:
                   f"up to {r['loop_lag_ms']:4.0f} ms; lights showed it {r['lights_ms']:4.0f} ms; "
                   f"preview first showed it {r['onset_ms']:5.0f} ms later and for "
                   f"{r['coverage'] * 100:3.0f}% of that{extra}")
+            print(f"{'':9s} {'':10s}  in the lights' frames: {r['painted']} painted during "
+                  f"the writes, {r['sent']} sent; after them the preview showed it in "
+                  f"{r['shown_after']} of the {r['lit_after']} the lights did")
     probe.cancel()
 
     # The pending coalesced save lands, and lands what the live config holds.
@@ -405,9 +455,6 @@ async def main() -> None:
     ok("an effect write's save is coalesced, lands after the quiet period, "
        "and stores the last write")
 
-    def passes(r):
-        return r["onset_ms"] <= ONSET_MAX_S * 1000 and r["coverage"] >= COVERAGE_MIN
-
     for name in ("flare", "transition"):
         red, green = results[f"inline {name}"], results[f"coalesced {name}"]
         if red["painted"] < MIN_STALLED_FRAMES or red["sent"]:
@@ -416,11 +463,17 @@ async def main() -> None:
         ok(f"inline {name} (the code before the fix) reproduces the skip: the preview "
            f"was sent none of the {red['painted']} frames the lights painted during "
            f"the writes")
-        if not passes(green):
-            fail(f"coalesced {name}: the preview still skips it ({green})")
-        ok(f"coalesced {name}: the preview shows it within {green['onset_ms']:.0f} ms "
-           f"(bar {ONSET_MAX_S * 1000:.0f}) for {green['coverage'] * 100:.0f}% of it "
-           f"(bar {COVERAGE_MIN * 100:.0f}%)")
+        why = skipped(green, red)
+        if why:
+            fail(f"coalesced {name}: the preview still skips it: {why} ({green})")
+        shown = (f"after them it showed the event in {green['shown_after']} of the "
+                 f"{green['lit_after']} frames the lights did (bar {COVERAGE_MIN:.0%})"
+                 if green["lit_after"] >= MIN_STALLED_FRAMES else
+                 f"the event ended {green['lit_after']} frame(s) after them, too few to "
+                 f"judge the showing by (bar {MIN_STALLED_FRAMES})")
+        ok(f"coalesced {name}: its writes left the preview behind for {green['painted']} "
+           f"light frames (bar {STALL_SHARE_MAX:.0%} of the red control's "
+           f"{red['painted']}); {shown}")
 
     await dp.stream_hub.disconnect(viewer)
     await dp.stop()
@@ -437,6 +490,7 @@ if __name__ == "__main__":
     except BaseException:
         traceback.print_exc()
         status = 1
+    shutil.rmtree(_TMP, ignore_errors=True)
     sys.stdout.flush()
     sys.stderr.flush()
     # fx render threads are non-daemon and never joined by a frame-stepped
