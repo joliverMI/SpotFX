@@ -24,7 +24,7 @@ default: **`released`** — nobody drives the room until something takes it.
 
 `engine` means an engine outside Disco Lights holds the lights. The record's
 `switch` counter goes up with each change of engine. While it names `engine`,
-Disco Lights writes to no light and sends no take or release message, the
+Disco Lights starts nothing on a light and sends no take or release message, the
 release handle and the Spectra service's room verbs are refused, and the only
 way back is a handover whose body carries the current counter
 (`{"to": "spectra", "switch": N}`). A stack already running when the record
