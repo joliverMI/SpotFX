@@ -186,7 +186,7 @@ registry page reads `GetCatalogue`.
 | Reads | Why |
 |---|---|
 | The effect registry helpers of `fx.device_model`, `fx.device_schema` and the helpers in `fx/effects/*` (`scene_compiler.py`, `scene_response.py`, `scene_console.py`, `drift_conductor.py` and others) | They describe what an engine understands and hold no engine state; they wait for the shared contract module below. |
-| `handover.py`, `release.py`, `release_fade.py`, `live_host.py`, `frame_watchdog.py`, `ownership_reconciler.py`, `device_relocation.py`, `activation_report.py`, `dark_fixture_watch.py`'s device | The engine's own work, which an engine behind the port does for itself. |
+| `handover.py`, `release.py`, `release_fade.py`, `live_host.py`, `frame_watchdog.py`, `ownership_reconciler.py`, `device_relocation.py`, `activation_report.py`, `stand_down.py`, `dark_fixture_watch.py`'s device | The engine's own work, which an engine behind the port does for itself. |
 | `fx_seam.py`, `fx_executor.py`, `device_console.py` | The port's writes and its Devices list land on them. |
 | `param_watchdog.py`'s live effect | Needs the live object: it reads the effect's tweens in flight. |
 | `device_preview.py`'s frame listener, `av_sync_audio_ref.py`'s hub | Needs the live object: `WatchPreview` and `WatchSound` deliver differently, so moving them is its own change. |
@@ -296,7 +296,8 @@ overlay, looks take the scene pool, the colour pool and `flow.intensity`.
   (`live_host.py`), the handover and release steps (`handover.py`,
   `release.py`, `release_fade.py`), the render-plane dead-man
   (`frame_watchdog.py`), the activation report (`activation_report.py`),
-  `ownership_reconciler.py` and `device_relocation.py`. An engine behind
+  `ownership_reconciler.py`, `device_relocation.py` and `stand_down.py`
+  (which the switch's own route calls, not the port). An engine behind
   the port does these for itself; `Take`, `Release`, `RecoverHandover`,
   `GetFreshness` and `GetStatus` are their faces on the port.
 - **House lighting** (`house*.py`, `ambient.py`, `api/house.py`): withheld
@@ -344,12 +345,13 @@ until these are gone too. Line numbers are as of this change.
 | `spectra/services/activation_report.py` | 223, 389, 399, 415 | music | a device's config and activation, for the report |
 | `spectra/services/dark_fixture_watch.py` | 512 | music | a device, for the dark-fixture watch |
 | `spectra/services/release.py` | 160, 162 | music | the host handed to the Hue release fade |
-| `spectra/services/handover.py` | 536 | music | engine-side: the host handed to the facade |
+| `spectra/services/handover.py` | 606 | music | engine-side: the host handed to the facade |
 | `spectra/services/ownership_reconciler.py` | 505, 511 | music | engine-side: the running devices |
+| `spectra/services/stand_down.py` | 70, 103, 121, 145, 151, 158, 180-182 | music | engine-side: the devices and groups the stopping stack held, to stop them and report what is still open |
 | `spectra/services/house.py` | 2063, 2149, 2170, 2803, 2859 | house | the house's own devices and host |
 | `spectra/services/house_restart.py` | 73, 131, 291, 334 | house | the house's own devices and host |
 | `spectra/services/house_energy.py` | 199, 259, 284, 310 | house | the house's own devices and host |
-| `spectra/services/house_fixtures.py` | 267 | house | the house's own devices and host |
+| `spectra/services/house_fixtures.py` | 268 | house | the house's own devices and host |
 | `spectra/services/ambient.py` | 452, 656, 659, 943, 945, 1031, 1033, 1100, 1117, 1120, 1283, 1290, 1521, 1525, 1583, 1585 | house | the house's own devices and host |
 | `spectra/api/house.py` | 168 | house | the house's own devices and host |
 | `spectra/services/night_held_dark.py` | 342, 380, 452-456, 550, 679, 802 | camera and night | held dark's devices and running effects |
@@ -455,9 +457,9 @@ list current, not the line numbers.
   room mapping and capture, the night run and take, held dark, the sconce
   wait and fixture brightness.
 
-Totals: 386 uses (one `fx` name on one line) in 265 rows across 46
-files; by kind 152 read, 58 write and 176 type only; by program 299 music,
-53 house and 34 camera and night.
+Totals: 398 uses (one `fx` name on one line) in 274 rows across 46
+files; by kind 154 read, 63 write and 181 type only; by program 310 music,
+54 house and 34 camera and night.
 
 #### `spectra/api/house.py`
 
@@ -478,14 +480,15 @@ Imports at line 39.
 
 #### `spectra/services/ambient.py`
 
-Imports at lines 295, 689, 702.
+Imports at lines 295, 691, 704.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
 | 470 | `light_ownership.load` | read | house |
-| 482 | `light_ownership.RELEASED` | type only | house |
-| 690 | `hue_scope.put` | write | house |
-| 705, 735 | `hue_scope.allowed_pairs` | read | house |
+| 483 | `light_ownership.RELEASED` | type only | house |
+| 484 | `light_ownership.ENGINE` | type only | house |
+| 692 | `hue_scope.put` | write | house |
+| 707, 737 | `hue_scope.allowed_pairs` | read | house |
 
 #### `spectra/services/device_console.py`
 
@@ -630,39 +633,46 @@ Imports at line 128.
 
 #### `spectra/services/fx_seam.py`
 
-Imports at lines 43, 156, 232, 244, 274, 289, 404.
+Imports at lines 44, 157, 237, 249, 279, 294, 409.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 158, 421 | `facade` | read | music |
-| 176 | `light_ownership.load` | read | music |
-| 177 | `light_ownership.SPECTRA` | type only | music |
-| 183 | `light_ownership.RELEASED` | type only | music |
-| 233 | `facade.handle` | read | music |
-| 245, 275, 290, 432, 438 | `facade.handle` | write | music |
-| 340 | `device_model.round_int_params` | read | music |
-| 411 | `facade.out_of_scope` | read | music |
+| 159, 426 | `facade` | read | music |
+| 177 | `light_ownership.load` | read | music |
+| 178 | `light_ownership.SPECTRA` | type only | music |
+| 184 | `light_ownership.RELEASED` | type only | music |
+| 188 | `light_ownership.ENGINE` | type only | music |
+| 238 | `facade.handle` | read | music |
+| 250, 280, 295, 437, 443 | `facade.handle` | write | music |
+| 345 | `device_model.round_int_params` | read | music |
+| 416 | `facade.out_of_scope` | read | music |
 
 #### `spectra/services/handover.py`
 
-Imports at lines 118, 119, 490, 516, 627.
+Imports at lines 121, 122, 566, 592, 703.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 232 | `light_ownership.OwnershipRecord` | type only | music |
-| 246 | `light_ownership.check_can_begin` | read | music |
-| 270, 384, 393, 430, 498, 660, 707 | `light_ownership.SPECTRA` | type only | music |
-| 272 | `light_ownership.begin_handover` | write | music |
-| 277, 280 | `light_ownership.RELEASED` | type only | music |
-| 298, 360 | `light_ownership.abort` | write | music |
-| 303 | `light_ownership.mark_quiesced` | write | music |
-| 381 | `light_ownership.commit` | write | music |
-| 477, 485 | `host.VENDORED_DEVICE_TYPES` | type only | music |
-| 498 | `light_ownership.mint_activation_grant` | read | music |
-| 520 | `hue_freeze.pending` | read | music |
-| 520 | `hue_freeze.set_pending` | write | music |
-| 530, 632 | `facade.set_host` | write | music |
-| 706 | `light_ownership.load` | read | music |
+| 247 | `device_output.halted` | read | music |
+| 248, 252, 255 | `device_output.halt` | write | music |
+| 250 | `light_ownership.yield_to_engine` | write | music |
+| 251, 301, 313 | `light_ownership.OwnershipError` | type only | music |
+| 284 | `light_ownership.OwnershipRecord` | type only | music |
+| 298 | `light_ownership.check_can_begin` | read | music |
+| 299 | `light_ownership.engine_holds` | read | music |
+| 339, 456, 465, 502, 574, 739, 786 | `light_ownership.SPECTRA` | type only | music |
+| 341 | `light_ownership.begin_handover` | write | music |
+| 347 | `light_ownership.RELEASED` | type only | music |
+| 348 | `light_ownership.ENGINE` | type only | music |
+| 369, 432 | `light_ownership.abort` | write | music |
+| 374 | `light_ownership.mark_quiesced` | write | music |
+| 453 | `light_ownership.commit` | write | music |
+| 553, 561 | `host.VENDORED_DEVICE_TYPES` | type only | music |
+| 574 | `light_ownership.mint_activation_grant` | read | music |
+| 596 | `hue_freeze.pending` | read | music |
+| 596 | `hue_freeze.set_pending` | write | music |
+| 606, 708 | `facade.set_host` | write | music |
+| 785 | `light_ownership.load` | read | music |
 
 #### `spectra/services/house.py`
 
@@ -703,18 +713,18 @@ Imports at lines 186, 308, 327.
 
 #### `spectra/services/house_fixtures.py`
 
-Imports at lines 293, 300, 307, 1057, 1694, 1728, 1742.
+Imports at lines 296, 303, 310, 1079, 1780, 1814, 1828.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 295, 302 | `utils.WLED` | read | house |
-| 309 | `light_ownership.RELEASED` | type only | house |
-| 309 | `light_ownership.load` | read | house |
-| 1060 | `device_output.set_withheld` | write | house |
-| 1701 | `device_output.suspended_scope` | read | house |
-| 1702 | `device_output.suspended` | read | house |
-| 1706, 1731, 1765 | `device_output.withheld` | read | house |
-| 1716 | `device_output.STATE_DARK` | type only | house |
+| 298, 305 | `utils.WLED` | read | house |
+| 312 | `light_ownership.RELEASED` | type only | house |
+| 312 | `light_ownership.load` | read | house |
+| 1082 | `device_output.set_withheld` | write | house |
+| 1787 | `device_output.suspended_scope` | read | house |
+| 1788 | `device_output.suspended` | read | house |
+| 1792, 1817, 1851 | `device_output.withheld` | read | house |
+| 1802 | `device_output.STATE_DARK` | type only | house |
 
 #### `spectra/services/house_restart.py`
 
@@ -744,25 +754,26 @@ Imports at lines 219, 241, 277.
 
 #### `spectra/services/live_host.py`
 
-Imports at lines 44, 45, 46, 47, 541, 1248, 1257.
+Imports at lines 44, 45, 46, 47, 542, 1249, 1258.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 247, 317, 1242 | `host.FxHost` | type only | music |
+| 247, 317, 1243 | `host.FxHost` | type only | music |
 | 262 | `events.Event.VIRTUAL_UPDATE` | type only | music |
 | 263 | `events.Event.VIRTUAL_PAUSE` | type only | music |
 | 319, 395 | `audio_ingest.AudioIngestHub` | type only | music |
-| 321, 1250 | `audio_ingest.HubMelbankSource` | type only | music |
+| 321, 1251 | `audio_ingest.HubMelbankSource` | type only | music |
 | 391 | `light_ownership.ActivationGrant` | type only | music |
 | 427 | `light_ownership.SPECTRA` | type only | music |
 | 427 | `light_ownership.require_grant` | read | music |
-| 432 | `host.FxHost` | write | music |
-| 480 | `audio_ingest.AudioIngestHub` | write | music |
-| 483 | `audio_ingest.LiveDeviceSource` | write | music |
-| 542 | `device_timing.clear` | write | music |
-| 938, 1116 | `device_output.is_withheld` | read | music |
-| 1249, 1250, 1258 | `effects.audio.AudioAnalysisSource` | write | music |
-| 1251 | `audio_ingest.HubMelbankSource` | write | music |
+| 431 | `device_output.halt` | write | music |
+| 433 | `host.FxHost` | write | music |
+| 481 | `audio_ingest.AudioIngestHub` | write | music |
+| 484 | `audio_ingest.LiveDeviceSource` | write | music |
+| 543 | `device_timing.clear` | write | music |
+| 939, 1117 | `device_output.is_withheld` | read | music |
+| 1250, 1251, 1259 | `effects.audio.AudioAnalysisSource` | write | music |
+| 1252 | `audio_ingest.HubMelbankSource` | write | music |
 
 #### `spectra/services/lyric_events.py`
 
