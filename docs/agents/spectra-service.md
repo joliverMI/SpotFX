@@ -179,6 +179,19 @@ Notable refusals, each one a test:
 - **A deploy restarts only the unit whose code moved**; a frontend-only
   change restarts nothing.
 
+**`music spotify-recreate`** (`player.py`) is the runbook's step for a
+player that says playing without sound: it runs the watchdog program's
+`--save-diag`, because a recreate destroys the state the fault is read from,
+then `docker compose ... up -d --no-deps --no-build --force-recreate
+spotify` in `player_compose_dir`, and touches no other container. It never
+restarts `spotify-watchdog.service`, which recreates nothing. `recreated`
+is answered only when `docker ps` shows a different container id than
+before, still running `health_gap` seconds later. The same container, none,
+one that is not running, or a docker that does not answer is `failed` with
+which it was, and with compose's own last line. A save that fails is named in
+`diagnostics` and does not hold up the repair. The call neither selects the
+source nor presses play; `not_done` in its answer says so.
+
 Every live verb takes `dry_run: true`, and `config["dry_run"]` (or
 `--dry-run` on the unit's command line) forces it on for the whole service.
 The tests use the global mode to walk the whole menu with the fakes

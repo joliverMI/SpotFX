@@ -270,6 +270,7 @@ def test_a_failed_restart_is_a_failure_and_an_END_announcement(tmp_path):
     ("restart", {"target": "spectra"}),
     ("room", {"do": "take", "reason": "a check", "minutes": 5}),
     ("music", {"do": "snapserver-restart"}),
+    ("music", {"do": "spotify-recreate"}),
     ("hold", {"do": "deploy", "pr": "#583", "reason": "his call"}),
 ])
 def test_every_live_verb_has_a_dry_run_that_runs_nothing(tmp_path, verb, request_):

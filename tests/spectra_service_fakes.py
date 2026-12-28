@@ -36,7 +36,7 @@ class FakeSystem:
         self.commands = []
         self.requests = []
         self.headers = []            # one dict per HTTP call, in the order of `requests`
-        self.replies = {}            # argv-prefix tuple -> Result
+        self.replies = {}            # argv-prefix tuple -> Result, or a function of the argv
         self.http_replies = {}       # (method, url) -> (status, body)
         self.default = Result(0, "", "")
         self.clock = now
@@ -54,7 +54,8 @@ class FakeSystem:
         for prefix, result in self.replies.items():
             if tuple(argv[:len(prefix)]) == prefix and (best is None or len(prefix) > len(best[0])):
                 best = (prefix, result)
-        return best[1] if best else self.default
+        found = best[1] if best else self.default
+        return found(argv) if callable(found) else found
 
     def ran(self, *words):
         """True when some command held all of these words."""
