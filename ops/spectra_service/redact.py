@@ -19,9 +19,16 @@ HIDDEN = "[hidden]"
 #: the trailing boundary so a plural or a collection name — `saved_credentials`,
 #: `api_keys`, `passwords` — still counts: without it, the boundary only ever
 #: saw the singular and a plural's value sailed through unhidden.
+#:
+#: A Hue sign-in is three values in a LedFX device's config: `username` (the
+#: bridge's application key), `clientkey` and `hue_application_id`.  The
+#: last two are named here because neither is key-SHAPED: a client key is
+#: 32 hex characters, which `PLAIN` passes as if it were a commit, so only
+#: its name can hide it.
 SECRET_NAME = re.compile(
     r"(?:^|[^a-z])(?:token|secret|password|passwd|api[-_]?key|apikey|access[-_]?key|"
     r"client[-_]?secret|bearer|credential|cookie|session|private[-_]?key|username|"
+    r"client[-_]?key|application[-_]?(?:id|key)|psk|"
     r"pin|passcode|refresh[-_]?token|auth)s?(?:[^a-z]|$)", re.I)
 
 #: Things that are long and opaque but are NOT secrets, so a log stays

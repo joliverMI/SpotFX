@@ -166,6 +166,18 @@ def test_a_nested_structure_is_scrubbed_all_the_way_down():
     assert got["a"][0]["token"] == "[hidden]" and got["a"][1] == "[hidden]"
 
 
+def test_a_hue_sign_in_is_hidden_by_its_names():
+    """A Hue client key is 32 hex characters, which pass as a commit, so its
+    name is all that can hide it: in a LedFX config shown by `files` and in
+    a structure alike."""
+    key = "0123456789ABCDEF0123456789ABCDEF"
+    line = f'            "clientkey": "{key}",'
+    assert key not in redact.scrub(line)
+    hidden = redact.scrub({"clientkey": key, "client_key": key,
+                           "hue_application_id": "8a3c1b2e-1f4d-4e6a-9b7c-0d2e4f6a8b1c"})
+    assert set(hidden.values()) == {"[hidden]"}
+
+
 # The records.
 
 def test_a_request_line_names_the_task_and_never_a_value(tmp_path):
