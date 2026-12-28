@@ -125,9 +125,15 @@ def run(scene: str, energy: float, fps: int, *, seconds: int = SECONDS,
         out = Path(tmp) / "hashes.json"
         frames = frames or frames_root() / scene
         frames.mkdir(parents=True, exist_ok=True)
+        # numpy and its OpenBLAS pick code by processor, and the paths round
+        # differently; a fish's course amplifies that into another picture.
+        # Both read these only while they are first imported.
+        from numpy._core._multiarray_umath import __cpu_dispatch__
         env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "PYTHONHASHSEED": hash_seed,
                "TZ": "UTC", "LANG": "C.UTF-8", "OMP_NUM_THREADS": "1",
                "OPENBLAS_NUM_THREADS": "1",
+               "OPENBLAS_CORETYPE": "Nehalem",
+               "NPY_DISABLE_CPU_FEATURES": " ".join(__cpu_dispatch__),
                "SPECTRA_STORAGE_DIR": str(Path(tmp) / "spectra")}
         options = {"scene": scene, "energy": energy, "fps": fps,
                    "seconds": seconds, "default": default,
@@ -410,6 +416,10 @@ def _child(out: Path, options: dict) -> None:
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", ("127.0.0.1", 9))
     if options["reach_out"] == "sound":
         import sounddevice  # noqa: F401
+    from numpy._core._multiarray_umath import __cpu_dispatch__, __cpu_features__
+    wider = [f for f in __cpu_dispatch__ if __cpu_features__.get(f)]
+    if wider:
+        raise SystemExit(f"numpy is still using processor features {wider}")
     errors = engine_run._Errors()
     logging.getLogger().addHandler(errors)
 

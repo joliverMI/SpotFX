@@ -40,6 +40,12 @@ group, and of every DDP and Hue packet, with `tests/fixtures/stepped/records/`.
   hashes only; to look at a difference, compare the `.npz` frames of the two
   runs in the temp folder.
 - A difference is reported as scene, light group and first frame.
+- Runs hold numpy and OpenBLAS to their baseline processor code
+  (`stepped_run.run`). Without that, Fish draws a different picture on a
+  processor with other vector instructions: rounding differs in the last bits
+  and the fish's course amplifies it, so comparing within a tolerance does not
+  work either. The records are therefore of the baseline code, which the live
+  process does not use.
 - A new effect that draws from a thread of its own, or reads a clock
   `install_clock()` does not patch, is not repeatable until stepped mode takes
   it over: the gate's two-runs test covers only the gate's scenes.
