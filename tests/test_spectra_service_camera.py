@@ -41,12 +41,11 @@ class Camera(FakeSystem):
     def run(self, argv, cwd=None, timeout=120, stdin=None):
         done = super().run(argv, cwd, timeout, stdin)
         if argv[0] == "rsync":
-            assert argv[1:3] == ["-a", "--delete"]
+            assert argv[1:4] == ["-a", "--delete", "-s"]
             if "rsync" in self.broken:
                 return Result(23, "", "some files could not be transferred")
             host, folder = argv[-1].split(":", 1)
             assert host == "camera.example" and argv[-2].endswith("/repo/spectra/capture_client/")
-            [folder] = shlex.split(folder)
             assert folder.endswith("/spectra/capture_client/")
             self.folders[folder[:-len("/spectra/capture_client/")]] = "new"
             self.did.append("sent")

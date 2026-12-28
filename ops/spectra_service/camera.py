@@ -67,9 +67,11 @@ def where(service):
 def update(service, found, info):
     """Send, restart, and read back that a new client is running."""
     source = os.path.join(service.config["repo"], CODE) + "/"
+    # `-s`: the folder's name is taken as it is, whichever rsync is there.
+    # Quoting it instead is right for an old one and wrong for a new one.
     sent = service.system.run(
-        ["rsync", "-a", "--delete", "-e", "ssh -o BatchMode=yes", source,
-         f"{service.config['kiosk_ssh']}:{shlex.quote(found['folder'])}/"], timeout=600)
+        ["rsync", "-a", "--delete", "-s", "-e", "ssh -o BatchMode=yes", source,
+         f"{service.config['kiosk_ssh']}:{found['folder']}/"], timeout=600)
     info["code"] = sent.code
     if not sent.ok:
         raise Failed("the camera client's code did not all arrive, and the old client was left running: "
