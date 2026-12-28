@@ -2,6 +2,8 @@ name: tests
 
 on:
   pull_request:
+  push:
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -9,7 +11,8 @@ permissions:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # every commit on master keeps its own result
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   pytest:
@@ -37,7 +40,9 @@ jobs:
         with:
           node-version: "20"
           cache: npm
-          cache-dependency-path: spectra/web/package-lock.json
+          cache-dependency-path: |
+            spectra/web/package-lock.json
+            web/package-lock.json
 
       - name: Install PortAudio and a silent audio server
         # sounddevice loads libportaudio at import time and PortAudio then connects to a PulseAudio
@@ -53,10 +58,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
 
-      - name: Install web dependencies and build the fidelity harness
+      - name: Install web dependencies and build both web apps and the fidelity harness
         run: |
+          npm ci --prefix web
           npm ci --prefix spectra/web
-          cd spectra/web && npx vite build --config vite.harness.config.ts
+          (cd web && npx vite build)
+          (cd spectra/web && npx vite build && npx vite build --config vite.harness.config.ts)
+          # the tests that need a build skip without one; do not let that hide here
+          test -f web/dist/index.html
+          test -f spectra/web/dist/index.html
 
       - name: Run this shard's test files
         env:
@@ -72,6 +82,12 @@ jobs:
             DESELECT+=(--deselect "$id")
           done < <(grep -v '^#' .github/test-deselect.txt | grep -v '^$')
           python -m pytest -p no:cacheprovider -rfE "${DESELECT[@]}" $FILES
+
+      - name: The run left the checkout's stored state alone
+        if: always()
+        run: |
+          test ! -e storage/spectra
+          test ! -e storage/fx
 
   pictures:
     name: pytest recorded pictures

@@ -84,9 +84,12 @@ def test_a_reader_never_misses_while_a_worker_thread_rebuilds(monkeypatch):
     reader_ident = threading.get_ident()
     misses = 0
     reads = 0
-    deadline = time.monotonic() + 10.0
+    # both counts, however fast this machine shares the two threads; the
+    # deadline only stops a hung run
+    deadline = time.monotonic() + 120.0
     try:
-        while worker_rebuilds < 20 and time.monotonic() < deadline:
+        while ((worker_rebuilds < 20 or reads <= 1000)
+               and time.monotonic() < deadline):
             if analysis_reader.stem_for_uri(watched) != "Song 0199":
                 misses += 1
             reads += 1
@@ -95,7 +98,7 @@ def test_a_reader_never_misses_while_a_worker_thread_rebuilds(monkeypatch):
         stop.set()
         worker.join()
 
-    assert worker_rebuilds >= 5
+    assert worker_rebuilds >= 20
     assert reads > 1000
     assert misses == 0
     assert rebuilds_by_thread.get(reader_ident, 0) == 0

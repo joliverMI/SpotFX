@@ -1,43 +1,11 @@
 # Tests left out of the automatic checks, one node id per line. Each group says why.
 # Lines starting with # are comments; blank lines are ignored.
 
-# Fail on untouched master 6b57d1c8 in a fresh checkout; SPEC-81 owns making them pass.
-tests/test_analysis_reader_index.py::test_a_reader_never_misses_while_a_worker_thread_rebuilds
-tests/test_fish.py::test_avoidance_at_zero_is_the_untouched_effect
-tests/test_fish_tail_drive.py::test_the_measured_tail_drive_proof_passes
-tests/test_shoal_burst.py::test_orbits_into_fish_was_already_born_matched_and_still_is
-tests/test_shoal_burst.py::test_the_birth_distance_against_the_merge_base_itself[pair0]
-tests/test_shoal_burst.py::test_the_birth_distance_against_the_merge_base_itself[pair1]
-tests/test_shoal_burst.py::test_the_birth_distance_against_the_merge_base_itself[pair2]
+# tests/test_left_out_list.py fails when a name here no longer exists.
+
+# Fail in a fresh checkout on master; SPEC-25 owns them.
 tests/test_show_console.py::test_hold_and_dim_device_fire_the_real_action_kinds
 tests/test_show_console.py::test_hold_device_refuses_an_unknown_target_with_close_matches
-tests/test_spa_cache_headers.py::test_hashed_asset_is_immutable[spectra]
-tests/test_spa_cache_headers.py::test_hashed_asset_is_immutable[spotfx]
-tests/test_spa_cache_headers.py::test_hashed_asset_revalidates_with_304[spectra]
-tests/test_spa_cache_headers.py::test_hashed_asset_revalidates_with_304[spotfx]
-tests/test_spa_cache_headers.py::test_index_html_is_no_cache[spectra]
-tests/test_spa_cache_headers.py::test_index_html_is_no_cache[spotfx]
-tests/test_spa_cache_headers.py::test_index_html_revalidates_with_304[spectra]
-tests/test_spa_cache_headers.py::test_index_html_revalidates_with_304[spotfx]
-tests/test_spa_cache_headers.py::test_spa_fallback_route_is_no_cache[spectra]
-tests/test_spa_cache_headers.py::test_spa_fallback_route_is_no_cache[spotfx]
-tests/test_speaker_clock_api.py::test_the_diagnostics_route_is_a_read_and_the_calibrate_route_is_not
-tests/test_spectra_engine.py::test_mid_group_scenes_animate_on_the_harness
-tests/test_spec_viewer.py::test_spec_route_returns_real_content_not_the_spa_shell
-tests/test_tv_app_shell.py::test_no_tv_mount_when_the_build_is_absent
-tests/test_video_recorder.py::test_start_refuses_when_the_disk_budget_cannot_be_met
-
-# Pass alone on this commit and fail inside a shard run: they depend on test order. SPEC-81 makes them independent of order.
-tests/test_drop_switch_cut.py::test_cut_vs_stored_blend_on_the_real_pipeline
-tests/test_fish.py::test_wake_expands_as_well_as_fading
-tests/test_fish.py::test_wake_is_always_subtle_and_stronger_on_faster
-tests/test_house_phase4.py::test_after_take_waits_for_the_gate_then_unfreezes_what_it_does_not_hold
-tests/test_house_restart_hold.py::test_after_resume_unfreezes_an_area_nothing_holds
-tests/test_star_word_shape.py::test_untold_is_byte_identical_to_the_pinned_module
-
-# Pass alone and fail inside a shard run: they depend on test order (SPEC-81 makes them independent of order).
-tests/test_star_into_programs.py::test_each_row_into_star_grows_in_with_no_pop
-tests/test_house_fixtures.py::test_the_duplicate_row_gets_no_write_while_the_real_row_is_mode_off
 
 # Fail only on the runner: systemd-analyze prints warnings about the runner's own unrelated system units, and this test requires no output at all (SPEC-25 owns checks that need the host's unit files).
 tests/test_capture_client_service.py::test_the_suffix_boundary_is_real_measured_on_the_generated_bytes

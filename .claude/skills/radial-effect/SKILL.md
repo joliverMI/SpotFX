@@ -558,6 +558,11 @@ the program's gain, `former._gain`) against the raw picture of the same
 frame, never absolute lit counts across time
 (`tests/test_star_into_programs.py`).
 
+**A test of a row out of Squiggles must give Squiggles a `spawn_rate`**:
+it spawns on beats, and a test room that sends none leaves the outgoing
+picture empty — the row then passes only on particles carried over from an
+earlier test.
+
 ## Sonic reach
 
 No direct param edit (same rule as every effect skill here) — except the

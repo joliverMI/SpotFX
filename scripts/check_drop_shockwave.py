@@ -39,8 +39,11 @@ from pathlib import Path
 import numpy as np
 
 REPO = Path(__file__).resolve().parents[1]
-if str(REPO) not in sys.path:
-    sys.path.insert(0, str(REPO))
+for _p in (str(REPO / "tests"), str(REPO)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import steady_random  # noqa: E402
 
 from fx import device_model, headless  # noqa: E402
 from fx.effects import lull_dark, lull_handoff, phase_grammar  # noqa: E402
@@ -138,14 +141,14 @@ async def run_sequence(effect_type: str, *, shock: bool = True,
     virtual = host.virtuals.get(tag)
     frames = []
     try:
-        with headless.fake_clock() as clock:
-            np.random.seed(seed)
+        # the effect builds its own generator on its first frame, so only
+        # seeding the factory gives the runs being compared the same draw
+        with steady_random.pinned(seed), headless.fake_clock() as clock:
             cfg = dict(CONFIGS.get(effect_type, {}))
             cfg["gradient"] = gradient
             cfg["drop_shock"] = 1.0 if shock else 0.0
             cfg.update(extra or {})
             eff = headless.attach_effect(host, virtual, effect_type, cfg)
-            eff._rng = np.random.default_rng(seed)
 
             def step(n):
                 for _ in range(n):

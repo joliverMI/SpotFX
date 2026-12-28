@@ -27,9 +27,8 @@ about itself. The plan's own five acceptance criteria, in order:
      own authored count wins a moment later;
   5. `transition_burst_px = 0` reproduces today's orbits -> fish FRAME FOR
      FRAME — proven against a `git archive` of the branch's merge-base, not
-     against a fingerprint committed after the fact (which is also where
-     criterion 1's own BEFORE comes from: the same pair, same seed, same
-     rig, in both trees);
+     against a fingerprint committed after the fact (criterion 1's own BEFORE comes from the
+     tree just before the shoal burst: the same pair, same seed, same rig);
 
 plus TIER B IS UNCHANGED (the Admiral scoped the build: "for scope, dont do
 B"), proven the same way — every pair, including the four out of Squiggles,
@@ -296,6 +295,12 @@ def test_more_released_objects_than_the_incoming_can_hold_merge(tmp_path):
 
 # ── 5. burst 0, and tier B, against the branch's merge-base ───────────────
 
+# The commit just before the shoal burst landed. The before/after proofs need
+# a tree without it, and the merge-base with master stops being one once the
+# change is merged.
+BEFORE_SHOAL_BURST = "d903874dc737738718297550d84d1b497baeca84"
+
+
 def _merge_base():
     try:
         base = subprocess.run(["git", "merge-base", "HEAD", "origin/master"],
@@ -314,6 +319,15 @@ def base_tree():
     base = _merge_base()
     if base is None:
         pytest.skip("no merge-base with origin/master in this checkout")
+    return _unpack(base)
+
+
+@pytest.fixture(scope="module")
+def pre_burst_tree():
+    return _unpack(BEFORE_SHOAL_BURST)
+
+
+def _unpack(base):
     d = Path(tempfile.mkdtemp(prefix="shoal-base-"))
     try:
         ar = subprocess.run(["git", "archive", base], cwd=REPO,
@@ -360,26 +374,26 @@ def test_burst_zero_reproduces_todays_eruption_frame_for_frame(base_tree, pair):
 
 @pytest.mark.parametrize("pair", (
     ("fish", "orbits"), ("squiggles", "orbits"), ("squiggles", "fish")))
-def test_the_birth_distance_against_the_merge_base_itself(base_tree, pair):
+def test_the_birth_distance_against_the_tree_before_the_burst(pre_burst_tree, pair):
     """Criterion 1 as a real BEFORE/AFTER, not just a small number now: the
-    same pair, same seed, same rig, in this checkout and in the branch's
-    merge-base. (The three pairs INTO Squiggles have no "before" to measure
+    same pair, same seed, same rig, in this checkout and in the tree before
+    the shoal burst. (The three pairs INTO Squiggles have no "before" to measure
     — an empty Squiggles has no chain head on the program's first frame at
     all — and orbits -> fish was already born matched by the Fish's own
     adopt; what IT gains is the burst, proven above.)"""
     now = _digest(REPO, *pair)
-    was = _digest(base_tree, *pair)
+    was = _digest(pre_burst_tree, *pair)
     assert was["birth_px"] is not None and was["birth_px"] > 8.0, (pair, was)
     assert now["birth_px"] is not None and now["birth_px"] < 2.0, (pair, now)
     assert now["birth_px"] < 0.2 * was["birth_px"], (pair, now, was)
 
 
-def test_orbits_into_fish_was_already_born_matched_and_still_is(base_tree):
+def test_orbits_into_fish_was_already_born_matched_and_still_is(pre_burst_tree):
     """The pair he NAMED is the one case that never had the birth defect —
     `fish._adopt_handoff` already started every fish on its blob. What D1
     adds there is the burst it never had, and the birth stays where it was."""
     now = _digest(REPO, "orbits", "fish")
-    was = _digest(base_tree, "orbits", "fish")
+    was = _digest(pre_burst_tree, "orbits", "fish")
     assert was["birth_px"] is not None and was["birth_px"] < 2.0, was
     assert now["birth_px"] == pytest.approx(was["birth_px"], abs=0.05)
     assert now["cls"] == "ShoalBurstProgram" and was["cls"] == "ShoalingProgram"

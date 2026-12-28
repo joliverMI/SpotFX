@@ -37,6 +37,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import steady_random
 from fx import headless
 from fx.effects import fish as FX
 
@@ -87,6 +88,7 @@ class _Room:
 
 
 async def _room(tmp_path, name, config=None, seed=5, effect_type="fish"):
+    steady_random.reseed(seed)
     host = await headless.start_headless_host(
         str(tmp_path / name), pixel_count=ROWS * COLS, rows=ROWS,
         device_id=name,
@@ -97,7 +99,6 @@ async def _room(tmp_path, name, config=None, seed=5, effect_type="fish"):
     effect = headless.attach_effect(
         host, virtual, effect_type, dict(config or HIS)
     )
-    effect._rng = np.random.default_rng(seed)
     return _Room(host, virtual, clock, effect, cm)
 
 

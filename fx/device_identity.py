@@ -19,7 +19,7 @@ survives a lease, a reboot, a rename and a firmware update, and WLED's own
 default mDNS name is DERIVED from it (`wled-<last six>`), so storing the MAC
 gives us the hostname for free rather than a second thing to keep in sync.
 
-    e0:8c:fe:5c:3a:78  ->  e08cfe5c3a78  ->  wled-5c3a78.local
+    02:00:00:a1:b2:c3  ->  020000a1b2c3  ->  wled-a1b2c3.local
 
 THREE WAYS TO FIND IT, AND ONE WAY TO BELIEVE IT. `locate()` walks
 candidate addresses cheapest-first and every one of them is confirmed the
@@ -73,8 +73,8 @@ SWEEP_CONCURRENCY = 24
 
 def normalize_mac(raw: object) -> Optional[str]:
     """Twelve lowercase hex digits, or None. Accepts every spelling a human
-    or a device might hand over — `e0:8c:fe:5c:3a:78`, `E0-8C-FE-5C-3A-78`,
-    `e08cfe5c3a78` — because the backlog card records his six MACs
+    or a device might hand over — `02:00:00:a1:b2:c3`, `02-00-00-A1-B2-C3`,
+    `020000a1b2c3` — because the backlog card records his six MACs
     colon-separated and WLED reports them bare."""
     if not isinstance(raw, str):
         return None

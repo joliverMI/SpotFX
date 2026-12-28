@@ -376,8 +376,14 @@ def test_a_take_names_them_before_the_stack_comes_up(monkeypatch, tmp_path):
 def test_after_take_waits_for_the_gate_then_unfreezes_what_it_does_not_hold(monkeypatch):
     from fx import hue_freeze
     from spectra.services import ambient_music_gate as gate
-    from spectra.services import house_restart
+    from spectra.services import house_restart, room_controls
     from spectra.services.live_host import live
+
+    # With nothing landed and no house mode, the stored Ambient toggle still
+    # counts as a hold on its way: left unstated, a store with it on keeps
+    # the dining area frozen.
+    monkeypatch.setattr(room_controls, "load_room_controls",
+                        lambda: room_controls.RoomControlState(ambient_enabled=False))
 
     class Dev:
         def __init__(self):

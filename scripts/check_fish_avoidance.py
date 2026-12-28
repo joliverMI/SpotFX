@@ -20,6 +20,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tests"))
+
+import steady_random  # noqa: E402
 
 from fx import headless  # noqa: E402
 
@@ -38,6 +41,11 @@ HIS = {
 
 
 async def _measure(strength, count, seconds=40.0, seed=5):
+    with steady_random.pinned(seed):
+        return await _run(strength, count, seconds)
+
+
+async def _run(strength, count, seconds):
     """Return (crossings, overlap_frac, jitter_deg_per_s, clamp_sat)."""
     with tempfile.TemporaryDirectory() as td:
         host = await headless.start_headless_host(
@@ -50,7 +58,6 @@ async def _measure(strength, count, seconds=40.0, seed=5):
                 host, virtual, "fish",
                 dict(HIS, particle_count=count, avoid_strength=strength),
             )
-            eff._rng = np.random.default_rng(seed)
             for _ in range(120):          # settle
                 clock.advance(DT)
                 f = virtual.assemble_frame()

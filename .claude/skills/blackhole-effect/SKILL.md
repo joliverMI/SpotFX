@@ -478,6 +478,11 @@ background is proven in `tests/test_matrix_overwrite_background_double_apply.py`
 (`test_blackhole_disc_*`). Full history: `docs/agents/fx-effects.md`'s "Black
 Hole" section and `fx/VENDOR.md` deviations #12, #14, #18, #19, #20, #38, #61, #70, #73.
 
+Spawning is random, so seed it (`tests/steady_random.py`) rather than
+setting `effect._rng`, which activation overwrites. A test of horizon
+captives must follow the captives themselves (by `p_age`, `p_cap`): one
+that reaches the end of its hold fades out, so a bare head count varies.
+
 ## Lensing / Fountain / Flame Lick / Ignition (2026-10-11, phase 4)
 
 No new Black Hole code: phase 3's `_program_field_velocity` and the APPEND

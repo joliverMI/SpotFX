@@ -354,7 +354,10 @@ def test_its_body_is_one_continuous_fish_not_beads(tmp_path):
     _e, fish, frames, _ = _cross(tmp_path, 0.3)
     mid = frames[len(frames) // 2]
     level = mid[..., 1:].max(axis=2)
-    row = level[int(round(fish["y"]))]
+    # the brightest cell of each column over the rows the spine waves
+    # through: a single row drifts off a bent spine and sags with the phase
+    y = int(round(fish["y"]))
+    row = level[y - 5:y + 6].max(axis=0)
     lit = np.flatnonzero(row > 0.25 * row.max())
     span = row[lit[0]:lit[-1] + 1]
     assert lit[-1] - lit[0] > 0.6 * fish["length"]
@@ -364,7 +367,8 @@ def test_its_body_is_one_continuous_fish_not_beads(tmp_path):
     run_max = np.maximum.accumulate(inner)
     back_max = np.maximum.accumulate(inner[::-1])[::-1]
     dip = np.minimum(run_max, back_max) - inner
-    assert float(dip.max()) < 0.06 * float(row.max())
+    # six separate splats dip by a quarter of the peak or more
+    assert float(dip.max()) < 0.12 * float(row.max())
 
 
 def test_it_flaps_its_tail_like_an_ordinary_fish(tmp_path):

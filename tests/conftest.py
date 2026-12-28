@@ -17,9 +17,16 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import checkout_guard  # noqa: E402  (first: it moves storage before any import)
+import steady_random  # noqa: E402
+
+checkout_guard.repoint_fixed_paths()
 
 # Recorded from the live LedFX API (GET /api/virtuals, /api/devices/{id}) —
 # trimmed to the fields ambient-mode discovery actually reads.
@@ -233,6 +240,55 @@ def fresh_ledfx_client():
         return lc
 
     yield make
+
+
+@pytest.fixture(autouse=True)
+def _isolated_spectra_storage(tmp_path_factory, monkeypatch):
+    """Every test gets its own copy of every SPECTRA store, so none reads
+    what an earlier one wrote. A path another fixture has already repointed is
+    left alone, so the order the two run in does not matter."""
+    from spectra import config as scfg
+    shared = checkout_guard.SPECTRA_TEMP
+    own = tmp_path_factory.mktemp("spectra-storage")
+    for name, value in list(vars(scfg).items()):
+        if isinstance(value, Path) and (value == shared or shared in value.parents):
+            monkeypatch.setattr(scfg, name, own / value.relative_to(shared))
+
+
+@pytest.fixture(autouse=True)
+def _checkout_storage_untouched():
+    """Fails the test that tried, also when its code swallowed the refusal."""
+    seen = len(checkout_guard.refused)
+    yield
+    assert not checkout_guard.refused[seen:], checkout_guard.refused[seen:]
+
+
+def pytest_sessionfinish(session):
+    """A write attempted outside any test (at import, or on a late thread)
+    still fails the run."""
+    if checkout_guard.refused:
+        print("\nwrites into the checkout's storage were attempted:",
+              checkout_guard.refused)
+        session.exitstatus = 1
+
+
+@pytest.fixture(autouse=True)
+def _steady_random(monkeypatch):
+    """Every test draws the same random numbers every time, whatever ran
+    before it (tests/steady_random.py)."""
+    steady_random.reseed()
+    monkeypatch.setattr(np.random, "default_rng", steady_random.default_rng)
+
+
+@pytest.fixture(autouse=True)
+def _no_carried_particles():
+    """A matrix effect leaves its particles behind for the next effect on the
+    same virtual to adopt, in a process-wide store that judges age by the
+    clock. Fake clocks restart at the same instant, so without this a test
+    adopts an earlier test's particles from any room that shared its id."""
+    from fx.effects import particle_handoff
+    steady_random.keep_finalizers_from_handing_off()
+    particle_handoff._store.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -1028,33 +1084,15 @@ def _isolated_device_timing(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _isolated_ambient_music_gate():
-    """spectra/services/ambient_music_gate.py tracks the live Ambient hold
-    (_held/_held_color/_last_result/_apply_lock, the status-honesty verify
-    bookkeeping _verified_ok/_last_verified_ms/_last_verify added
-    2026-08-15, and the Hue entertainment-area selection bookkeeping
-    _held_group_ids/_held_resolved_groups added 2026-08-16) as bare module
-    globals, same no-DI-seam shape as
-    fire_history above — any test that reaches reconcile_ambient_if_changed
-    / reconcile_now / verify_now (settings-console tests, room-controls PUT
-    tests, the ambient verifier tests) would otherwise leak a held/failed/
-    verified state into the next test. Autouse so no individual test needs
-    to know this exists.
-    """
+    """spectra/services/ambient_music_gate.py keeps the live hold, its looks
+    and its in-flight transition as bare module globals, with no
+    constructor seam, so without its own full reset one test's hold decides
+    what a later test's restart check sees. Autouse so no individual test
+    needs to know this exists."""
     from spectra.services import ambient_music_gate as gate
-
-    def _reset():
-        gate._held = False
-        gate._held_color = None
-        gate._held_group_ids = frozenset()
-        gate._held_resolved_groups = frozenset()
-        gate._last_result = {}
-        gate._apply_lock = None
-        gate._verified_ok = None
-        gate._last_verified_ms = None
-        gate._last_verify = {}
-    _reset()
+    gate.reset_state()
     yield
-    _reset()
+    gate.reset_state()
 
 
 @pytest.fixture(autouse=True)

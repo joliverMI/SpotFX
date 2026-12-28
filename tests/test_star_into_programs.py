@@ -51,6 +51,9 @@ MELT = {"gradient": PALETTE, "speed": 0.08, "reactivity": 0.3, "blur": 1.0,
 RADIAL = {"source_virtual": STRIP, "edges": 6, "polygon": True, "star": 0.3,
           "twist": 0.0, "spin": 0.55, "background_brightness": 0.0,
           "gradient": PALETTE}
+# Squiggles spawns on beats by default and this room sends the crystal none,
+# so it would have no chains for the program to release
+WARM = {"squiggles": {"spawn_rate": 3.0}}
 
 
 # ── 1. the registry ────────────────────────────────────────────────────────
@@ -86,7 +89,8 @@ def test_a_drop_led_cut_into_star_runs_the_program():
 async def _into(tmp, out_type, request=None, warm_s=1.5, record=None):
     async with StarRoom(tmp, {STRIP: ("melt", STRIP_N, 1, dict(MELT)),
                              STAR: (out_type, COLS * ROWS, ROWS,
-                                    {"gradient": PALETTE})},
+                                    {"gradient": PALETTE,
+                                     **WARM.get(out_type, {})})},
                         layer=False) as room:
         room.step(room.secs(warm_s))
         v = room.virtuals[STAR]

@@ -51,17 +51,21 @@ def test_tv_mount_serves_its_own_index_for_everything_else(fake_tv_dist):
     assert "fake tv shell" in resp2.text
 
 
-def test_no_tv_mount_when_the_build_is_absent(monkeypatch):
+def test_no_tv_mount_when_the_build_is_absent(tmp_path, monkeypatch):
     """With no TV build on disk, no `/tv` mount is added at all — the
     request falls through to the main SPA's own catch-all (its
     html=True fallback), not a dedicated TV shell. The probe route is
     unaffected either way, since it's an explicit route, not a mount."""
     from spectra import config as scfg
-    monkeypatch.setattr(scfg, "TV_DIST", scfg.REPO_ROOT / "does" / "not" / "exist")
+    web = tmp_path / "web-dist"
+    web.mkdir()
+    (web / "index.html").write_text("<!doctype html><title>fake main shell</title>")
+    monkeypatch.setattr(scfg, "WEB_DIST", web)
+    monkeypatch.setattr(scfg, "TV_DIST", tmp_path / "no-tv-dist")
     c = _client()
     resp = c.get("/tv/")
     assert resp.status_code == 200
-    assert "fake tv shell" not in resp.text
+    assert "fake main shell" in resp.text
 
     resp2 = c.get("/tv/probe")
     assert resp2.status_code == 200

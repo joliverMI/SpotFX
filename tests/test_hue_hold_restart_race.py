@@ -292,7 +292,11 @@ def two_areas(monkeypatch):
 
 
 def _in_flight_on(gate, monkeypatch, target):
-    tr = SimpleNamespace(target=target, in_flight=True, intent=bool(target[0]))
+    # conftest's gate reset cancels whatever is in flight before monkeypatch
+    # puts the real global back, so the stand-in has to take a cancel
+    cancels = SimpleNamespace(cancel=lambda: None)
+    tr = SimpleNamespace(target=target, in_flight=True, intent=bool(target[0]),
+                         token=cancels, task=cancels)
     monkeypatch.setattr(gate, "_transition", tr)
     return tr
 

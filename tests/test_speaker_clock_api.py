@@ -143,11 +143,12 @@ def test_the_diagnostics_route_is_a_read_and_the_calibrate_route_is_not():
     assert client.get("/api/timing/speaker-clock").status_code == 200
     # A read cannot be written to, and a write cannot be read.
     assert client.post("/api/timing/speaker-clock", json={}).status_code in (404, 405)
-    # A GET of the write route is not a route at all: the SPA catch-all
-    # answers it with the app shell, so the honest check is that no JSON
-    # comes back rather than a status code the fallback never produces.
+    # A GET of the write route is not a route at all. With a web build the SPA
+    # catch-all answers it with the app shell; without one it is a 404 whose
+    # body is JSON.
     fallback = client.get("/api/timing/speaker-clock/calibrate")
-    assert "application/json" not in fallback.headers.get("content-type", "")
+    assert (fallback.status_code in (404, 405)
+            or "application/json" not in fallback.headers.get("content-type", ""))
 
 
 def test_the_calibrate_route_cannot_be_asked_to_drive_his_player():

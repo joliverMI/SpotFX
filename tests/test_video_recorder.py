@@ -14,6 +14,7 @@ control tool or lowers the latency request fails the build."""
 from __future__ import annotations
 
 import asyncio
+import time
 import os
 import signal
 
@@ -302,14 +303,17 @@ def test_start_refuses_when_the_disk_budget_cannot_be_met():
     store.save_settings(store.RecorderSettings(recordings_budget_gb=0.5))
     # One recording whose finished video he has never downloaded, inside its
     # 7-day floor: untouchable, so the budget cannot be met.
-    rec_id = store.new_id(1_796_000_000.0)
-    manifest = store.new_manifest(rec_id, started_wall_s=1_796_000_000.0,
+    # Stamped from now: the prune the start runs reads the real clock, so a
+    # typed date leaves the floor a week after it.
+    now = time.time()
+    rec_id = store.new_id(now - 3600)
+    manifest = store.new_manifest(rec_id, started_wall_s=now - 3600,
                                   started_mono_s=1.0, argv=["pw-record"],
-                                  pid=1, requested_wall_s=1_796_000_000.0)
+                                  pid=1, requested_wall_s=now - 3600)
     manifest["state"] = "stopped"
     manifest["videos"] = [{"id": "v1", "state": "done",
                            "downloaded_at_wall_s": None,
-                           "job_finished_wall_s": 1_796_167_000.0}]
+                           "job_finished_wall_s": now - 1800}]
     store.create(rec_id, manifest)
     (store.dir_for(rec_id) / "big.bin").write_bytes(b"0" * (700 * 1024 * 1024))
 
