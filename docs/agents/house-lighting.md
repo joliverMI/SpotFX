@@ -496,9 +496,15 @@ Scene changes and analysed-colour jumps needed no further work —
 point (sequencer rolls, `fire_scene` triggers, `select_color_set`
 triggers, the analysed colour event, drop-led switches), and a resting
 mode (including one resting BECAUSE of a wrong device) already owns
-them all. Each put-off one is named in fire_history's `"deferred"`
-bucket with reason `house_mode` — the analysed colour event under key
-`analysed_colour`, the same key its Absorb hold uses — never silent.
+them all. A put-off sequencer roll or `fire_scene` trigger (both
+through `scene_sequencer.fire_scene_by_id`) and the analysed colour event
+are named in fire_history's `"deferred"` bucket with reason `house_mode`
+— the analysed colour event under key `analysed_colour`, the same key its
+Absorb hold uses. The others are not in the show log: a stored
+`select_color_set` trigger's put-off reaches only the server log
+(`trigger_engine`), the drop colour, lyric colour and lyric shape moments
+(`engine.py`) return `held` with no fire_history entry, and a drop-led
+switch's planner names `house_mode` as its no-switch sentence.
 Two real gaps remained, both because the underlying mechanism reacts to
 "a track is playing" with no device awareness of its own:
 
