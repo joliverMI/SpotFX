@@ -12,7 +12,7 @@ import pytest
 from fx import light_ownership
 from ops.spectra_service import config as conf
 from ops.spectra_service import verbs
-from ops.spectra_service.errors import Context, Off, Refused, Waiting
+from ops.spectra_service.errors import Context, Failed, Off, Refused, Waiting
 from ops.spectra_service.system import Result
 from tests.spectra_service_fakes import FakeHA, FakeSystem, FakeTap, build_service, write_testing
 
@@ -348,6 +348,64 @@ def test_a_frontend_only_deploy_restarts_nothing(tmp_path):
     assert not system.ran("restart")
 
 
+@pytest.mark.parametrize("changed,unit", [
+    ("capture_lane/lane.py", "spotfx-capture-lane"),
+    ("jukebox_guest/app.py", "spotfx-jukebox-guest"),
+])
+def test_the_capture_lane_and_the_guest_page_restart_their_own_unit(tmp_path, changed, unit):
+    """The ask: a capture lane or guest page change restarts its own unit.
+    Neither drops the proxy or drives a light, so it goes ahead while
+    Spectra owns the room, where a spotfx restart is refused."""
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    room_is(system, service, owner="spectra")
+    _deploy_ready(system, service)
+    system.reply(["git", "diff", "--name-only"], Result(0, changed + "\n"))
+    write_testing(service)
+    assert verbs.deploy(service, ctx(), {"commit": "abc1234"})["units"] == [unit]
+    assert ["systemctl", "--user", "restart", unit] in system.commands
+    said = open(service.config["channel_status"]).read()
+    assert "the lights are not touched" in said and "go dark" not in said
+
+
+def test_a_change_to_the_shared_key_code_restarts_everything_that_reads_it(tmp_path):
+    """`routers/jukebox_guest_router.py` and `services/jukebox/lane_client.py`
+    import the two key files into spotfx, and `capture_lane/key.py` is built
+    on the guest page's."""
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    room_is(system, service, owner="released")
+    _deploy_ready(system, service)
+    system.reply(["git", "diff", "--name-only"], Result(0, "jukebox_guest/key.py\n"))
+    write_testing(service)
+    assert set(verbs.deploy(service, ctx(), {"commit": "abc1234"})["units"]) == {
+        "spotfx", "spotfx-capture-lane", "spotfx-jukebox-guest"}
+
+
+def test_the_capture_lane_can_be_restarted_by_itself_while_spectra_owns_the_room(tmp_path):
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    room_is(system, service, owner="spectra")
+    write_testing(service)
+    verbs.restart(service, ctx(), {"target": "spotfx-capture-lane"})
+    assert ["systemctl", "--user", "restart", "spotfx-capture-lane"] in system.commands
+    assert "go dark" not in open(service.config["channel_status"]).read()
+
+
+def test_a_deploy_that_cannot_read_what_changed_goes_no_further(tmp_path):
+    """No answer from git used to read as "nothing changed": a deploy that
+    restarted nothing and said it was done."""
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    room_is(system, service)
+    _deploy_ready(system, service)
+    system.reply(["git", "diff", "--name-only"], Result(128, "", "bad object"))
+    write_testing(service)
+    with pytest.raises(Failed, match="did not say what changed"):
+        verbs.deploy(service, ctx(), {"commit": "abc1234"})
+    assert not system.ran("merge", "--ff-only")
+
+
 def test_a_failed_web_build_stops_the_deploy_before_any_restart(tmp_path):
     system = FakeSystem()
     service = build_service(tmp_path, system=system)
@@ -373,6 +431,22 @@ def test_a_deploy_leaves_a_run_record_a_rollback_can_use(tmp_path):
     assert record["previous_head"] == "0001111"
     verbs.rollback(service, ctx(), {"run": done["run"]})
     assert system.ran("reset", "--hard", "0001111")
+
+
+def test_a_rollback_also_restarts_what_a_later_deploy_moved(tmp_path):
+    """The checkout goes back past both deploys, so the capture lane would
+    otherwise go on running code that is no longer there."""
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    room_is(system, service)
+    _deploy_ready(system, service)
+    write_testing(service)
+    done = verbs.deploy(service, ctx(), {"commit": "abc1234"})
+    assert done["units"] == ["spectra"]
+    system.reply(["git", "diff", "--name-only"], Result(0, "spectra/services/house.py\ncapture_lane/pcm.py\n"))
+    answer = verbs.rollback(service, ctx(), {"run": done["run"]})
+    assert answer["units"] == ["spectra", "spotfx-capture-lane"]
+    assert ["systemctl", "--user", "restart", "spectra", "spotfx-capture-lane"] in system.commands
 
 
 # deploy and rollback share restart's gates (report 3.2: "as restart").

@@ -141,7 +141,7 @@ config value is the only place that prefix needs to live.
 
 `status`, `logs`, `health`, `files`, `runs`, `storage`,
 `house_plan_read`, `switch_state`, `switch_export` (read);
-`restart spectra|spotfx`, `deploy <commit>`, `rollback <run>`,
+`restart spectra|spotfx|spotfx-capture-lane|spotfx-jukebox-guest`, `deploy <commit>`, `rollback <run>`,
 `room take|release`, `api`, `script`, `stand_down <switch>`,
 `come_back <switch>` (live);
 `music`, `kiosk`, `hold` (his tap);
@@ -179,7 +179,15 @@ Notable refusals, each one a test:
 - **A page whose built folder cannot be copied is not built over**, so the
   deploy stops there, before any restart.
 - **A deploy restarts only the unit whose code moved**; a frontend-only
-  change restarts nothing.
+  change restarts nothing. `capture_lane/` restarts `spotfx-capture-lane` and
+  `jukebox_guest/` restarts `spotfx-jukebox-guest`, not spotfx, so neither
+  drops the proxy, the music bridge or a light, and both pass while Spectra
+  owns the room. Their `key.py` files are the exception: spotfx reads both
+  keys with that code, so it restarts as well. The lane also borrows code from
+  `api/`, `services/` and `fx/`; a change there restarts spotfx or spectra as
+  it always did, and the lane only on `restart spotfx-capture-lane`.
+- **A rollback restarts the run's units and every other unit whose code goes
+  back with the checkout**, such as one a later deploy moved.
 
 **`music spotify-recreate`** (`player.py`) is the runbook's step for a
 player that says playing without sound: it runs the watchdog program's
