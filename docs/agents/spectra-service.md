@@ -336,6 +336,17 @@ name can hide it, in `files` as in the export. A secret name's value is
 kept when it is true, false or null, which cannot hold a secret — Disco
 Lights' stand-down report says `no_hue_session_open: true`.
 
+In text, which is all `files show` and `files find` hand over,
+`redact.scrub_text` hides a secret name's value two ways: a `name = value`
+or `name: value` line whose name starts the line (every member of an
+indented JSON file), and a quoted JSON member (`"clientkey": ...`) anywhere
+in a line, so a JSON file written on one line is hidden too. In text a true,
+false or null value is hidden as well. On one line the member's whole value
+goes, an object or list included, and a value `find`'s 300-character cut
+leaves open is hidden to the end of the line. An indented file still hides
+only the line the secret name starts: the members of an object below it show
+unless their own names are secret names.
+
 ## Testing
 
 `tests/spectra_service_fakes.py` swaps in `FakeSystem` (every command and
@@ -365,18 +376,20 @@ only, dry run by default, `--apply` to actually write:
 python3 scripts/publish_spectra_handbook.py <source-folder> --apply
 ```
 
-It copies only `.md`/`.txt` files, and only after a secrets scan of each
-one (the same predicates `redact.py` hides values with: a secret-named
-assignment, or a value shaped like a real key — JWT, GitHub/Anthropic/Slack
-token, AWS key id, PEM private-key header, or a long opaque mixed-character
-run). A file that fails the scan is **refused** outright — not copied, not
-redacted — because a handbook page is meant to be read whole; the fix is to
-edit the source, never to publish a partial page. `--apply` replaces
-`HANDBOOK_DIR`'s contents with exactly what this run found, so a page
-removed from the source does not linger in the published copy. Nothing in
-this repository calls this script; nothing here installs, restarts, or
-otherwise treats a merge as a publish (the same "merging is not deploying"
-rule as everywhere else).
+It copies only `.md`/`.txt` files, and only after a secrets scan of each one
+(predicates `redact.py` also hides values with: a secret-named assignment
+that starts its line, or a value shaped like a real key — JWT,
+GitHub/Anthropic/Slack token, AWS key id, PEM private-key header, or a long
+opaque mixed-character run). A secret-named JSON member later in a line is
+not one of them: a page holding one is copied, and `files` hides its value
+when it shows the page. A file that fails the scan is **refused** outright —
+not copied, not redacted — because a handbook page is meant to be read
+whole; the fix is to edit the source, never to publish a partial page.
+`--apply` replaces `HANDBOOK_DIR`'s contents with exactly what this run
+found, so a page removed from the source does not linger in the published
+copy. Nothing in this repository calls this script; nothing here installs,
+restarts, or otherwise treats a merge as a publish (the same "merging is not
+deploying" rule as everywhere else).
 
 `FILES_CLOSED` and `redact.scrub` still apply to everything under
 `HANDBOOK_DIR` exactly as to every other served folder — the publish

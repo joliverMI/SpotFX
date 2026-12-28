@@ -124,6 +124,73 @@ def test_a_glob_root_is_invisible_to_find_outside_its_pattern(tmp_path):
     assert hits == []
 
 
+# A JSON file written on one line hides its secret-named values as an
+# indented one does.  The redactor's assignment rule sees a secret name only
+# where it starts its line, and `json.dumps` with no indent starts no line
+# with one; only the name can hide a Hue client key, 32 hex characters that
+# pass as a commit, or a password made of plain words.
+
+CLIENT_KEY = "0123456789ABCDEF0123456789ABCDEF"
+PASSWORD = "correct-horse-battery-staple"
+
+
+def _ledfx_config(tmp_path, **layout):
+    """A LedFX config shown from its absolute root, holding a Hue bridge's
+    sign-in beside the names a reader needs.  Invented values only."""
+    config = {"devices": [{"id": "living-room-bridge", "type": "hue", "config": {
+        "name": "Living room bridge", "clientkey": CLIENT_KEY, "ip_address": "192.0.2.10",
+        "group_name": "Entertainment area 1", "udp_port": 2100}}]}
+    path = tmp_path / ".ledfx" / "config.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(config, **layout))
+    return build_service(tmp_path, files_absolute=[str(path)]), str(path)
+
+
+@pytest.mark.parametrize("layout", [{}, {"separators": (",", ":")}, {"indent": 4}],
+                         ids=["one-line", "one-line-no-spaces", "indented"])
+def test_show_hides_a_json_files_secret_values_however_it_is_laid_out(tmp_path, layout):
+    service, path = _ledfx_config(tmp_path, **layout)
+    text = files_view.show(service, path)["text"]
+    assert CLIENT_KEY not in text
+    for kept in ("Living room bridge", "Entertainment area 1", "2100", "living-room-bridge"):
+        assert kept in text
+
+
+def test_find_hides_the_secret_values_on_a_one_line_files_only_line(tmp_path):
+    service, path = _ledfx_config(tmp_path)
+    with open(path) as file:
+        line = file.read()
+    # The client key sits inside find's 300-character cut, so only the
+    # redactor can keep it out of the hit.
+    assert "\n" not in line and line.index(CLIENT_KEY) + len(CLIENT_KEY) < 300
+    hits = files_view.find(service, "Living room bridge")["hits"]
+    assert len(hits) == 1
+    assert CLIENT_KEY not in hits[0]["text"] and "Living room bridge" in hits[0]["text"]
+
+
+def test_show_hides_each_secret_members_whole_value_and_keeps_the_rest(tmp_path):
+    service = build_service(tmp_path)
+    put(service, "data/settings.json",
+        '{"name": "crystal", "credentials": {"user": "someuser", "code": "42"}, '
+        f'"password": "{PASSWORD}", "pin": 1234, "udp_port": 2100}}\n')
+    assert files_view.show(service, "data/settings.json")["text"] == (
+        '{"name": "crystal", "credentials": [hidden], '
+        '"password": [hidden], "pin": [hidden], "udp_port": 2100}\n')
+
+
+def test_find_hides_a_secret_value_its_300_character_cut_leaves_open(tmp_path):
+    service = build_service(tmp_path)
+    head = '{"name": "crystal", "note": "'
+    tail = '", "password": "'
+    note = ("an ordinary note about the lights " * 10)[:290 - len(head) - len(tail)]
+    line = head + note + tail + PASSWORD + '"}'
+    assert line.index(PASSWORD) == 290
+    put(service, "data/settings.json", line + "\n")
+    hits = files_view.find(service, "crystal")["hits"]
+    assert len(hits) == 1
+    assert hits[0]["text"] == line[:289] + "[hidden]"
+
+
 # The redactor.
 
 def test_a_named_secret_loses_its_value_whatever_the_value_looks_like():
@@ -176,6 +243,14 @@ def test_a_hue_sign_in_is_hidden_by_its_names():
     hidden = redact.scrub({"clientkey": key, "client_key": key,
                            "hue_application_id": "8a3c1b2e-1f4d-4e6a-9b7c-0d2e4f6a8b1c"})
     assert set(hidden.values()) == {"[hidden]"}
+
+
+def test_a_secret_member_inside_a_json_string_on_one_line_is_hidden():
+    """A JSON value can hold JSON of its own, its quotes escaped, and `find`
+    can cut the line inside it."""
+    line = '{"prefs": "{\\"token\\": \\"plain-words-token-value\\", \\"volume\\": 40}"}'
+    assert redact.scrub_text(line) == '{"prefs": "{\\"token\\": [hidden], \\"volume\\": 40}"}'
+    assert redact.scrub_text(line[:30]) == '{"prefs": "{\\"token\\": [hidden]'
 
 
 def test_a_secret_name_keeps_a_yes_or_no():
