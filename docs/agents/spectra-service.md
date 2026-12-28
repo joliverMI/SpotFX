@@ -388,7 +388,10 @@ looks every 15 seconds and once at start:
 - **A take that did not answer yes** stays this service's only when the record,
   read right after, shows a handover that began with it, landed or still under
   way. One that shows nothing, or a record that cannot be read, is let go and
-  said (`nothing here releases it`): the next take is somebody else's.
+  said (`nothing here releases it`): the next take is somebody else's. If the
+  record later shows a hold that began right with it, the NOTE on that hold
+  says that it may be this one. An attempt nobody settled and that came to
+  nothing gets a NOTE (`was cut short`) after 3 minutes, and is forgotten.
 - **What a take can claim** is only a handover that began within 30 seconds
   of the request (`take.BEGAN_WITHIN`; a real one needs about 22 at the
   worst). The time the request goes out is written into the attempt just
@@ -405,9 +408,10 @@ looks every 15 seconds and once at start:
   (`GET /api/test-session`, kinds `run` and `auto`). A *declared* test is not
   a run; it outlives the work it names. What cannot be read is not counted.
 - **Four hours past the first deadline** (`take.LONGEST`) nothing more is
-  added. The run that still says it is active is named in one last NOTE, and
-  the room is released when it ends, or by `room release`. It is not released
-  under the run: the run may be real, and the lights would change under it.
+  added. The run that still says it is active is named in a NOTE every hour,
+  and the room is released when it ends, or by `room release`. It is not
+  released under the run: the run may be real, and the lights would change
+  under it.
 - **A release may fall in the night.** The deadline is kept at any hour, and
   a release puts the lights back as they were before the take. For a take
   begun in the evening that can mean lights that come on at night.
@@ -416,9 +420,10 @@ looks every 15 seconds and once at start:
   browser, a program), and is never touched. While a run is active it is
   that run's take and nothing is written; it is looked at again after.
 - **A room that will not be released** (Spectra does not answer, refuses, or
-  has a handover part way through) is said once, 3 minutes past the deadline,
-  and tried again until it is. The same goes for a take whose
-  `handover_commit` the record no longer shows: it keeps its last fifty rows.
+  has a handover part way through) is said 3 minutes past the deadline and
+  every hour after that, and tried again until it is. The same goes for a take
+  whose `handover_commit` the record no longer shows: it keeps its last fifty
+  rows.
 
 Spectra answers a release 207 when the room was given back and a device did
 not confirm it. `room release` and the deadline both count that as released,
