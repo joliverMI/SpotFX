@@ -23,6 +23,7 @@ from . import config as conf
 from . import files_view, gates, player, switch
 from .core import LIVE, READ, TAP
 from .errors import Failed, Refused
+from . import pages
 from .records import new_run_id, stamp
 
 COMMIT = re.compile(r"\A[0-9a-f]{7,40}\Z")
@@ -283,7 +284,9 @@ def deploy(service, context, request):
     require_restart_safe(service, units, "deployed")
     service.authorize(context, LIVE, f"deploy {commit}",
                       f"deploy {commit[:12]} and restart {', '.join(units) or 'nothing'}")
-    plan = {"commit": commit, "from": before.out.strip(), "units": units}
+    moved_pages = pages.touched(pages.changed_files(service, before.out.strip(), commit))
+    plan = {"commit": commit, "from": before.out.strip(), "units": units,
+            "pages": [page.name for page in moved_pages]}
     if context.dry:
         return {"dry_run": True, "would": plan}
     run = {"id": new_run_id(service.system.now()), "kind": "deploy", "task": context.task,
@@ -302,12 +305,21 @@ def deploy(service, context, request):
             if not moved.ok:
                 raise Failed(f"the live checkout would not fast-forward: {service.clean(moved.err)[:200]}")
             run["built"] = build(service, context, before.out.strip(), commit)
+            # The copies a rollback of this run restores.
+            run["pages"] = run["built"].pop("pages")
             if not run["built"]["ok"]:
                 # Back to where it was, BEFORE anything restarts: a web build
-                # that fails must stop the deploy, not half-apply it.
+                # that fails must stop the deploy, not half-apply it.  The
+                # pages too: a build empties its folder before it fills it.
                 service.system.run(service.system.git + ["reset", "--hard", before.out.strip()],
                                    cwd=service.config["repo"], timeout=300)
-                raise Failed(f"a build failed, so nothing was restarted: {run['built']['why']}")
+                served = pages.undo_builds(service, run["pages"])
+                raise Failed(f"a build failed, so nothing was restarted: {run['built']['why']}"
+                             + (f". {served}" if served else ""))
+            # Written before the restart, and again with its outcome: a
+            # restart that fails is when this run most needs rolling back.
+            run["undo"]["run"] = run["id"]
+            service.records.save_run(run)
             service.records.announce(context, "START", f"deploy {commit[:12]} has begun")
             if units:
                 done = service.system.run(service.system.systemctl + ["restart", *units],
@@ -315,17 +327,17 @@ def deploy(service, context, request):
                 info["code"] = done.code
                 if not done.ok:
                     service.records.announce(context, "END", f"deploy {commit[:12]} FAILED to restart")
-                    raise Failed(f"the restart failed: {service.clean(done.err)[:200]}")
+                    raise Failed(f"the restart failed: {service.clean(done.err)[:200]}. "
+                                 f"`rollback {run['id']}` undoes this deploy")
             back = health(service, context, {})
             info["healthy"] = back["healthy"]
             run["health"] = back["healthy"]
             service.records.announce(
                 context, "END",
                 f"deploy {commit[:12]} finished; health {'good' if back['healthy'] else 'NOT good'}")
-        run["undo"]["run"] = run["id"]
         service.records.save_run(run)
     return {"deployed": commit, "units": units, "run": run["id"],
-            "snapshot": snapshot.get("snapshot"), "health": back}
+            "pages": run["pages"], "snapshot": snapshot.get("snapshot"), "health": back}
 
 
 def units_for(service, before, commit):
@@ -348,7 +360,8 @@ def units_for(service, before, commit):
 
 
 def build(service, context, before, commit):
-    """pip when the requirements moved, and both web builds when a web did.
+    """pip when the requirements moved, and each page whose source did, its
+    built folder copied first (`pages.py`).
 
     A build runs BEFORE any restart, and its failure stops the deploy: a
     half-built dist served to his browser is worse than a deploy that did
@@ -357,7 +370,7 @@ def build(service, context, before, commit):
     done = service.system.run(service.system.git + ["diff", "--name-only", f"{before}..{commit}"],
                               cwd=service.config["repo"], timeout=120)
     changed = [name for name in done.out.splitlines() if name]
-    steps_done, failures = [], []
+    steps_done, failures, built_pages = [], [], []
     repo = service.config["repo"]
     if any(name.startswith("requirements") for name in changed):
         pip = service.system.run([os.path.join(repo, ".venv/bin/pip"), "install", "-r",
@@ -365,15 +378,14 @@ def build(service, context, before, commit):
         steps_done.append("pip")
         if not pip.ok:
             failures.append(f"pip: {service.clean(pip.err)[:200]}")
-    for folder, prefix in (("web", "web/"), ("spectra/web", "spectra/web/")):
-        if not any(name.startswith(prefix) for name in changed):
-            continue
-        built = service.system.run(["npx", "vite", "build"],
-                                   cwd=os.path.join(repo, folder), timeout=1800)
-        steps_done.append(f"{folder} build")
-        if not built.ok:
-            failures.append(f"{folder}: {service.clean(built.err)[:200]}")
-    return {"ok": not failures, "steps": steps_done, "why": "; ".join(failures)}
+    for page in pages.touched(changed):
+        row = pages.build(service, page)
+        steps_done.append(f"{page.folder} build")
+        built_pages.append({"page": page.name, "copy": row["copy"]})
+        if not row["ok"]:
+            failures.append(f"{page.folder}: {row['why']}")
+    return {"ok": not failures, "steps": steps_done, "why": "; ".join(failures),
+            "pages": built_pages}
 
 
 def held_because(service, commit, pr=None):
@@ -390,10 +402,14 @@ def rollback(service, context, request):
     # empty-but-present list the same as a missing key and restart both units.
     units = run.get("units") if run.get("units") is not None else list(conf.RESTARTABLE)
     require_restart_safe(service, units, "rolled back")
+    way_back = pages.way_back(service, run, previous)
     service.authorize(context, LIVE, f"rollback {run['id']}",
                       f"roll back to {previous[:12]} and restart {', '.join(units) or 'nothing'}")
     if context.dry:
-        return {"dry_run": True, "would": {"checkout": previous, "units": units}}
+        return {"dry_run": True, "would": {
+            "checkout": previous, "units": units,
+            "pages": {page.name: f"restore {made}" if made else "rebuild: there is no copy"
+                      for page, made in way_back}}}
     with service.only_one():
         with service.stepping(context, f"rollback {run['id']}", units=units) as info:
             service.records.announce(context, "BEFORE",
@@ -404,6 +420,8 @@ def rollback(service, context, request):
             if not back_out.ok:
                 raise Failed(f"the checkout would not go back: {service.clean(back_out.err)[:200]}")
             service.records.announce(context, "START", f"rollback to {previous[:12]} has begun")
+            served = pages.go_back(service, way_back, previous)
+            info["pages"] = {name: row["did"] for name, row in served.items()}
             # As deploy does: a rollback that restarts nothing (the deploy it
             # undoes was frontend-only) skips the restart call entirely
             # rather than running `systemctl restart` with no unit named.
@@ -418,8 +436,16 @@ def rollback(service, context, request):
             info["healthy"] = back["healthy"]
             service.records.announce(
                 context, "END",
-                f"rollback to {previous[:12]} finished; health {'good' if back['healthy'] else 'NOT good'}")
-    return {"rolled_back_to": previous, "units": units, "health": back}
+                "; ".join(filter(None, (
+                    f"rollback to {previous[:12]} finished", pages.said(served),
+                    f"health {'good' if back['healthy'] else 'NOT good'}"))))
+    stuck = [f"the {name} page is NOT back: {row['why']}"
+             for name, row in served.items() if row["did"] == "nothing"]
+    if stuck:
+        raise Failed(f"the code is back at {previous[:12]} and {', '.join(units) or 'nothing'} was "
+                     f"restarted, health {'good' if back['healthy'] else 'NOT good'}, but "
+                     + "; ".join(stuck))
+    return {"rolled_back_to": previous, "units": units, "pages": served, "health": back}
 
 
 def room(service, context, request):

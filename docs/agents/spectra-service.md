@@ -175,7 +175,9 @@ Notable refusals, each one a test:
   the night, the TV, house audio) is refused on **every** method: the room
   has its own verb, and a take announces itself.
 - **A web build that fails stops a deploy before any restart**, and the
-  checkout is put back to where it was.
+  checkout and every page built so far are put back to where they were.
+- **A page whose built folder cannot be copied is not built over**, so the
+  deploy stops there, before any restart.
 - **A deploy restarts only the unit whose code moved**; a frontend-only
   change restarts nothing.
 
@@ -196,6 +198,29 @@ Every live verb takes `dry_run: true`, and `config["dry_run"]` (or
 `--dry-run` on the unit's command line) forces it on for the whole service.
 The tests use the global mode to walk the whole menu with the fakes
 asserting that no command ran at all.
+
+## The built pages, copied and put back (`pages.py`)
+
+git does not carry a built page: `git reset` alone leaves every browser on
+the new page. So:
+
+- **Before a build**, each page folder that will be built is copied beside
+  itself as `dist.bak-YYYYmmdd-HHMMSS`. A page whose source did not change is
+  neither copied nor built. The copies are in the answer and in the run
+  record, under `pages`.
+- **`rollback <run>`** checks the previous commit out, then takes back every
+  page whose source differs between that commit and the live one, whichever
+  deploy moved it. A page this run copied is `restored` from that copy. A
+  page with no copy, or whose copy is gone, is `rebuilt` at the previous
+  commit, and the answer and the END line both say there was no copy.
+- **A page that could be neither restored nor rebuilt** does not stop the
+  units going back, but the call ends as a failure that names the page.
+- **The run record is written before the restart**, and again with the health
+  after it, so a deploy whose restart failed can still be rolled back.
+
+A copy stays after a rollback used it, and nothing here deletes old copies:
+they pile up until somebody clears them. A rollback does not reinstall the
+Python requirements.
 
 ## The engine switch's calls (`switch.py`)
 
