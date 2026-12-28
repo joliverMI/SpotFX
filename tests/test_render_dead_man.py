@@ -1406,6 +1406,18 @@ def test_a_window_does_not_untrip_a_dead_man_already_tripped(
     assert pings == []
 
 
+# Intent (the review of the let-go window, non-blocking item 2): reset_state()
+# forgets every window too, so a window one test left open cannot excuse the
+# next test's split-brain.
+def test_reset_state_forgets_an_open_window(tmp_path, monkeypatch):
+    clock, stack, pings = _split_brain(tmp_path, monkeypatch, lo.RELEASED)
+    with frame_watchdog.letting_go(lo.RELEASED):
+        frame_watchdog.reset_state()
+        frame_watchdog._tick()
+    assert frame_watchdog.tripped() is True
+    assert pings == []
+
+
 def _sample_at_teardown(stack, seen):
     """What the dead-man says at the last moment the stack is still up,
     then the stack comes down."""

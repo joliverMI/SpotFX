@@ -616,10 +616,10 @@ Imports at line 90.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 282, 337 | `light_ownership.SPECTRA` | type only | music |
-| 288 | `light_ownership.HANDING_OVER` | type only | music |
-| 290 | `light_ownership.RELEASED` | type only | music |
-| 342 | `light_ownership.load` | read | music |
+| 286, 341 | `light_ownership.SPECTRA` | type only | music |
+| 292 | `light_ownership.HANDING_OVER` | type only | music |
+| 294 | `light_ownership.RELEASED` | type only | music |
+| 346 | `light_ownership.load` | read | music |
 
 #### `spectra/services/fx_executor.py`
 
