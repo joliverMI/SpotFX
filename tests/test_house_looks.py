@@ -391,8 +391,9 @@ def test_the_engine_on_a_socket_is_kept_the_looks_while_it_holds_the_lights(
     assert steps == (True, False, True, False, True)
     assert whole[0] == 1 and whole[1] == whole[2] == todays and len(todays) > 1
     stars = sorted(lk.key for lk in house_looks.looks() if lk.scene == star)
-    assert [(msg.whole, sorted(lk.key for lk in msg.looks)) for msg in change] == [
-        (False, stars)]
+    # Only what the save changed, in however many messages it went.
+    assert change and not any(msg.whole or msg.drop for msg in change)
+    assert sorted(lk.key for msg in change for lk in msg.looks) == stars
     assert after_save[0] == 1 and after_save[1] == after_save[2] != whole[2]
     assert restarted[0] == 2 and restarted[1] == restarted[2] == after_save[2]
 

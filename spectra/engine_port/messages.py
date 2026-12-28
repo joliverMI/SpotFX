@@ -612,9 +612,9 @@ class SetSuspension(Message):
 class SetSteadyScale(Message):
     """The gain a steady colour is multiplied by, per light. This is a
     whole picture, not a setting: it replaces the last map, and lights not
-    named use `default`. Pushed whenever the room's dimmer or a room
-    effect's gain changes, in place of a callable the render threads would
-    call."""
+    named use `default`. For a sender to push whenever the room's dimmer
+    or a room effect's gain changes, in place of a callable the render
+    threads would call."""
     scales: dict[str, float]
     default: float = 1.0
 

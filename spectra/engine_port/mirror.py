@@ -21,6 +21,9 @@ showing what today's engine has moved on from:
   * while the engine does not answer, every copy goes there
     (`not_sent_down`), and the state goes out when the mirror's turn
     starts again
+  * a sender that is closed with copies still queued (the mirror turned
+    off, or the lights moved to the other engine) puts them there too,
+    under the same count
 
 A flash and a planned write are of their moment: dropped, they are gone.
 
@@ -49,8 +52,9 @@ from typing import Any, Callable, Optional
 from spectra.engine_port import dimmer, link, port, settings
 from spectra.engine_port import messages as m
 from spectra.engine_port.link import Link, LinkDown
-from spectra.engine_port.remote import (BASE_WRITES, LEASE_S, LOOKS_TIMEOUT_S,
-                                        RENEW_EVERY_S, RETRY_S, SHOW, _settings_connect)
+from spectra.engine_port.remote import (BASE_WRITES, LEASE_S, LOOKS_A_MESSAGE,
+                                        LOOKS_TIMEOUT_S, RENEW_EVERY_S, RETRY_S, SHOW,
+                                        _settings_connect)
 from spectra.engine_port.show_state import ShowState
 
 logger = logging.getLogger(__name__)
@@ -70,8 +74,6 @@ DRAIN_EVERY = 32
 #: The renewal of its offer waits behind them, so at 30 ms a line this is
 #: half a second of a three-second lease.
 WINDOW = 16
-#: Looks in one message: each is encoded on the music program's event loop.
-LOOKS_A_MESSAGE = 16
 #: How long after the other engine did not keep the looks they are sent again.
 LOOKS_RETRY_S = 10.0
 
@@ -90,6 +92,27 @@ def _spread(samples, scale: float) -> Optional[dict]:
     return {"p50": round(ordered[last // 2] / scale, 3),
             "p99": round(ordered[min(last, (len(ordered) * 99) // 100)] / scale, 3),
             "max": round(ordered[last] / scale, 3), "samples": len(ordered)}
+
+
+def copy_of(msg: m.Message, written: Any = None, *,
+            direct: bool = False) -> Optional[m.Message]:
+    """The copy of a write today's engine has taken, as the other engine is
+    sent it; None for a message that is no base write and for a settings
+    write today's engine had nothing to write for. `written` is what the
+    direct face returned for it."""
+    if not isinstance(msg, BASE_WRITES):
+        return None
+    if isinstance(msg, (m.MoveSettings, m.TellValues)):
+        if not direct:
+            return dimmer.final(msg, dimmer.room_multiplier())
+        if written is None:
+            return None
+        if isinstance(msg, m.MoveSettings):
+            if written != msg.params:
+                return dataclasses.replace(msg, params=written)
+        elif written != msg.values:
+            return dataclasses.replace(msg, values=written)
+    return msg
 
 
 class Sender:
@@ -132,19 +155,9 @@ class Sender:
         what the direct face returned for it."""
         began = time.perf_counter_ns()
         try:
-            if not isinstance(msg, BASE_WRITES):
+            msg = copy_of(msg, written, direct=direct)
+            if msg is None:
                 return
-            if isinstance(msg, (m.MoveSettings, m.TellValues)):
-                if not direct:
-                    msg = dimmer.final(msg, dimmer.room_multiplier())
-                elif written is None:
-                    # Today's engine had nothing to write.
-                    return
-                elif isinstance(msg, m.MoveSettings):
-                    if written != msg.params:
-                        msg = dataclasses.replace(msg, params=written)
-                elif written != msg.values:
-                    msg = dataclasses.replace(msg, values=written)
             self.copies += 1
             if len(self._queue) >= self._queue_size:
                 # The oldest, so the state takes the copies in the order
@@ -195,19 +208,21 @@ class Sender:
 
     def close(self) -> None:
         task, self._task = self._task, None
-        if task is None:
-            return
-        try:
-            task.cancel()
-        except RuntimeError:
-            # its event loop has closed
-            pass
-        self._link.close()
-        self._queue.clear()
+        if task is not None:
+            try:
+                task.cancel()
+            except RuntimeError:
+                # its event loop has closed
+                pass
+            self._link.close()
+        # The state is what the next engine reached starts from: it has to
+        # end at the look that is showing, not at the last copy sent.
+        self._shelve()
 
     def _shelve(self) -> None:
-        """Copies that cannot be sent still move the state the engine is
-        sent when it answers again."""
+        """Copies that will not be sent as themselves (the engine is not
+        answering, or the sender is closing) still move the state the
+        engine is sent at its next turn start."""
         while self._queue:
             self.state.note(self._queue.popleft())
             self.not_sent_down += 1

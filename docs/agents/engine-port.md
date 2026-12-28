@@ -243,7 +243,7 @@ sharing found, is written as a message. None is unsolved.
 | Pulse changes | `spectra/services/show_mods.py:83-103` (`_set_pulse`, `_clear_pulses`) and `302, 377` (`SetSuspension`) | `fx/pulse_modulation.py`'s map, which effects read every frame; SPECTRA writes plain numbers into it. | `SetPulseMod`, `ClearPulseMods` (`settled_only` prunes), `SetSuspension.groups`, `EngineStatus.pulse_mods`. | Solved, routed |
 | Gain masks | `spectra/services/room_effects.py:274, 924` (`apply_masks`), `989` (`stats`) | `virtual_gain_mask.apply_masks` keeps the numpy arrays it is handed (`np.asarray` copies nothing) and the renderer multiplies them into every frame. The room effect hands a fresh set each tick at `TICK_HZ` 15 (`room_effects.py:114`). | `SetGainMasks`: the whole set as plain floats, replacing the last set as today; the in-process engine builds fresh arrays nobody else holds. Room effects do not send it yet. `EngineStatus.gain_masks` gives `stats()`. A remote engine receives every mask 15 times a second while a room effect runs. | Solved, built |
 | Background fade | `spectra/services/dark_light.py:296, 329` (the writes); `room_controls.py:1616` (the default) | `fading()` sets a context variable that the effects' background change reads on the same call stack, so it works only while the write and the render share a process. | `SetEffects.background_fade_s` and `SetGroupConfig.background_fade_s`: the engine applies the write inside its own `fading()`. `SetBackgroundFade` sets the default. | Solved, routed |
-| Steady scale | `spectra/services/show_output.py:480` (`steady_scale`), `987, 1012` (`follow_steady_scale`) | A SPECTRA function the renderer calls per light per frame: the room dimmer times the room effect's gain. | `SetSteadyScale`: the whole map of light to scale, sent whenever it changes; an empty map at default 1.0 removes it. In this process `follow_steady_scale` hands over the function itself, as today; a remote engine receives the map 15 times a second while a room effect runs. | Solved, built |
+| Steady scale | `spectra/services/show_output.py:480` (`steady_scale`), `987, 1012` (`follow_steady_scale`) | A SPECTRA function the renderer calls per light per frame: the room dimmer times the room effect's gain. | `SetSteadyScale`: the whole map of light to scale, to be sent whenever it changes; an empty map at default 1.0 removes it. In this process `follow_steady_scale` hands over the function itself, as today. Nothing sends the message yet: `RemoteEngine` and the mirror pass the function to the engine in this process and send the other engine no map, so a held colour there is drawn without the room dimmer or a room effect's gain (see "MirroringEngine"). | Solved, built; not sent yet |
 | Preview frames | `spectra/services/device_preview.py:563` (the `VIRTUAL_UPDATE` listener, its handler just above) | The listener receives each frame's numpy pixel array from the render thread. | `WatchPreview` → `PreviewFrame`: base64 RGB bytes, newest frame per group. | Solved, built |
 | AV Sync's sound reference | `spectra/services/av_sync_audio_ref.py:132` (`hub.subscribe`), `71` (`live.hub`) | A subscription on the live audio hub, drained in the SPECTRA process. | `WatchSound` → `SoundFrame`: the block's centre moment, its energy in dB and its sample count. | Solved, built |
 | The running effect | `spectra/services/param_watchdog.py:272, 280-281`; `show_actions.py:1053` | Each reads `virtual.active_effect` off the live host on demand. | `GetGroups`: each group's effect and config, as data. | Solved, built |
@@ -365,10 +365,15 @@ and logs why.
 
 `remote.py`'s docstring is the binding statement. In short:
 
-- **Three connections.** One offers `music` and writes; one watches the
+- **Four connections.** One offers `music` and writes; one watches the
   turn (`WatchTurn`); one reads the engine's status, light groups and
-  catalogue about once a second and carries the looks, so a large message
-  never queues ahead of a music write.
+  catalogue about once a second; the looks go on the fourth, opened when
+  there are looks to send, `LOOKS_A_MESSAGE` 16 a message. A hundred looks
+  can take the engine longer than a read is given (`link.REPLY_TIMEOUT_S`
+  2 s), and a read that is not answered closes its connection: on their
+  own one, neither a music write nor the status read waits behind the
+  looks, and a slow answer costs only the looks, never the music show's
+  turn.
 - **The offer.** While a song plays on one of the house's own players
   (`house.deps.playing()`) it offers `music` for `LEASE_S` 3 s and renews
   every second. A reading that is not known changes nothing, and a stop
@@ -384,6 +389,14 @@ and logs why.
   that state and answered `not-your-turn` or `not-ready` ("not shown"),
   never dropped. A flash and a planned write are of their moment and are
   not kept.
+- **One kept state, whichever engine was last told.** `RemoteEngine`, the
+  mirror's sender and today's engine with neither in use all keep the same
+  `ShowState` (`engine_port._state()`): `light_engine()` points
+  `InProcessEngine.taken` at it while today's engine holds the lights
+  unmirrored, which opens no connection. So the other engine, the old one
+  and the other engine again, or the mirror on, off and on, starts from the
+  look that is showing at the switch, not from the look the earlier stretch
+  ended on.
 - **Two faces, as everywhere.** `apply`/`apply_now` write the line and
   return without waiting for the answer, so a burst of music writes leaves
   in the order and at the moment it was made; a refusal that comes back is
@@ -422,8 +435,18 @@ engine fills the queue, never a write.
   dropped copy still moves the kept state, and that state goes out whole
   before the next copy, so the other engine is late but is not left showing
   what today's engine has moved on from. While the engine does not answer,
-  every copy goes there (`not_sent_down`).
+  every copy goes there (`not_sent_down`), and so do the copies still
+  queued when the sender is closed (the mirror turned off, or the lights
+  moved to the other engine).
 - A write today's engine refused is not copied.
+- **A held colour is not dimmed on the other engine.** Today's engine
+  multiplies a held colour by the steady scale (the room dimmer times a
+  room effect's gain), which it reads through `follow_steady_scale`.
+  Nothing sends the other engine `SetSteadyScale` yet, so with the room
+  dimmer below full, or a room effect running, a light held on a colour is
+  brighter on the other engine than on today's. That difference in a
+  mirrored run is this side's missing message, not a fault of the other
+  engine. Effects are not touched by it ("Room brightness" above).
 - The looks today's engine is given to keep go to the other engine too, on
   a connection of their own, 16 a message.
 - The time the mirror adds to each write is recorded (`Sender.costs`), and
@@ -471,7 +494,12 @@ lives in that engine's repository.
   exits 1 over it.
 - **The turn** (`tests/test_engine_remote_turn.py`): a lapsed offer is
   followed by no further write; the whole state at every turn start; a
-  write outside the turn kept and answered not shown.
+  write outside the turn kept and answered not shown; looks the engine is
+  slow to keep cost the music show nothing.
+- **Switching back and forth** (`tests/test_engine_remote.py`,
+  `tests/test_engine_mirror.py`): after a stretch on today's engine, and
+  after the mirror was off or was closed with copies queued, the state the
+  other engine is sent is what today's engine was last told.
 
 ## What the port leaves out, and why
 

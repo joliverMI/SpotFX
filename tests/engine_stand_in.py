@@ -142,6 +142,8 @@ class StandIn:
         self.refusing: dict[str, m.Refusal] = {}
         #: seconds it takes over each line
         self.delay_s = 0.0
+        #: {message kind: seconds} it takes over a message of that kind
+        self.slow: dict[str, float] = {}
         #: whether it listens to the room's sound; an engine that does not
         #: refuses watch-sound
         self.hears = True
@@ -294,6 +296,8 @@ class StandIn:
                 except m.MessageError as error:
                     await self._send(writer, _refused("invalid", str(error)))
                     continue
+                if self.slow.get(message.KIND):
+                    await asyncio.sleep(self.slow[message.KIND])
                 if isinstance(message, m.WatchSound) and not self.hears:
                     self.records.append(Record(self.clock(), connection, message))
                     await self._send(writer, _refused(

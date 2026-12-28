@@ -7,8 +7,10 @@ ownership record names engine, and its in-process engine then stays dark",
 "Disco Lights reads the engine's address from its settings" with the
 installed engine's port, 8739, as the default, and "RemoteEngine and the
 mirror scale before sending, each value once ... prove it with a test at a
-room brightness other than full". The project's own rule: no test reaches a
-real engine.
+room brightness other than full". Being able "to flip back and forth
+between old and new systems": the other engine's turn starts from the look
+that is showing, whichever engine was last told it. The project's own rule:
+no test reaches a real engine.
 
 Every test runs against the recording stand-in (tests/engine_stand_in.py)
 on a loopback port the system picks.
@@ -20,7 +22,7 @@ import asyncio
 import pytest
 from engine_stand_in import HOST, StandIn, until
 
-from fx import facade, headless
+from fx import device_output, facade, headless
 from fx import light_ownership as lo
 from fx.host import FxHost
 from spectra import config, engine_port
@@ -135,6 +137,57 @@ def test_the_other_engine_is_used_while_the_record_names_it(tmp_path, song_playi
     # what it ran before.
     assert running == "singleColor"
     assert back is ours and still_connected is False
+
+
+def test_the_other_engine_starts_from_what_todays_engine_was_told_in_between(
+        tmp_path, song_playing):
+    """The other engine, today's engine, the other engine again: the state
+    sent when the music show's turn starts there is what today's engine was
+    last told, by each of its three ways in, and not the look the other
+    engine showed before. Today's engine opens no connection to keep it."""
+    green = m.SetEffects(writes=[m.GroupWrite(
+        GROUP, "power", {"gradient": "#00ff00", "brightness": 0.7})])
+
+    async def main():
+        engine = await StandIn().serve()
+        settings.save(address=f"{HOST}:{engine.port}")
+        host = await _headless_host(tmp_path)
+        _record_names(lo.ENGINE)
+        try:
+            theirs = engine_port.light_engine()
+            assert await until(lambda: theirs.has_turn)
+            await theirs.apply(green)
+            assert await until(lambda: len(engine.writes()) == 1)
+            _record_names(lo.SPECTRA)
+            ours = engine_port.light_engine()
+            opened = engine.connections
+            await ours.apply(m.SetEffects(writes=[m.GroupWrite(
+                GROUP, "singleColor", {"color": "#ff0000", "brightness": 0.5})]))
+            answer = await ours.tell_values(
+                m.TellValues(GROUP, "singleColor", {"brightness": 0.25}))
+            ours.apply_now(m.SetLevel(lights=["lamp-1"], level=0.3))
+            opened = engine.connections - opened
+            _record_names(lo.ENGINE)
+            again = engine_port.light_engine()
+            assert await until(lambda: len(engine.writes()) == 4)
+            return type(ours), answer, opened, again is theirs, engine.writes()
+        finally:
+            engine_port.close_links()
+            device_output.clear_all()
+            facade.set_host(None)
+            await host.shutdown()
+            await engine.close()
+
+    ours, answer, opened, same_program, written = asyncio.run(main())
+    assert ours is InProcessEngine and answer == m.WriteResult(ok=True)
+    assert opened == 0 and same_program
+    assert written == [
+        green,
+        m.SetEffects(writes=[m.GroupWrite(
+            GROUP, "singleColor", {"color": "#ff0000", "brightness": 0.5})]),
+        m.TellValues(GROUP, "singleColor", {"brightness": 0.25}),
+        m.SetLevel(lights=["lamp-1"], level=0.3),
+    ]
 
 
 def test_the_music_program_follows_the_record_onto_the_other_engine_and_back(song_playing):

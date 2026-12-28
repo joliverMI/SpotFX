@@ -8,7 +8,9 @@ blocks; a full queue drops and counts, and the time the mirror costs each
 write is recorded", its check "with the mirror on and the stand-in stopped
 or slow, no music write waits", and "RemoteEngine and the mirror scale
 before sending, each value once ... prove it with a test at a room
-brightness other than full".
+brightness other than full". Being able "to flip back and forth between old
+and new systems": the other engine starts from the look that is showing,
+whether the mirror was off in between or was closed with copies waiting.
 
 The writes are a whole song's, from the stored log of its dark run. Every
 test runs against the recording stand-in (tests/engine_stand_in.py); the
@@ -172,6 +174,29 @@ def test_a_full_queue_drops_its_oldest_copy_and_counts_it():
     assert room.accounted() == (300, 300)
 
 
+def test_a_mirror_closed_with_copies_waiting_keeps_what_they_said():
+    """The mirror is turned off, or the lights move to the other engine,
+    while a hundred copies wait behind an engine that has stalled: the kept
+    state, which the next engine reached starts from, ends where today's
+    engine is."""
+    async def scenario(clock):
+        room = Room(clock, queue_size=100)
+        await room.start()
+        room.engine.hold()
+        for msg in SONG[:300]:
+            await room.write(msg)
+            await asyncio.sleep(0.002)
+        waiting = room.sender.status()
+        room.sender.close()
+        return room, waiting, room.sender.status()
+
+    room, waiting, closed = run_stepped(scenario)
+    assert (waiting["queue"], waiting["not_sent_down"]) == (100, 0)
+    assert (closed["queue"], closed["not_sent_down"]) == (0, 100)
+    assert StandIn.shown(room.sender.state.messages()) == StandIn.shown(SONG[:300])
+    assert room.accounted() == (300, 300)
+
+
 def test_no_write_waits_on_an_engine_that_takes_fifty_milliseconds_a_line():
     async def scenario(clock):
         room = Room(clock, queue_size=100)
@@ -298,6 +323,54 @@ def test_the_mirror_is_off_until_its_setting_is_turned_on():
     assert type(off) is InProcessEngine and quiet == (0, [])
     assert isinstance(on, MirroringEngine) and isinstance(on, port.EnginePort)
     assert back is off and still_sending is False
+
+
+def test_a_mirror_turned_on_again_starts_from_what_todays_engine_was_told_meanwhile(
+        tmp_path):
+    """Mirror on, off, on: the state the other engine is sent when the
+    mirror's turn starts again is what today's engine was told while the
+    mirror was off, by each of its three ways in, and not the look the
+    first mirrored stretch ended on. Off, it opens no connection."""
+    green = m.SetEffects(writes=[m.GroupWrite(
+        GROUP, "power", {"gradient": "#00ff00", "brightness": 0.7})])
+
+    async def main():
+        from fx import device_output, facade
+        engine = await StandIn().serve()
+        host = await _headless_host(tmp_path)
+        lo._save(lo.OwnershipRecord(owner=lo.SPECTRA))
+        try:
+            settings.save(address=f"{HOST}:{engine.port}", mirror=True)
+            await engine_port.light_engine().apply(green)
+            assert await until(lambda: len(engine.writes()) == 1)
+            settings.save(mirror=False)
+            off = engine_port.light_engine()
+            opened = engine.connections
+            await off.apply(m.SetEffects(writes=[m.GroupWrite(
+                GROUP, "singleColor", {"color": "#ff0000", "brightness": 0.5})]))
+            await off.tell_values(m.TellValues(GROUP, "singleColor", {"brightness": 0.25}))
+            off.apply_now(m.SetLevel(lights=["lamp-1"], level=0.3))
+            opened = engine.connections - opened
+            settings.save(mirror=True)
+            engine_port.light_engine()
+            assert await until(lambda: len(engine.writes()) == 4)
+            return type(off), opened, engine.writes()
+        finally:
+            engine_port.close_links()
+            device_output.clear_all()
+            facade.set_host(None)
+            await host.shutdown()
+            await engine.close()
+
+    off, opened, written = asyncio.run(main())
+    assert off is InProcessEngine and opened == 0
+    assert written == [
+        green,
+        m.SetEffects(writes=[m.GroupWrite(
+            GROUP, "singleColor", {"color": "#ff0000", "brightness": 0.5})]),
+        m.TellValues(GROUP, "singleColor", {"brightness": 0.25}),
+        m.SetLevel(lights=["lamp-1"], level=0.3),
+    ]
 
 
 def test_the_mirror_stands_down_while_the_other_engine_holds_the_lights():

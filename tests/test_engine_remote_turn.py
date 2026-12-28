@@ -10,6 +10,8 @@ refused", and its check "a lapsed offer is followed by no further write".
 The engine's reviewer's rules for a program that is not on the lights: a
 write that is not shown is kept and sent at the next turn, never dropped;
 not known is not stopped, and a pause counts only after half a second.
+"It keeps the engine's copy of the looks current", without that costing
+the music show its turn.
 
 Every test runs against the recording stand-in (tests/engine_stand_in.py) on
 a stepped clock; none opens a socket.
@@ -177,6 +179,29 @@ def test_the_whole_state_goes_out_again_when_the_turn_starts():
     assert room.engine.groups["crystal-mapper"]["effect"]["config"]["phase"] == "charge"
 
 
+def test_both_halves_of_a_suspension_go_out_again_when_the_turn_starts():
+    """The Light Show suspends per-light outputs and pulse changes in two
+    messages, each leaving the other half as it is."""
+    outputs = m.SetSuspension(True, lights=["porch-rail"], pulses=False)
+    pulses = m.SetSuspension(True, groups=["hues"], outputs=False)
+
+    async def scenario(clock):
+        room = Room(clock)
+        await room.start()
+        room.remote.apply_now(outputs)
+        room.remote.apply_now(pulses)
+        await asyncio.sleep(1.0)
+        room.song_plays = False
+        await asyncio.sleep(5.0)
+        before = len(room.engine.records)
+        room.song_plays = True
+        await asyncio.sleep(1.0)
+        return room, before
+
+    room, before = run_stepped(scenario)
+    assert [r.message for r in room.engine.records[before:] if r.taken] == [outputs, pulses]
+
+
 def test_a_game_takes_the_lights_and_music_gets_them_back_with_its_state():
     async def scenario(clock):
         room = Room(clock)
@@ -287,3 +312,44 @@ def test_what_the_groups_run_and_what_is_still_moving_can_be_read_back():
     assert (strip, jumped) == (frozenset({"gradient"}), frozenset())
     # An engine that has stopped answering is not taken at its last word.
     assert gone == (None, None)
+
+
+# ── the looks ───────────────────────────────────────────────────────────────
+
+def _look(scene: str) -> m.Look:
+    return m.Look(key=m.look_key(scene, "set-evening", 0.5, None), version="v1",
+                  scene=scene, color_set="set-evening", energy=0.5,
+                  writes=(m.GroupWrite("tv-mapper", "melt", {"gradient": "#ff8800",
+                                                              "speed": 0.2}),),
+                  scene_name=scene, color_set_name="Evening")
+
+
+def test_looks_the_engine_is_slow_to_keep_do_not_cost_the_music_show_its_turn():
+    """Forty looks on an engine that takes 2.5 s over each message of them,
+    longer than a read is given (2 s): they arrive a few a message on a
+    connection of their own, and the music show keeps its connections, its
+    turn and its status read, once a second, throughout."""
+    looks = [_look(f"house-scene-{n}") for n in range(40)]
+
+    async def scenario(clock):
+        room = Room(clock)
+        await room.start()
+        await room.fire()
+        room.engine.slow["keep-looks"] = 2.5
+        asked = len(room.engine.of(m.GetStatus))
+        reply = await room.remote.keep_looks(m.KeepLooks(looks=looks, whole=True))
+        return room, reply, len(room.engine.of(m.GetStatus)) - asked, room.remote.has_turn
+
+    room, reply, statuses, has_turn = run_stepped(scenario)
+    assert reply == m.LooksHeld(ok=True, versions={look.key: "v1" for look in looks})
+    assert room.engine.looks == {look.key: look for look in looks}
+    kept = room.engine.of(m.KeepLooks)
+    assert [(len(r.message.looks), r.message.whole) for r in kept] == [
+        (16, True), (16, False), (8, False)]
+    theirs = {r.connection for r in kept}
+    assert len(theirs) == 1 and theirs.isdisjoint(
+        r.connection for r in room.engine.records if not isinstance(r.message, m.KeepLooks))
+    assert has_turn and room.engine.holder == "music"
+    assert (room.remote.connects, len(room.engine.of(m.OfferBase))) == (1, 1)
+    # Three messages of looks take 7.5 s.
+    assert statuses >= 6

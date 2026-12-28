@@ -27,8 +27,12 @@ so this side is the music show's program:
     already applied, each value once (dimmer.final).
   * a third connection reads the engine's status, light groups and
     catalogue every second or so and serves the reads that cannot await
-    from those copies. It also carries the looks, so a large message never
-    queues ahead of a music write.
+    from those copies.
+  * the looks go on a fourth, opened when there are looks to send, a few
+    looks a message. A hundred looks can take the engine longer than a
+    read is given: on a connection of their own neither a music write nor
+    the status read waits behind them, and a slow answer costs only the
+    looks, never the music show's turn.
 
 What stays with Disco Lights: its ownership record (take, release and the
 record's reads go to the engine in this process, which is dark while the
@@ -39,6 +43,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import functools
 import logging
 import time
@@ -65,6 +70,8 @@ RETRY_S = 1.0
 COPIES_EVERY_S = 1.0
 CATALOGUE_EVERY_S = 30.0
 LOOKS_TIMEOUT_S = 10.0
+#: Looks in one message: each is encoded on the music program's event loop.
+LOOKS_A_MESSAGE = 16
 REFUSAL_LOG_EVERY_S = 30.0
 
 #: The writes an engine lets through only in the sender's turn. NowPlaying
@@ -121,6 +128,8 @@ class RemoteEngine:
         self._multiplier = multiplier
         self._writes = Link(self._connect)
         self._reads = Link(self._connect)
+        self._looks = Link(self._connect)
+        self._looks_turn: Optional[asyncio.Lock] = None
         self._task: Optional[asyncio.Task] = None
         self._wake: Optional[asyncio.Event] = None
         # the offer
@@ -186,6 +195,7 @@ class RemoteEngine:
     def _down(self) -> None:
         self._writes.close()
         self._reads.close()
+        self._looks.close()
         self._offered = self._turn = False
         self._holder = None
         self._turn_seen = -1
@@ -343,9 +353,9 @@ class RemoteEngine:
             self._reads.close()
             self._nudge()
 
-    async def _ask(self, msg: m.Message, timeout_s: float = link.REPLY_TIMEOUT_S) -> m.Message:
+    async def _ask(self, msg: m.Message) -> m.Message:
         self.start()
-        return await self._reads.request(msg, timeout_s)
+        return await self._reads.request(msg)
 
     # ── writing ─────────────────────────────────────────────────────────────
 
@@ -476,9 +486,10 @@ class RemoteEngine:
         return None
 
     def follow_steady_scale(self, scale: Callable[[str], float]) -> None:
-        # An engine in another process is sent SetSteadyScale instead; the
-        # engine in this process keeps the provider for when it holds the
-        # lights again.
+        # The engine in this process keeps the provider for when it holds
+        # the lights again. Nothing sends the other engine SetSteadyScale
+        # yet, so a held colour there is drawn without the room's dimmer
+        # or a room effect's gain.
         self._local.follow_steady_scale(scale)
 
     def prepare_take(self, msg: m.Take) -> Any:
@@ -622,11 +633,10 @@ class RemoteEngine:
     async def delete_category(self, msg: m.DeleteCategory) -> m.SettingsResult:
         return await self._settings(msg)
 
-    async def _read(self, msg: m.Message, reply_cls: type,
-                    timeout_s: float = link.REPLY_TIMEOUT_S) -> m.Message:
+    async def _read(self, msg: m.Message, reply_cls: type) -> m.Message:
         """A read whose reply has no place for a refusal: LinkDown when the
         engine does not answer it."""
-        reply = await self._ask(msg, timeout_s)
+        reply = await self._ask(msg)
         if not isinstance(reply, reply_cls):
             refusal = getattr(reply, "refusal", None)
             raise LinkDown(f"the engine did not answer {msg.KIND}: "
@@ -648,14 +658,47 @@ class RemoteEngine:
     async def get_status(self, msg: m.GetStatus) -> m.EngineStatus:
         return await self._read(msg, m.EngineStatus)
 
+    async def _on_looks(self, msg: m.Message, reply_cls: type) -> m.Message:
+        """A looks message and its answer, on the looks' own connection:
+        opened when first needed, while the engine is connected to."""
+        self.start()
+        if not self.connected:
+            raise LinkDown("the engine's socket is not connected")
+        if self._looks_turn is None:
+            self._looks_turn = asyncio.Lock()
+        # One caller opens the connection; the others find it open.
+        async with self._looks_turn:
+            if not self._looks.up:
+                await self._looks.open()
+            reply = await self._looks.request(msg, LOOKS_TIMEOUT_S)
+        if not isinstance(reply, reply_cls):
+            refusal = getattr(reply, "refusal", None)
+            raise LinkDown(f"the engine did not answer {msg.KIND}: "
+                           f"{refusal.detail if refusal else reply.KIND}")
+        return reply
+
     async def keep_looks(self, msg: m.KeepLooks) -> m.LooksHeld:
+        """The answer to the last part is the answer: it names every look
+        the engine then holds."""
+        looks = tuple(msg.looks)
+        reply: Optional[m.LooksHeld] = None
         try:
-            return await self._read(msg, m.LooksHeld, LOOKS_TIMEOUT_S)
-        except LinkDown as exc:
+            for first in range(0, max(len(looks), 1), LOOKS_A_MESSAGE):
+                # `whole` and `drop` say what to forget: once, before the
+                # first looks, or a later part would forget an earlier one.
+                reply = await self._on_looks(dataclasses.replace(
+                    msg, looks=looks[first:first + LOOKS_A_MESSAGE],
+                    drop=msg.drop if first == 0 else (),
+                    whole=msg.whole and first == 0), m.LooksHeld)
+                if not reply.ok:
+                    break
+        except (OSError, asyncio.TimeoutError, m.MessageError) as exc:
+            # LinkDown is an OSError.
             return m.LooksHeld(ok=False, refusal=m.Refusal("not-ready", str(exc)))
+        return reply
 
     async def get_looks(self, msg: m.GetLooks) -> m.Looks:
-        return await self._read(msg, m.Looks, LOOKS_TIMEOUT_S)
+        return await self._on_looks(msg, m.Looks)
 
     def watch_preview(self, msg: m.WatchPreview) -> AsyncIterator[m.PreviewFrame]:
         return link.feed(self._connect, msg)

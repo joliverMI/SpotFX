@@ -15,6 +15,7 @@ their moment and are not kept.
 from __future__ import annotations
 
 import copy
+import dataclasses
 from typing import Any, Optional
 
 from spectra.engine_port import messages as m
@@ -30,7 +31,11 @@ class ShowState:
         self._output: dict[str, m.SetOutputState] = {}
         self._level: dict[str, m.SetLevel] = {}
         self._pulse: dict[str, m.SetPulseMod] = {}
-        self._suspension: Optional[m.SetSuspension] = None
+        # SetSuspension leaves a half alone when `outputs` or `pulses` is
+        # false, and the Light Show sends the two halves as two messages:
+        # the last message of each half is kept.
+        self._suspended_outputs: Optional[m.SetSuspension] = None
+        self._suspended_pulses: Optional[m.SetSuspension] = None
         self._steady: Optional[m.SetSteadyScale] = None
         self._fade: Optional[m.SetBackgroundFade] = None
         self._masks: Optional[m.SetGainMasks] = None
@@ -100,7 +105,10 @@ class ShowState:
             elif not msg.settled_only:
                 self._pulse.clear()
         elif isinstance(msg, m.SetSuspension):
-            self._suspension = msg
+            if msg.outputs:
+                self._suspended_outputs = msg
+            if msg.pulses:
+                self._suspended_pulses = msg
         elif isinstance(msg, m.SetSteadyScale):
             self._steady = msg
         elif isinstance(msg, m.SetBackgroundFade):
@@ -130,8 +138,14 @@ class ShowState:
             out.append(self._steady)
         out += list(self._output.values())
         out += list(self._level.values())
-        if self._suspension is not None:
-            out.append(self._suspension)
+        outputs, pulses = self._suspended_outputs, self._suspended_pulses
+        if outputs is not None and outputs is pulses:
+            out.append(outputs)
+        else:
+            if outputs is not None:
+                out.append(dataclasses.replace(outputs, pulses=False))
+            if pulses is not None:
+                out.append(dataclasses.replace(pulses, outputs=False))
         return out
 
     def summary(self) -> dict:

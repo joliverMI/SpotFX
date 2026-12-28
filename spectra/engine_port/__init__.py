@@ -15,11 +15,11 @@ engine, mirrored when the mirror setting is on.
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from spectra.engine_port import messages, settings
 from spectra.engine_port.in_process import InProcessEngine
-from spectra.engine_port.mirror import MirroringEngine, Sender
+from spectra.engine_port.mirror import MirroringEngine, Sender, copy_of
 from spectra.engine_port.port import (FEEDS, REQUESTS, EnginePort, EngineReads, send,
                                       watch)
 from spectra.engine_port.remote import RemoteEngine
@@ -43,6 +43,7 @@ def light_engine() -> EnginePort:
     if _engine is None:
         _engine = InProcessEngine()
     if _engine.engine_holds():
+        _engine.taken = None
         if _mirror is not None:
             # Two connections cannot both offer the music show.
             _mirror.sender.close()
@@ -53,12 +54,15 @@ def light_engine() -> EnginePort:
     if _remote is not None:
         _remote.close()
     if settings.load().mirror:
+        # The sender keeps the state from the copies it is given.
+        _engine.taken = None
         if _mirror is None:
             _mirror = MirroringEngine(_engine, Sender(state=_state()))
         _mirror.sender.start()
         return _mirror
     if _mirror is not None:
         _mirror.sender.close()
+    _engine.taken = _follow
     return _engine
 
 
@@ -66,13 +70,22 @@ _show_state: Optional[ShowState] = None
 
 
 def _state() -> ShowState:
-    """One record of what the lights were last told, kept by the mirror and
-    by RemoteEngine alike: a switch to the other engine with the mirror on
-    starts from the look that is showing."""
+    """One record of what the lights were last told, kept by RemoteEngine,
+    by the mirror and, with neither in use, by `_follow`: a switch to the
+    other engine starts from the look that is showing, whichever engine
+    was last told it."""
     global _show_state
     if _show_state is None:
         _show_state = ShowState()
     return _show_state
+
+
+def _follow(msg: messages.Message, written: Any = None, *, direct: bool = False) -> None:
+    """Today's engine has taken `msg` with no mirror on: keep it in the
+    state, as the copy the mirror would have made of it. Opens nothing."""
+    copy = copy_of(msg, written, direct=direct)
+    if copy is not None:
+        _state().note(copy)
 
 
 def close_links() -> None:
