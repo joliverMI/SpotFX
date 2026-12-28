@@ -167,3 +167,77 @@ def write_json(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as file:
         json.dump(data, file)
+
+
+class CheckoutSystem(FakeSystem):
+    """A FakeSystem whose git is git, on a small repository of its own.
+
+    `npx vite build` is the one stand-in: like vite it empties the page's
+    `dist` before it writes, and it writes what the page's source says, so
+    a page on disk always tells which commit it was built at.  Source
+    holding "syntax error" fails the build after the emptying.
+    """
+
+    SOURCES = {"web/src/page.txt": "web one", "spectra/web/src/page.txt": "spectra one",
+               "spectra/engine.py": "one = 1\n", "requirements.txt": "markdown\n"}
+
+    def __init__(self, repo):
+        super().__init__()
+        self.repo = repo
+        self.builds = []
+        repo.mkdir(parents=True)
+        self.really("init", "-q", "-b", "master")
+        (repo / ".gitignore").write_text("dist*/\nstorage/\ndocs/\n")
+        self.first = self.commit(self.SOURCES)
+        self.live = self.first
+
+    def really(self, *words):
+        import subprocess
+        env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
+        return subprocess.run(["git", "-c", "user.name=A Tester", "-c", "user.email=tester@example.com",
+                               *words], cwd=self.repo, env=env, capture_output=True, text=True, timeout=60)
+
+    def commit(self, files):
+        """Commit these files on master and leave the checkout where it was."""
+        at = self.really("rev-parse", "HEAD").stdout.strip()
+        if at != "HEAD":
+            self.really("checkout", "-q", "master")
+        for name, text in files.items():
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        self.really("add", "-A")
+        self.really("commit", "-q", "-m", "a change")
+        made = self.really("rev-parse", "HEAD").stdout.strip()
+        self.really("update-ref", "refs/remotes/origin/master", made)
+        if at != "HEAD":
+            self.really("checkout", "-q", "-B", "live", at)
+        return made
+
+    def page(self, folder):
+        """What a browser is served from this page's dist."""
+        try:
+            return (self.repo / folder / "dist" / "index.html").read_text()
+        except FileNotFoundError:
+            return None
+
+    def build(self, folder):
+        dist, source = self.repo / folder / "dist", (self.repo / folder / "src/page.txt").read_text()
+        self.builds.append(folder)
+        dist.mkdir(exist_ok=True)
+        for left in dist.iterdir():
+            left.unlink()
+        if "syntax error" in source:
+            return Result(1, "", "syntax error in page.txt")
+        (dist / "index.html").write_text(source)
+        return Result(0, "", "")
+
+    def run(self, argv, cwd=None, timeout=120, stdin=None):
+        canned = super().run(argv, cwd, timeout, stdin)
+        if argv[0] == "git":
+            done = self.really(*argv[1:])
+            return Result(done.returncode, done.stdout, done.stderr)
+        if argv[0] == "npx":
+            return self.build(os.path.relpath(cwd, self.repo))
+        return canned

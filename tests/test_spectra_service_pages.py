@@ -1,0 +1,170 @@
+"""The built pages across a deploy and a rollback, on a real checkout.
+
+Intent, from the ask: before a build the service copies each page folder it
+will build, with the time in its name; a rollback restores those copies or,
+where there is none, rebuilds the pages at the previous commit and says so.
+
+Every page on disk says which source it was built from
+(`CheckoutSystem.build`), so each test reads what a browser would be served.
+"""
+import re
+import shutil
+
+import pytest
+
+from ops.spectra_service import verbs
+from ops.spectra_service.errors import Context, Failed
+from ops.spectra_service.system import Result
+from tests.spectra_service_fakes import CheckoutSystem, build_service, write_testing
+
+COPY = re.compile(r"dist\.bak-\d{8}-\d{6}")
+FOLDER = {"web": "web", "spectra": "spectra/web"}
+
+
+@pytest.fixture
+def live(tmp_path):
+    """The service on a checkout whose two pages are built from its first commit."""
+    system = CheckoutSystem(tmp_path / "repo")
+    service = build_service(tmp_path, system=system)
+    base = service.config["spectra_url"] + "/api"
+    system.answer("GET", base + "/ownership", 200, {"owner": "released"})
+    system.answer("GET", base + "/liveness", 200, {"state": "dark", "healthy": True})
+    system.answer("GET", base + "/rooms/capture-queue", 200, {"running": False})
+    write_testing(service)
+    for folder in ("web", "spectra/web"):
+        system.build(folder)
+    system.builds.clear()
+    return service
+
+
+def deploy(service, commit):
+    service.system.sleep(1)      # a copy's name holds the second it was made in
+    return verbs.deploy(service, Context("infinitary", "SPEC-12"), {"commit": commit})
+
+
+def rollback(service, run, dry=False):
+    service.system.sleep(1)
+    return verbs.rollback(service, Context("infinitary", "SPEC-12", dry=dry), {"run": run})
+
+
+def copy_of(service, row):
+    """The folder an answer's `pages` row names."""
+    return service.system.repo / FOLDER[row["page"]] / row["copy"]
+
+
+def announced(service):
+    with open(service.config["channel_status"]) as file:
+        return file.read()
+
+
+def test_a_deploy_copies_the_page_it_builds_and_only_that_one(live):
+    system = live.system
+    done = deploy(live, system.commit({"spectra/web/src/page.txt": "spectra two"}))
+    assert system.page("spectra/web") == "spectra two"
+    [row] = done["pages"]
+    assert row["page"] == "spectra" and COPY.fullmatch(row["copy"])
+    assert (copy_of(live, row) / "index.html").read_text() == "spectra one"
+    assert system.builds == ["spectra/web"]
+    assert not list((system.repo / "web").glob("dist.bak-*"))
+
+
+def test_a_rollback_restores_the_copies_without_a_build(live):
+    system = live.system
+    done = deploy(live, system.commit({"web/src/page.txt": "web two",
+                                       "spectra/web/src/page.txt": "spectra two"}))
+    system.builds.clear()
+    answer = rollback(live, done["run"])
+    assert (system.page("web"), system.page("spectra/web")) == ("web one", "spectra one")
+    assert {name: row["did"] for name, row in answer["pages"].items()} == {
+        "web": "restored", "spectra": "restored"}
+    assert system.builds == []
+    assert "the spectra page was restored from its copy" in announced(live)
+    # Still there: a second rollback of the same run must find it again.
+    assert all(copy_of(live, row).is_dir() for row in done["pages"])
+
+
+def test_a_rollback_with_no_copy_rebuilds_at_the_previous_commit_and_says_so(live):
+    system = live.system
+    done = deploy(live, system.commit({"spectra/web/src/page.txt": "spectra two"}))
+    shutil.rmtree(copy_of(live, done["pages"][0]))
+    answer = rollback(live, done["run"])
+    assert system.page("spectra/web") == "spectra one"
+    assert answer["pages"]["spectra"]["did"] == "rebuilt"
+    assert "no copy" in answer["pages"]["spectra"]["why"]
+    assert "the spectra page was rebuilt, as there was no copy to restore" in announced(live)
+
+
+def test_a_rollback_takes_back_a_page_a_later_deploy_moved(live):
+    """The run rolled back built no page; the deploy after it did."""
+    system = live.system
+    first = deploy(live, system.commit({"spectra/engine.py": "two = 2\n"}))
+    deploy(live, system.commit({"web/src/page.txt": "web two"}))
+    assert system.page("web") == "web two"
+    answer = rollback(live, first["run"])
+    assert system.page("web") == "web one"
+    assert answer["pages"]["web"]["did"] == "rebuilt"
+
+
+def test_a_failed_build_puts_every_page_back_as_it_was_served(live):
+    system = live.system
+    broken = system.commit({"web/src/page.txt": "web two",
+                            "spectra/web/src/page.txt": "syntax error", "spectra/engine.py": "two = 2\n"})
+    with pytest.raises(Failed, match="nothing was restarted.*web is served as before; spectra is served"):
+        deploy(live, broken)
+    assert (system.page("web"), system.page("spectra/web")) == ("web one", "spectra one")
+    assert system.really("rev-parse", "HEAD").stdout.strip() == system.first
+    assert not system.ran("restart")
+
+
+def test_a_page_that_cannot_be_copied_is_not_built_over(live, monkeypatch):
+    system = live.system
+    commit = system.commit({"web/src/page.txt": "web two"})
+
+    def full(source, target, **_):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(shutil, "copytree", full)
+    with pytest.raises(Failed, match="could not be copied, so it was not built.*No space left"):
+        deploy(live, commit)
+    assert system.builds == [] and system.page("web") == "web one"
+
+
+def test_a_page_that_will_not_go_back_is_named_and_the_units_still_restart(live):
+    """No copy, and the previous commit does not build: the answer must not
+    read as a rollback that worked."""
+    system = live.system
+    system.commit({"spectra/web/src/page.txt": "syntax error"})
+    system.really("checkout", "-q", "-B", "live", "origin/master")
+    done = deploy(live, system.commit({"spectra/web/src/page.txt": "spectra two",
+                                       "spectra/engine.py": "two = 2\n"}))
+    shutil.rmtree(copy_of(live, done["pages"][0]))
+    system.commands.clear()
+    with pytest.raises(Failed, match="the spectra page is NOT back.*syntax error"):
+        rollback(live, done["run"])
+    assert system.ran("restart", "spectra")
+    assert system.page("spectra/web") == "spectra two"
+    assert "the spectra page was NOT put back" in announced(live)
+
+
+def test_a_deploy_whose_restart_failed_can_be_rolled_back(live):
+    system = live.system
+    commit = system.commit({"spectra/web/src/page.txt": "spectra two", "spectra/engine.py": "two = 2\n"})
+    system.reply(["systemctl", "--user", "restart"], Result(1, "", "the unit would not start"))
+    with pytest.raises(Failed, match=r"`rollback r-[0-9a-f-]+`") as failed:
+        deploy(live, commit)
+    system.reply(["systemctl", "--user", "restart"], Result(0, "", ""))
+    rollback(live, re.search(r"rollback (r-[0-9a-f-]+)", str(failed.value)).group(1))
+    assert system.page("spectra/web") == "spectra one"
+    assert (system.repo / "spectra/engine.py").read_text() == "one = 1\n"
+
+
+def test_a_dry_run_says_which_pages_and_touches_none(live):
+    system = live.system
+    commit = system.commit({"spectra/web/src/page.txt": "spectra two"})
+    would = verbs.deploy(live, Context("infinitary", "SPEC-12", dry=True), {"commit": commit})["would"]
+    assert would["pages"] == ["spectra"]
+    assert not list((system.repo / "spectra/web").glob("dist.bak-*"))
+    done = deploy(live, commit)
+    plan = rollback(live, done["run"], dry=True)["would"]["pages"]
+    assert plan == {"spectra": f"restore {done['pages'][0]['copy']}"}
+    assert system.page("spectra/web") == "spectra two"
