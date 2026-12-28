@@ -68,6 +68,9 @@ export function paintingLine(live: Liveness | null | undefined): string {
     if (live.owner === 'released') {
       return 'your room is RELEASED — nothing is driving your lights';
     }
+    if (live.owner === 'engine') {
+      return `the new engine holds your lights right now (Disco Lights is ${live.state})`;
+    }
     return `spot-effects owns your lights right now (Disco Lights is ${live.state})`;
   }
   if (live.state !== 'live') {

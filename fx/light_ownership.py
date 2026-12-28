@@ -8,8 +8,8 @@ the shared library so every reader uses the SAME implementation. stdlib only.
 SPECTRA IS THE ONLY WORLD (the Admiral, 2026-12-24: "we don't ever use the
 old spotfx world or old ledfx, only spectra"). The second world this record
 once arbitrated — `spot-effects`, where an external LedFX program streamed to
-the devices — is gone from the code, so `spectra` is the only value `owner`
-can settle on besides `released`.
+the devices — is gone from the code. `owner` can settle on `spectra`,
+`engine` or `released`.
 
 The record (storage/spectra/ownership.json) has ONE `owner` field — it
 cannot express two owners. Its values:

@@ -323,16 +323,24 @@ async def _retry_driver_init(device) -> bool:
     it only while it is inactive). Returns True when the driver now has a
     destination. Every exception is the driver's normal "still not there"
     and is logged at debug — this runs every recheck for a still-dark
-    light and must be quiet about it."""
+    light and must be quiet about it.
+
+    Nothing is rebuilt or started while `engine` holds the lights: a started
+    driver joins a running stack's frames."""
+    from spectra.engine_port import light_engine, messages
+
+    def engine_holds() -> bool:
+        return light_engine().owner() == messages.OWNER_ENGINE
+
     init = getattr(device, "async_initialize", None)
-    if init is None:
+    if init is None or engine_holds():
         return False
     try:
         await init()
     except Exception as exc:
         logger.debug("activation report: %s re-init failed: %r",
                      getattr(device, "id", "?"), exc)
-    if getattr(device, "_destination", None) is None:
+    if getattr(device, "_destination", None) is None or engine_holds():
         return False
     try:
         device.activate()
@@ -360,7 +368,6 @@ async def recheck(probe_timeout_s: float = RECHECK_PROBE_TIMEOUT_S,
     not own — so a device already resolved keeps being asked every pass;
     only a device that would need relocating or re-initializing waits for
     the hold to clear, same as the sconce-mains recheck's own deferral."""
-    from spectra.engine_port import light_engine, messages
     from spectra.services import device_relocation
     from spectra.services.live_host import live
     async with _recheck_lock:
@@ -382,8 +389,6 @@ async def recheck(probe_timeout_s: float = RECHECK_PROBE_TIMEOUT_S,
         if retry_init and live.host is not None:
             from spectra.services import show_output
             hold = show_output.standdown_reason()
-            if light_engine().owner() == messages.OWNER_ENGINE:
-                hold = "the new engine holds the lights"
             if hold is not None:
                 logger.debug("activation report: relocate/re-init deferred "
                             "for %d still-dark device(s) — %s",

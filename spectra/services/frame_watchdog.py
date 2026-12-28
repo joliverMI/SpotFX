@@ -31,6 +31,8 @@ stops the pings:
                                   stack that ignored the panic release is
                                   exactly as wrong as one that never had
                                   ownership.
+  live stack up, engine owns      NOT alive — split-brain, as above: another
+                                  engine holds the lights.
   live stack up, handing-over     alive — the activation step of a handover
                                   legitimately runs a live stack before the
                                   record commits; the orchestrator owns every
@@ -38,8 +40,8 @@ stops the pings:
                                   it.
   live stack down                 alive — a dark process is a healthy
                                   process, WHATEVER the owner field says
-                                  (spot-effects, spectra dark-but-owned, or a
-                                  deliberately released room — all the same
+                                  (spectra dark-but-owned, `engine` holding the
+                                  lights, or a deliberately released room — all the same
                                   healthy-dark shape). Dark-but-owned only
                                   persists when the startup resume (handover.
                                   resume_own_room) FAILED — devices

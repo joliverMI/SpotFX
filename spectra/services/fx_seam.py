@@ -12,6 +12,7 @@ convention:
                       2026-12-24, "only spectra"), so the HTTP PUTs this
                       module once made to a separate LedFX program while
                       `spot-effects` owned are gone with that program.
+  engine owns         REFUSED. The new engine holds the lights.
   handing-over        REFUSED. During the switch nobody writes; the API
                       surfaces the error to the owner instead of racing the
                       handover.

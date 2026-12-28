@@ -418,3 +418,83 @@ def test_an_activation_already_queued_sends_no_start(monkeypatch):
     with pytest.raises(hue_driver._ActivationCancelled):
         device._blocking_activate()
     assert requests == []
+
+
+# ── what changes under a pass that is already running ───────────────────────
+
+@pytest.fixture
+def house_room(seam, stack_up, monkeypatch):
+    """The house seam, with the ownership record as the thing that refuses and
+    that says the room was released."""
+    monkeypatch.setattr(show_output, "ownership_refusal",
+                        _real_ownership_refusal)
+    seam.hf.deps.released = seam.hf.Deps.__dataclass_fields__[
+        "released"].default
+    seam.set_mode()
+    return seam
+
+
+@pytest.mark.parametrize("by_way_of_engine", [False, True])
+def test_a_record_deleted_after_naming_engine_hands_no_power_back(
+        house_room, by_way_of_engine):
+    house_room.hf.set_fixture("crystal", power="off")
+    _run(_settle(house_room.hf))
+    assert house_room.state["crystal"]["on"] is False
+    if by_way_of_engine:
+        _engine()
+        _run(_settle(house_room.hf))
+    lo.OWNERSHIP_FILE.unlink()
+
+    async def released_pass():
+        await house_room.hf.tick()
+        if house_room.hf._rt.handback_task is not None:
+            await house_room.hf._rt.handback_task
+
+    _run(released_pass())
+    # A release by way of no other engine does hand the power back.
+    assert house_room.ip_posts == ([] if by_way_of_engine
+                                   else [("crystal", {"on": True})])
+
+
+def test_a_power_write_is_not_retried_once_engine_holds_the_lights(house_room):
+    async def refuse_and_flip(dev, payload):
+        house_room.posts.append((dev.id, dict(payload)))
+        if "on" in payload:
+            _engine()
+            raise TimeoutError("no answer")
+
+    house_room.hf.deps.post = refuse_and_flip
+    house_room.hf.set_fixture("crystal", power="off")
+    _run(_settle(house_room.hf))
+    assert house_room.posts == [("crystal", {"live": False}),
+                                ("crystal", {"on": False})]
+
+
+@pytest.mark.parametrize("power", ["off", "on"])
+def test_engine_arriving_during_the_first_read_leaves_nothing_posted(
+        house_room, power):
+    house_room.state["crystal"]["on"] = power == "off"
+    read = house_room.hf.deps.get_state
+
+    async def read_and_flip(dev):
+        _engine()
+        return await read(dev)
+
+    house_room.hf.deps.get_state = read_and_flip
+    house_room.hf.set_fixture("crystal", power=power)
+    _run(_settle(house_room.hf))
+    assert house_room.reads and house_room.posts == []
+
+
+def test_a_driver_rebuilt_as_engine_arrives_is_not_started():
+    device = _FakeDevice("dining-table", "Dining Table", "x.invalid",
+                         destination=None)
+
+    async def resolve_and_flip():
+        device._destination = "192.0.2.7"
+        _engine()
+
+    device.async_initialize = resolve_and_flip
+    lo._save(lo.OwnershipRecord(owner=lo.SPECTRA))
+    assert _run(ar._retry_driver_init(device)) is False
+    assert device.activate_calls == 0

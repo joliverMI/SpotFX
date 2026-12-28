@@ -79,7 +79,7 @@ unknown fixture is 404, an invalid state 422.
 | `on_paper` | Spectra holds the room with its engine not live (a quiet take) | false |
 | `down` | the record says Spectra owns, but its light stack is not up | false |
 | `released` | nobody drives the room | false |
-| `not_owner` | the older SpotFX process owns, or a handover is in flight | false |
+| `not_owner` | the new engine holds the lights, or a handover is in flight | false |
 
 Suggested fallback (River's review, with its hysteresis): apply the old
 time-of-day scenes when the heartbeat is unreachable, or `lighting_ok` is

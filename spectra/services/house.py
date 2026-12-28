@@ -2839,7 +2839,7 @@ def heartbeat() -> dict:
       on_paper   SPECTRA holds the room with its engine not live (a quiet take)
       down       the record says SPECTRA owns but its light stack is not up
       released   nobody drives the room (his panic release, or not taken)
-      not_owner  the older SpotFX process owns, or a handover is in flight
+      not_owner  the new engine holds the lights, or a handover is in flight
 
     `lighting_ok` is True exactly when the house is lit by Spectra (driving
     or standby). Never raises — an unreadable fact reads as down."""

@@ -28,7 +28,11 @@ Disco Lights starts nothing on a light and sends no take or release message, the
 release handle and the Spectra service's room verbs are refused, and the only
 way back is a handover whose body carries the current counter
 (`{"to": "spectra", "switch": N}`). A stack already running when the record
-changes keeps streaming until it is stopped. Deleting the record leaves
+changes keeps streaming until it is stopped, and only for a short time:
+`frame_watchdog` reads `engine` with a live stack as split-brain and withholds
+its pings at once, so within `WatchdogSec` (90 s) systemd kills and restarts
+Spectra, which then stays dark. A stand-down has to finish inside that time;
+the same rule is the backstop when it fails. Deleting the record leaves
 `released`, from which an ordinary take works again.
 
 ## STANDING DESIGN (Admiral, 2026-09-07): the latch stays ARMED
@@ -141,8 +145,8 @@ own driver re-initialized, so a light fixed afterwards joins the running
 show by itself — no second release/take-back cycle to collect one fixture.
 A HARD failure — the stack never comes up, or not one expected virtual is
 driving — still aborts back to released exactly as before (502). **Scope
-is bounded**: only the way back from `released` is tolerant; a handover
-FROM a running world keeps its strict all-or-nothing rollback below.
+is bounded**: only the way back from `released` or `engine` is tolerant; a
+handover FROM a running world keeps its strict all-or-nothing rollback below.
 Proofs: `tests/test_take_back_partial.py` (real FxHost + real WLED driver
 against a genuinely unresolvable `.invalid` name, through the real armed
 route), `scripts/check_ownership.py` §12b.
@@ -245,9 +249,9 @@ switch or stated here as why it stays an operator note:
        curl -s localhost:8000/api/debug/ledfx-health | jq .light_ownership   # "spectra"
 
    A `502` response instead means a step failed and the handover **landed
-   back at the from-world** (today: `released`, record settled) — read
+   back at the from-world** (`released` or `engine`, record settled) — read
    `.error` and the record's `history`; the room never splits. (From
-   `released` only: a `200` with `result: "committed-partial"` means the
+   `released` or `engine` only: a `200` with `result: "committed-partial"` means the
    room came up minus the lights named in `.activation` — see "Panic
    release" above.)
 

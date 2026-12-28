@@ -61,6 +61,9 @@ function paintingLine(live) {
     if (live.owner === 'released') {
       return 'your room is RELEASED — nothing is driving your lights';
     }
+    if (live.owner === 'engine') {
+      return `the new engine holds your lights right now (Disco Lights is ${live.state})`;
+    }
     return `spot-effects owns your lights right now (Disco Lights is ${live.state})`;
   }
   if (live.state !== 'live') {
@@ -197,6 +200,8 @@ check(/fault, not a test/.test(stackDown),
       'FOUR: owning with the live stack down is a fault too');
 check(/RELEASED/.test(paintingLine({ owner: 'released', state: 'released', virtuals: {}, activation_gaps: {} })),
       'FOUR: a released room says so plainly');
+check(/new engine holds/.test(paintingLine({ owner: 'engine', state: 'dark', virtuals: {}, activation_gaps: {} })),
+  'FOUR — the new engine holding the lights is named, never called spot-effects');
 check(/spot-effects owns/.test(paintingLine({ owner: 'spot-effects', state: 'dark', virtuals: {}, activation_gaps: {} })),
       'FOUR: the other world owning is stated, not silently rendered as a fault');
 check(/can't read/.test(paintingLine(null)),
