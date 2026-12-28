@@ -280,11 +280,11 @@ def test_a_key_under_an_ordinary_name_is_hidden_however_the_file_is_laid_out(tmp
         "note": KEY, "notes": [KEY, "crystal"],
         "said": f"paired with {KEY} on Monday\n{KEY}\nand again",
         "inner": json.dumps({"code": KEY, "port": 2100}), "id": "living-room",
-        long_name: 5}, **layout))
+        "where": f"porch \u2014 {KEY}", long_name: 5}, ensure_ascii=False, **layout))
     text = files_view.show(service, "data/settings.json")["text"]
     assert KEY not in text
     for kept in ("note", "crystal", "paired with [hidden] on Monday", "and again", "2100",
-                 "living-room", long_name):
+                 "living-room", "porch \u2014 [hidden]", long_name):
         assert kept in text
     hits = files_view.find(service, "note")["hits"]
     assert hits and KEY not in str(hits) and "[hidden]" in hits[0]["text"]

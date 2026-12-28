@@ -260,7 +260,9 @@ def _hide_in_string(string):
     hidden = _hide_words(_hide_json(value))
     if hidden == value:
         return string[0]
-    return HIDDEN if hidden == HIDDEN else json.dumps(hidden)[:-1] + close
+    if hidden == HIDDEN:
+        return HIDDEN
+    return json.dumps(hidden, ensure_ascii=raw.isascii())[:-1] + close
 
 
 def _hide_words(text):
