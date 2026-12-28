@@ -35,6 +35,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -162,7 +163,7 @@ async def run() -> int:  # noqa: C901, PLR0912, PLR0915
     httpd = serve(HARNESS_DIST, free_port())
     base = f"http://127.0.0.1:{httpd.server_address[1]}/spectra/wordstab.html"
     port = free_port()
-    profile = f"/tmp/spectra-words-tab-{port}"
+    profile = tempfile.mkdtemp(prefix="spectra-words-tab-")
     proc = subprocess.Popen(  # noqa: S603
         [chrome, "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
          "--force-device-scale-factor=1", f"--remote-debugging-port={port}",

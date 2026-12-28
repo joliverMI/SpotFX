@@ -31,6 +31,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -301,7 +302,7 @@ async def run() -> int:
     httpd = serve(HARNESS_DIST, free_port())
     base = f"http://127.0.0.1:{httpd.server_address[1]}/spectra/testbedlyrics.html"
     port = free_port()
-    profile = f"/tmp/spectra-lyrics-render-{port}"
+    profile = tempfile.mkdtemp(prefix="spectra-lyrics-render-")
     proc = subprocess.Popen(  # noqa: S603
         [chrome, "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
          "--force-device-scale-factor=1", f"--remote-debugging-port={port}",

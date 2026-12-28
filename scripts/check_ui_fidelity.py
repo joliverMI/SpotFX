@@ -55,6 +55,7 @@ import socketserver
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import zlib
@@ -468,7 +469,7 @@ async def run(app_url: str, artifact_url: str) -> int:
 
     chrome = find_chrome()
     port = free_port()
-    profile = f"/tmp/spectra-ui-fidelity-{port}"
+    profile = tempfile.mkdtemp(prefix="spectra-ui-fidelity-")
     proc = subprocess.Popen(  # noqa: S603
         [chrome, "--headless=new", "--no-sandbox", "--disable-gpu",
          "--hide-scrollbars", "--force-device-scale-factor=1",

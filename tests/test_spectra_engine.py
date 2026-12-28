@@ -644,18 +644,21 @@ MID_GROUP_PRIMARY = {
 # Effects that draw under silent audio (the others spawn on beats — black
 # frames without a feed is their correct behavior, not a failure).
 DRAWS_IN_SILENCE = {"orbits", "eye"}
+# In his committed scene list Squiggles V2's top flare band holds only the
+# pulse kinds and a momentary reverse: no permanent patch to land.
+NO_TOP_PATCH = {"Squiggles V2"}
 
 
 def test_mid_group_scenes_animate_on_the_harness(tmp_path):
     from spectra.models.scene import SceneV2
     from spectra.services import scene_compiler
     from spectra.services.binding_resolver import FireContext
-    stored = REPO_ROOT / "storage" / "spectra" / "scenes.json"
-    if not stored.is_file():
-        pytest.skip("needs the stored scene library storage/spectra/scenes.json, "
-                    "which a fresh checkout does not have")
+    # his real scene list, committed, so the test runs on every checkout
+    # rather than skipping wherever his live store is absent
+    stored = REPO_ROOT / "tests" / "fixtures" / "pre_drop" / "his_scenes.json"
     _categories_fixture(tmp_path)
-    live = {v["name"]: SceneV2(**v) for v in json.loads(stored.read_text()).values()}
+    live = {v["name"]: SceneV2(**v)
+            for v in json.loads(stored.read_text())["scenes"]}
 
     async def main():
         host, virtual = await _host(tmp_path, "midgroup")
@@ -696,9 +699,23 @@ def test_mid_group_scenes_animate_on_the_harness(tmp_path):
                     declared = {k.name: k for k in scene.flare_kinds}
                     top_patch: dict[str, float] = {}
                     for kname in top.kinds:
-                        if declared[kname].type == "permanent":
-                            top_patch.update(_absolute_params(declared[kname]))
-                    assert top_patch, name   # the migration named the patch
+                        if declared[kname].type != "permanent":
+                            continue
+                        for key, value in _absolute_params(
+                                declared[kname]).items():
+                            meta = device_model.get_param_meta(
+                                effect_type, key) or {}
+                            if not meta.get("sign_control"):
+                                top_patch[key] = value
+                                continue
+                            # a Flip (STAR's Reverse Direction) lands on the
+                            # param it maps to: that param's magnitude, with
+                            # the sign it declares (On is positive)
+                            real = meta["maps_to"]
+                            size = abs(float(top_patch.get(
+                                real, dev.params[real])))
+                            top_patch[real] = size if value >= 0.5 else -size
+                    assert bool(top_patch) != (name in NO_TOP_PATCH), name
                     record = await responder.on_event("flare", 0.97)
                     assert record["result"] == "applied", name
                     frames = headless.render_frames(virtual, 15,

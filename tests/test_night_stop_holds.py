@@ -57,6 +57,8 @@ from tests.test_night_calibration import (  # noqa: F401
     EVENT, MORNING, _camera, _cal, _items, _night, _no_waiting, _own_file,
     _quiet_room, _room, _run)
 
+pytestmark = pytest.mark.usefixtures("evening_planned_end")
+
 # A stop that never lands must fail the test, not hang the run: the racing
 # stub waits for run_stop.stop, which an abort that broke would never call.
 RACE_LATCH_TIMEOUT_S = 10.0

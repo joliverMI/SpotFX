@@ -46,6 +46,8 @@ from spectra.services import (calibration_runs, calibration_store,
 from tests.test_pose_fingerprint import (AXIS, CARRIERS, SPREAD_ROOM, _Session,
                                          _deps)
 
+pytestmark = pytest.mark.usefixtures("evening_planned_end")
+
 _ORIGINAL_OWNERSHIP_FILE = lo.OWNERSHIP_FILE
 
 EVENT = {"event": "sleep-window-start", "ts": "2026-09-01T01:00:00Z",

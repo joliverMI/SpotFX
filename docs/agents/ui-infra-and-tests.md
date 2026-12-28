@@ -249,6 +249,20 @@ and fails the run on, any write that still reaches them from the pytest
 process. A new fixed storage path that ignores `SPECTRA_STORAGE_DIR` and
 `FX_CONFIG_DIR` belongs in its `repoint_fixed_paths()`.
 
+**A test run leaves nothing in the system's temporary folder.**
+`tests/run_tempdir.py`, imported first by `tests/conftest.py`, makes one
+folder per run inside pytest's own base folder
+(`<system temp>/pytest-of-<user>/spotfx-tmp-<pid>-…`) and points
+`tempfile`, `TMPDIR`, `TEMP` and `TMP` at it, so every `mkdtemp()` in a
+test, a check script it runs and their child programs (Node, Chromium,
+ffmpeg) lands there; the run removes it at exit, and a killed run's folder
+is removed by the next run. Write a new temporary file with `tempfile` or
+`tmp_path`, never a fixed `/tmp/...` path. To read what a failed run left,
+run with `SPOTFX_KEEP_TEST_TMP=1`: the folder is kept, its path printed, and
+later runs leave it alone. A child started with a scrubbed environment
+needs `TMPDIR` passed on explicitly. The automatic checks fail a run that
+leaves a new entry in `/tmp` other than pytest's base folder.
+
 **Same answer every time, in any order.** `tests/steady_random.py` seeds
 every `np.random.default_rng()` made during a test (an effect makes its own
 on activation; a check script wraps its run in `steady_random.pinned(seed)`)

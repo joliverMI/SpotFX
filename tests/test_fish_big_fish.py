@@ -347,11 +347,15 @@ def test_it_is_drawn_by_the_ordinary_fish_body(tmp_path, monkeypatch):
         assert not hasattr(FX.Fish2d, gone)
 
 
-def test_its_body_is_one_continuous_fish_not_beads(tmp_path):
-    """Along its spine, from just behind the head to just before the tail,
-    the body never dips: an ordinary fish's six splats magnified five times
-    would fall apart into six beads."""
-    _e, fish, frames, _ = _cross(tmp_path, 0.3)
+#: The deepest a continuous body may dip along its spine, as a share of its
+#: peak. Six separate splats dip about twice as deep:
+#: test_six_splats_magnified_fall_apart_into_beads measures it.
+BEAD_DIP_MAX = 0.12
+
+
+def _spine_dip(fish, frames):
+    """(deepest dip, peak, lit length) along the big fish's spine on the
+    middle frame of its crossing."""
     mid = frames[len(frames) // 2]
     level = mid[..., 1:].max(axis=2)
     # the brightest cell of each column over the rows the spine waves
@@ -360,15 +364,36 @@ def test_its_body_is_one_continuous_fish_not_beads(tmp_path):
     row = level[y - 5:y + 6].max(axis=0)
     lit = np.flatnonzero(row > 0.25 * row.max())
     span = row[lit[0]:lit[-1] + 1]
-    assert lit[-1] - lit[0] > 0.6 * fish["length"]
+    # the middle two thirds: the nose and the tail taper by design
     inner = span[len(span) // 6: -len(span) // 6]
-    # nothing in the middle two thirds dips below its neighbours by more
-    # than a sliver
     run_max = np.maximum.accumulate(inner)
     back_max = np.maximum.accumulate(inner[::-1])[::-1]
     dip = np.minimum(run_max, back_max) - inner
-    # six separate splats dip by a quarter of the peak or more
-    assert float(dip.max()) < 0.12 * float(row.max())
+    return float(dip.max()), float(row.max()), int(lit[-1] - lit[0])
+
+
+def test_its_body_is_one_continuous_fish_not_beads(tmp_path):
+    """Along its spine, from just behind the head to just before the tail,
+    the body never dips: an ordinary fish's six splats magnified five times
+    would fall apart into six beads."""
+    _e, fish, frames, _ = _cross(tmp_path, 0.3)
+    dip, peak, lit = _spine_dip(fish, frames)
+    assert lit > 0.6 * fish["length"]
+    assert dip < BEAD_DIP_MAX * peak
+
+
+def test_six_splats_magnified_fall_apart_into_beads(tmp_path, monkeypatch):
+    """The continuity test's control: the same big fish drawn the way the
+    dense spine replaced, an ordinary fish's six splats magnified five
+    times, dips between them deeper than the continuity bar allows, so that
+    bar fails a body of beads."""
+    # a node spacing longer than the fish leaves `_big_fish_bodies` the
+    # ordinary fish's own six nodes (SPINE_U)
+    monkeypatch.setattr(FX, "BIG_FISH_NODE_PX", 1e6)
+    _e, fish, frames, _ = _cross(tmp_path, 0.3)
+    dip, peak, lit = _spine_dip(fish, frames)
+    assert lit > 0.6 * fish["length"]
+    assert dip >= BEAD_DIP_MAX * peak
 
 
 def test_it_flaps_its_tail_like_an_ordinary_fish(tmp_path):

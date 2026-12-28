@@ -88,6 +88,16 @@ SKIPPED: list[str] = []
 #: anything of his, and so a leftover is findable by name.
 UNIT_PREFIX = "spectra-capture-groupprobe"
 
+#: systemd's own words for a group directive the manager could not apply.
+GROUP_WORDS = "Changing group credentials failed"
+
+#: How long a unit's journal lines may trail its status. The manager sets
+#: ExecMainStatus as soon as the child exits, and journald writes the child's
+#: last lines when it gets to them, so a read made the moment the status
+#: appears can come back without the line this rig reads: a CI runner's first
+#: unit of a run did, while its second unit a second later had it.
+JOURNAL_SETTLE_S = 10.0
+
 #: The image rig B runs on. Stock Debian on purpose: `python3` there has no
 #: `ensurepip`, which is the real shape of the PR #241 failure rather than a
 #: simulated one.
@@ -145,9 +155,24 @@ def _transient(unit, env, props):
                            "-p", "ExecMainStatus", "--value"], env=env)
         if status.strip():
             break
-    _rc, journal = run(["journalctl", "--user", "-u", unit, "-n", "40",
-                        "--no-pager", "-o", "cat"], env=env)
-    return status.strip(), journal
+    return status.strip(), _settled_journal(unit, env, status.strip())
+
+
+def _settled_journal(unit, env, status):
+    """The unit's journal once it holds the whole run: the manager's closing
+    line and, for a unit refused its group directive, the child's own reason.
+    At the deadline it returns whatever is there, so a line that never comes
+    still fails the check that reads it."""
+    deadline = time.monotonic() + JOURNAL_SETTLE_S
+    while True:
+        _rc, journal = run(["journalctl", "--user", "-u", unit, "-n", "40",
+                            "--no-pager", "-o", "cat"], env=env)
+        closed = ("Failed with result" in journal
+                  or "Deactivated successfully" in journal)
+        whole = closed and (status != "216" or GROUP_WORDS in journal)
+        if whole or time.monotonic() > deadline:
+            return journal
+        time.sleep(0.25)
 
 
 def _reset(unit, env):
@@ -224,8 +249,11 @@ def rig_a() -> None:
                   f"{tag}: it FAILED with the real thing — "
                   f"ExecMainStatus={status!r} (216 = EXIT_GROUP), and the "
                   f"user IS {'' if tag == 'A1' else 'NOT '}a member")
-            check("Changing group credentials failed" in journal,
-                  f"{tag}: systemd's own words are in the journal")
+            if not check(GROUP_WORDS in journal,
+                         f"{tag}: systemd's own words are in the journal"):
+                print("        the journal held:")
+                for line in journal.splitlines() or ["(nothing)"]:
+                    print(f"          {line}")
             check("Operation not permitted" in journal,
                   f"{tag}: and the REASON is EPERM — the manager could not "
                   f"make the call at all, which is why membership changes "
@@ -279,7 +307,7 @@ def rig_a() -> None:
               f"A3: it STARTS — ExecMainStatus={status!r}. The fix is the "
               f"absence of the directive, proven on the same manager that "
               f"just refused it twice")
-        check("Changing group credentials failed" not in journal,
+        check(GROUP_WORDS not in journal,
               "A3: and nothing in its journal is about group credentials")
         check(doctor.read_216_cause(journal) is None,
               "A3: so the doctor reads no 216 cause at all — it does not "

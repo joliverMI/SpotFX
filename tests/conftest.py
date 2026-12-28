@@ -23,7 +23,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import checkout_guard  # noqa: E402  (first: it moves storage before any import)
+import run_tempdir  # noqa: E402,F401  (first: every temporary file follows it)
+import checkout_guard  # noqa: E402  (before any import: it moves storage)
 import steady_random  # noqa: E402
 
 checkout_guard.repoint_fixed_paths()
@@ -214,6 +215,30 @@ def measuring_session(monkeypatch, **overrides):
     view = {**MEASURING_SESSION, **overrides}
     monkeypatch.setattr(capture_runs, "session_view", lambda: dict(view))
     return view
+
+
+@pytest.fixture()
+def evening_planned_end(monkeypatch):
+    """A night a test starts has the hours left a night started at 20:00
+    house time has, whatever the real clock reads.
+
+    `night_run.planned_end_at` measures the hard 05:30 house time end
+    against the real wall clock, so without this a test that starts a night
+    is refused as not fitting when it runs in the minutes before 05:30.
+    `seconds_until_planned_end` and the night's own record both read it, so
+    it is the one patch."""
+    import time
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from spectra.services import night_run
+    evening = datetime(2026, 12, 22, 20, 0,
+                       tzinfo=ZoneInfo(night_run.HOUSE_TZ)).timestamp()
+    left = night_run.planned_end_at(evening) - evening
+    monkeypatch.setattr(
+        night_run, "planned_end_at",
+        lambda now=None: (time.time() if now is None else now) + left)
+    return left
 
 
 #: Set while `legacy_plane_may_write` is active, so `fresh_ledfx_client`'s
