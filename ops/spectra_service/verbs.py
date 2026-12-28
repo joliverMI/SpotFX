@@ -75,21 +75,10 @@ def status(service, context, request):
 
 
 def dist_hashes(service):
-    """Which built frontend each web folder is serving, so "deployed" can be
+    """Which build of each page is being served, so "deployed" can be
     told from "merged": a frontend-only change needs no restart, and the
     only sign it landed is the dist folder changing."""
-    out = {}
-    for name, folder in (("web", "web/dist"), ("spectra", "spectra/web/dist")):
-        path = os.path.join(service.config["repo"], folder, "index.html")
-        try:
-            with open(path, "rb") as file:
-                raw = file.read()
-        except OSError:
-            out[name] = None
-            continue
-        import hashlib
-        out[name] = hashlib.sha256(raw).hexdigest()[:12]
-    return out
+    return {page.name: pages.served(service, page) for page in pages.PAGES}
 
 
 def held_list(service):
@@ -378,12 +367,13 @@ def build(service, context, before, commit):
         steps_done.append("pip")
         if not pip.ok:
             failures.append(f"pip: {service.clean(pip.err)[:200]}")
+    installed = set()
     for page in pages.touched(changed):
-        row = pages.build(service, page)
-        steps_done.append(f"{page.folder} build")
-        built_pages.append({"page": page.name, "copy": row["copy"]})
+        row = pages.build(service, page, installed)
+        steps_done.append(f"{page.name} page")
+        built_pages.append({name: row[name] for name in ("page", "copy", "before", "after")})
         if not row["ok"]:
-            failures.append(f"{page.folder}: {row['why']}")
+            failures.append(f"the {page.name} page: {row['why']}")
     return {"ok": not failures, "steps": steps_done, "why": "; ".join(failures),
             "pages": built_pages}
 

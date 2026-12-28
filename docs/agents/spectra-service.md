@@ -204,10 +204,30 @@ asserting that no command ran at all.
 git does not carry a built page: `git reset` alone leaves every browser on
 the new page. So:
 
+- **Four pages, four builds.** A deploy builds the ones whose source changed:
+
+  | Page | Built folder | Its source | Command |
+  |---|---|---|---|
+  | `web` | `web/dist` | `web/` | `npm run build` |
+  | `spectra` | `spectra/web/dist` | `spectra/web/`, except the TV app, the guest page and the harness | `npm run build` |
+  | `tv` | `spectra/web/tv-dist` | `tv/`, `src/tv/`, `src/lib/` | `npx vite build -c vite.tv.config.ts` |
+  | `guest` | `spectra/web/guest-dist` | `guest/`, `src/guest/` | `npx vite build -c vite.guest.config.ts` |
+
+  The package files and `tsconfig.json` in `spectra/web` belong to all three
+  pages there. `npm install` runs once in a folder before its first build. The
+  harness is a development tool and is never built. `pages.PAGES` is this
+  table; a test fails when the TV app or the guest page imports a file the
+  table does not count as its source.
+- **A build is judged by the page it wrote**, not by its exit code: one that
+  ended well and wrote nothing stops the deploy like one that failed. The
+  answer gives each page's short hash `before` and `after`, and `status`
+  gives all four under `dist`. The `spectra` page's type check and build need
+  about 600 MB of memory, so a memory limit on the unit must leave room for it.
 - **Before a build**, each page folder that will be built is copied beside
-  itself as `dist.bak-YYYYmmdd-HHMMSS`. A page whose source did not change is
-  neither copied nor built. The copies are in the answer and in the run
-  record, under `pages`.
+  itself under its own name, as `dist.bak-YYYYmmdd-HHMMSS` or
+  `tv-dist.bak-YYYYmmdd-HHMMSS`. git ignores the copies. A page whose source
+  did not change is neither copied nor built. The copies are in the answer
+  and in the run record, under `pages`.
 - **`rollback <run>`** checks the previous commit out, then takes back every
   page whose source differs between that commit and the live one, whichever
   deploy moved it. A page this run copied is `restored` from that copy. A

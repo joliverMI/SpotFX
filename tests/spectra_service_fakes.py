@@ -172,13 +172,21 @@ def write_json(path, data):
 class CheckoutSystem(FakeSystem):
     """A FakeSystem whose git is git, on a small repository of its own.
 
-    `npx vite build` is the one stand-in: like vite it empties the page's
-    `dist` before it writes, and it writes what the page's source says, so
-    a page on disk always tells which commit it was built at.  Source
-    holding "syntax error" fails the build after the emptying.
+    npm and vite are the stand-ins: like vite a build empties its own
+    folder before it writes, and it writes what the page's source says, so a
+    page on disk always tells which commit it was built at.  Source holding
+    "syntax error" fails the build after the emptying.
     """
 
+    #: (where, command) -> the folder that build writes, and its source.
+    BUILDS = {("web", "npm run build"): ("web/dist", "web/src/page.txt"),
+              ("spectra/web", "npm run build"): ("spectra/web/dist", "spectra/web/src/page.txt"),
+              ("spectra/web", "npx vite build -c vite.tv.config.ts"):
+                  ("spectra/web/tv-dist", "spectra/web/src/tv/page.txt"),
+              ("spectra/web", "npx vite build -c vite.guest.config.ts"):
+                  ("spectra/web/guest-dist", "spectra/web/src/guest/page.txt")}
     SOURCES = {"web/src/page.txt": "web one", "spectra/web/src/page.txt": "spectra one",
+               "spectra/web/src/tv/page.txt": "tv one", "spectra/web/src/guest/page.txt": "guest one",
                "spectra/engine.py": "one = 1\n", "requirements.txt": "markdown\n"}
 
     def __init__(self, repo):
@@ -187,7 +195,7 @@ class CheckoutSystem(FakeSystem):
         self.builds = []
         repo.mkdir(parents=True)
         self.really("init", "-q", "-b", "master")
-        (repo / ".gitignore").write_text("dist*/\nstorage/\ndocs/\n")
+        (repo / ".gitignore").write_text("*dist*/\nstorage/\ndocs/\n")
         self.first = self.commit(self.SOURCES)
         self.live = self.first
 
@@ -215,16 +223,17 @@ class CheckoutSystem(FakeSystem):
             self.really("checkout", "-q", "-B", "live", at)
         return made
 
-    def page(self, folder):
-        """What a browser is served from this page's dist."""
+    def page(self, dist):
+        """What a browser is served from this built folder."""
         try:
-            return (self.repo / folder / "dist" / "index.html").read_text()
+            return (self.repo / dist / "index.html").read_text()
         except FileNotFoundError:
             return None
 
-    def build(self, folder):
-        dist, source = self.repo / folder / "dist", (self.repo / folder / "src/page.txt").read_text()
-        self.builds.append(folder)
+    def build(self, where, command):
+        out, source = self.BUILDS[(where, command)]
+        dist, source = self.repo / out, (self.repo / source).read_text()
+        self.builds.append(out)
         dist.mkdir(exist_ok=True)
         for left in dist.iterdir():
             left.unlink()
@@ -238,6 +247,6 @@ class CheckoutSystem(FakeSystem):
         if argv[0] == "git":
             done = self.really(*argv[1:])
             return Result(done.returncode, done.stdout, done.stderr)
-        if argv[0] == "npx":
-            return self.build(os.path.relpath(cwd, self.repo))
+        if argv[0] in ("npm", "npx") and argv[:2] != ["npm", "install"]:
+            return self.build(os.path.relpath(cwd, self.repo), " ".join(argv))
         return canned
