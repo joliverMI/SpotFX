@@ -1,0 +1,752 @@
+"""The engine switch's four calls, against fakes.
+
+The calls and their checks are the switch plan's own: read the switch
+state, a read that answers with the master switch off; stand down and come
+back, live calls under the service's existing gates with no switch at
+night; and an export for the copy step with every Hue sign-in and other
+secret removed.  Disco Lights' stand-down and come-back routes check a
+shared secret sent as a bearer, so both calls send it, keep it out of every
+record, and say plainly when it is missing or refused.
+
+Nothing here reaches Disco Lights, Home Assistant or his phone: `FakeSystem`
+answers every HTTP call and records what was sent.
+"""
+import json
+import os
+import secrets
+import threading
+import time
+import urllib.request
+import uuid
+
+import pytest
+
+from fx import light_ownership
+from fx.consts import CONFIGURATION_VERSION
+from models.device_category import DeviceCategory
+from ops.spectra_service import config as conf
+from ops.spectra_service import peer, server, verbs
+from ops.spectra_service.errors import Context, Failed, Off, Refused, Waiting
+from spectra.models.device_settings import DeviceSettings
+from spectra.models.house_mode import (ColorPick, FixtureHook, HouseLibrary, HouseMode,
+                                       HouseSettings, HouseTarget, HueLook, ScenePick)
+from spectra.models.season import ModeOverlay, Season, SeasonLibrary, SeasonWindow, DateAnchor
+from tests.spectra_service_fakes import FakeHA, FakeSystem, FakeTap, build_service, write_testing
+
+STAND_DOWN = "/api/ownership/stand-down"
+COME_BACK = "/api/ownership/come-back"
+
+
+def ctx(dry=False):
+    return Context("infinitary", "SPEC-12", dry=dry)
+
+
+def at_local(hour, minute):
+    """A timestamp at this local hour, so the night rule can be exercised."""
+    day = time.localtime(1_800_000_000)
+    return time.mktime((day.tm_year, day.tm_mon, day.tm_mday, hour, minute, 0, 0, 0, -1))
+
+
+def disco(system, service, owner="spectra", switch=3, handover=None, capturing=False):
+    """Disco Lights' two reads the calls make: the ownership record as
+    `GET /api/ownership` answers it, and the capture queue."""
+    base = service.config["spectra_url"]
+    system.answer("GET", base + "/api/ownership", 200,
+                  {"owner": owner, "switch": switch, "handover": handover,
+                   "updated_at": 1_799_990_000.0, "armed": True, "history": []})
+    system.answer("GET", base + "/api/rooms/capture-queue", 200, {"running": capturing})
+
+
+def with_token(service, token=None):
+    """A shared secret in the service's token file, as the installer leaves it."""
+    token = token or secrets.token_urlsafe(32)
+    with open(service.config["switch_token_file"], "w") as file:
+        file.write(token + "\n")
+    return token
+
+
+def refused(service, call, body, match):
+    """The call is refused outright: not waiting, off or failed, which are
+    refusals too as far as `pytest.raises(Refused)` can tell."""
+    with pytest.raises(Refused, match=match) as caught:
+        verbs.handle(service, ctx(), call, body)
+    assert caught.value.status == "refused", caught.value.status
+    return str(caught.value)
+
+
+def posts(system):
+    return [(url, body, head) for (method, url, body), head in zip(system.requests, system.headers)
+            if method == "POST"]
+
+
+def stood_down_answer(switch, ok=True):
+    """`POST /api/ownership/stand-down`'s answer, as spectra/api/ownership.py
+    builds it from spectra/services/stand_down.py's report."""
+    return {"result": "stood-down" if ok else "stood-down-unverified", "owner": "engine",
+            "switch": switch,
+            "report": {"ok": ok, "drawing_stack_down": True, "render_threads": [],
+                       "senders_closed": ok, "open_senders": [] if ok else ["porch-rail"],
+                       "no_hue_session_open": True,
+                       "hue_areas": {"music-group-hue": {"active": False}}}}
+
+
+def came_back_answer(switch):
+    """`POST /api/ownership/come-back`'s answer: the take's own answer, with
+    the report on the strips Disco Lights adds to it
+    (`stand_down.strips_before_come_back`: `live`, `lm`, `lip` and `fps` off
+    each strip's WLED, and a warning naming any strip that looks written)."""
+    return {"result": "committed", "to": "spectra",
+            "record": {"owner": "spectra", "switch": switch, "handover": None},
+            **strips_report()}
+
+
+def strips_report():
+    return {"strips": {"porch-rail": {"live": True, "lm": "DDP", "lip": "192.0.2.5",
+                                      "fps": 42, "looks_written": True},
+                       "crystal-mapper": {"live": False, "lm": "", "lip": "",
+                                          "fps": 0, "looks_written": False}},
+            "strip_warning": "porch-rail still looks written: live, with frames arriving "
+                             "while Disco Lights sends none. The take goes ahead on the "
+                             "switch's word that the other engine stopped."}
+
+
+def files_under(*folders):
+    for folder in folders:
+        if os.path.isfile(folder):
+            yield folder
+            continue
+        for root, _dirs, names in os.walk(folder):
+            for name in names:
+                yield os.path.join(root, name)
+
+
+# ---------------------------------------------------------------- switch_state
+
+def test_the_state_answers_with_the_master_switch_off(tmp_path):
+    """Plan: a read, so it answers with the master switch off."""
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system,
+                            ha=FakeHA({conf.CREW_ACCESS: "off", conf.SLEEPING: "off"}))
+    disco(system, service, owner=light_ownership.ENGINE, switch=7)
+    state = verbs.handle(service, ctx(), "switch_state", {})
+    assert state["owner"] == "engine" and state["switch"] == 7
+    assert state["in_flight"] is False and state["last_stand_down"] is None
+
+
+def test_the_state_names_a_handover_in_flight(tmp_path):
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    disco(system, service, owner=light_ownership.HANDING_OVER, switch=7,
+          handover={"from": "engine", "to": "spectra", "step": "activating"})
+    state = verbs.handle(service, ctx(), "switch_state", {})
+    assert state["in_flight"] is True and state["handover"]["step"] == "activating"
+
+
+def test_the_state_says_so_when_the_record_cannot_be_read(tmp_path):
+    service = build_service(tmp_path)
+    state = verbs.handle(service, ctx(), "switch_state", {})
+    assert state["readable"] is False and state["owner"] is None
+
+
+def test_the_state_carries_the_last_stand_down_report(tmp_path):
+    """Plan: the switch reads back Disco Lights' record and its report."""
+    system = FakeSystem(now=at_local(14, 0))
+    service = build_service(tmp_path, system=system)
+    disco(system, service, owner="spectra", switch=3)
+    with_token(service)
+    write_testing(service)
+    system.answer("POST", service.config["spectra_url"] + STAND_DOWN, 207,
+                  stood_down_answer(4, ok=False))
+    done = verbs.handle(service, ctx(), "stand_down", {"switch": 4})
+    disco(system, service, owner=light_ownership.ENGINE, switch=4)
+    state = verbs.handle(service, ctx(), "switch_state", {})
+    last = state["last_stand_down"]
+    assert last["switch"] == 4 and last["verified"] is False and last["run"] == done["run"]
+    assert last["report"]["open_senders"] == ["porch-rail"]
+
+
+# ---------------------------------------------------------------- the gates
+
+@pytest.mark.parametrize("call,body", [("stand_down", {"switch": 4}),
+                                       ("come_back", {"switch": 3, "other_side_stopped": True})])
+@pytest.mark.parametrize("access", ["off", None])
+def test_both_live_calls_are_off_with_the_master_switch(tmp_path, call, body, access):
+    system, tap = FakeSystem(now=at_local(14, 0)), FakeTap()
+    service = build_service(tmp_path, system=system, tap=tap,
+                            ha=FakeHA({conf.CREW_ACCESS: access, conf.SLEEPING: "off"}))
+    disco(system, service, owner="spectra" if call == "stand_down" else "engine", switch=3)
+    with_token(service)
+    write_testing(service)
+    with pytest.raises(Off):
+        verbs.handle(service, ctx(), call, body)
+    assert posts(system) == [] and tap.asked == []
+
+
+@pytest.mark.parametrize("call,body", [("stand_down", {"switch": 4}),
+                                       ("come_back", {"switch": 3, "other_side_stopped": True})])
+def test_the_master_switch_is_the_first_answer(tmp_path, call, body):
+    """Plan: the master switch, then the rest.  Off is said before anything
+    Disco Lights or the token file would say."""
+    system = FakeSystem(now=at_local(23, 0))
+    service = build_service(tmp_path, system=system,
+                            ha=FakeHA({conf.CREW_ACCESS: "off", conf.SLEEPING: "on"}))
+    disco(system, service, owner=light_ownership.HANDING_OVER, switch=3,
+          handover={"to": "spectra"})
+    with pytest.raises(Off):
+        verbs.handle(service, ctx(), call, body)
+    assert system.requests == []
+
+
+@pytest.mark.parametrize("call,body", [("stand_down", {"switch": 4}),
+                                       ("come_back", {"switch": 3, "other_side_stopped": True})])
+@pytest.mark.parametrize("sleeping", ["on", None])
+def test_both_live_calls_wait_while_the_house_sleeps_and_never_ask_the_phone(
+        tmp_path, call, body, sleeping):
+    system, tap = FakeSystem(now=at_local(14, 0)), FakeTap()
+    service = build_service(tmp_path, system=system, tap=tap,
+                            ha=FakeHA({conf.CREW_ACCESS: "on", conf.SLEEPING: sleeping}))
+    disco(system, service, owner="spectra" if call == "stand_down" else "engine", switch=3)
+    with_token(service)
+    write_testing(service)        # open, but the house asleep closes it
+    with pytest.raises(Waiting, match="phone is not asked"):
+        verbs.handle(service, ctx(), call, body)
+    assert posts(system) == [] and tap.asked == []
+
+
+@pytest.mark.parametrize("call,body,owner,answer", [
+    ("stand_down", {"switch": 4}, "spectra", stood_down_answer(4)),
+    ("come_back", {"switch": 3, "other_side_stopped": True}, "engine", came_back_answer(3))])
+def test_with_testing_closed_and_the_house_awake_his_phone_is_asked(
+        tmp_path, call, body, owner, answer):
+    system, tap = FakeSystem(now=at_local(14, 0)), FakeTap(allow=True)
+    service = build_service(tmp_path, system=system, tap=tap)
+    disco(system, service, owner=owner, switch=3)
+    with_token(service)
+    write_testing(service, state="closed")
+    system.answer("POST", service.config["spectra_url"] + (
+        STAND_DOWN if call == "stand_down" else COME_BACK), 200, answer)
+    verbs.handle(service, ctx(), call, body)
+    assert len(tap.asked) == 1 and len(posts(system)) == 1
+
+
+@pytest.mark.parametrize("call,body,owner", [
+    ("stand_down", {"switch": 4}, "spectra"),
+    ("come_back", {"switch": 3, "other_side_stopped": True}, "engine")])
+def test_a_tap_he_refuses_sends_nothing(tmp_path, call, body, owner):
+    system, tap = FakeSystem(now=at_local(14, 0)), FakeTap(allow="refuse")
+    service = build_service(tmp_path, system=system, tap=tap)
+    disco(system, service, owner=owner, switch=3)
+    with_token(service)
+    write_testing(service, state="closed")
+    refused(service, call, body, "refused on the phone")
+    assert posts(system) == []
+
+
+@pytest.mark.parametrize("call,body,record,reason", [
+    ("stand_down", {"switch": 4}, {"owner": light_ownership.HANDING_OVER, "switch": 3,
+                                    "handover": {"to": "spectra"}}, "handover"),
+    ("stand_down", {"switch": 3}, {"owner": "spectra", "switch": 3}, "not newer"),
+    ("come_back", {"switch": 3, "other_side_stopped": True},
+     {"owner": "spectra", "switch": 3}, "nothing to come back from"),
+    ("come_back", {"switch": 2, "other_side_stopped": True},
+     {"owner": "engine", "switch": 3}, "counter 3, not 2"),
+])
+def test_a_call_the_record_would_refuse_never_reaches_his_phone(tmp_path, call, body, record,
+                                                               reason):
+    system, tap = FakeSystem(now=at_local(14, 0)), FakeTap()
+    service = build_service(tmp_path, system=system, tap=tap)
+    disco(system, service, owner=record["owner"], switch=record["switch"],
+          handover=record.get("handover"))
+    with_token(service)
+    write_testing(service, state="closed")
+    refused(service, call, body, reason)
+    assert posts(system) == [] and tap.asked == []
+    assert not os.path.exists(service.config["channel_status"])
+
+
+@pytest.mark.parametrize("call,body,owner", [
+    ("stand_down", {"switch": 4}, "spectra"),
+    ("come_back", {"switch": 3, "other_side_stopped": True}, "engine")])
+def test_neither_call_goes_while_a_capture_is_running(tmp_path, call, body, owner):
+    system, tap = FakeSystem(now=at_local(14, 0)), FakeTap()
+    service = build_service(tmp_path, system=system, tap=tap)
+    disco(system, service, owner=owner, switch=3, capturing=True)
+    with_token(service)
+    write_testing(service)
+    refused(service, call, body, "room capture is running")
+    assert posts(system) == []
+
+
+@pytest.mark.parametrize("hour,minute,night", [
+    (22, 29, False), (22, 30, True), (2, 0, True), (8, 29, True), (8, 30, False)])
+@pytest.mark.parametrize("call,body,owner,path,answer", [
+    ("stand_down", {"switch": 4}, "spectra", STAND_DOWN, stood_down_answer(4)),
+    ("come_back", {"switch": 3, "other_side_stopped": True}, "engine", COME_BACK,
+     came_back_answer(3))])
+def test_no_switch_runs_at_night(tmp_path, hour, minute, night, call, body, owner, path, answer):
+    """Plan: no switch runs between 22:30 and 08:30, either way, and come back
+    keeps the night rule; refused before the testing switch or his phone is
+    asked."""
+    system, tap = FakeSystem(now=at_local(hour, minute)), FakeTap(allow=True)
+    service = build_service(tmp_path, system=system, tap=tap)
+    disco(system, service, owner=owner, switch=3)
+    with_token(service)
+    write_testing(service, state="closed")
+    system.answer("POST", service.config["spectra_url"] + path, 200, answer)
+    if night:
+        refused(service, call, body, "between 22:30 and 08:30")
+        assert posts(system) == [] and tap.asked == []
+    else:
+        done = "stood_down" if call == "stand_down" else "came_back"
+        assert verbs.handle(service, ctx(), call, body)[done] is True
+        assert len(tap.asked) == 1 and len(posts(system)) == 1
+
+
+@pytest.mark.parametrize("stopped", [None, False, "true", 1])
+def test_a_come_back_needs_the_switchs_word_that_the_engine_stopped(tmp_path, stopped):
+    system = FakeSystem(now=at_local(14, 0))
+    service = build_service(tmp_path, system=system)
+    disco(system, service, owner="engine", switch=3)
+    with_token(service)
+    write_testing(service)
+    refused(service, "come_back", {"switch": 3, "other_side_stopped": stopped},
+            "other_side_stopped")
+    assert posts(system) == []
+
+
+@pytest.mark.parametrize("call", ["stand_down", "come_back"])
+@pytest.mark.parametrize("value", [None, 0, -1, "4", 4.0, True])
+def test_a_call_names_a_whole_counter(tmp_path, call, value):
+    service = build_service(tmp_path)
+    refused(service, call, {"switch": value, "other_side_stopped": True}, "switch counter")
+
+
+# ---------------------------------------------------------------- the shared secret
+
+@pytest.mark.parametrize("call,body,owner", [
+    ("stand_down", {"switch": 4}, "spectra"),
+    ("come_back", {"switch": 3, "other_side_stopped": True}, "engine")])
+@pytest.mark.parametrize("content", [None, "", "  \n"])
+def test_a_missing_secret_is_refused_by_name_before_anyone_is_asked(tmp_path, call, body,
+                                                                   owner, content):
+    system, tap = FakeSystem(now=at_local(14, 0)), FakeTap()
+    service = build_service(tmp_path, system=system, tap=tap)
+    disco(system, service, owner=owner, switch=3)
+    if content is not None:
+        with open(service.config["switch_token_file"], "w") as file:
+            file.write(content)
+    write_testing(service, state="closed")
+    said = refused(service, call, body, "no shared secret")
+    assert service.config["switch_token_file"] in said
+    assert posts(system) == [] and tap.asked == []
+
+
+@pytest.mark.parametrize("call,body,owner,path", [
+    ("stand_down", {"switch": 4}, "spectra", STAND_DOWN),
+    ("come_back", {"switch": 3, "other_side_stopped": True}, "engine", COME_BACK)])
+def test_a_secret_disco_lights_refuses_is_said_plainly_and_never_repeated(tmp_path, call, body,
+                                                                         owner, path):
+    system = FakeSystem(now=at_local(14, 0))
+    service = build_service(tmp_path, system=system)
+    disco(system, service, owner=owner, switch=3)
+    token = with_token(service)
+    write_testing(service)
+    system.answer("POST", service.config["spectra_url"] + path, 401,
+                  {"detail": "stand-down and come-back need the shared bearer"})
+    said = refused(service, call, body, "401")
+    assert service.config["switch_token_file"] in said and token not in said
+    assert not os.path.exists(os.path.join(service.config["state_dir"], "last-stand-down.json"))
+
+
+@pytest.mark.parametrize("code", [301, 302, 307, 308])
+def test_the_real_client_never_follows_a_redirect_with_the_bearer(code):
+    """urllib copies every header but the body's onto a redirected request,
+    so a redirect would carry the bearer to wherever it pointed."""
+    import http.server
+
+    from ops.spectra_service.system import System
+    seen = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            seen.append((self.path, self.headers.get("Authorization")))
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self.send_response(code)
+            self.send_header("Location", "/elsewhere")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        do_GET = do_POST
+
+    running = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=running.serve_forever, daemon=True)
+    thread.start()
+    try:
+        status, _ = System().http("POST", f"http://127.0.0.1:{running.server_port}/stand-down",
+                                  {"switch": 4}, timeout=10,
+                                  headers={"Authorization": "Bearer not-a-real-secret"})
+    finally:
+        running.shutdown()
+        running.server_close()
+    assert status == code
+    assert seen == [("/stand-down", "Bearer not-a-real-secret")]
+
+
+# ---------------------------------------------------------------- dry run
+
+def test_a_stand_down_in_dry_run_changes_nothing_and_says_what_it_would_do(tmp_path):
+    """Plan: a stand-down in dry run changes nothing and says what it would do."""
+    system, tap = FakeSystem(now=at_local(14, 0)), FakeTap()
+    service = build_service(tmp_path, system=system, tap=tap, dry_run=True)
+    disco(system, service, owner="spectra", switch=3)
+    token = with_token(service)
+    write_testing(service, state="closed")
+    answer = verbs.handle(service, ctx(), "stand_down", {"switch": 4})
+    assert answer["dry_run"] is True
+    would = answer["would"]
+    assert would["post"] == STAND_DOWN and would["body"] == {"switch": 4}
+    assert would["header"] == "Authorization: Bearer [hidden]"
+    assert would["from"] == {"owner": "spectra", "switch": 3}
+    assert token not in json.dumps(answer)
+    assert {method for method, _url, _body in system.requests} == {"GET"}
+    assert tap.asked == [] and system.commands == []
+    assert not os.path.exists(service.config["channel_status"])
+    assert os.listdir(os.path.join(service.config["state_dir"], "runs")) == []
+    assert not os.path.exists(os.path.join(service.config["state_dir"], "last-stand-down.json"))
+    assert not os.path.exists(os.path.join(service.config["public_dir"], "steps.log"))
+
+
+def test_a_come_back_in_dry_run_changes_nothing(tmp_path):
+    system, tap = FakeSystem(now=at_local(14, 0)), FakeTap()
+    service = build_service(tmp_path, system=system, tap=tap)
+    disco(system, service, owner="engine", switch=3)
+    with_token(service)
+    write_testing(service)
+    answer = verbs.handle(service, ctx(dry=True), "come_back",
+                          {"switch": 3, "other_side_stopped": True})
+    assert answer["would"]["body"] == {"switch": 3, "other_side_stopped": True, "wait": True}
+    assert posts(system) == [] and tap.asked == []
+    assert not os.path.exists(service.config["channel_status"])
+
+
+# ---------------------------------------------------------------- live, through the door
+
+@pytest.fixture
+def door(tmp_path, monkeypatch):
+    """The service on a free loopback port, answering as `infinitary`, so the
+    request log the server writes is part of what is searched."""
+    system = FakeSystem(now=at_local(14, 0))
+    service = build_service(tmp_path, system=system, port=0)
+    monkeypatch.setattr(server, "peer_user", lambda *args, **kwargs: "infinitary")
+    monkeypatch.setattr(peer, "peer_user", lambda *args, **kwargs: "infinitary")
+    running = server.Server(service)
+    thread = threading.Thread(target=running.serve_forever, daemon=True)
+    thread.start()
+    yield running
+    running.shutdown()
+    running.server_close()
+
+
+def ask(door, payload):
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{door.server_port}/v1", data=json.dumps(payload).encode(),
+        method="POST", headers={"Content-Type": "application/json", "X-Spectra-Service": "1"})
+    with urllib.request.urlopen(request, timeout=30) as answer:
+        return json.loads(answer.read().decode())
+
+
+def test_stand_down_then_come_back_send_the_bearer_and_write_it_nowhere(door, tmp_path):
+    """The bearer goes on both calls and appears in no log, record,
+    announcement or answer; come-back's report on the strips is passed
+    through as Disco Lights gave it."""
+    service, system = door.service, door.service.system
+    base = service.config["spectra_url"]
+    # Plain words, which no shape check hides: only the service's own
+    # handling of this value keeps it out of the files searched below.
+    token = with_token(service, "correct-horse-battery-staple")
+    write_testing(service)
+
+    disco(system, service, owner="spectra", switch=3)
+    system.answer("POST", base + STAND_DOWN, 200, stood_down_answer(4))
+    down = ask(door, {"action": "stand_down", "task": "SPEC-12", "switch": 4})
+    assert down["status"] == "done" and down["stood_down"] is True and down["verified"] is True
+    assert down["report"] == stood_down_answer(4)["report"]
+
+    disco(system, service, owner="engine", switch=4)
+    system.answer("POST", base + COME_BACK, 200, came_back_answer(4))
+    back = ask(door, {"action": "come_back", "task": "SPEC-12", "switch": 4,
+                      "other_side_stopped": True})
+    assert back["status"] == "done" and back["came_back"] is True
+    assert back["answer"] == came_back_answer(4)
+    assert back["strips"] == strips_report()["strips"]
+    assert back["strip_warning"] == strips_report()["strip_warning"]
+
+    assert posts(system) == [
+        (base + STAND_DOWN, {"switch": 4}, {"Authorization": f"Bearer {token}"}),
+        (base + COME_BACK, {"switch": 4, "other_side_stopped": True, "wait": True},
+         {"Authorization": f"Bearer {token}"})]
+    channel = open(service.config["channel_status"]).read()
+    assert [line.split(":")[0] for line in channel.splitlines()] == [
+        "BEFORE", "START", "END", "BEFORE", "START", "END"]
+    assert strips_report()["strip_warning"] in channel.splitlines()[-1]
+    run = service.records.load_run(down["run"])
+    assert run["undo"] == {"action": "come_back", "switch": 4, "other_side_stopped": True}
+    steps = [json.loads(line) for line in
+             open(os.path.join(service.config["public_dir"], "steps.log")).read().splitlines()]
+    assert [(step["step"], step["switch"], step["result"]) for step in steps] == [
+        ("stand down 4", "open", "done"), ("come back 4", "open", "done")]
+
+    written = [path for path in files_under(service.config["state_dir"],
+                                            service.config["public_dir"],
+                                            service.config["channel_status"])
+               if path != service.config["switch_token_file"]]
+    assert any(path.endswith("requests.log") for path in written)
+    assert any(path.endswith("last-stand-down.json") for path in written)
+    for path in written:
+        assert token not in open(path, errors="replace").read(), path
+    assert token not in json.dumps(down) and token not in json.dumps(back)
+
+
+def test_the_secret_is_hidden_by_value_even_when_it_does_not_look_like_one(tmp_path):
+    """A secret made of plain words passes every shape check, so only its
+    value can hide it when an answer carries it back."""
+    system = FakeSystem(now=at_local(14, 0))
+    service = build_service(tmp_path, system=system)
+    disco(system, service, owner="engine", switch=3)
+    token = with_token(service, "correct-horse-battery-staple")
+    write_testing(service)
+    answer = came_back_answer(3)
+    answer["strip_warning"] = f"the caller sent Bearer {token}"
+    system.answer("POST", service.config["spectra_url"] + COME_BACK, 200, answer)
+    back = verbs.handle(service, ctx(), "come_back", {"switch": 3, "other_side_stopped": True})
+    assert token not in json.dumps(back)
+    assert token not in open(service.config["channel_status"]).read()
+    assert back["strip_warning"] == "the caller sent Bearer [hidden]"
+
+
+def test_a_stand_down_left_part_open_is_done_but_not_verified(tmp_path):
+    system = FakeSystem(now=at_local(14, 0))
+    service = build_service(tmp_path, system=system)
+    disco(system, service, owner="spectra", switch=3)
+    with_token(service)
+    write_testing(service)
+    system.answer("POST", service.config["spectra_url"] + STAND_DOWN, 207,
+                  stood_down_answer(4, ok=False))
+    answer = verbs.handle(service, ctx(), "stand_down", {"switch": 4})
+    assert answer["stood_down"] is True and answer["verified"] is False
+    assert "left open" in open(service.config["channel_status"]).read().splitlines()[-1]
+
+
+@pytest.mark.parametrize("call,body,owner,path", [
+    ("stand_down", {"switch": 4}, "spectra", STAND_DOWN),
+    ("come_back", {"switch": 3, "other_side_stopped": True}, "engine", COME_BACK)])
+def test_no_answer_from_disco_lights_is_a_failure_that_says_what_to_read(tmp_path, call, body,
+                                                                        owner, path):
+    system = FakeSystem(now=at_local(14, 0))
+    service = build_service(tmp_path, system=system)
+    disco(system, service, owner=owner, switch=3)
+    with_token(service)
+    write_testing(service)
+    system.answer("POST", service.config["spectra_url"] + path, 0, "TimeoutError")
+    with pytest.raises(Failed, match="switch_state"):
+        verbs.handle(service, ctx(), call, body)
+
+
+def test_a_come_back_disco_lights_refuses_is_refused_with_its_reason(tmp_path):
+    """The take's own refusal carries the report on the strips too, and the
+    refusal passes its warning on."""
+    system = FakeSystem(now=at_local(14, 0))
+    service = build_service(tmp_path, system=system)
+    disco(system, service, owner="engine", switch=3)
+    with_token(service)
+    write_testing(service)
+    system.answer("POST", service.config["spectra_url"] + COME_BACK, 409,
+                  {"result": "refused-other-engine-writing",
+                   "error": "a Hue area is still streaming", **strips_report()})
+    message = refused(service, "come_back", {"switch": 3, "other_side_stopped": True},
+                      "409.*still streaming")
+    assert "porch-rail still looks written" in message
+    channel = open(service.config["channel_status"]).read()
+    assert "refused or failed (409)" in channel.splitlines()[-1]
+
+
+def test_a_come_back_refused_before_the_take_says_nothing_of_the_strips(tmp_path):
+    """Disco Lights reads the strips only on its way to the take; a refusal
+    before it carries no report, and the refusal invents none."""
+    system = FakeSystem(now=at_local(14, 0))
+    service = build_service(tmp_path, system=system)
+    disco(system, service, owner="engine", switch=3)
+    with_token(service)
+    write_testing(service)
+    system.answer("POST", service.config["spectra_url"] + COME_BACK, 409,
+                  {"detail": "nothing to come back from: the owner is spectra"})
+    message = refused(service, "come_back", {"switch": 3, "other_side_stopped": True},
+                      "409.*nothing to come back from")
+    assert "strips" not in message
+
+
+# ---------------------------------------------------------------- the export
+
+def store_settings(repo):
+    """A storage folder shaped like his: the LedFX config Disco Lights runs
+    on, with a Hue bridge signed in for two entertainment areas and a Home
+    Assistant integration, and the four stores written through their own
+    models.  Returns the sign-in values and ids planted in it."""
+    planted = {
+        "username": secrets.token_urlsafe(30)[:40],
+        "clientkey": secrets.token_hex(16).upper(),
+        "hue_application_id": str(uuid.uuid4()),
+        "ha_token": "eyJ" + secrets.token_urlsafe(24) + "." + secrets.token_urlsafe(48)
+                    + "." + secrets.token_urlsafe(32),
+    }
+    areas = {"music-group-hue": str(uuid.uuid4()), "dining-hue": str(uuid.uuid4())}
+    devices = [
+        {"id": "crystal-mapper", "type": "wled", "config": {
+            "name": "crystal-mapper", "ip_address": "192.0.2.21", "pixel_count": 977,
+            "refresh_rate": 62, "sync_mode": "DDP", "timeout": 1, "icon_name": "wled",
+            "center_offset": 0, "create_segments": False, "rgbw_led": False}},
+        {"id": "porch-rail", "type": "wled", "config": {
+            "name": "porch-rail", "ip_address": "192.0.2.5", "pixel_count": 300,
+            "refresh_rate": 62, "sync_mode": "DDP", "timeout": 1, "icon_name": "wled",
+            "center_offset": 0, "create_segments": False, "rgbw_led": False}}]
+    for device_id, area in areas.items():
+        devices.append({"id": device_id, "type": "hue", "config": {
+            "name": device_id, "ip_address": "192.0.2.2", "group_name": device_id,
+            "udp_port": 2100, "username": planted["username"],
+            "clientkey": planted["clientkey"],
+            "hue_application_id": planted["hue_application_id"],
+            "entertainment_id": area, "pixel_count": 17, "refresh_rate": 30}})
+    virtuals = [{"id": d["id"], "is_device": d["id"], "auto_generated": False,
+                 "config": {"name": d["id"], "mapping": "span"},
+                 "segments": [[d["id"], 0, d["config"]["pixel_count"] - 1, False]],
+                 "effect": {"type": "melt", "config": {"speed": 0.4}}} for d in devices]
+    storage = os.path.join(repo, "storage")
+    os.makedirs(os.path.join(storage, "spectra", "fx-live"), exist_ok=True)
+
+    def save(relative, data):
+        with open(os.path.join(storage, relative), "w") as file:
+            json.dump(data, file, indent=2)
+
+    save("spectra/fx-live/config.json", {
+        "configuration_version": CONFIGURATION_VERSION, "devices": devices,
+        "virtuals": virtuals,
+        "integrations": [{"id": "home-assistant", "type": "hass",
+                          "config": {"host": "192.0.2.16", "token": planted["ha_token"]}}]})
+    save("spectra/device_settings.json", {"devices": {
+        "crystal-mapper": json.loads(DeviceSettings(timing_offset_ms=-40).model_dump_json()),
+        "music-group-hue": json.loads(DeviceSettings(timing_offset_ms=85).model_dump_json())}})
+    lights = DeviceCategory(name="Lights")
+    singles = DeviceCategory(name="Singles", parent_id=lights.id, role="ambient",
+                             virtuals=["music-group-hue", "dining-hue"], effects=["pulse"])
+    strips = DeviceCategory(name="Strips", parent_id=lights.id, virtuals=["porch-rail"],
+                            effects=["melt"])
+    save("device_categories.json", {c.id: c.model_dump() for c in (lights, singles, strips)})
+    scene, card = str(uuid.uuid4()), str(uuid.uuid4())
+    standard = HouseMode(
+        name="Standard", ha_aliases=["Daytime", "Party"],
+        scenes=[ScenePick(scene_id=scene)], color_sets=[ColorPick(card_id=card)],
+        fixtures=[FixtureHook(target=HouseTarget(kind="category", id="Strips"), level=100.0)],
+        hue=[HueLook(area="music-group-hue", kelvin=2700, brightness=80.0)],
+        # A token pasted into a note by hand, which only its shape can find.
+        notes=f"ha check used {planted['ha_token']} once")
+    save("spectra/house_modes.json", HouseLibrary(
+        modes=[standard], settings=HouseSettings(hue_excluded_lights=["Hue bedside"])).model_dump())
+    winter = Season(name="Winter", auto=True, windows=[SeasonWindow(
+        start=DateAnchor(month=12, day=1), end=DateAnchor(month=2, day=28))],
+        modes={"Standard": ModeOverlay(scenes=[ScenePick(scene_id=scene)])})
+    save("spectra/seasons.json", SeasonLibrary(seasons=[winter]).model_dump())
+    return planted, {"areas": areas, "scene": scene, "card": card,
+                     "categories": {c.name: c.id for c in (lights, singles, strips)},
+                     "mode": standard.id, "season": winter.id}
+
+
+SIGN_IN_NAMES = ("username", "clientkey", "hue_application_id", "token")
+
+
+def named(value, names, at=""):
+    """(path, value) for every key in `names`, anywhere in `value`."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in names:
+                yield f"{at}/{key}", item
+            yield from named(item, names, f"{at}/{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from named(item, names, f"{at}/{index}")
+
+
+def test_the_export_holds_no_sign_in_key_or_token_by_name_or_by_value(tmp_path):
+    """Plan: the export of a realistic settings fixture contains no sign-in,
+    key or token, checked by name and by value."""
+    service = build_service(tmp_path)
+    planted, _ids = store_settings(service.config["repo"])
+    answer = verbs.handle(service, ctx(), "switch_export", {})
+    found = list(named(answer, SIGN_IN_NAMES))
+    assert len(found) == 6                        # three sign-in values on each Hue area
+    assert {value for _path, value in found} == {"[hidden]"}
+    text = json.dumps(answer).lower()
+    for name, value in planted.items():
+        assert value.lower() not in text, name
+    light = answer["export"]["light_settings"]
+    assert "/devices/2/config/clientkey" in light["hidden"]
+    assert "integrations" not in light["data"]
+
+
+def test_the_export_keeps_what_the_copy_step_needs(tmp_path):
+    service = build_service(tmp_path)
+    _planted, ids = store_settings(service.config["repo"])
+    answer = verbs.handle(service, ctx(), "switch_export", {})
+    assert answer["complete"] is True and answer["absent"] == [] and answer["unreadable"] == []
+    export = answer["export"]
+    hue = {d["id"]: d["config"] for d in export["light_settings"]["data"]["devices"]}
+    assert hue["music-group-hue"]["entertainment_id"] == ids["areas"]["music-group-hue"]
+    assert hue["crystal-mapper"]["ip_address"] == "192.0.2.21"
+    assert export["light_settings"]["data"]["virtuals"][1]["segments"] == [
+        ["porch-rail", 0, 299, False]]
+    assert export["delays"]["data"]["devices"]["crystal-mapper"]["timing_offset_ms"] == -40
+    roles = export["roles"]["data"]
+    singles = roles[ids["categories"]["Singles"]]
+    assert singles["id"] == ids["categories"]["Singles"]
+    assert singles["parent_id"] == ids["categories"]["Lights"] and singles["role"] == "ambient"
+    mode = export["house_modes"]["data"]["modes"][0]
+    assert mode["id"] == ids["mode"] and mode["name"] == "Standard"
+    assert mode["scenes"][0]["scene_id"] == ids["scene"]
+    assert mode["color_sets"][0]["card_id"] == ids["card"]
+    assert mode["hue"][0]["area"] == "music-group-hue"
+    assert export["house_modes"]["data"]["settings"]["hue_excluded_lights"] == ["Hue bedside"]
+    season = export["seasons"]["data"]["seasons"][0]
+    assert season["id"] == ids["season"]
+    assert season["modes"]["Standard"]["scenes"][0]["scene_id"] == ids["scene"]
+
+
+def test_the_export_answers_with_the_master_switch_off(tmp_path):
+    """Plan: the export is a read."""
+    service = build_service(tmp_path, ha=FakeHA({conf.CREW_ACCESS: "off"}))
+    store_settings(service.config["repo"])
+    assert verbs.handle(service, ctx(), "switch_export", {})["complete"] is True
+
+
+def test_a_source_that_is_missing_or_unreadable_is_named_never_empty(tmp_path):
+    service = build_service(tmp_path)
+    store_settings(service.config["repo"])
+    storage = os.path.join(service.config["repo"], "storage")
+    os.unlink(os.path.join(storage, "spectra", "device_settings.json"))
+    with open(os.path.join(storage, "spectra", "seasons.json"), "w") as file:
+        file.write('{"seasons": [')
+    answer = verbs.handle(service, ctx(), "switch_export", {})
+    assert answer["complete"] is False
+    assert answer["absent"] == ["delays"] and answer["unreadable"] == ["seasons"]
+    assert answer["export"]["delays"]["present"] is False
+    assert "cannot be read" in answer["export"]["seasons"]["error"]
+
+
+def test_a_source_too_large_to_read_whole_is_unreadable_not_cut(tmp_path, monkeypatch):
+    service = build_service(tmp_path)
+    store_settings(service.config["repo"])
+    monkeypatch.setattr(conf, "EXPORT_MOST", 200)
+    answer = verbs.handle(service, ctx(), "switch_export", {})
+    assert "light_settings" in answer["unreadable"]
+    assert "larger than 200 bytes" in answer["export"]["light_settings"]["error"]

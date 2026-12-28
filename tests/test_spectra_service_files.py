@@ -166,6 +166,49 @@ def test_a_nested_structure_is_scrubbed_all_the_way_down():
     assert got["a"][0]["token"] == "[hidden]" and got["a"][1] == "[hidden]"
 
 
+def test_a_hue_sign_in_is_hidden_by_its_names():
+    """A Hue client key is 32 hex characters, which pass as a commit, so its
+    name is all that can hide it: in a LedFX config shown by `files` and in
+    a structure alike."""
+    key = "0123456789ABCDEF0123456789ABCDEF"
+    line = f'            "clientkey": "{key}",'
+    assert key not in redact.scrub(line)
+    hidden = redact.scrub({"clientkey": key, "client_key": key,
+                           "hue_application_id": "8a3c1b2e-1f4d-4e6a-9b7c-0d2e4f6a8b1c"})
+    assert set(hidden.values()) == {"[hidden]"}
+
+
+def test_a_secret_name_keeps_a_yes_or_no():
+    """`no_hue_session_open: true` is Disco Lights' answer, not a secret."""
+    assert redact.scrub({"no_hue_session_open": True, "session": None, "pin": 1234}) == {
+        "no_hue_session_open": True, "session": None, "pin": "[hidden]"}
+
+
+def test_keep_ids_keeps_a_uuid_under_an_id_name_and_nothing_else():
+    area = "8a3c1b2e-1f4d-4e6a-9b7c-0d2e4f6a8b1c"
+    value = {"entertainment_id": area, "scene_ids": [area], "parent_id": None,
+             "hue_application_id": area, "name": area}
+    assert redact.scrub(value) == {"entertainment_id": "[hidden]", "scene_ids": ["[hidden]"],
+                                   "parent_id": None, "hue_application_id": "[hidden]",
+                                   "name": "[hidden]"}
+    assert redact.scrub(value, keep_ids=True) == {
+        "entertainment_id": area, "scene_ids": [area], "parent_id": None,
+        "hue_application_id": "[hidden]", "name": "[hidden]"}
+    assert redact.scrub(value, [area], keep_ids=True)["entertainment_id"] == "[hidden]"
+
+
+def test_a_value_held_under_a_secret_name_is_hidden_wherever_it_turns_up():
+    key = "0123456789ABCDEF0123456789ABCDEF"
+    value = {"hue": {"clientkey": key}, "note": f"paired with {key}", "short": {"pin": "42"}}
+    assert redact.named_secrets(value) == [key]
+    assert key not in str(redact.scrub(value, redact.named_secrets(value)))
+
+
+def test_hidden_paths_name_each_hidden_field():
+    scrubbed = redact.scrub({"devices": [{"config": {"username": "x", "name": "crystal"}}]})
+    assert redact.hidden_paths(scrubbed) == ["/devices/0/config/username"]
+
+
 # The records.
 
 def test_a_request_line_names_the_task_and_never_a_value(tmp_path):
@@ -215,6 +258,19 @@ def test_the_client_turns_its_options_into_one_request(monkeypatch):
     assert code == 0
     assert sent["payload"] == {"action": "restart", "task": "SPEC-12",
                                "dry_run": True, "target": "spectra"}
+
+
+def test_the_client_sends_the_switch_counter_as_a_number(monkeypatch):
+    """The service refuses a counter that is not a whole number."""
+    from ops.spectra_service import client
+    sent = {}
+    monkeypatch.setattr(client, "call", lambda address, payload, timeout=1800: sent.update(
+        payload=payload) or {"status": "done"})
+    client.main(["come_back", "--task", "SPEC-12", "--switch", "4", "--other-side-stopped"])
+    assert sent["payload"] == {"action": "come_back", "task": "SPEC-12", "switch": 4,
+                               "other_side_stopped": True}
+    client.main(["stand_down", "--task", "SPEC-12", "--switch", "5"])
+    assert sent["payload"] == {"action": "stand_down", "task": "SPEC-12", "switch": 5}
 
 
 def test_the_client_tells_a_no_from_a_breakage_by_its_exit_code(monkeypatch):

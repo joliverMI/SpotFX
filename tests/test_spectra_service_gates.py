@@ -9,6 +9,7 @@ import time
 
 import pytest
 
+from fx import light_ownership
 from ops.spectra_service import config as conf
 from ops.spectra_service import gates
 from ops.spectra_service.errors import Off, Refused
@@ -145,8 +146,81 @@ def test_two_writers_is_refused_and_an_unreadable_room_is_too():
 
 
 def test_a_handover_part_way_through_is_not_a_room_to_touch():
-    with pytest.raises(Refused, match="handover"):
-        gates.require_room_safe({"owner": "handing_over"}, {"state": "dark"})
+    """A record naming a handover in flight, spelt as
+    `fx.light_ownership.HANDING_OVER` spells it, refuses a room verb whatever
+    liveness answers, `dark` included."""
+    in_flight = {"owner": light_ownership.HANDING_OVER,
+                 "handover": {"from": "released", "to": "spectra", "step": "quiescing"}}
+    with pytest.raises(Refused, match="handover is part way through"):
+        gates.require_room_safe(in_flight, {"state": "dark"})
+
+
+def test_a_handover_block_is_in_flight_whatever_the_owner_word():
+    with pytest.raises(Refused, match="handover is part way through"):
+        gates.require_room_safe({"owner": "spectra", "handover": {"step": "activating"}},
+                                {"state": "live"})
+
+
+def test_the_service_spells_the_owners_as_the_record_does():
+    """The service is installed apart from the app and cannot import the
+    record's module, so it keeps its own copy of the words."""
+    assert gates.HANDING_OVER == light_ownership.HANDING_OVER
+    assert gates.ENGINE == light_ownership.ENGINE
+
+
+# The engine switch: the ownership record's own rules, judged before asking.
+
+def _record(owner, switch, handover=None):
+    return {"owner": owner, "switch": switch, "handover": handover}
+
+
+@pytest.mark.parametrize("owner", ["spectra", "released"])
+def test_a_stand_down_takes_a_counter_newer_than_the_records(owner):
+    assert gates.switch_refused(_record(owner, 3), 4, coming_back=False) is None
+    assert "not newer" in gates.switch_refused(_record(owner, 3), 3, coming_back=False)
+    assert "not newer" in gates.switch_refused(_record(owner, 3), 2, coming_back=False)
+
+
+def test_a_repeated_stand_down_at_the_engines_own_counter_is_accepted():
+    """fx/light_ownership.yield_to_engine accepts the same counter while
+    engine already holds, so a switch that lost the reply can ask again."""
+    assert gates.switch_refused(_record(light_ownership.ENGINE, 5), 5, coming_back=False) is None
+    assert "not newer" in gates.switch_refused(_record(light_ownership.ENGINE, 5), 4,
+                                               coming_back=False)
+
+
+def test_a_come_back_takes_exactly_the_records_counter_from_engine():
+    engine = _record(light_ownership.ENGINE, 5)
+    assert gates.switch_refused(engine, 5, coming_back=True) is None
+    assert "counter 5, not 6" in gates.switch_refused(engine, 6, coming_back=True)
+    assert "counter 5, not 4" in gates.switch_refused(engine, 4, coming_back=True)
+
+
+@pytest.mark.parametrize("owner", ["spectra", "released"])
+def test_there_is_nothing_to_come_back_from_unless_engine_holds(owner):
+    assert "nothing to come back from" in gates.switch_refused(_record(owner, 5), 5,
+                                                               coming_back=True)
+
+
+@pytest.mark.parametrize("coming_back", [False, True])
+def test_neither_call_goes_while_a_handover_is_in_flight(coming_back):
+    in_flight = _record(light_ownership.HANDING_OVER, 5, {"from": "engine", "to": "spectra"})
+    assert "handover" in gates.switch_refused(in_flight, 6 - coming_back, coming_back)
+    block_only = _record(light_ownership.ENGINE, 5, {"step": "activating"})
+    assert "handover" in gates.switch_refused(block_only, 6 - coming_back, coming_back)
+
+
+@pytest.mark.parametrize("ownership", [None, {}, {"owner": ""}])
+def test_an_unreadable_owner_refuses_both_calls(ownership):
+    for coming_back in (False, True):
+        assert "cannot be read" in gates.switch_refused(ownership, 5, coming_back)
+
+
+@pytest.mark.parametrize("counter", ["5", 5.0, None, True])
+def test_an_unreadable_counter_refuses_both_calls(counter):
+    for coming_back in (False, True):
+        assert "counter cannot be read" in gates.switch_refused(
+            _record(light_ownership.ENGINE, counter), 5, coming_back)
 
 
 def test_the_night_window_is_the_one_the_safety_rules_name():

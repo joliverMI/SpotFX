@@ -35,6 +35,7 @@ class FakeSystem:
     def __init__(self, now=1_800_000_000.0):
         self.commands = []
         self.requests = []
+        self.headers = []            # one dict per HTTP call, in the order of `requests`
         self.replies = {}            # argv-prefix tuple -> Result
         self.http_replies = {}       # (method, url) -> (status, body)
         self.default = Result(0, "", "")
@@ -66,6 +67,7 @@ class FakeSystem:
 
     def http(self, method, url, body=None, timeout=30, headers=None):
         self.requests.append((method.upper(), url, body))
+        self.headers.append(dict(headers or {}))
         return self.http_replies.get((method.upper(), url), (404, {"detail": "not faked"}))
 
     # The clock.
@@ -136,6 +138,7 @@ def build_service(tmp_path, system=None, ha=None, tap=None, **overrides):
         "testing_dir": str(tmp_path / "testing"),
         "channel_status": str(tmp_path / "parent-replies.status"),
         "key_file": str(tmp_path / "no-such-token"),
+        "switch_token_file": str(tmp_path / "no-such-switch-token"),
         # No absolute folder at all, so `files` cannot walk his real home.
         "files_absolute": [],
         "owner_user_id": "his-user-id",

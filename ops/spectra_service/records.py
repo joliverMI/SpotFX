@@ -7,8 +7,9 @@ written:
   and whatever came of it.  World-readable, so the crew can read its own
   history without a verb.
 * `steps.log` in the public folder: one JSON line per restart, deploy,
-  rollback, room take, music action and emergency window, with the start,
-  the end, the seconds the program was out and what allowed it.
+  rollback, room take or release, script, music action, kiosk update,
+  emergency window, stand-down and come-back, with the start, the end, the
+  seconds the program was out and what allowed it.
 * a run record per change, in the private state folder, holding what it did
   and how to undo it.
 * the announcements copy: BEFORE / START / END / RELEASE appended to

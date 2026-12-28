@@ -20,7 +20,7 @@ import os
 import re
 
 from . import config as conf
-from . import files_view, gates
+from . import files_view, gates, switch
 from .core import LIVE, READ, TAP
 from .errors import Failed, Refused
 from .records import new_run_id, stamp
@@ -751,6 +751,10 @@ MENU = {
     "music": (music, TAP),
     "kiosk": (kiosk, TAP),
     "hold": (hold, TAP),
+    "switch_state": (switch.switch_state, READ),
+    "switch_export": (switch.switch_export, READ),
+    "stand_down": (switch.stand_down, LIVE),
+    "come_back": (switch.come_back, LIVE),
 }
 
 

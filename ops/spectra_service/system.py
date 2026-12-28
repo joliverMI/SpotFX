@@ -31,6 +31,11 @@ class Result:
         return {"code": self.code, "out": self.out, "err": self.err}
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 class System:
     """The real machine."""
 
@@ -61,13 +66,22 @@ class System:
     # The two apps.
 
     def http(self, method, url, body=None, timeout=30, headers=None):
-        """(status, parsed JSON or text) from Spectra or SpotFX on loopback."""
+        """(status, parsed JSON or text) from Spectra or SpotFX on loopback.
+
+        A call that carries `Authorization` follows no redirect: urllib
+        copies every header but the body's onto the redirected request, so a
+        redirect would hand the bearer to wherever it pointed.  The 3xx
+        comes back as the status instead.
+        """
         data = None
         head = dict(headers or {})
         if body is not None:
             data = json.dumps(body).encode()
             head["Content-Type"] = "application/json"
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        handlers = [urllib.request.ProxyHandler({})]
+        if any(name.lower() == "authorization" for name in head):
+            handlers.append(NoRedirect())
+        opener = urllib.request.build_opener(*handlers)
         request = urllib.request.Request(url, data=data, headers=head, method=method)
         try:
             with opener.open(request, timeout=timeout) as answer:

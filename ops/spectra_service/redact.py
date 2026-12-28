@@ -19,10 +19,25 @@ HIDDEN = "[hidden]"
 #: the trailing boundary so a plural or a collection name — `saved_credentials`,
 #: `api_keys`, `passwords` — still counts: without it, the boundary only ever
 #: saw the singular and a plural's value sailed through unhidden.
+#:
+#: A Hue sign-in is three values in a LedFX device's config: `username` (the
+#: bridge's application key), `clientkey` and `hue_application_id`.  The
+#: last two are named here because neither is key-SHAPED: a client key is
+#: 32 hex characters, which `PLAIN` passes as if it were a commit, so only
+#: its name can hide it.
 SECRET_NAME = re.compile(
     r"(?:^|[^a-z])(?:token|secret|password|passwd|api[-_]?key|apikey|access[-_]?key|"
     r"client[-_]?secret|bearer|credential|cookie|session|private[-_]?key|username|"
+    r"client[-_]?key|application[-_]?(?:id|key)|psk|"
     r"pin|passcode|refresh[-_]?token|auth)s?(?:[^a-z]|$)", re.I)
+
+#: A name whose value is an identifier (`id`, `scene_id`, `parent_id`,
+#: `sceneId`, `card_ids`), for `scrub(..., keep_ids=True)`.
+ID_NAME = re.compile(r"(?:\A|[_-])ids?\Z|[a-z]Ids?\Z")
+
+#: A canonical UUID.  Mixed letters and digits make one look like a key to
+#: `looks_like_key`, so without `keep_ids` every id in a stored file is hidden.
+UUID = re.compile(r"\A[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\Z")
 
 #: Things that are long and opaque but are NOT secrets, so a log stays
 #: readable: a git commit, a hex colour, a run id, an ISO timestamp.
@@ -62,15 +77,33 @@ def looks_like_key(value):
     return classes >= 2 or len(text) >= 40
 
 
-def scrub(value, extra=()):
+def scrub(value, extra=(), keep_ids=False):
     """`value` with every key-shaped part hidden.  `extra` holds exact values
     the caller knows are secret (the service's own token), hidden wherever
-    they appear even if they are not key-shaped."""
+    they appear even if they are not key-shaped.
+
+    `keep_ids` is for a structure whose ids a reader must be able to follow,
+    such as `switch_export`: a canonical UUID held under an id name is kept.
+    A secret name still wins over an id name (`hue_application_id` is
+    hidden), and so does `extra`.
+
+    A secret name's value is kept when it is true, false or null, which
+    cannot hold a secret: Disco Lights' stand-down report says
+    `no_hue_session_open: true`, and that answer is the one a reader needs.
+    """
     if isinstance(value, dict):
-        return {key: (HIDDEN if SECRET_NAME.search(str(key)) else scrub(item, extra))
-                for key, item in value.items()}
+        out = {}
+        for key, item in value.items():
+            name = str(key)
+            if SECRET_NAME.search(name):
+                out[key] = item if item is None or isinstance(item, bool) else HIDDEN
+            elif keep_ids and ID_NAME.search(name):
+                out[key] = _scrub_id(item, extra)
+            else:
+                out[key] = scrub(item, extra, keep_ids)
+        return out
     if isinstance(value, (list, tuple)):
-        return [scrub(item, extra) for item in value]
+        return [scrub(item, extra, keep_ids) for item in value]
     if not isinstance(value, str):
         return value
     text = value
@@ -78,6 +111,52 @@ def scrub(value, extra=()):
         if secret:
             text = text.replace(secret, HIDDEN)
     return scrub_text(text)
+
+
+def _scrub_id(value, extra):
+    """An id name's value: a UUID, or a list of them, kept; anything else
+    scrubbed as usual."""
+    if isinstance(value, (list, tuple)):
+        return [_scrub_id(item, extra) for item in value]
+    if (isinstance(value, str) and UUID.fullmatch(value)
+            and not any(secret and secret in value for secret in extra)):
+        return value
+    return scrub(value, extra, keep_ids=True)
+
+
+def named_secrets(value, least=8):
+    """Every string held under a secret name anywhere in `value`.
+
+    For `scrub`'s `extra`, so a secret is hidden by value too wherever the
+    same text turns up under an ordinary name.  Strings shorter than `least`
+    are left to the name alone: hiding a short value everywhere would hide
+    ordinary words.
+    """
+    found = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if SECRET_NAME.search(str(key)) and not isinstance(item, dict):
+                held = item if isinstance(item, (list, tuple)) else [item]
+                found.extend(text.strip() for text in held
+                             if isinstance(text, str) and len(text.strip()) >= least)
+            else:
+                found.extend(named_secrets(item, least))
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            found.extend(named_secrets(item, least))
+    return found
+
+
+def hidden_paths(value, at=""):
+    """Where `scrub` hid something, as `/key/0/key` paths, so a reader of a
+    scrubbed structure can tell a hidden field from an empty one."""
+    if isinstance(value, dict):
+        return [path for key, item in value.items()
+                for path in hidden_paths(item, f"{at}/{key}")]
+    if isinstance(value, (list, tuple)):
+        return [path for index, item in enumerate(value)
+                for path in hidden_paths(item, f"{at}/{index}")]
+    return [at] if isinstance(value, str) and HIDDEN in value else []
 
 
 def scrub_text(text):

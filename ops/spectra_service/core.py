@@ -251,8 +251,21 @@ class Service:
             raise Refused("name spectra or spotfx")
         return self.config[f"{app}_url"]
 
+    def switch_token(self):
+        """The shared secret Disco Lights' stand-down and come-back routes
+        check, read at call time from its own file, or "" when there is none.
+
+        Every value read is added to the secrets every record and answer is
+        scrubbed with, before it is used, so it is hidden by value wherever
+        it could turn up afterwards.
+        """
+        token = read_token(self.config["switch_token_file"])
+        if token and token not in self.records.secrets:
+            self.records.secrets.append(token)
+        return token
+
     def clean(self, value):
-        return redact.scrub(value, [self.token])
+        return redact.scrub(value, [self.token, *self.records.secrets])
 
 
 def file_sha(path):
