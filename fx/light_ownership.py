@@ -113,6 +113,11 @@ HANDOVER_STALE_S = 120.0
 
 HISTORY_LIMIT = 50
 
+#: Written beside `switch`, so a record that never named `engine` keeps the
+#: four keys it always had. A higher number than this code knows is read as
+#: `engine`: it grants nothing and only the counter takes the lights back.
+RECORD_FORMAT = 1
+
 
 class OwnershipError(RuntimeError):
     """A transition or grant the record refuses. Callers land single-owner."""
@@ -153,6 +158,7 @@ class OwnershipRecord:
                 "history": self.history}
         if self.switch:
             data["switch"] = self.switch
+            data["format"] = RECORD_FORMAT
         return data
 
 
@@ -167,6 +173,13 @@ def load() -> OwnershipRecord:
     an answer, and the safe answer grants nothing."""
     try:
         data = json.loads(OWNERSHIP_FILE.read_text())
+        if int(data.get("format", RECORD_FORMAT)) > RECORD_FORMAT:
+            logger.error("light ownership: %s is written in a newer format "
+                         "(%s) — granting nothing", OWNERSHIP_FILE,
+                         data.get("format"))
+            return OwnershipRecord(owner=ENGINE,
+                                   history=list(data.get("history", [])),
+                                   switch=int(data.get("switch", 0)))
         owner = data.get("owner")
         handover = data.get("handover")
         if owner == HANDING_OVER:

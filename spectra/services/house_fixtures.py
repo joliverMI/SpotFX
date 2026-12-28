@@ -110,9 +110,10 @@ picture); when the room is RELEASED it writes `{"on": <before>}` back
 (read back) to the address it had — and only when Spectra's own last power
 write left it different, so a fixture Spectra never switched is never
 touched. A TV strip is never recorded and never handed back (its power is
-Home Assistant's); a stale entry for one is dropped unwritten. Once the
-ownership record names `engine` every stored power is forgotten, so a later
-release hands nothing back. Found
+Home Assistant's); a stale entry for one is dropped unwritten. While the
+ownership record names `engine` every stored power is set aside, and taken up
+again only at the same switch counter, so a light off before the take is
+still handed back off after a round trip. Found
 2026-10-05: a take left his dining table under-glow ON — it had been off.
 The rule: a fixture that was off before a take is off after.
 Only a release hands back: a handover to the older SpotFX process needs
@@ -1101,20 +1102,55 @@ def _engine_holds() -> bool:
     return light_engine().owner() == messages.OWNER_ENGINE
 
 
-def _forget_what_to_hand_back() -> None:
+def _switch_counter() -> int:
+    from spectra.engine_port import light_engine
+    return light_engine().ownership_record().get("switch", 0)
+
+
+def _set_aside_what_to_hand_back() -> None:
     """A record deleted after naming `engine` reads released, and released is
-    what hands stored power back: so nothing stays stored under `engine`."""
+    what hands stored power back: so nothing stays where a hand-back reads it
+    under `engine`. It is kept aside, or a light that was off before the take
+    would be left on after the round trip."""
     st = house_store.state()
-    if st.pre_take or st.power_applied:
-        st.pre_take.clear()
-        st.power_applied.clear()
-        house_store.save_state()
+    if not (st.pre_take or st.power_applied):
+        return
+    held = st.engine_held or {}
+    st.engine_held = {
+        "switch": _switch_counter(),
+        "pre_take": {**st.pre_take, **held.get("pre_take", {})},
+        "power_applied": {**held.get("power_applied", {}),
+                          **st.power_applied}}
+    st.pre_take.clear()
+    st.power_applied.clear()
+    house_store.save_state()
+
+
+def _take_up_what_was_set_aside() -> None:
+    """Once `engine` is gone. Only by the counter it was set aside at: a
+    deleted or unreadable record has lost it, and hands nothing back."""
+    st = house_store.state()
+    held = st.engine_held
+    if held is None:
+        return
+    st.engine_held = None
+    if held.get("switch") == _switch_counter():
+        # The older reading of "before" wins. No mode on a power record makes
+        # the next pass write it again: the other engine may have switched it.
+        st.pre_take = {**st.pre_take, **held.get("pre_take", {})}
+        st.power_applied = {
+            **{did: {**rec, "mode": None}
+               for did, rec in held.get("power_applied", {}).items()},
+            **st.power_applied}
+    house_store.save_state()
 
 
 async def _tick() -> None:
     from spectra.services import house, show_output
     if _engine_holds():
-        _forget_what_to_hand_back()
+        _set_aside_what_to_hand_back()
+    else:
+        _take_up_what_was_set_aside()
     kind, _reason = house.gate()
     if kind == "standby":
         # Nothing moves while a preview / camera run / night run holds the

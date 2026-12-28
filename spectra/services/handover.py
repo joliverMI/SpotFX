@@ -179,6 +179,10 @@ class HandoverRefused(RuntimeError):
     BEFORE quiescing, not remembered."""
 
 
+class OtherEngineWriting(HandoverRefused):
+    """A take back from `engine` while some light still shows a writer."""
+
+
 class WriterSide(Protocol):
     """One world's stop/start surface. quiesce/deactivate must release every
     room output (Hue DTLS session, DDP sending); activate must bring them
@@ -292,12 +296,26 @@ async def run_handover(
     double ping structurally impossible, never to skip the announcement:
     nothing in this app calls it with the default flipped."""
     light_ownership.check_can_begin(to_world, switch)
+    from_engine = light_ownership.engine_holds()
     if stand_down_running():
         raise light_ownership.OwnershipError(
             "a stand-down is still closing the drawing stack")
     refusal = await readiness_refusal(to_world, sides)
     if refusal is not None:
         raise HandoverRefused(refusal)
+    # The counter only says the order is current. Before anything moves, the
+    # lights themselves have to show the other engine has let go of them.
+    ask = getattr(sides[to_world], "other_engine_writing", None)
+    if from_engine and ask is not None:
+        writing = await ask()
+        # The wait is long enough for a stand-down to have begun inside it.
+        if stand_down_running():
+            raise light_ownership.OwnershipError(
+                "a stand-down is still closing the drawing stack")
+        if writing:
+            raise OtherEngineWriting(
+                "refused — something is still writing to "
+                f"{', '.join(writing)}; the record still names engine")
     # ── THE PRE-TAKE PING (spectra/services/pretake_ping.py) ───────────────
     # THE FIRST LIGHT-AFFECTING ACT OF EVERY TAKE, and its placement IS the
     # correctness property: River's snapshot watch has to be able to read
@@ -509,6 +527,10 @@ class SpectraSide:
         self.scope = set(scope) if scope is not None else None
         self._last_failure_detail: Optional[str] = None
         self._last_outcome: Optional[ActivationOutcome] = None
+
+    async def other_engine_writing(self) -> list[str]:
+        from spectra.services import stand_down
+        return await stand_down.other_engine_writing(self.config_dir)
 
     async def readiness_problems(self) -> list[str]:
         """The order-8 gate: SPECTRA cannot take the room on a missing,

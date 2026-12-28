@@ -446,6 +446,10 @@ async def post_handover(body: HandoverRequest, request: Request = None):
         ownership = await light_engine().prepare_take(wanted).run()
     except port_messages.OwnershipRefused as exc:
         raise HTTPException(409, str(exc))
+    except handover_svc.OtherEngineWriting as exc:
+        return JSONResponse(
+            {"result": "refused-other-engine-writing", "error": str(exc),
+             "record": _record_json()}, status_code=409)
     except handover_svc.HandoverRefused as exc:
         return JSONResponse(
             {"result": "refused-preparation-missing", "error": str(exc),

@@ -859,6 +859,8 @@ Six things:
   automations with nothing visibly wrong for anyone to notice. It is written
   ONLY when a `window_open` was actually SENT. A close that does not land
   still drops the marker and says so loudly — `give_back`'s own rule.
+  While the ownership record names `engine` the close is held back; recovering
+  such a window is `docs/SPECTRA_HANDOVER.md`'s "A night window left open".
 - **THE SCONCE MAINS RULE IS UNTOUCHED.** Neither module names or drives a
   Home Assistant entity; `sconce_wait` makes only `GET /json/info` and
   `GET /json/nodes`. Asserted against both modules' own code (comments and

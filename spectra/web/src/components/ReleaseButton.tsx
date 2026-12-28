@@ -60,7 +60,8 @@ export default function ReleaseButton() {
   const handingOver = data.owner === 'handing-over';
   if (released) return null;
 
-  const disabled = handingOver || release.isPending;
+  const engineHolds = data.owner === 'engine';
+  const disabled = handingOver || engineHolds || release.isPending;
 
   return (
     <span className="release-hold-wrap">
@@ -70,7 +71,9 @@ export default function ReleaseButton() {
         style={{ width: SIZE, height: SIZE }}
         disabled={disabled}
         aria-label="Release the room to Home Assistant — hold for about a second to confirm"
-        title="Release ALL lights to Home Assistant — hold for ~1s to confirm. Rare and consequential: this hands the room away from Disco Lights."
+        title={engineHolds
+          ? 'Nothing to release: the new engine holds your lights, not Disco Lights.'
+          : 'Release ALL lights to Home Assistant — hold for ~1s to confirm. Rare and consequential: this hands the room away from Disco Lights.'}
         {...bind}
       >
         <Icon name="plug" size={14} />

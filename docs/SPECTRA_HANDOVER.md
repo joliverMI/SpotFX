@@ -62,6 +62,46 @@ message before a take and `wait` behave as they do on the handover route. It
 has no clock check of its own: the night rule is applied by whatever calls it,
 as it is for the take.
 
+The way back from `engine`, by either route, does not rest on the caller's word
+alone. Before the take it reads every configured strip's `/json/info` `live`
+flag and every configured Hue area's status, and waits up to 75 seconds for the
+other engine's last frames to lapse (a strip holds its realtime flag for its own
+timeout, 50 seconds on the longest). While a strip is still being written or an
+area is still streaming it answers 409 `refused-other-engine-writing`, naming
+them, and the record stays `engine`. A light that does not answer is not counted
+as written, and neither is a strip that is lent to something else, such as the TV
+strip while the TV's own lighting drives it. With `"wait": false` that refusal is only logged. Nothing checks
+again once our own streams are up, since a strip cannot say who is writing it.
+
+The house layer keeps each strip's power from before the take, and the powers it
+applied, aside while the record names `engine`. They come back into use when the
+record leaves `engine` at the same counter, so a strip that was off before the
+take is off again after a round trip and the next release.
+
+## Rolling back
+
+The record carries a `format` number beside `switch` once a switch has happened.
+This code reads a record with a newer number as `engine`, which drives nothing.
+
+**Do not roll Disco Lights back to a version without the `engine` owner while
+the record names `engine`.** Such a version reads the record as `released` and
+takes the lights on the next request, with no counter, while the other engine is
+still writing them. Come back first, then roll back.
+
+## A night window left open
+
+If the switch to `engine` lands while a night run has River's window open, the
+close is held back, because it would move lights the other engine holds. The
+marker `night_window.json` in Disco Lights' storage says a window is open, and
+leaving `engine` sends nothing by itself. To close it:
+
+1. Come back, so that the record no longer names `engine`.
+2. When the room may change, restart Disco Lights. Its cold start sends the close
+   and removes the marker. The next night run's exit does the same.
+
+Until then River holds the away automations, and her own morning routine is what
+restores the house. Deleting the marker tells nobody and leaves her window open.
+
 ## STANDING DESIGN (Admiral, 2026-09-07): the latch stays ARMED
 
 `SPECTRA_HANDOVER_ARMED=1` is kept set **permanently** on `spectra.service`.

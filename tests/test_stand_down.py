@@ -5,7 +5,8 @@ counter first, then holds a look and stops; no light held off or dimmed comes
 up in between; the report is read from real state; a sender that will not
 close makes it false with the record still naming `engine`; come-back runs the
 ordinary take, at the current counter only, once the other side has stopped;
-an older counter is refused.
+an older counter is refused. From the review of the `engine` owner: come-back
+checks the lights themselves for another writer, not only the caller's word.
 
 A real FxHost and the real WLED, DDP and Hue drivers on fake lights: every
 byte bound for a light lands in one list instead of a socket.
@@ -50,6 +51,8 @@ class Lights:
         self.streamer = None
         #: a bridge that answers a stop and keeps the session
         self.ignores_stop = False
+        #: strip addresses whose `live` flag is up, one entry per read left
+        self.live_reads: dict[str, int] = {}
         self.frames: collections.Counter = collections.Counter()
 
     def hue_request(self, device, method, endpoint, data=None, ssl=False):
@@ -65,6 +68,12 @@ class Lights:
                 "channels": [{"channel_id": 0,
                               "position": {"x": 0, "y": 0, "z": 0}}]}
         return {"data": [area]}, {}
+
+    def strip_info(self, request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET", "the check only reads"
+        left = self.live_reads.get(request.url.host, 0)
+        self.live_reads[request.url.host] = max(0, left - 1)
+        return httpx.Response(200, json={"live": left > 0})
 
     def bridge(self, request: httpx.Request) -> httpx.Response:
         assert request.method == "GET", "the report only reads"
@@ -113,6 +122,10 @@ def lights(tmp_path, monkeypatch):
     monkeypatch.setattr(hue, "_area_scope_refusal", lambda self: None)
     monkeypatch.setattr(hue, "_open_dtls", lambda self: _Dtls(rig.sent))
     _install_bridge(monkeypatch, rig.bridge)
+    monkeypatch.setattr(stand_down_svc, "_strip_client", functools.partial(
+        httpx.AsyncClient, transport=httpx.MockTransport(rig.strip_info)))
+    monkeypatch.setattr(stand_down_svc, "OTHER_ENGINE_SETTLE_S", 0.3)
+    monkeypatch.setattr(stand_down_svc, "OTHER_ENGINE_GAP_S", 0.01)
 
     real_update = Device.update_pixels
 
@@ -380,6 +393,66 @@ def test_old_counters_are_refused_and_come_back_runs_the_take(lights, river):
         lo._save(lo.OwnershipRecord(owner=lo.RELEASED, switch=4))
         assert await _refused(_come_back(4)) == 409
         assert lo.load().owner == lo.RELEASED and river == ["pre_take"]
+
+    _room(lights, body)
+
+
+@pytest.mark.parametrize("still_written", ["crystal", "dining-hue"])
+def test_come_back_is_refused_while_a_light_still_has_a_writer(
+        lights, river, still_written):
+    async def body():
+        assert (await _stand_down(1))[0] == 200
+        silent = len(lights.sent)
+        if still_written == "crystal":
+            lights.live_reads[STRIPS["crystal"]] = 10_000
+        else:
+            lights.streamer = "someone-else"
+        refusal = await _come_back(1)
+        assert refusal.status_code == 409
+        answer = json.loads(bytes(refusal.body))
+        assert answer["result"] == "refused-other-engine-writing"
+        assert still_written in answer["error"]
+        assert lo.load().owner == lo.ENGINE
+        assert lights.sent[silent:] == [] and river == []
+
+    _room(lights, body)
+
+
+def test_a_lent_strip_somebody_else_paints_does_not_hold_up_come_back(
+        lights, river):
+    """A strip lent to the TV's own lighting is not the other engine."""
+    from spectra.services import house_fixtures
+    house_fixtures.set_fixture("tv-backlight", lent_to="hyperion")
+
+    async def body():
+        assert (await _stand_down(1))[0] == 200
+        lights.live_reads[STRIPS["tv-backlight"]] = 10_000
+        assert (await _come_back(1))["result"] == "committed"
+
+    _room(lights, body)
+
+
+def test_come_back_waits_for_a_strip_to_let_go_of_its_last_frame(
+        lights, river):
+    async def body():
+        assert (await _stand_down(1))[0] == 200
+        lights.live_reads[STRIPS["porch-rail"]] = 3
+        assert (await _come_back(1))["result"] == "committed"
+        assert lights.live_reads[STRIPS["porch-rail"]] == 0
+
+    _room(lights, body)
+
+
+def test_a_stand_down_that_begins_during_the_wait_stops_the_come_back(
+        lights, river):
+    async def body():
+        assert (await _stand_down(1))[0] == 200
+        lights.live_reads[STRIPS["porch-rail"]] = 3
+        come_back = asyncio.create_task(_refused(_come_back(1)))
+        await _until(lambda: lights.live_reads[STRIPS["porch-rail"]] < 3)
+        with handover_svc.standing_down():
+            assert await come_back == 409
+        assert lo.load().owner == lo.ENGINE and river == []
 
     _room(lights, body)
 
