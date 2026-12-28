@@ -337,15 +337,27 @@ kept when it is true, false or null, which cannot hold a secret — Disco
 Lights' stand-down report says `no_hue_session_open: true`.
 
 In text, which is all `files show` and `files find` hand over,
-`redact.scrub_text` hides a secret name's value two ways: a `name = value`
-or `name: value` line whose name starts the line (every member of an
-indented JSON file), and a quoted JSON member (`"clientkey": ...`) anywhere
-in a line, so a JSON file written on one line is hidden too. In text a true,
-false or null value is hidden as well. On one line the member's whole value
-goes, an object or list included, and a value `find`'s 300-character cut
-leaves open is hidden to the end of the line. An indented file still hides
-only the line the secret name starts: the members of an object below it show
-unless their own names are secret names.
+`redact.scrub_text` hides three things:
+
+- **A `name = value` or `name: value` line whose name starts the line and is
+  a secret name:** the rest of that line.
+- **A quoted JSON member (`"clientkey": ...`) with a secret name, anywhere in
+  a line:** its whole value, an object or a list included, over as many lines
+  as it covers. Each of those lines stays, as `[hidden]`, so line numbers are
+  the file's own. A string left open is hidden to the end of its line, and an
+  object or a list left open, as at `show`'s size limit, to the end of the
+  text. In text a true, false or null value is hidden as well.
+- **A key-shaped word (`looks_like_key`), and the same word inside a JSON
+  string's value:** the value is decoded and scrubbed as the text it stands
+  for, so the layout of the file, an escape or JSON inside the string makes no
+  difference. A member's name is left as it is. The rule is as blunt in JSON
+  as in prose: a UUID or a long relative path is hidden too.
+
+`files find` matches its words against the raw line and shows that line out of
+the whole scrubbed text, cut at 300 characters afterwards. Scrubbing the line
+alone would show a member below a secret name, and cutting first would show
+the start of a key. It counts lines at line feeds only, as `grep -n` does,
+because scrubbing never adds or drops one.
 
 ## Testing
 
@@ -380,9 +392,10 @@ It copies only `.md`/`.txt` files, and only after a secrets scan of each one
 (predicates `redact.py` also hides values with: a secret-named assignment
 that starts its line, or a value shaped like a real key — JWT,
 GitHub/Anthropic/Slack token, AWS key id, PEM private-key header, or a long
-opaque mixed-character run). A secret-named JSON member later in a line is
-not one of them: a page holding one is copied, and `files` hides its value
-when it shows the page. A file that fails the scan is **refused** outright —
+opaque mixed-character run). It does not read JSON as the redactor does: a
+secret-named member later in a line, the lines below one, or a key-shaped
+value that touches a comma or a bracket passes, and `files` hides it when it
+shows the page. A file that fails the scan is **refused** outright —
 not copied, not redacted — because a handbook page is meant to be read
 whole; the fix is to edit the source, never to publish a partial page.
 `--apply` replaces `HANDBOOK_DIR`'s contents with exactly what this run
