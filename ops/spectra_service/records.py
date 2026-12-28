@@ -139,7 +139,8 @@ class Records:
     # the announcements copy
 
     def announce(self, context, event, words):
-        """BEFORE / START / END / RELEASE for an action in his physical room.
+        """BEFORE / START / END / RELEASE for an action in his physical room,
+        and NOTE for what a room take's deadline found on its own (take.py).
 
         Written as one line in the channel copy's own shape, so firstmate
         reads a crew action exactly as it reads a crewmate's.  Best effort:

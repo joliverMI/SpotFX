@@ -1,0 +1,365 @@
+"""A room take's deadline, and what this service does when it passes.
+
+`room take` names 1 to 120 minutes.  This module writes that deadline down
+before the take is asked for, and `check` (every `CHECK` seconds,
+from a thread of its own in `server.py`) keeps it:
+
+* a take this service made is released at its deadline;
+* a run that is really active past the deadline adds `LONGER`
+  seconds, as often as it has to;
+* a room held by a take this service did not make is reported once, and
+  never touched: it may be his own show.
+
+WHOSE TAKE IT IS comes from the ownership record's own history and nothing
+else.  A hold is named by the stamp of the `handover_commit` that began it,
+so a room that was given back and taken again by somebody else is never
+mistaken for this service's, however the deadline file reads.
+
+The deadline is this service closing its own loop, not a call from the crew:
+crew access, the testing switch and the sleeping switch gate the take, and
+none of them holds back its release.  Global dry-run mode does.
+"""
+import contextlib
+import json
+import os
+import re
+import sys
+import threading
+
+from . import gates
+from .errors import Context, Failed
+from .records import stamp, write_json_whole
+
+#: Seconds.  How often a deadline is looked at, what a run that is really
+#: active past one adds, and how long past one a room may stay held before
+#: that is said: long enough for a restart or a handover to finish.
+CHECK = 15
+LONGER = 600
+LATE = 180
+
+#: The deadline file is read, changed and written back under this.
+LOCK = threading.Lock()
+
+ASKED = re.compile(r'handover: REQUESTED to=spectra by (?P<who>.*)')
+
+
+def path(service):
+    return os.path.join(service.config["state_dir"], "room-take.json")
+
+
+def load(service):
+    try:
+        with open(path(service)) as file:
+            state = json.load(file)
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def keep(service, state):
+    """Write the file.  A disk that takes no more is said and never raised:
+    what is on file already still names the take and a deadline."""
+    try:
+        write_json_whole(path(service), state)
+    except OSError as error:
+        print(f"room take: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+
+
+# Reading the ownership record's history.
+
+def history(ownership):
+    rows = ownership.get("history") if isinstance(ownership, dict) else None
+    return [row for row in rows or [] if isinstance(row, dict)
+            and isinstance(row.get("at"), (int, float))]
+
+
+def hold(ownership):
+    """The `handover_commit` row that began the hold the room is under now,
+    or None when Spectra does not hold it.  Nothing is added to the history
+    while she does, so the row is always still in it.
+    """
+    if gates.room_owner(ownership) != "spectra":
+        return None
+    commits = [row for row in history(ownership) if row.get("event") == "handover_commit"]
+    return commits[-1] if commits else None
+
+
+def still_ours(take, ownership):
+    """Whether the room is still under `take`'s own hold."""
+    now_held = hold(ownership)
+    return now_held is not None and now_held["at"] == take["hold"]
+
+
+def began(ownership, asked):
+    """The stamp of the hold that came of a take asked for at `asked`, or None.
+
+    One handover runs at a time, so the first one begun after the asking is
+    the asker's own, unless its answer said it was refused.
+    """
+    begun = False
+    for row in history(ownership):
+        if not begun:
+            begun = row.get("event") == "handover_begin" and row["at"] >= asked
+        elif row.get("event") == "handover_commit":
+            return row["at"]
+        elif row.get("event") in ("handover_abort", "handover_recovered"):
+            return None
+    return None
+
+
+# Around `room take`.
+
+def arm(service, context, reason, minutes):
+    """Write the deadline down before the take is asked for, and return what
+    `settle` needs.  A deadline that cannot be written means no take."""
+    now = service.system.now()
+    attempt = {"asked": now, "until": now + minutes * 60, "minutes": minutes, "reason": reason,
+               "task": context.task, "user": context.user}
+    with LOCK:
+        state = load(service)
+        state["attempt"] = attempt
+        try:
+            write_json_whole(path(service), state)
+        except OSError as error:
+            raise Failed("the deadline could not be written down, so the room was not taken: "
+                         f"{type(error).__name__}") from None
+    return attempt
+
+
+@contextlib.contextmanager
+def asking(service):
+    """While Spectra is deciding, `check` leaves the attempt alone: until the
+    answer is in, a hold that has just begun may be somebody else's."""
+    service.asking_room = True
+    try:
+        yield
+    finally:
+        service.asking_room = False
+
+
+def settle(service, attempt, code):
+    """After the take's answer: the deadline it is held to, or None when the
+    room was not taken.
+
+    A refusal is Spectra's word that nothing began.  Any other answer, none
+    at all included, is settled by the record: a take whose answer was lost
+    may still land, and then its deadline stands.
+    """
+    ownership = service.ownership()
+    with LOCK:
+        state = load(service)
+        if code in (200, 202):
+            attempt["until"] = service.system.now() + attempt["minutes"] * 60
+        state["attempt"] = attempt
+        landed = not 400 <= code < 500 and promote(state, ownership)
+        if code >= 400 and not landed:
+            state.pop("attempt")
+            attempt = None
+        keep(service, state)
+        return attempt and attempt["until"]
+
+
+def promote(state, ownership):
+    """Turn a settled attempt into the take it became.  True when it did."""
+    attempt, now_held = state.get("attempt"), hold(ownership)
+    if not attempt or not now_held or began(ownership, attempt["asked"]) != now_held["at"]:
+        return False
+    state["take"] = {**attempt, "hold": now_held["at"]}
+    state.pop("attempt")
+    return True
+
+
+# Giving it back.
+
+def give_back(service, reason):
+    """Ask Spectra to release the room.  (released, unconfirmed, code, body).
+
+    207 is a release that landed and could not be verified: the room is
+    given back, and `unconfirmed` says which devices did not confirm it.
+    """
+    code, body = service.system.http(
+        "POST", service.app_url("spectra") + "/api/ownership/release", {"reason": reason},
+        timeout=service.config["restart_wait"])
+    released = code in (200, 202, 207)
+    unconfirmed = None
+    if code == 207:
+        problems = body.get("problems") if isinstance(body, dict) else None
+        unconfirmed = service.clean(problems) or "Spectra did not say which devices"
+    if released:
+        with LOCK:
+            state = load(service)
+            if [name for name in ("take", "attempt") if state.pop(name, None)]:
+                keep(service, state)
+    return released, unconfirmed, code, body
+
+
+def running(service):
+    """What is really running in the room now: plain reasons, empty for none.
+
+    A declared test is not counted.  It is a claim with its own lifetime that
+    outlives the work it names.  What cannot be read is not counted either,
+    so a Spectra that answers nothing cannot hold a take open for ever.
+    """
+    def read(path):
+        code, body = service.system.http("GET", service.app_url("spectra") + path)
+        return body if code == 200 and isinstance(body, dict) else {}
+
+    reasons = []
+    if (read("/api/engine/status").get("night_run") or {}).get("active"):
+        reasons.append("a night run is active")
+    if read("/api/rooms/capture-queue").get("running"):
+        reasons.append("a capture queue is running")
+    for source in read("/api/test-session").get("sources") or []:
+        if isinstance(source, dict) and source.get("kind") in ("run", "auto"):
+            reasons.append(str(source.get("label") or source.get("key")))
+    return reasons
+
+
+def who_asked(service, ownership, commit):
+    """Who asked for a take, from the caller line Spectra logs for each one."""
+    begun = [row["at"] for row in history(ownership)
+             if row.get("event") == "handover_begin" and row["at"] <= commit["at"]]
+    if not begun:
+        return "who asked is not in the record"
+    # Spectra names the caller, asks Home Assistant to get ready, and only
+    # then writes the beginning down.
+    done = service.system.run(service.system.journalctl + [
+        "-u", "spectra.service", "--since", f"@{int(begun[-1]) - 60}",
+        "--until", f"@{int(begun[-1]) + 1}", "--no-pager", "-o", "cat"], timeout=30)
+    asked = ASKED.findall(done.out) if done.ok else []
+    if not asked:
+        return "who asked is not in the journal"
+    if "IN-PROCESS" in asked[-1]:
+        return "Spectra itself asked for it"
+    agent = re.search(r'ua="([^"/ ]*)', asked[-1])
+    name = agent.group(1) if agent else ""
+    return {"Mozilla": "asked for from a browser",
+            "HomeAssistant": "asked for by Home Assistant"}.get(name, "asked for by a program")
+
+
+# The check.
+
+def check(service):
+    """One look.  Reads the record; releases only a take of this service's
+    own whose deadline has passed with nothing running."""
+    if service.dry or service.asking_room:
+        return
+    ownership = service.ownership()
+    owner = gates.room_owner(ownership)
+    if owner is None:
+        return overdue(service, load(service).get("take"), "Spectra does not say who holds the room")
+    if owner == gates.HANDING_OVER or ownership.get("handover"):
+        return overdue(service, load(service).get("take"), "a handover is part way through")
+    now, commit = service.system.now(), hold(ownership)
+    with LOCK:
+        state = load(service)
+        before = json.dumps(state, sort_keys=True)
+        promote(state, ownership)
+        if state.get("take") and not still_ours(state["take"], ownership):
+            state.pop("take")
+        if state.get("attempt") and now > state["attempt"]["until"]:
+            state.pop("attempt")
+        if json.dumps(state, sort_keys=True) != before:
+            keep(service, state)
+    if state.get("take"):
+        if now >= state["take"]["until"]:
+            at_deadline(service, state["take"])
+    elif commit and state.get("reported") != commit["at"]:
+        report_other(service, ownership, commit)
+
+
+def deadline_context(take):
+    context = Context(take["user"], take["task"])
+    context.how = "the take's own deadline"
+    return context
+
+
+def at_deadline(service, take):
+    context, start = deadline_context(take), service.system.now()
+    reasons = running(service)
+    if reasons:
+        until = service.system.now() + LONGER
+        change(service, take, until=until, said=False)
+        service.records.step(context, "extend room take", start, service.system.now(),
+                             because=reasons, until=stamp(until), result="done")
+        service.records.announce(
+            context, "NOTE", f"the take's deadline passed while {'; '.join(reasons)}, so the room "
+            f"is held until {stamp(until)}")
+        return
+    # Read again: the reads above took a while, and a hold that has changed
+    # hands since is not this service's to end.
+    if not still_ours(take, service.ownership()):
+        return
+    released, unconfirmed, code, body = give_back(service, "spectra service: deadline")
+    if not released:
+        overdue(service, take, f"Spectra did not release it (status {code}: {service.clean(body)})")
+        return
+    end = service.system.now()
+    service.records.step(context, "release room at its deadline", start, end, end - start,
+                         code=code, result="done")
+    service.records.announce(
+        context, "RELEASE", f"the {take['minutes']}-minute take reached its deadline with nothing "
+        "running, and the room is back under its own owners" + unconfirmed_words(unconfirmed))
+
+
+def overdue(service, take, why):
+    """Say once that a take is held past its deadline, and what stands in the
+    way.  `check` goes on trying."""
+    now = service.system.now()
+    if not take or take.get("said") or now < take["until"] + LATE:
+        return
+    change(service, take, said=True)
+    context = deadline_context(take)
+    service.records.step(context, "release room at its deadline", take["until"], now,
+                         result="failed: not released", why=why)
+    service.records.announce(
+        context, "NOTE", f"the take's deadline was {stamp(take['until'])} and the room is not "
+        f"released yet: {why}. It is tried again until it is")
+
+
+def unconfirmed_words(unconfirmed):
+    return f"; Spectra could not confirm it on every device: {unconfirmed}" if unconfirmed else ""
+
+
+def change(service, take, **more):
+    """Change the take on file, unless it was given back in the meantime."""
+    with LOCK:
+        state = load(service)
+        if (state.get("take") or {}).get("hold") == take["hold"]:
+            state["take"].update(more)
+            keep(service, state)
+
+
+def report_other(service, ownership, commit):
+    """Say once that the room is held by a take this service did not make."""
+    # The switch's own come-back begins a hold too.  It is asked for through
+    # this service, announced as it happens, and names no deadline.
+    if "(from engine)" not in str(commit.get("detail")):
+        if running(service):
+            return          # a run's own take is given back by the run; looked at again after it
+        context = Context("spectra service", "-")
+        service.records.announce(
+            context, "NOTE", f"Spectra has held the room since {stamp(commit['at'])} by a take this "
+            f"service did not make ({who_asked(service, ownership, commit)}). It is left alone")
+    with LOCK:
+        state = load(service)
+        state["reported"] = commit["at"]
+        keep(service, state)
+
+
+def shown(service):
+    """The take this service holds, for `status`, or None."""
+    take = load(service).get("take")
+    return take and {"task": take["task"], "reason": take["reason"], "minutes": take["minutes"],
+                     "until": stamp(take["until"])}
+
+
+def watch(service):
+    """The thread.  Looks once at start, so a deadline that passed while the
+    service was down is kept as soon as it is up."""
+    while True:
+        try:
+            check(service)
+        except Exception as error:
+            print(f"take watch: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+        service.system.sleep(CHECK)
