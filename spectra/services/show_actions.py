@@ -60,7 +60,10 @@ takes or releases the room and has no action that could. A step that needs
 no room (a Home Assistant step) is never held back for who holds the
 lights, so every way of firing a set asks `held_by_gate` before it starts:
 it holds the whole run back only when nothing in it could run, and
-otherwise lets the run's own per-step gate refuse each light step.
+otherwise lets the run's own per-step gate refuse each light step. The one
+exception is a night run: the house is asleep, so a fire nobody pressed
+(an arm, a sequence's instant item, a playlist's song-start step) waits
+whole.
 
 A SET NEVER HALF-FAILS SILENTLY: firing returns one outcome per step
 (applied / skipped / refused / failed, each with a sentence) and the run
@@ -1636,22 +1639,30 @@ def needs_no_room(actions: list[ShowAction], *, set_id: Optional[str] = None) ->
 
 
 def held_by_gate(reason: Optional[str], actions: list[ShowAction], *,
-                 set_id: Optional[str] = None) -> Optional[str]:
+                 set_id: Optional[str] = None,
+                 automatic: bool = False) -> Optional[str]:
     """`reason` (show_output.refusal(), read once by the caller) when the
     gate holds this whole run back, else None: a run with a step that needs
-    no room starts anyway, and `_execute` refuses each light step itself."""
-    if reason and not needs_no_room(actions, set_id=set_id):
+    no room starts anyway, and `_execute` refuses each light step itself.
+    An `automatic` fire (an arm, a sequence's instant item, a playlist's
+    song-start step) is held whole while a night run has the room, Home
+    Assistant steps too: the house is asleep, and nobody pressed anything
+    (show_output.night_holds_the_room)."""
+    if not reason:
+        return None
+    if automatic and show_output.night_holds_the_room():
         return reason
-    return None
+    return None if needs_no_room(actions, set_id=set_id) else reason
 
 
-def set_held_by_gate(reason: Optional[str], set_id: Optional[str]) -> Optional[str]:
+def set_held_by_gate(reason: Optional[str], set_id: Optional[str], *,
+                     automatic: bool = False) -> Optional[str]:
     """`held_by_gate` for a stored set. A set that no longer exists has
     nothing that could run, so the gate's reason holds it."""
     s = show_store.get_set(set_id) if set_id else None
     if s is None:
         return reason
-    return held_by_gate(reason, s.actions, set_id=s.id)
+    return held_by_gate(reason, s.actions, set_id=s.id, automatic=automatic)
 
 
 async def fire(actions: list[ShowAction], *, name: str, set_id: Optional[str] = None,

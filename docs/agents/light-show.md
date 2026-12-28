@@ -121,7 +121,13 @@ first. Five things:
   arm (`show_arms.held_by_gate`), the page's Fire and ad-hoc Fire
   (`api/light_show._gate_or_none`), Sonic's `fire_show_set`, a sequence's
   instant item and Fire now (`show_sequence._held`), a playlist's
-  song-start step and fire by hand (`show_playlists._held`). A run whose
+  song-start step and fire by hand (`show_playlists._held`). The one
+  exception: an automatic fire (`automatic=True`: an arm, a sequence's
+  instant item, a playlist's song-start step) is held whole while
+  `show_output.night_holds_the_room()` — a night run starts only after the
+  house has slept, and AGENTS.md rules out automated sound or light while
+  it sleeps; a press (Fire, Sonic, Fire now, fire by hand) still runs the
+  Home Assistant step. A run whose
   state is `failed` or `refused`, or that raised, leaves the arm ACTIVE:
   no `fire_count`, no `arm_fired` record, no sequence/playlist advance,
   `last_outcome` `waiting` with the run's reason — except

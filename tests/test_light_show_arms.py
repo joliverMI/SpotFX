@@ -357,6 +357,33 @@ def test_the_recent_list_says_when_a_fired_arm_had_light_steps_refused(room, mon
         "fired", "fired on scene change; 1 step refused (the room is released)")
 
 
+def test_a_night_run_keeps_a_home_assistant_arm_waiting(room, monkeypatch):
+    """AGENTS.md's safety rule: no automated sound or light action while the
+    house is asleep. An arm is an automatic fire, so under a night run it
+    waits whole, its Home Assistant step unsent."""
+    from spectra.services import ha_client, night_run, show_output
+    calls = []
+
+    async def answers(domain, service, data=None, *, client=None):
+        calls.append((domain, service, data))
+        return ha_client.HAResult(status=ha_client.STATUS_SENT, http_status=200,
+                                  detail="ok")
+    monkeypatch.setattr(ha_client, "call_service", answers)
+    monkeypatch.setattr(night_run, "current", night_run.NightRun(
+        id="night-1", state=night_run.STATE_RUNNING))
+    s = _set("Music Mode and blackout", [
+        A("ha_activate_scene", scene="scene.music_mode"),
+        A("device_state", target={"kind": "category", "id": "Strips"},
+          state="dark", fade_ms=0)])
+    arm = show_arms.arm(set_id=s.id, on="scene_change")
+    room.gate["reason"] = show_output.NIGHT_STANDDOWN
+    _scene_changes(("a", "b"))
+    waiting = next(a for a in show_arms.active_arms() if a.id == arm.id)
+    assert (waiting.last_outcome["status"], waiting.last_outcome["reason"]) == (
+        "waiting", "a night run is in progress")
+    assert calls == []
+
+
 def test_an_arm_whose_set_was_emptied_expires_with_the_reason(room):
     """DJ's review of the arm fix: a set emptied on the Build view after it
     was armed can never run, so its arm ends, saying why, rather than

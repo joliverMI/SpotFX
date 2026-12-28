@@ -75,10 +75,11 @@ THE ROOM. Every fire and arm goes through the Light Show's ONE gate
 preview / camera run / night run has it, an arm waits and says so, and a
 song-start fire is refused and recorded — unless its set has a Home
 Assistant step (show_actions.held_by_gate): that set fires, the step runs
-and the run refuses each light step itself. A room release PAUSES the run,
-named, before show_arms expires its arms (show_output.on_release); Resume
-re-applies the playing song's entry. Nothing here takes or releases the
-room.
+and the run refuses each light step itself. While a night run has the room
+a song-start step is refused whole; only a fire by hand still runs. A room
+release PAUSES the run, named, before show_arms expires its arms
+(show_output.on_release); Resume re-applies the playing song's entry.
+Nothing here takes or releases the room.
 
 RESTART. The run and its arms live in light_show_state.json. A following
 run resumes as it was on the first supervisor tick; `last_uri` stops the
@@ -463,16 +464,18 @@ def _spawn_fire(run_id: str, o: StepOutcome) -> None:
     _spawn(loop, _fire_step(run_id, o))
 
 
-def _held(o: StepOutcome) -> Optional[str]:
+def _held(o: StepOutcome, *, automatic: bool) -> Optional[str]:
     """Why the gate holds this step's whole set back, or None — a set with
-    a Home Assistant step runs it whoever holds the lights."""
+    a Home Assistant step runs it whoever holds the lights, unless the fire
+    is `automatic` and a night run has the room."""
     from spectra.services import show_actions
-    return show_actions.set_held_by_gate(_refusal(), o.set_id)
+    return show_actions.set_held_by_gate(_refusal(), o.set_id,
+                                         automatic=automatic)
 
 
 async def _fire_step(run_id: str, o: StepOutcome, *, by_hand: bool = False) -> None:
     from spectra.services import show_actions
-    reason = _held(o)
+    reason = _held(o, automatic=not by_hand)
     r = run()
     if reason:
         o.status = "refused"
@@ -839,7 +842,7 @@ async def fire_step(step_id: str) -> PlaylistRun:
     o = next((x for x in r.song_steps + r.start_steps if x.step_id == step_id), None)
     if o is None:
         raise PlaylistError("that step is not part of the song playing")
-    reason = _held(o)
+    reason = _held(o, automatic=False)
     if reason:
         raise PlaylistError(f"The Light Show is standing down: {reason}")
     if o.arm_id:

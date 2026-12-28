@@ -390,6 +390,29 @@ def test_firing_a_home_assistant_step_by_hand_works_whoever_holds_the_lights(wor
     run_async(go)
 
 
+def test_a_night_run_refuses_a_home_assistant_song_start_step_but_not_a_press(world,
+                                                                             monkeypatch):
+    """AGENTS.md's safety rule: no automated sound or light action while the
+    house is asleep. Under a night run a song-start step is refused whole,
+    Home Assistant step and all; firing it by hand still runs it."""
+    from spectra.services import night_run
+    _music_mode(world)
+    program(world, songs=[SongEntry(uri=ONE, steps=[step(world, "Music Mode", "song_start")])])
+    monkeypatch.setattr(night_run, "current", night_run.NightRun(
+        id="night-1", state=night_run.STATE_RUNNING))
+    world["gate"]["reason"] = show_output.NIGHT_STANDDOWN
+
+    async def go():
+        state(world, ONE)
+        show_playlists.after_track_state()
+        await settle()
+        o = show_playlists.run().song_steps[0]
+        assert o.status == "refused" and world["fired"] == []
+        await show_playlists.fire_step(o.step_id)
+        assert world["fired"] == ["Music Mode"]
+    run_async(go)
+
+
 def test_a_room_release_pauses_and_resume_reapplies(world):
     program(world)
 

@@ -116,7 +116,9 @@ the next occurrence.
   steps still waits as above, with no run started. The rule is
   show_actions.held_by_gate, which every other way of firing a set asks
   too (the page's Fire, Sonic, a sequence's instant item and Fire now, a
-  playlist's song-start step and its fire by hand).
+  playlist's song-start step and its fire by hand). An arm is an automatic
+  fire, so while a night run has the room it waits whole, Home Assistant
+  steps too: the house is asleep (show_output.night_holds_the_room).
 
   A run that counts as fired with steps refused or failed says so in the
   arm's end reason (`_short_of`), which is what the Recent list prints.
@@ -422,8 +424,8 @@ def held_by_gate(arm: ShowArm, reason: Optional[str]) -> Optional[str]:
     of firing a set follows. A deleted set has nothing to run: held."""
     from spectra.services import show_actions
     if arm.action is not None:
-        return show_actions.held_by_gate(reason, [arm.action])
-    return show_actions.set_held_by_gate(reason, arm.set_id)
+        return show_actions.held_by_gate(reason, [arm.action], automatic=True)
+    return show_actions.set_held_by_gate(reason, arm.set_id, automatic=True)
 
 
 def _changed_nothing(run: dict) -> Optional[str]:

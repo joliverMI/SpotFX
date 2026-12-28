@@ -226,14 +226,28 @@ def _standdown_source() -> Optional[str]:
             return "camera_run"
     except Exception:                                    # noqa: BLE001
         pass
+    if _night_run_under_way():
+        return "night_run"
+    return None
+
+
+def _night_run_under_way() -> bool:
     try:
         from spectra.services import night_run
         cur = night_run.current
-        if cur is not None and cur.state not in night_run.ENDED_STATES:
-            return "night_run"
+        return cur is not None and cur.state not in night_run.ENDED_STATES
     except Exception:                                    # noqa: BLE001
-        pass
-    return None
+        return False
+
+
+def night_holds_the_room() -> bool:
+    """Is a night run under way, its redarken window included? A night run
+    starts on the house's own sleep signal (night_run.py), so this is that
+    signal as the show can read it. An automatic fire (an
+    arm, a sequence's instant item, a playlist's song-start step) holds
+    even a Home Assistant step while it is True: no automated sound or
+    light action while the house is asleep (show_actions.held_by_gate)."""
+    return night_redarken_active() or _night_run_under_way()
 
 
 def standdown_reason() -> Optional[str]:
