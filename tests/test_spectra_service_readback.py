@@ -11,6 +11,7 @@ resources do, each as a function of the seconds since the restart.
 """
 import json
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -24,6 +25,11 @@ from tests.spectra_service_fakes import FakeHA, FakeSystem, build_service, write
 KEY = "test-app-key"
 SHELF, DESK = "192.0.2.11", "192.0.2.12"
 LEFT, RIGHT = "192.0.2.21", "192.0.2.22"
+
+
+def rid(what, address):
+    """An id as a bridge makes them."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{what}/{address}"))
 
 
 class Room(FakeSystem):
@@ -50,9 +56,9 @@ class Room(FakeSystem):
             {"id": "shelf", "type": "wled", "config": {"name": "Shelf", "ip_address": SHELF}},
             {"id": "desk", "type": "wled", "config": {"name": "Desk", "ip_address": DESK}},
             {"id": "left-area", "type": "hue", "config": {
-                "ip_address": LEFT, "username": KEY, "entertainment_id": f"area-{LEFT}"}},
+                "ip_address": LEFT, "username": KEY, "entertainment_id": rid("area", LEFT)}},
             {"id": "right-area", "type": "hue", "config": {
-                "ip_address": RIGHT, "username": KEY, "entertainment_id": f"area-{RIGHT}"}}]})
+                "ip_address": RIGHT, "username": KEY, "entertainment_id": rid("area", RIGHT)}}]})
         write_testing(self.service)
 
     @property
@@ -80,22 +86,22 @@ class Room(FakeSystem):
                 True if self.since is None else self.bulbs[address](self.since))
             if on is None:
                 return 0, "URLError"
-            stream = self.since is not None and self.streams[address](self.since)
+            stream = self.streams[address](self.since)
             return 200, {"errors": [], "data": {
                 "light": [
-                    {"id": f"light-{address}", "owner": {"rid": f"device-{address}", "rtype": "device"},
+                    {"id": rid("light", address), "owner": {"rid": rid("device", address), "rtype": "device"},
                      "metadata": {"name": self.named[address]}, "on": {"on": on},
                      "dimming": {"brightness": 60.0}, "color": {"xy": {"x": 0.45, "y": 0.41}}, "type": "light"},
                     # On the bridge and in no area of Spectra's, so none of her business.
-                    {"id": f"other-{address}", "owner": {"rid": "device-other", "rtype": "device"},
+                    {"id": rid("other", address), "owner": {"rid": rid("device-other", address), "rtype": "device"},
                      "metadata": {"name": "Somebody else's"}, "on": {"on": on}, "type": "light"}],
                 "entertainment": [
-                    {"id": f"service-{address}", "owner": {"rid": f"device-{address}", "rtype": "device"},
+                    {"id": rid("service", address), "owner": {"rid": rid("device", address), "rtype": "device"},
                      "renderer": True, "type": "entertainment"}],
                 "entertainment_configuration": [
-                    {"id": f"area-{address}", "status": "active" if stream else "inactive", "channels": [
+                    {"id": rid("area", address), "status": "active" if stream else "inactive", "channels": [
                         {"channel_id": 0, "members": [
-                            {"service": {"rid": f"service-{address}", "rtype": "entertainment"}, "index": 0}]}],
+                            {"service": {"rid": rid("service", address), "rtype": "entertainment"}, "index": 0}]}],
                      "type": "entertainment_configuration"}]}[what]}
         return answer
 
@@ -208,6 +214,20 @@ def test_a_stream_under_a_hue_hold_is_a_fault_and_without_one_is_not(room):
     assert room.restart()["healthy"] is True, "only the other area is held"
     room.controls = {"ambient_enabled": True, "ambient_hue_group_ids": []}
     assert room.restart()["why"] == ["left-area is streaming under the Hue Hold"]
+
+
+def test_a_streamed_bulb_is_read_as_on_and_its_colour_is_not_believed(room):
+    """A bridge answers a streamed bulb's last colour from before the stream."""
+    room.streams[LEFT] = lambda t: True
+    seen = room.restart()["lights"]
+    assert seen["bulbs"]["Lamp 21"] == {"on": True, "brightness": None, "color": None}
+    assert seen["bulbs"]["Lamp 22"]["color"] == {"x": 0.45, "y": 0.41}
+
+
+def test_an_area_whose_stream_did_not_come_back_is_told(room):
+    room.streams[LEFT] = lambda t: t is None or t < 1
+    assert room.restart()["lights"]["stopped_streaming"] == ["left-area"]
+    assert "left-area streamed before and does not now" in room.end_line
 
 
 def test_bulbs_that_were_lit_for_twenty_seconds_are_told(room):

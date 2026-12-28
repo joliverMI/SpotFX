@@ -120,9 +120,11 @@ def bridge(service, found, name):
             return None
         found.areas[name] = bulbs_of(wanted, members, lights)
     mine = {rid for rids in found.areas[name].values() for rid in rids}
-    return {"bulbs": {row["id"]: bulb(row) for row in lights if row.get("id") in mine},
-            "streaming": sorted(device for device, area in wanted.items()
-                                if str((area or {}).get("status")).lower() == "active"),
+    streaming = sorted(device for device, area in wanted.items()
+                       if str((area or {}).get("status")).lower() == "active")
+    streamed = {rid for device in streaming for rid in found.areas[name].get(device, ())}
+    return {"bulbs": {row["id"]: bulb(row, row["id"] in streamed) for row in lights if row.get("id") in mine},
+            "streaming": streaming,
             "missing": sorted(device for device, area in wanted.items() if area is None)}
 
 
@@ -140,11 +142,15 @@ def bulbs_of(wanted, members, lights):
     return out
 
 
-def bulb(row):
+def bulb(row, streamed):
+    """While an area streams, a bridge still says honestly whether a bulb is
+    on, but the colour and brightness it gives are not the streamed ones, so
+    those two are left out (docs/agents/spectra-engine-core.md, "Reading real
+    Hue bulb state")."""
     return {"name": (row.get("metadata") or {}).get("name") or row["id"],
             "on": bool((row.get("on") or {}).get("on")),
-            "brightness": (row.get("dimming") or {}).get("brightness"),
-            "color": (row.get("color") or {}).get("xy")}
+            "brightness": None if streamed else (row.get("dimming") or {}).get("brightness"),
+            "color": None if streamed else (row.get("color") or {}).get("xy")}
 
 
 def bulbs(seen):
@@ -165,6 +171,10 @@ def called(seen):
     return {**{name: name for name in seen["strips"]},
             **{rid: row["name"] if names.count(row["name"]) == 1 else f"{row['name']} ({rid[:8]})"
                for rid, row in rows.items()}}
+
+
+def streams(seen):
+    return sorted(area for answer in seen["bridges"].values() for area in (answer or {}).get("streaming", []))
 
 
 def silent(seen):
@@ -241,7 +251,7 @@ def judge(service, units, found, first, looks, journals, start):
     was, now, name_of = lit(first) if first else {}, lit(last), called(last)
     why += [f"{name_of[light]} was on before the restart and is off now"
             for light in now if was.get(light) and not now[light]]
-    streaming = sorted(area for answer in last["bridges"].values() for area in (answer or {}).get("streaming", []))
+    streaming = streams(last)
     held = hue_hold(service, found)
     why += [f"{area} is streaming under the Hue Hold" for area in streaming if area in held]
     why += unit_faults(journals)
@@ -260,6 +270,7 @@ def judge(service, units, found, first, looks, journals, start):
                       for rid, row in bulbs(last).items()},
             "bridges": {name: answer is not None for name, answer in last["bridges"].items()},
             "streaming": streaming, "hue_hold": sorted(held),
+            "stopped_streaming": [area for area in (streams(first) if first else []) if area not in streaming],
             "not_answering": dead_strips + dead_bridges, "not_read": found.unread,
             "lit_for_a_while": sorted({name_of[light] for seen in looks for light, on in lit(seen).items()
                                        if on and was.get(light) is False and now.get(light) is False}),
@@ -326,8 +337,7 @@ def glance(seen, start):
             "room": (seen["room"] or {}).get("state"), "healthy": (seen["room"] or {}).get("healthy"),
             "lights_on": sum(on.values()), "lights_read": len(on),
             "not_answering": [name for names in silent(seen) for name in names],
-            "streaming": sorted(area for answer in seen["bridges"].values()
-                                for area in (answer or {}).get("streaming", []))}
+            "streaming": streams(seen)}
 
 
 def words(answer):
@@ -342,6 +352,7 @@ def words(answer):
         out.append("unwatched, as Spectra does not hold the room")
     if lights["lit_for_a_while"]:
         out.append(f"{len(lights['lit_for_a_while'])} lights came on for a while and went off again")
+    out += [f"{area} streamed before and does not now" for area in lights["stopped_streaming"]]
     for unit, seen in (answer["journal"] or [{}])[-1].items():
         out.append(f"{seen['error_lines']} error lines in the journal of {unit}")
     return "; ".join(out)

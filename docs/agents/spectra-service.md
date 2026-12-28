@@ -305,10 +305,13 @@ on; the unit is not active, or started again by itself.
 
 **Told, and not a fault**: error lines in the journal, counted in the END
 line; a strip that did not answer before either; lights that came on for a
-while and went off again; a light in Spectra's settings of a kind this check
-cannot read; and `unwatched`, when Spectra does not hold the room and so drew
+while and went off again; an area that streamed before and does not now; a
+light in Spectra's settings of a kind this check cannot read; and `unwatched`, when Spectra does not hold the room and so drew
 nothing anyone could judge. The Hue Hold that only holds while the music is
 paused is not judged, because whether it holds depends on the music.
+
+A bulb in a streaming area has its on or off read and no colour or
+brightness: the bridge gives those from before the stream.
 
 The lights are asked directly because Spectra's own `online` flag stays true
 for a strip with no power. The addresses and the bridges' key come from
