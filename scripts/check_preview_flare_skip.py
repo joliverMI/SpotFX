@@ -30,9 +30,12 @@ arrival (send + half the round trip), each shown until the next.
 
 TWO MODES, AND THE FIRST IS THE RED CONTROL:
   inline     facade.PERSIST_QUIET_S = 0 — a save on every write, the code
-             before the fix. It must FAIL the bar below, or this instrument
-             cannot see the defect it exists for.
-  coalesced  the shipped default. It must PASS.
+             before the fix. While its writes run, the viewer must be sent
+             NO crystal frame although the lights go on painting, or this
+             instrument cannot see the defect it exists for. Frames are
+             counted, not timed: a slow disk or a busy machine only makes
+             the stall longer.
+  coalesced  the shipped default. It must pass the bar below.
 
 THE BAR, per scenario: the preview first shows the event within ONSET_MAX_S
 of the lights (the link's half round trip and one 33 ms tick fit well
@@ -90,8 +93,11 @@ LINK_RTT_S = 0.08
 CROSSFADE_S = 0.5
 # One save of his stored config, as measured (the module docstring). The red
 # control is held to at least this per save: on a disk fast enough to save
-# quicker, the code before the fix would stall too little to be seen.
+# quicker, the lights would paint too few frames during its writes to count.
 SAVE_COST_S = 0.025
+# Frames the lights must paint while the red control's writes run for "the
+# preview was sent none of them" to mean anything.
+MIN_STALLED_FRAMES = 5
 ONSET_MAX_S = 0.15
 COVERAGE_MIN = 0.5
 SETTLE_S = 2.0
@@ -151,6 +157,7 @@ class Viewer:
     def __init__(self) -> None:
         self.table: list[str] = []
         self.frames: list[tuple[float, float]] = []   # (arrival, crystal mean)
+        self.sent_at: list[float] = []                # when each was sent
         self.stream: ps.ViewerStream | None = None
 
     async def send_text(self, text: str) -> None:
@@ -165,6 +172,7 @@ class Viewer:
             if self.table[record["device"]] == VIEWED:
                 cells = np.frombuffer(record["payload"], dtype=np.uint8)
                 self.frames.append((sent + LINK_RTT_S / 2, float(cells.mean())))
+                self.sent_at.append(sent)
         asyncio.get_running_loop().call_later(
             LINK_RTT_S, self.stream.ack, message["seq"])
 
@@ -211,6 +219,9 @@ async def scenario_flare(ex, viewer, lights, loop_lag) -> dict:
     for vid in vids:
         await ex.jump(vid, VIRTUALS[vid], {"brightness": DIM})
     writes_done = time.monotonic()
+    # the spike's writes only: the release is a second burst after a hold
+    # the preview is free to send during
+    stalled = _while_writing(viewer, lights, t0, t0 + burst)
     await asyncio.sleep(0.6)
 
     base = statistics.median(m for t, m in lights if t0 - 1.0 <= t < t0)
@@ -226,7 +237,7 @@ async def scenario_flare(ex, viewer, lights, loop_lag) -> dict:
     covered = shown_overlap(frames, l_on, l_off, lambda m: m >= threshold)
     return {"burst_ms": burst * 1000, "lights_ms": (l_off - l_on) * 1000,
             "onset_ms": onset * 1000, "coverage": covered / max(l_off - l_on, 1e-3),
-            "loop_lag_ms": _held(loop_lag, t0, writes_done)}
+            "loop_lag_ms": _held(loop_lag, t0, writes_done), **stalled}
 
 
 async def scenario_transition(ex, viewer, lights, loop_lag) -> dict:
@@ -245,6 +256,7 @@ async def scenario_transition(ex, viewer, lights, loop_lag) -> dict:
         await ex.glide(vid, "singleColor", {"background_brightness": 0.5}, 300)
     writes_done = time.monotonic()
     burst = writes_done - t0
+    stalled = _while_writing(viewer, lights, t0, writes_done)
     await asyncio.sleep(CROSSFADE_S + 0.5)
 
     base = statistics.median(m for t, m in lights if t0 - 1.0 <= t < t0)
@@ -264,10 +276,17 @@ async def scenario_transition(ex, viewer, lights, loop_lag) -> dict:
     return {"burst_ms": burst * 1000, "lights_ms": (l_off - l_on) * 1000,
             "onset_ms": onset * 1000, "coverage": covered / max(l_off - l_on, 1e-3),
             "preview_frames": len(seen), "lights_frames": len(mid),
-            "loop_lag_ms": _held(loop_lag, t0, writes_done)}
+            "loop_lag_ms": _held(loop_lag, t0, writes_done), **stalled}
 
 
 VIRTUALS: dict[str, str] = {}   # every active virtual -> its effect type
+
+
+def _while_writing(viewer, lights, start, end) -> dict:
+    """Crystal frames the lights painted, and the viewer was sent, while a
+    scenario's writes ran."""
+    return {"painted": sum(1 for t, _ in lights if start < t <= end),
+            "sent": sum(1 for t in viewer.sent_at if start < t <= end)}
 
 
 def _held(loop_lag, t0, writes_done) -> float:
@@ -391,11 +410,12 @@ async def main() -> None:
 
     for name in ("flare", "transition"):
         red, green = results[f"inline {name}"], results[f"coalesced {name}"]
-        if passes(red):
-            fail(f"inline {name}: the RED control passed — this instrument cannot see "
-                 f"the skip ({red})")
-        ok(f"inline {name} (the code before the fix) reproduces the skip: first shown "
-           f"{red['onset_ms']:.0f} ms late, for {red['coverage'] * 100:.0f}% of it")
+        if red["painted"] < MIN_STALLED_FRAMES or red["sent"]:
+            fail(f"inline {name}: the RED control shows no skip — this instrument cannot "
+                 f"see it ({red})")
+        ok(f"inline {name} (the code before the fix) reproduces the skip: the preview "
+           f"was sent none of the {red['painted']} frames the lights painted during "
+           f"the writes")
         if not passes(green):
             fail(f"coalesced {name}: the preview still skips it ({green})")
         ok(f"coalesced {name}: the preview shows it within {green['onset_ms']:.0f} ms "
