@@ -24,7 +24,7 @@ from . import config as conf
 from . import files_view, gates, player, speakers, switch
 from .core import LIVE, READ, TAP
 from .errors import Failed, Refused
-from . import pages
+from . import pages, readback
 from .records import new_run_id, stamp
 from . import take
 
@@ -150,39 +150,9 @@ def logs(service, context, request):
 
 
 def health(service, context, request):
-    """The post-deploy read-back, and the same check on demand.
-
-    Liveness twice, `health_gap` seconds apart, so a plane that is alive now
-    and wedged in ten seconds is not reported healthy; every device's own
-    online flag and the activation gaps alongside, because a config-declared
-    virtual that never came up is a silent failure the liveness word alone
-    does not show.
-
-    Every fixture is sampled THROUGH SPECTRA'S OWN API, never by talking to
-    a WLED or to the Hue bridge: the service holds no device credential and
-    is not going to start.
-    """
-    first = service.liveness()
-    service.system.sleep(service.config["health_gap"])
-    second = service.liveness()
-    status_code, devices = service.system.http(
-        "GET", service.config["spectra_url"] + "/api/devices")
-    gaps = (second or {}).get("activation_gaps") or {}
-    stale = sorted(name for name, value in ((second or {}).get("virtuals") or {}).items()
-                   if isinstance(value, dict) and value.get("active") and not value.get("fresh"))
-    offline = sorted(name for name, value in ((second or {}).get("devices") or {}).items()
-                     if isinstance(value, dict) and not value.get("online"))
-    healthy = bool(first and second
-                   and first.get("state") == second.get("state")
-                   and second.get("healthy") is True
-                   and not gaps and not stale)
-    return {"healthy": healthy,
-            "first": service.clean(first), "second": service.clean(second),
-            "gap_seconds": service.config["health_gap"],
-            "activation_gaps": service.clean(gaps),
-            "stale_virtuals": stale, "offline_devices": offline,
-            "devices": service.clean(devices) if status_code == 200 else None,
-            "ownership": service.clean(service.ownership())}
+    """The check a restart ends with (`readback.py`), on demand: two looks at
+    Spectra and at every light, `health_gap` seconds apart, and no journal."""
+    return readback.check(service)
 
 
 def files(service, context, request):
@@ -240,6 +210,7 @@ def perform_restart(service, context, units, step, words):
     with service.only_one():
         service.records.announce(context, "BEFORE", f"{words}; {what_the_room_sees(units)}")
         with service.stepping(context, step, units=units) as info:
+            was, since = readback.before(service), service.system.now()
             service.records.announce(context, "START", f"{step} has begun")
             done = service.system.run(service.system.systemctl + ["restart", *units],
                                       timeout=service.config["restart_wait"])
@@ -247,10 +218,10 @@ def perform_restart(service, context, units, step, words):
             if not done.ok:
                 service.records.announce(context, "END", f"{step} FAILED: {service.clean(done.err)[:160]}")
                 raise Failed(f"the restart failed: {service.clean(done.err)[:200]}")
-            back = health(service, context, {})
+            back = readback.check(service, units, was, since)
             info["healthy"] = back["healthy"]
             service.records.announce(
-                context, "END", f"{step} finished; health {'good' if back['healthy'] else 'NOT good'}")
+                context, "END", f"{step} finished; {readback.words(back)}")
     return {"restarted": list(units), "health": back}
 
 
@@ -320,6 +291,7 @@ def deploy(service, context, request):
             # restart that fails is when this run most needs rolling back.
             run["undo"]["run"] = run["id"]
             service.records.save_run(run)
+            was, since = readback.before(service) if units else None, service.system.now()
             service.records.announce(context, "START", f"deploy {commit[:12]} has begun")
             if units:
                 done = service.system.run(service.system.systemctl + ["restart", *units],
@@ -329,13 +301,13 @@ def deploy(service, context, request):
                     service.records.announce(context, "END", f"deploy {commit[:12]} FAILED to restart")
                     raise Failed(f"the restart failed: {service.clean(done.err)[:200]}. "
                                  f"`rollback {run['id']}` undoes this deploy")
-            back = health(service, context, {})
+            back = readback.check(service, units, was, since)
             info["healthy"] = back["healthy"]
             run["health"] = back["healthy"]
             cleared = info["cleared"] = pages.prune(service, run)
             service.records.announce(
                 context, "END",
-                f"deploy {commit[:12]} finished; health {'good' if back['healthy'] else 'NOT good'}")
+                f"deploy {commit[:12]} finished; {readback.words(back)}")
         service.records.save_run(run)
     return {"deployed": commit, "units": units, "run": run["id"], "pages": run["pages"],
             "cleared": cleared, "snapshot": snapshot.get("snapshot"), "health": back}
@@ -440,6 +412,7 @@ def rollback(service, context, request):
             service.records.announce(context, "START", f"rollback to {previous[:12]} has begun")
             served = pages.go_back(service, way_back, previous)
             info["pages"] = {name: row["did"] for name, row in served.items()}
+            was, since = readback.before(service) if units else None, service.system.now()
             # As deploy does: a rollback that restarts nothing (the deploy it
             # undoes was frontend-only) skips the restart call entirely
             # rather than running `systemctl restart` with no unit named.
@@ -450,13 +423,12 @@ def rollback(service, context, request):
                 if not done.ok:
                     service.records.announce(context, "END", "rollback FAILED to restart")
                     raise Failed(f"the restart failed: {service.clean(done.err)[:200]}")
-            back = health(service, context, {})
+            back = readback.check(service, units, was, since)
             info["healthy"] = back["healthy"]
             service.records.announce(
                 context, "END",
-                "; ".join(filter(None, (
-                    f"rollback to {previous[:12]} finished", pages.said(served),
-                    f"health {'good' if back['healthy'] else 'NOT good'}"))))
+                "; ".join(filter(None, (f"rollback to {previous[:12]} finished", pages.said(served),
+                                        readback.words(back)))))
     stuck = [f"the {name} page is NOT back: {row['why']}"
              for name, row in served.items() if row["did"] == "nothing"]
     if stuck:

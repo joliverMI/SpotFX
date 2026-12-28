@@ -39,6 +39,8 @@ class FakeSystem:
         self.headers = []            # one dict per HTTP call, in the order of `requests`
         self.replies = {}            # argv-prefix tuple -> Result, or a function of the argv
         self.http_replies = {}       # (method, url) -> (status, body)
+        self.looked = []             # (url, headers) of every read of a strip or bridge
+        self.lights = {}             # url -> (status, body), or a function of this system
         self.default = Result(0, "", "")
         self.clock = now
         self.slept = 0.0
@@ -76,6 +78,14 @@ class FakeSystem:
         self.headers.append(dict(headers or {}))
         found = self.http_replies.get((method.upper(), url), (404, {"detail": "not faked"}))
         return found() if callable(found) else found
+
+    # The lights themselves.
+
+    def look(self, url, headers=None, timeout=4):
+        """A strip or bridge nobody faked does not answer, as one without power."""
+        self.looked.append((url, dict(headers or {})))
+        answer = self.lights.get(url, (0, "URLError"))
+        return answer(self) if callable(answer) else answer
 
     # The clock.
 

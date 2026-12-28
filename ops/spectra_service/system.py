@@ -10,7 +10,9 @@ A verb never builds a `subprocess` call of its own.  If one did, the fakes
 would not see it and the test suite's isolation would be a hope rather than
 a property.
 """
+import http.client
 import json
+import ssl
 import subprocess
 import time
 import urllib.error
@@ -81,14 +83,35 @@ class System:
         handlers = [urllib.request.ProxyHandler({})]
         if any(name.lower() == "authorization" for name in head):
             handlers.append(NoRedirect())
+        return self._ask(handlers, urllib.request.Request(url, data=data, headers=head, method=method), timeout)
+
+    # The lights themselves.
+
+    def look(self, url, headers=None, timeout=4):
+        """(status, parsed JSON or text) from one strip or Hue bridge.
+
+        It sends a GET and nothing else, so nothing that comes through here
+        can change a light.  A bridge signs its own certificate, which is
+        therefore not checked, as in Spectra's own calls to it; and no
+        redirect is followed, so the bridge's key goes to the bridge only.
+        """
+        unchecked = ssl.create_default_context()
+        unchecked.check_hostname = False
+        unchecked.verify_mode = ssl.CERT_NONE
+        handlers = [urllib.request.ProxyHandler({}), NoRedirect(),
+                    urllib.request.HTTPSHandler(context=unchecked)]
+        return self._ask(handlers, urllib.request.Request(url, headers=dict(headers or {}), method="GET"),
+                         timeout)
+
+    @staticmethod
+    def _ask(handlers, request, timeout):
         opener = urllib.request.build_opener(*handlers)
-        request = urllib.request.Request(url, data=data, headers=head, method=method)
         try:
             with opener.open(request, timeout=timeout) as answer:
                 status, text = answer.status, answer.read().decode(errors="replace")
         except urllib.error.HTTPError as error:
             status, text = error.code, error.read().decode(errors="replace")
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:
             return 0, f"{type(error).__name__}"
         try:
             return status, json.loads(text)

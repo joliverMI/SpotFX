@@ -310,6 +310,44 @@ restores that page.
 
 A rollback does not reinstall the Python requirements.
 
+## The check after a restart (`readback.py`)
+
+`restart`, `deploy` and `rollback` end with it. It looks at every light once
+before the restart, then every 5 seconds for 45, and judges the end against
+the look before. `health` is the same check on demand: two looks,
+`health_gap` seconds apart, with no restart to compare with and no journal.
+
+| What | How it is read |
+|---|---|
+| Spectra | `GET /api/liveness`, also when it comes with a 503: that is the report that says what is wrong |
+| Each WLED strip | its own `/json/state` (on, brightness) and `/json/info` (live) |
+| Each Hue bridge | its lights (on, brightness, colour) and its entertainment areas (streaming or not) |
+| The unit | its state and process number, twice |
+| The journal | since the restart began, at the start and at the end of those 45 seconds |
+
+**Not good**, each with its reason in `why` and in the END line: Spectra does
+not answer, is not healthy, or only just settled; a group never came up or is
+not drawing; a light that answered before does not now, or was on before and
+is off now; a bridge does not answer; an area streams while the Hue Hold is
+on; the unit is not active, or started again by itself.
+
+**Told, and not a fault**: error lines in the journal, counted in the END
+line; a strip that did not answer before either; lights that came on for a
+while and went off again; an area that streamed before and does not now; a
+light in Spectra's settings of a kind this check cannot read; and `unwatched`, when Spectra does not hold the room and so drew
+nothing anyone could judge. The Hue Hold that only holds while the music is
+paused is not judged, because whether it holds depends on the music.
+
+A bulb in a streaming area has its on or off read and no colour or
+brightness: the bridge gives those from before the stream.
+
+The lights are asked directly because Spectra's own `online` flag stays true
+for a strip with no power. The addresses and the bridges' key come from
+Spectra's own light settings (`storage/spectra/fx-live/config.json`) at that
+moment. The key goes to the bridge and nowhere else, and neither the key nor
+an address is in an answer, a log or a record. Every such request goes
+through `System.look`, which sends a GET and can send nothing else.
+
 ## The engine switch's calls (`switch.py`)
 
 The crew's switch moves the lights between Disco Lights and the new engine
