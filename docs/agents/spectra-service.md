@@ -266,9 +266,21 @@ the new page. So:
 - **The run record is written before the restart**, and again with the health
   after it, so a deploy whose restart failed can still be rolled back.
 
-A copy stays after a rollback used it, and nothing here deletes old copies:
-they pile up until somebody clears them. A rollback does not reinstall the
-Python requirements.
+A copy stays after a rollback used it. **Old copies go after a deploy that
+finished**, and its answer names them under `cleared`. What stays, per page:
+the newest five (`pages.KEPT`), and every copy named by a run the `runs` call
+still lists, which is the newest fifty of any kind. An older run can still be
+rolled back, and its pages are then rebuilt. While one of those records will
+not open, nothing is cleared. A copy made by hand counts too when its name is
+exactly `dist.bak-YYYYmmdd-HHMMSS`; any other name is left alone. Both
+`.gitignore` files beside the pages cover the copies.
+
+**A restore cut short** (the service stopping between the two renames of
+`put_back`) leaves the page's folder set aside as `dist.going` and nothing
+served. The service puts it back when it starts, and before it copies or
+restores that page.
+
+A rollback does not reinstall the Python requirements.
 
 ## The engine switch's calls (`switch.py`)
 

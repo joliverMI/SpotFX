@@ -28,6 +28,7 @@ from .config import load_config
 from .core import Service
 from .errors import Context, Refused
 from .ha import HAError
+from .pages import finish_swaps
 from .peer import peer_user
 
 TASK = re.compile(r"[A-Z]{2,8}-\d{1,6}")
@@ -196,6 +197,9 @@ def main(argv=None):
         print(f"spectra service: could not bind 127.0.0.1:{config['port']}: {error}",
               file=sys.stderr, flush=True)
         raise
+    # After the port is held: a second copy of the service, started by
+    # mistake, must not take the first one's swap for one left unfinished.
+    finish_swaps(service)
     threading.Thread(target=keeper, args=(service,), daemon=True).start()
     threading.Thread(target=watchdog, args=(service,), daemon=True).start()
     print(f"spectra service on 127.0.0.1:{server.server_port}"
