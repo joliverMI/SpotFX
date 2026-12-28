@@ -4,10 +4,10 @@
       owner, in-flight handover (step/from/to/age), armed latch, whether the
       live stack is up, history trail.
   POST /api/ownership/handover — the owner's switch: {"to": "spectra" |
-      "spot-effects", "quiet": false, "switch": N}. `switch` is needed only
-      while the record names `engine`: it must be the record's current
-      counter, and `"to": "spectra"` then runs the way back described below
-      for `released`. `quiet: true` (spectra only — see
+      "spot-effects", "quiet": false}. While the record names `engine` it is
+      refused (409, naming come-back): the way back from `engine` is
+      `POST /api/ownership/come-back` below, which runs this same take with
+      the record's current `switch` counter. `quiet: true` (spectra only — see
       `handover.run_handover`'s own `quiet` parameter and `night_take.py`'s
       module docstring for the full mechanism) brings the stack up BLACK
       and never calls `engine.go_live()`, so nothing is animating the room
@@ -20,9 +20,7 @@
       restriction that lever carries. REFUSED (403) unless the
       SPECTRA_HANDOVER_ARMED latch is set on the process; 409 when the
       record refuses (already
-      owner / already in flight / `engine` without its current `switch`);
-      409 `refused-other-engine-writing` while the record names `engine` and
-      a Hue area is still streaming (only logged with "wait": false);
+      owner / already in flight / `engine`);
       412 when the to-side's go-day preparation
       is missing (the readiness gate — refused BEFORE quiesce, room
       untouched, the error names the preparation and its command); on a
@@ -80,7 +78,9 @@
       something is left open, 409 for an old counter, a handover in flight or
       a stack still coming up, 403 when not armed.
   POST /api/ownership/come-back — {"switch": N, "other_side_stopped": true}:
-      the ordinary take, from `engine` at exactly N.
+      the ordinary take, from `engine` at exactly N, and the only way back
+      from `engine`. 409 `refused-other-engine-writing` while a Hue area is
+      still streaming (only logged with "wait": false).
 
   GET  /api/liveness — THE BINDING CONTRACT (data/spectra-design-decisions
       .md): a stable address whose handler traverses the real render/write
@@ -225,8 +225,8 @@ class HandoverRequest(BaseModel):
     #: `/house/recheck` pattern applied here. Never changes ownership
     #: semantics — `run_handover` itself is untouched either way.
     wait: bool = True
-    #: The ownership record's counter, carried by the switch between engines.
-    #: Needed only while the record names `engine`.
+    #: The ownership record's counter. Only come-back's own take carries it:
+    #: while the record names `engine` this route refuses every take.
     switch: Optional[int] = None
 
 
@@ -393,6 +393,14 @@ async def post_handover(body: HandoverRequest, request: Request = None):
     # peer to name, which `_name_the_caller` reports as exactly that. FastAPI
     # special-cases the `Request` annotation, so a real HTTP call still gets
     # the real request regardless of the default.
+    return await _handover(body, request)
+
+
+async def _handover(body: HandoverRequest, request: Optional[Request], *,
+                    from_come_back: bool = False):
+    # `from_come_back` is a parameter of this function and not of the route:
+    # FastAPI would read a route parameter from the query string, and then
+    # any caller could claim it.
     await _name_the_caller(request, body.to)
     targets = light_engine().take_targets()
     if body.to not in targets:
@@ -402,6 +410,13 @@ async def post_handover(body: HandoverRequest, request: Request = None):
             403, "handover not armed — the room changes hands only on the "
             "owner's word (export SPECTRA_HANDOVER_ARMED=1; see "
             "docs/SPECTRA_HANDOVER.md)")
+    if not from_come_back and light_engine().owner() == port_messages.OWNER_ENGINE:
+        # The counter is published on GET /ownership, so it proves only that
+        # an order is current. Come-back also carries the switch's word that
+        # the other engine stopped, which is the only evidence for the strips.
+        raise HTTPException(
+            409, "the record names engine: the way back is "
+            "POST /api/ownership/come-back, not this route")
     scope = _requested_scope(body)
     if scope is not None and scope.scope is None:
         # A SCOPE THAT COULD NOT BE PLACED IS A REFUSAL, NOT A WIDENING.
@@ -543,9 +558,9 @@ async def post_come_back(body: ComeBackRequest, request: Request = None):
     if record["owner"] != port_messages.OWNER_ENGINE:
         raise HTTPException(
             409, f"nothing to come back from: the owner is {record['owner']}")
-    return await post_handover(
+    return await _handover(
         HandoverRequest(to=port_messages.OWNER_SPECTRA, switch=body.switch,
-                        wait=body.wait), request)
+                        wait=body.wait), request, from_come_back=True)
 
 
 @router.post("/ownership/release")

@@ -144,9 +144,9 @@ asks for it. A dash means the engine keeps it for a later part.
 | `SetBackgroundFade` | `background_fade.set_default_s` | `room_controls.py:1616` |
 | `SetGainMasks` | `virtual_gain_mask.apply_masks` with fresh arrays | - (`room_effects.py:274, 924` call it and stay on today's engine) |
 | `NowPlaying` | kept by the engine for the planned-write checks | - |
-| `Take` | `handover.run_handover(to_owner, production_sides(...))`, refused `not-armed` unless the handover latch is armed | `api/ownership.py:433, 455` (`prepare_take`) |
-| `Release` | `release.release_room` | `api/ownership.py:570` |
-| `RecoverHandover` | `light_ownership.recover_stale_handover` | `engine.py:1158`; `api/ownership.py:585` |
+| `Take` | `handover.run_handover(to_owner, production_sides(...))`, refused `not-armed` unless the handover latch is armed | `api/ownership.py:448, 470` (`prepare_take`) |
+| `Release` | `release.release_room` | `api/ownership.py:585` |
+| `RecoverHandover` | `light_ownership.recover_stale_handover` | `engine.py:1158`; `api/ownership.py:600` |
 | `GetLights` | `device_console.list_devices`, which also carries the light types and their fields (`device_schema`) and the applied delays | `api/devices.py`, `api/av_sync.py`, `api/rooms.py`, `av_sync_pattern.py` (the `lights` read) |
 | `SaveLight` | `device_console.create_device` (`light_type`) or `update_device` (`light`) | `api/devices.py:76, 103`; `device_console.py:601, 609, 615` (Sonic's operations) |
 | `SetLightOffset` | `device_console.set_timing_offset_ms` | `api/devices.py:94`; `device_console.py:621` |
@@ -154,7 +154,7 @@ asks for it. A dash means the engine keeps it for a later part.
 | `CreateCategory`, `RenameCategory`, `DeleteCategory` | `device_console.create_device_category`, `rename_device_category`, `delete_device_category` | `device_console.py:641, 648, 653` (Sonic's operations) |
 | `GetCatalogue` | `device_model.list_categories`, `category_effect_options`, `effect_types`, `effect_params`, `pre_drop_looks` and the `*_EFFECTS` sets; each category's groups | `api/registry.py`; the category reads are immediate reads (below) |
 | `GetGroups` | `fx_seam.get_virtuals` (each group's effect and config) | - (`room_preview.py`, `room_effects.py`, `commissioning.py` call `fx_seam`) |
-| `GetFreshness` | `live.render_stall`, `live.liveness` | `api/ownership.py:593` |
+| `GetFreshness` | `live.render_stall`, `live.liveness` | `api/ownership.py:608` |
 | `GetStatus` | `light_ownership.load`, `device_output.snapshot`/`withheld`/`suspended`, `pulse_modulation.snapshot`, `device_timing.delays_ms`, `background_fade.default_s`, `virtual_gain_mask.stats`, `fx_seam.stats`, `activation_report.status`, `live.audio_status` | - (the callers use the immediate reads) |
 | `WatchPreview` → `PreviewFrame` | a `VIRTUAL_UPDATE` listener on the live host, newest frame per group | - (`device_preview.py:563` listens itself) |
 | `WatchSound` → `SoundFrame` | `live.hub.subscribe`, drained every `PUMP_INTERVAL_S` | - (`av_sync_audio_ref.py:132` subscribes itself) |

@@ -26,8 +26,9 @@ default: **`released`** — nobody drives the room until something takes it.
 `switch` counter goes up with each change of engine. While it names `engine`,
 Disco Lights starts nothing on a light and sends no take or release message, the
 release handle and the Spectra service's room verbs are refused, and the only
-way back is a handover whose body carries the current counter
-(`{"to": "spectra", "switch": N}`). `N` is the `switch` field of
+way back is come-back (below), whose body carries the current counter `N`.
+The handover route refuses every take while the record names `engine` and
+names come-back in its answer. `N` is the `switch` field of
 `GET /spectra/api/ownership` (0 before the engine first changes). A stack
 already running when the record changes keeps streaming until it is stopped, and only for a short time:
 `frame_watchdog` reads `engine` with a live stack as split-brain and withholds
@@ -62,8 +63,8 @@ message before a take and `wait` behave as they do on the handover route. It
 has no clock check of its own: the night rule is applied by whatever calls it,
 as it is for the take.
 
-The way back from `engine`, by either route, also reads every configured Hue
-area's status before the take. While an area is still streaming it answers 409
+Come-back also reads every configured Hue area's status before the take.
+While an area is still streaming it answers 409
 `refused-other-engine-writing`, naming it, and the record stays `engine`. A
 bridge that does not answer is not counted. With `"wait": false` that refusal is
 only logged. Strips are not read: one holding its last picture reads live
