@@ -11,6 +11,7 @@ tmp_path, so nothing a test writes lands anywhere real.
 """
 import json
 import os
+import uuid
 
 from ops.spectra_service import config as conf
 from ops.spectra_service.core import Service
@@ -257,3 +258,96 @@ class CheckoutSystem(FakeSystem):
         if argv[0] in ("npm", "npx") and argv[:2] != ["npm", "install"]:
             return self.build(os.path.relpath(cwd, self.repo), " ".join(argv))
         return canned
+
+
+class SpeakerSystem(FakeSystem):
+    """A FakeSystem with a snapserver behind its RPC address.
+
+    It answers the six calls in the shapes of snapcast's own
+    `doc/json_rpc_api/control.md`, errors included: an HTTP 200 with no
+    `result`.  `docker restart snapserver` is the bad case the service is
+    there for: the settings are gone, so every speaker comes back at 100,
+    unmuted, in a group of its own on the first stream, each after its own
+    `returns` seconds (None: never).  One that is off and was not `saved` is
+    not known to the restarted server at all.
+    """
+
+    RPC = "http://127.0.0.1:1780/jsonrpc"
+
+    def __init__(self, groups, streams=("Spotify", "TTS")):
+        super().__init__()
+        self.streams, self.speakers, self.groups, self.made = list(streams), {}, {}, 0
+        self.up_at = 0.0            # the RPC answers from here on
+        self.mute = set()           # RPC methods that answer an error
+        for group in groups:
+            held = self.new_group(group["stream"], group["muted"])
+            for name, speaker in group["speakers"].items():
+                self.speakers[name] = {"connected": True, "known": True, "saved": True, "returns": 2, "back": 0.0,
+                                       **speaker, "group": held}
+
+    def new_group(self, stream, muted=False):
+        self.made += 1
+        name = str(uuid.uuid5(uuid.NAMESPACE_URL, f"group/{self.made}"))
+        self.groups[name] = {"stream_id": stream, "muted": muted}
+        return name
+
+    def run(self, argv, cwd=None, timeout=120, stdin=None):
+        done = super().run(argv, cwd, timeout, stdin)
+        if list(argv) == ["docker", "restart", "snapserver"]:
+            self.up_at = self.clock + 1.4
+            self.groups.clear()
+            for speaker in self.speakers.values():
+                speaker.update(percent=100, muted=False, group=self.new_group(self.streams[0]),
+                               known=speaker["saved"],
+                               back=None if speaker["returns"] is None else self.clock + speaker["returns"])
+        return done
+
+    def http(self, method, url, body=None, timeout=30, headers=None):
+        if url != self.RPC:
+            return super().http(method, url, body, timeout, headers)
+        self.requests.append((method.upper(), url, body))
+        self.headers.append(dict(headers or {}))
+        if self.clock < self.up_at:
+            return 0, "URLError"
+        if body["method"] in self.mute:
+            return 200, {"id": body["id"], "jsonrpc": "2.0", "error": {"code": -32603, "message": "Internal error"}}
+        return 200, {"id": body["id"], "jsonrpc": "2.0",
+                     "result": self.call(body["method"], body.get("params") or {})}
+
+    def call(self, method, params):
+        if method == "Client.SetVolume":
+            self.speakers[params["id"]].update(params["volume"])
+        elif method == "Group.SetMute":
+            self.groups[params["id"]]["muted"] = params["mute"]
+        elif method == "Group.SetStream":
+            self.groups[params["id"]]["stream_id"] = params["stream_id"]
+        elif method == "Group.SetClients":
+            for name, speaker in self.speakers.items():
+                if name in params["clients"]:
+                    speaker["group"] = params["id"]
+                elif speaker["group"] == params["id"]:
+                    speaker["group"] = self.new_group(self.groups[params["id"]]["stream_id"])
+        else:
+            assert method == "Server.GetStatus", method
+        used = {speaker["group"] for speaker in self.speakers.values()}
+        self.groups = {name: group for name, group in self.groups.items() if name in used}
+        return {"server": self.status()}
+
+    def status(self):
+        def shown(name, speaker):
+            here = speaker["connected"] and speaker["back"] is not None and self.clock >= speaker["back"]
+            return {"id": name, "connected": here, "host": {"name": name, "ip": "192.0.2.30"},
+                    "config": {"instance": 1, "latency": 0, "name": speaker["name"],
+                               "volume": {"percent": speaker["percent"], "muted": speaker["muted"]}}}
+        return {"groups": [{"id": group, "name": "", **held,
+                            "clients": [shown(name, speaker) for name, speaker in self.speakers.items()
+                                        if speaker["group"] == group and speaker["known"]]}
+                           for group, held in self.groups.items()],
+                "streams": [{"id": name, "status": "playing"} for name in self.streams]}
+
+    def together(self):
+        """{speaker: (who it plays with, stream, group mute)}, whatever the
+        groups are called now."""
+        return {name: (sorted(other for other, row in self.speakers.items() if row["group"] == speaker["group"]),
+                       self.groups[speaker["group"]]["stream_id"], self.groups[speaker["group"]]["muted"])
+                for name, speaker in self.speakers.items()}

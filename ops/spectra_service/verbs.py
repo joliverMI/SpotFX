@@ -20,7 +20,7 @@ import os
 import re
 
 from . import config as conf
-from . import files_view, gates, player, switch
+from . import files_view, gates, player, speakers, switch
 from .core import LIVE, READ, TAP
 from .errors import Failed, Refused
 from . import pages
@@ -649,23 +649,25 @@ def script(service, context, request):
 def music(service, context, request):
     """The two music actions, both of them his tap every time.
 
-    `snapserver-restart` saves every client's volume, mute and group before
-    the container goes down and puts them back after, because a snapserver
-    that comes back with everything at 100 is a genuinely unpleasant
-    surprise in a quiet house.  `spotify-recreate` is `player.recreate`.
-    Order 27 holds: neither runs while he sleeps.
+    `snapserver-restart` saves every speaker's volume, mute and group before
+    the container goes down and puts them back after (`speakers.py`), because
+    a snapserver that comes back with everything at 100 is a genuinely
+    unpleasant surprise in a quiet house.  `spotify-recreate` is
+    `player.recreate`.  Order 27 holds: neither runs while he sleeps.
     """
     what = str(request.get("do") or "")
     if what not in ("snapserver-restart", "spotify-recreate"):
         raise Refused("music takes snapserver-restart or spotify-recreate")
     gates.require_awake(service.asleep(), f"music {what}")
     gates.require_access(service.crew_access())
-    # Refused before his phone is asked; `player.recreate` looks again after it.
-    why_not = player.held_off(service) if what == "spotify-recreate" else None
+    # Refused before his phone is asked, and looked at again after it: his
+    # answer can be minutes away.
+    program = player if what == "spotify-recreate" else speakers
+    why_not = program.held_off(service)
     if why_not and not (context.dry or service.dry):
         raise Refused(why_not)
     service.authorize(context, TAP, f"music {what}",
-                      "restart snapserver, putting every client's volume back"
+                      "restart snapserver, putting every speaker's volume, mute and group back"
                       if what == "snapserver-restart" else "recreate the Spotify container")
     if context.dry:
         would = {"music": what}
@@ -676,46 +678,8 @@ def music(service, context, request):
         return {"dry_run": True, "would": would}
     with service.only_one(), service.stepping(context, f"music {what}") as info:
         if what == "snapserver-restart":
-            saved = snap_clients(service)
-            info["clients"] = len(saved)
-            done = service.system.run(service.system.docker + ["restart", "snapserver"], timeout=300)
-            info["code"] = done.code
-            if not done.ok:
-                raise Failed(f"snapserver would not restart: {service.clean(done.err)[:200]}")
-            service.system.sleep(service.config["health_gap"])
-            info["restored"] = restore_snap_clients(service, saved)
-            return {"restarted": "snapserver", "clients": len(saved), "restored": info["restored"]}
+            return speakers.restart(service, context, info)
         return player.recreate(service, context, info)
-
-
-def snap_clients(service):
-    """Every snapserver client's volume, mute and group, through its own RPC."""
-    code, body = service.system.http(
-        "POST", service.config.get("snapserver_rpc", "http://127.0.0.1:1780/jsonrpc"),
-        {"id": 1, "jsonrpc": "2.0", "method": "Server.GetStatus"})
-    if code != 200 or not isinstance(body, dict):
-        return []
-    saved = []
-    for group in (((body.get("result") or {}).get("server") or {}).get("groups") or []):
-        for client in group.get("clients") or []:
-            volume = (client.get("config") or {}).get("volume") or {}
-            saved.append({"id": client.get("id"), "group": group.get("id"),
-                          "percent": volume.get("percent"), "muted": volume.get("muted")})
-    return saved
-
-
-def restore_snap_clients(service, saved):
-    put_back = 0
-    for client in saved:
-        if client.get("id") is None or client.get("percent") is None:
-            continue
-        code, _ = service.system.http(
-            "POST", service.config.get("snapserver_rpc", "http://127.0.0.1:1780/jsonrpc"),
-            {"id": 1, "jsonrpc": "2.0", "method": "Client.SetVolume",
-             "params": {"id": client["id"],
-                        "volume": {"percent": client["percent"], "muted": bool(client.get("muted"))}}})
-        put_back += int(code == 200)
-    return put_back
 
 
 def kiosk(service, context, request):
