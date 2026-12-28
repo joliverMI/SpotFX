@@ -81,6 +81,9 @@ class _Side:
     def __init__(self, log, *, comes_up=True):
         self.log, self.comes_up = log, comes_up
 
+    async def readiness_problems(self):
+        return []
+
     async def quiesce(self):
         self.log.append("quiesce")
 
@@ -139,7 +142,7 @@ def test_a_record_deleted_while_it_named_engine_drives_nothing(sides, river):
     _engine()
     lo.OWNERSHIP_FILE.unlink()
     assert lo.load().owner == "released"
-    assert _run(handover.resume_own_room()) is False
+    assert _run(handover.resume_own_room(_Side(sides))) is False
     with pytest.raises(lo.OwnershipError):
         lo.mint_activation_grant(lo.SPECTRA)
     with pytest.raises(fx_seam.RoomReleased):
@@ -207,7 +210,7 @@ def test_release_is_refused_and_tells_river_nothing(monkeypatch, river):
 
 def test_resume_at_start_up_leaves_the_other_engine_alone(sides, river):
     _engine()
-    assert _run(handover.resume_own_room()) is False
+    assert _run(handover.resume_own_room(_Side(sides))) is False
     assert (sides, river) == ([], [])
 
 
