@@ -38,7 +38,9 @@ group, and of every DDP and Hue packet, with `tests/fixtures/stepped/records/`.
 - A change meant to alter what the lights show records again with
   `python tests/stepped_run.py --update`, for all scenes. A record holds
   hashes only; to look at a difference, compare the `.npz` frames of the two
-  runs in the temp folder.
+  runs. `tests/stepped_run.py` leaves them in `$SPECTRA_STEPPED_FRAMES`, else
+  `<temp>/spectra-stepped-frames-<user>`; the test file keeps its own in
+  pytest's temp folder.
 - A difference is reported as scene, light group and first frame.
 - Runs hold numpy and OpenBLAS to their baseline processor code
   (`stepped_run.run`). Without that, Fish draws a different picture on a
@@ -48,10 +50,15 @@ group, and of every DDP and Hue packet, with `tests/fixtures/stepped/records/`.
   process does not use.
 - A record also holds for one C library version. On glibc 2.43 (Ubuntu 26.04)
   Fish and House Fish differ from records made on 2.39, with the same Python
-  and packages. `records/made-with.txt` names both versions, a failing run on
-  others says so, and the checks run `tests/test_stepped_scenes.py` in their
-  own job on Ubuntu 24.04. Moving that job to a newer image means recording
-  every scene again on it.
+  and packages.
+- It holds for one `aubio-ledfx` version too: on 0.4.11, which
+  `requirements.txt` allows, all three gate scenes differ from records made on
+  1.1.0.
+- `records/made-with.txt` names numpy, the C library and `aubio-ledfx`, and a
+  failing run on others says so. The checks run `tests/test_stepped_scenes.py`
+  in their own job on Ubuntu 24.04 with `aubio-ledfx` pinned. Moving either
+  means recording every scene again with the new one
+  (`python tests/stepped_run.py --update`) and moving the job with it.
 - A new effect that draws from a thread of its own, or reads a clock
   `install_clock()` does not patch, is not repeatable until stepped mode takes
   it over: the gate's two-runs test covers only the gate's scenes.

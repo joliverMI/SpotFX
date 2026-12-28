@@ -13,7 +13,8 @@ recorded song in tests/fixtures/stepped/, through TIMELINE, with the
 production engine wiring and the real effects. Records are in
 tests/fixtures/stepped/records/, one file a scene; the frames themselves are
 written to the temp folder ($SPECTRA_STEPPED_FRAMES, else
-<temp>/spectra-stepped-frames), one .npz a run.
+<temp>/spectra-stepped-frames-<user>), one .npz a run. The gate keeps its own
+in pytest's temp folder.
 
 A record is a header line of JSON, holding a SHA-256 of each stream of each
 run, followed by the first two bytes of the SHA-256 of every frame, gzipped.
@@ -26,9 +27,10 @@ Streams:
                    a strip, the Hue stream payload before encryption to a
                    bridge.
 
-A record holds for one C library version: its maths functions round
-differently between versions, and Fish amplifies that into another picture.
-made-with.txt names the version, and the checks run these records on it.
+A record holds for one C library version and one aubio-ledfx version: the
+first rounds the maths, the second decides what the effects hear, and either
+can give another picture. made-with.txt names both, and the checks run these
+records on them.
 
 The crystal is capped at 30 frames a second in the room and most effects were
 tuned at 60, so every scene is recorded at both (FPS).
@@ -38,8 +40,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import concurrent.futures
+import getpass
 import gzip
 import hashlib
+import importlib.metadata
 import json
 import logging
 import os
@@ -109,8 +113,11 @@ WIRE_KINDS = {"wled": "ddp", "hue": "hue"}
 
 
 def frames_root() -> Path:
+    # named for the user: the first one to make a folder in a shared temp
+    # folder owns it, and nobody else can write there
     return Path(os.environ.get("SPECTRA_STEPPED_FRAMES")
-                or Path(tempfile.gettempdir()) / "spectra-stepped-frames")
+                or Path(tempfile.gettempdir())
+                / f"spectra-stepped-frames-{getpass.getuser()}")
 
 
 def run_name(energy: float, fps: int) -> str:
@@ -227,14 +234,15 @@ def made_with_path() -> Path:
 
 
 def made_with() -> str:
-    """The libraries whose rounding the records depend on."""
+    """The libraries the records' pictures depend on."""
     import numpy
-    return f"numpy {numpy.__version__}, {' '.join(platform.libc_ver())}"
+    return (f"numpy {numpy.__version__}, {' '.join(platform.libc_ver())}, "
+            f"aubio-ledfx {importlib.metadata.version('aubio-ledfx')}")
 
 
 def platform_note() -> str:
     """Empty when this run has the libraries the records were made with.
-    Others may round differently, so a difference need not be the code's."""
+    Others may draw differently, so a difference need not be the code's."""
     recorded = made_with_path().read_text(encoding="utf-8").strip()
     if recorded == made_with():
         return ""
