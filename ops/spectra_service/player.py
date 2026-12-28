@@ -15,14 +15,15 @@ code of the command that was meant to do it.
 import json
 import os
 import re
-import time
+from datetime import datetime
 
 from . import config as conf
 from . import gates
 from .errors import Failed, Refused
 from .records import stamp
 
-#: The watchdog's log holds 1 MiB before it rolls over.
+#: The watchdog's log holds 1 MiB before it rolls over.  A longer one is not
+#: read, and counts as a log that could not be.
 LOG_MOST = 2_000_000
 
 #: Its log line for each of its two kinds of recreate, a silent player and a
@@ -39,47 +40,52 @@ def not_done(service):
 
 
 def logged(service):
-    """When the watchdog's log says it recreated the player, or None when the
-    log cannot be read.  A log that has just rolled over has them in `.1`."""
-    path, seen = service.config["player_watchdog_log"], []
+    """When the watchdog's log says it recreated the player, and whether the
+    whole log could be read.  One that has just rolled over has them in `.1`."""
+    path, seen, whole = service.config["player_watchdog_log"], [], True
     for name in (path + ".1", path):
         try:
-            text = gates.read_plain(name, LOG_MOST, whole=True)
+            for at in LOGGED.findall(gates.read_plain(name, LOG_MOST, whole=True)):
+                # Local time without an offset: in the hour that comes twice
+                # when summer time ends, a line may mean either.
+                read = datetime.strptime(at, "%Y-%m-%d %H:%M:%S")
+                seen += [read.replace(fold=fold).timestamp() for fold in (0, 1)]
+        except FileNotFoundError:
+            whole = whole and name != path          # it has not rolled over yet
         except (OSError, ValueError):
-            if name == path:
-                return None
-            continue
-        seen += [time.mktime(time.strptime(at, "%Y-%m-%d %H:%M:%S")) for at in LOGGED.findall(text)]
-    return seen
+            whole = False
+    return seen, whole
 
 
 def saved(service):
     """When the watchdog saved the player's state before a recreate of its
-    own, or None when its saves cannot be read."""
-    folder, seen = service.config["player_watchdog_saves"], []
+    own, and whether all of its saves could be read.  It keeps the ten newest,
+    whoever asked for them."""
+    folder, seen, whole = service.config["player_watchdog_saves"], [], True
     try:
         names = os.listdir(folder)
     except OSError:
-        return None
+        return seen, False
     for name in names:
         try:
             meta = json.loads(gates.read_plain(os.path.join(folder, name, "meta.json")))
             if str(meta["reason"]).startswith(SAVED):
                 seen.append(float(meta["saved_at_epoch"]))
         except (OSError, ValueError, KeyError, TypeError):
-            continue
-    return seen
+            whole = False
+    return seen, whole
 
 
 def held_off(service):
-    """Why the player is not recreated now, or None when it may be.  Either
-    record is enough to go by; with neither, it is not known and refused."""
-    records = [seen for seen in (logged(service), saved(service)) if seen is not None]
-    if not records:
-        return ("neither the player watchdog's log nor its saves can be read, so it is not known whether "
-                "it recreated the player in the last 10 minutes, and nothing is recreated")
+    """Why the player is not recreated now, or None when it may be.  A recreate
+    either record shows is one.  To say there was none, one of the two has to
+    have been read whole; when neither was, it is not known and refused."""
+    (log, log_whole), (saves, saves_whole) = logged(service), saved(service)
     now = service.system.now()
-    recent = [at for seen in records for at in seen if now - conf.PLAYER_REST < at <= now]
+    recent = [at for at in log + saves if now - conf.PLAYER_REST < at <= now]
+    if not recent and not log_whole and not saves_whole:
+        return ("neither the player watchdog's log nor its saves can be read whole, so it is not known "
+                "whether it recreated the player in the last 10 minutes, and nothing is recreated")
     if not recent:
         return None
     return (f"spotify-watchdog recreated the player at {stamp(max(recent))}, and the player is not recreated "
