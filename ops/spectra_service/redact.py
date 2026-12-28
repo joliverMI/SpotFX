@@ -11,6 +11,7 @@ spaces, or a value whose NAME says it is a secret.  A false positive hides
 something harmless from a log; a false negative puts his Home Assistant
 token in a world-readable file.
 """
+import json
 import re
 
 HIDDEN = "[hidden]"
@@ -62,11 +63,32 @@ KEY_SHAPES = (
 OPAQUE = re.compile(r"\A[A-Za-z0-9_=+/.-]{32,}\Z")
 
 #: A quoted JSON member name and its colon, anywhere in a line.  The quote
-#: may be escaped (`\"token\":`) when the JSON sits inside a JSON string.
-MEMBER = re.compile(r'(\\?")([^"\\\r\n]{1,100})\1\s*:[ \t]*')
+#: may be escaped (`\"token\":`) in a piece of a JSON string that lost its own
+#: quotes.  A quoted value, an object or a list may start on a later line than
+#: its name.
+MEMBER = re.compile(r'(\\?")([^"\\\r\n]{1,100})\1\s*:(?:\s*(?=["{\[])|[ \t]*)')
 
 #: An unquoted member value: a number, `true`, `false` or `null`.
 BARE_VALUE = re.compile(r'[^\s,}\]"]*')
+
+#: What decides where a JSON value ends: an escape, a quote, a bracket or a
+#: line break.
+VALUE_MARK = re.compile(r'\\[^\r\n]|["{}\[\]\r\n]')
+
+#: Where a string opened by an escaped quote ends: at the next one, or at its
+#: line's end.
+ESCAPED_END = re.compile(r'\\"|(?=[\r\n])|\Z')
+
+#: A quoted JSON string on one line: its body, its closing quote when it has
+#: one, and the colon that makes it a member's name.
+STRING = re.compile(
+    r'"((?:[^"\\\r\n]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*)("?)(\s*:)?')
+
+#: What a line holds after its indentation.
+LINE = re.compile(r"[^ \t\r\n][^\r\n]*")
+
+#: A word of a text, as `looks_like_key` judges them.
+WORD = re.compile(r"[^ \r\n]+")
 
 
 def looks_like_key(value):
@@ -168,67 +190,104 @@ def hidden_paths(value, at=""):
 
 def _value_end(text, start):
     """Where the JSON value starting at `start` ends: past its closing quote
-    or bracket, or at the end of the text when it is left open, as a value is
-    when `files find` cuts its line at 300 characters."""
+    or bracket.
+
+    An object or list left open runs to the end of the text, as one does when
+    `files show` stops at its limit.  A string left open stops at its line's
+    end, since no JSON string holds a raw line break.
+    """
     if text.startswith('\\"', start):
-        close = text.find('\\"', start + 2)
-        return len(text) if close < 0 else close + 2
+        return ESCAPED_END.search(text, start + 2).end()
     if text[start:start + 1] not in ('"', "{", "["):
         return BARE_VALUE.match(text, start).end()
-    depth, quoted, index = 0, False, start
-    while index < len(text):
-        char = text[index]
-        if char == "\\":
-            index += 2
-            continue
-        if char == '"':
+    depth, quoted = 0, False
+    for mark in VALUE_MARK.finditer(text, start):
+        char = mark[0]
+        if char in "\r\n":
+            if depth == 0:
+                return mark.start()
+        elif char == '"':
             quoted = not quoted
             if not quoted and depth == 0:
-                return index + 1
+                return mark.end()
         elif not quoted and char in "{[":
             depth += 1
         elif not quoted and char in "}]":
             depth -= 1
             if depth == 0:
-                return index + 1
-        index += 1
+                return mark.end()
     return len(text)
 
 
-def _hide_members(body):
-    """`body` with the whole value of every secret-named JSON member hidden,
-    wherever in the line the member sits.
+def _hide_members(text):
+    """`text` with the whole value of every secret-named JSON member hidden,
+    wherever in a line the member sits.
 
     The assignment rule in `scrub_text` sees only a name that starts its
-    line, which is every member of an indented JSON file and none of a file
-    written on one line.  An object or list under a secret name is hidden
-    whole, as `scrub` hides one in a structure.
+    line, and only that line.  An object or list under a secret name is
+    hidden whole, as `scrub` hides one in a structure, each line it covers
+    as `[hidden]`.
     """
     out, done, at = [], 0, 0
-    while member := MEMBER.search(body, at):
+    while member := MEMBER.search(text, at):
         at = member.end()
         if not SECRET_NAME.search(member[2]):
             continue
-        end = _value_end(body, at)
+        end = _value_end(text, at)
         if end > at:
-            out.append(body[done:at] + HIDDEN)
+            out.append(text[done:at] + LINE.sub(HIDDEN, text[at:end]))
             done = at = end
-    return "".join(out) + body[done:]
+    return "".join(out) + text[done:]
+
+
+def _hide_json(text):
+    """`text` with each JSON string value in it scrubbed as the text it stands
+    for, then every secret-named member hidden.
+
+    Strings first: the JSON that a string holds can only be read once the
+    string's own escapes are undone.
+    """
+    return _hide_members(STRING.sub(_hide_in_string, text))
+
+
+def _hide_in_string(string):
+    """One `STRING` match with what its value holds hidden; a member's name is
+    left as it is."""
+    raw, close, colon = string.groups()
+    if colon:
+        return string[0]
+    value = json.loads(f'"{raw}"', strict=False)
+    hidden = _hide_words(_hide_json(value))
+    if hidden == value:
+        return string[0]
+    if hidden == HIDDEN:
+        return HIDDEN
+    return json.dumps(hidden, ensure_ascii=raw.isascii())[:-1] + close
+
+
+def _hide_words(text):
+    """`text` with every key-shaped word hidden."""
+    for shape in KEY_SHAPES:
+        text = shape.sub(HIDDEN, text)
+    return WORD.sub(lambda word: HIDDEN if looks_like_key(word[0]) else word[0], text)
 
 
 def scrub_text(text):
-    """Line by line: hide a named secret's value, then any key-shaped word."""
+    """Hide what the JSON in `text` holds, then line by line a named secret's
+    value or any key-shaped word.  The text keeps its line feeds, so a
+    scrubbed line has the number it has in the file.
+
+    In JSON a value touches its quotes, commas and brackets, so splitting a
+    line at spaces finds a key only where the layout happens to put a space or
+    a line break after it.
+    """
     out = []
-    for line in text.splitlines(keepends=True):
+    for line in _hide_json(text).splitlines(keepends=True):
         end = line[len(line.rstrip("\r\n")):]
         body = line[:len(line) - len(end)]
         assigned = re.match(r"(\s*(?:export\s+)?[\"']?[A-Za-z_][\w.-]*[\"']?\s*[=:]\s*)(.+?)\s*,?\Z", body)
         if assigned and SECRET_NAME.search(assigned[1]):
             out.append(assigned[1] + HIDDEN + end)
-            continue
-        body = _hide_members(body)
-        for shape in KEY_SHAPES:
-            body = shape.sub(HIDDEN, body)
-        body = " ".join(HIDDEN if looks_like_key(word) else word for word in body.split(" "))
-        out.append(body + end)
+        else:
+            out.append(_hide_words(body) + end)
     return "".join(out)

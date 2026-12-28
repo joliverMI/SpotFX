@@ -133,6 +133,13 @@ def test_a_glob_root_is_invisible_to_find_outside_its_pattern(tmp_path):
 CLIENT_KEY = "0123456789ABCDEF0123456789ABCDEF"
 PASSWORD = "correct-horse-battery-staple"
 
+#: Key-shaped by the opaque-run rule alone, the way a Hue application key is.
+KEY = "Zq7" + "kP2w" * 9 + "x"
+
+LAYOUTS = pytest.mark.parametrize(
+    "layout", [{}, {"separators": (",", ":")}, {"indent": 4}],
+    ids=["one-line", "one-line-no-spaces", "indented"])
+
 
 def _ledfx_config(tmp_path, **layout):
     """A LedFX config shown from its absolute root, holding a Hue bridge's
@@ -146,8 +153,7 @@ def _ledfx_config(tmp_path, **layout):
     return build_service(tmp_path, files_absolute=[str(path)]), str(path)
 
 
-@pytest.mark.parametrize("layout", [{}, {"separators": (",", ":")}, {"indent": 4}],
-                         ids=["one-line", "one-line-no-spaces", "indented"])
+@LAYOUTS
 def test_show_hides_a_json_files_secret_values_however_it_is_laid_out(tmp_path, layout):
     service, path = _ledfx_config(tmp_path, **layout)
     text = files_view.show(service, path)["text"]
@@ -178,17 +184,110 @@ def test_show_hides_each_secret_members_whole_value_and_keeps_the_rest(tmp_path)
         '"password": [hidden], "pin": [hidden], "udp_port": 2100}\n')
 
 
-def test_find_hides_a_secret_value_its_300_character_cut_leaves_open(tmp_path):
+@pytest.mark.parametrize("name, value", [("password", PASSWORD), ("code", KEY)])
+def test_find_hides_a_value_its_300_character_cut_falls_inside(tmp_path, name, value):
+    """The part of a key before the cut is too short to be key-shaped."""
     service = build_service(tmp_path)
     head = '{"name": "crystal", "note": "'
-    tail = '", "password": "'
+    tail = f'", "{name}": "'
     note = ("an ordinary note about the lights " * 10)[:290 - len(head) - len(tail)]
-    line = head + note + tail + PASSWORD + '"}'
-    assert line.index(PASSWORD) == 290
+    line = head + note + tail + value + '"}'
+    assert line.index(value) == 290
     put(service, "data/settings.json", line + "\n")
     hits = files_view.find(service, "crystal")["hits"]
     assert len(hits) == 1
-    assert hits[0]["text"] == line[:289] + "[hidden]"
+    assert hits[0]["text"] == line[:289] + "[hidden]}"
+
+
+# An indented file holds the members of an object or a list below the line
+# that names it, where nothing on their own lines says they are secret.
+
+INDENTED = """{
+  "name": "crystal",
+  "credentials": {
+    "user": "someuser",
+    "codes": ["plain } words", "more-words"]
+  },
+  "tokens":
+  [
+    "plain-words-code"
+  ],
+  "udp_port": 2100
+}
+"""
+
+
+def test_show_hides_every_line_of_an_object_or_list_under_a_secret_name(tmp_path):
+    service = build_service(tmp_path)
+    put(service, "data/settings.json", INDENTED)
+    assert files_view.show(service, "data/settings.json")["text"] == """{
+  "name": "crystal",
+  "credentials": [hidden]
+    [hidden]
+    [hidden]
+  [hidden],
+  "tokens":
+  [hidden]
+    [hidden]
+  [hidden],
+  "udp_port": 2100
+}
+"""
+
+
+def test_find_hides_a_line_below_a_secret_name_and_numbers_it_as_the_file_does(tmp_path):
+    service = build_service(tmp_path)
+    put(service, "data/settings.json", INDENTED)
+    hits = [files_view.find(service, word)["hits"] for word in ("someuser", "udp_port")]
+    path = "data/settings.json"
+    assert hits == [[{"path": path, "line": 4, "text": "[hidden]"}],
+                    [{"path": path, "line": 11, "text": '"udp_port": 2100'}]]
+
+
+def test_a_hit_has_the_number_and_text_of_its_own_line(tmp_path):
+    """U+2028 may stand inside a JSON string; Python calls it the end of a
+    line, an editor and `grep -n` do not, and a hidden string loses it."""
+    service = build_service(tmp_path)
+    put(service, "data/words.json",
+        f'{{\r\n  "words": "one\u2028two",\r\n  "code": "{KEY}\u2028",\r\n  "udp_port": 2100\r\n}}')
+    assert files_view.find(service, "udp_port")["hits"] == [
+        {"path": "data/words.json", "line": 4, "text": '"udp_port": 2100'}]
+
+
+@pytest.mark.parametrize("held, layout", [
+    ({"user": "someuser", "code": PASSWORD}, {"indent": 2}),
+    ({"user": "someuser", "code": PASSWORD}, {}),
+    (PASSWORD, {}),
+], ids=["indented-object", "one-line-object", "one-line-string"])
+def test_show_hides_a_secret_value_its_size_limit_leaves_open(tmp_path, monkeypatch, held, layout):
+    service = build_service(tmp_path)
+    text = json.dumps({"name": "crystal", "credentials": held}, **layout)
+    put(service, "data/settings.json", text)
+    monkeypatch.setattr(files_view, "LIMIT", text.index("battery"))
+    shown = files_view.show(service, "data/settings.json")
+    assert shown["truncated"] is True and "crystal" in shown["text"]
+    assert "someuser" not in shown["text"] and "correct-horse" not in shown["text"]
+
+
+@LAYOUTS
+def test_a_key_under_an_ordinary_name_is_hidden_however_the_file_is_laid_out(tmp_path, layout):
+    """A JSON value touches its quotes, commas and brackets, so a rule that
+    looks for a key between spaces misses it.  A name holds no value, however
+    long it is."""
+    service = build_service(tmp_path)
+    long_name = "seconds_between_two_checks_of_the_porch_rail"
+    put(service, "data/settings.json", json.dumps({
+        "note": KEY, "notes": [KEY, "crystal"],
+        "said": f"paired with {KEY} on Monday\n{KEY}\nand again",
+        "inner": json.dumps({"code": KEY, "port": 2100}), "id": "living-room",
+        "where": f"porch \u2014 {KEY}", long_name: 5}, ensure_ascii=False, **layout))
+    text = files_view.show(service, "data/settings.json")["text"]
+    assert KEY not in text
+    for kept in ("note", "crystal", "paired with [hidden] on Monday", "and again", "2100",
+                 "living-room", "porch \u2014 [hidden]", long_name):
+        assert kept in text
+    hits = files_view.find(service, "note")["hits"]
+    assert hits and KEY not in str(hits) and "[hidden]" in hits[0]["text"]
 
 
 # The redactor.
@@ -246,11 +345,17 @@ def test_a_hue_sign_in_is_hidden_by_its_names():
 
 
 def test_a_secret_member_inside_a_json_string_on_one_line_is_hidden():
-    """A JSON value can hold JSON of its own, its quotes escaped, and `find`
-    can cut the line inside it."""
+    """A JSON value can hold JSON of its own, its quotes escaped, and either
+    can stop short: the text at a size limit, the inner JSON as an excerpt,
+    which hides nothing on the lines below it."""
     line = '{"prefs": "{\\"token\\": \\"plain-words-token-value\\", \\"volume\\": 40}"}'
     assert redact.scrub_text(line) == '{"prefs": "{\\"token\\": [hidden], \\"volume\\": 40}"}'
     assert redact.scrub_text(line[:30]) == '{"prefs": "{\\"token\\": [hidden]'
+    assert redact.scrub_text(line[11:]) == '{\\"token\\": [hidden], \\"volume\\": 40}"}'
+    excerpt = '{"said": "{\\"auth\\": {\\"user\\": \\"some",\n "udp_port": 2100}'
+    assert redact.scrub_text(excerpt) == '{"said": "{\\"auth\\": [hidden]",\n "udp_port": 2100}'
+    quoted = json.dumps({"prefs": json.dumps({"token": 'plain "words" value', "volume": 40})})
+    assert redact.scrub_text(quoted) == '{"prefs": "{\\"token\\": [hidden], \\"volume\\": 40}"}'
 
 
 def test_a_secret_name_keeps_a_yes_or_no():

@@ -11,12 +11,12 @@ Before a file is copied it is scanned for anything key-shaped: a named
 secret assignment (`token=...`, `password: ...`, ...) or an opaque value
 shaped like a real key (a JWT, a GitHub/Anthropic/Slack/AWS token, a PEM
 private-key header, or a long opaque mixed-character run) — the same
-predicates `ops/spectra_service/redact.py` hides values with, so a file
-this scan lets through is also one the service's own redactor would not
-need to touch.  A file that fails the scan is REFUSED — not copied, not
-redacted, not truncated — because a handbook page is meant to be read
-whole; if it carries something key-shaped the fix is to edit the source,
-not to publish a mangled copy.
+predicates `ops/spectra_service/redact.py` hides values with, but only
+line by line and word by word: the redactor also reads JSON, so it can
+still hide a value on a page this scan lets through.  A file that fails
+the scan is REFUSED — not copied, not redacted, not truncated — because a
+handbook page is meant to be read whole; if it carries something
+key-shaped the fix is to edit the source, not to publish a mangled copy.
 
 Only markdown and plain-text files are copied (`.md`, `.txt`); anything
 else in the source folder is skipped and named.  `--apply` replaces the

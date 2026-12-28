@@ -170,7 +170,8 @@ def show(service, name):
 
 
 def find(service, words, under=None):
-    """Lines holding every one of these words, from the files that may be shown."""
+    """Lines holding every one of these words, from the files that may be
+    shown, each as `show` shows it, cut at 300 characters."""
     wanted = [word for word in str(words).split() if word][:MAX_WORDS]
     if not wanted:
         raise Refused("say what to look for")
@@ -183,10 +184,15 @@ def find(service, words, under=None):
                 text = file.read(LIMIT).decode(errors="replace")
         except OSError:
             continue
-        for number, line in enumerate(text.splitlines(), 1):
+        shown = None
+        for number, line in enumerate(text.split("\n"), 1):
             if all(pattern.search(line) for pattern in patterns):
+                if shown is None:
+                    # The whole text, before the cut: a line does not say that
+                    # it sits below a secret name, nor half a key that it is one.
+                    shown = redact.scrub(text, [service.token]).split("\n")
                 hits.append({"path": shown_name(repo, path), "line": number,
-                             "text": redact.scrub(line.strip()[:300], [service.token])})
+                             "text": shown[number - 1].strip()[:300]})
                 if len(hits) >= MAX_FOUND:
                     return {"hits": hits, "more": True}
     return {"hits": hits, "more": False}
