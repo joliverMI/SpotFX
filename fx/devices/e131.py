@@ -5,6 +5,7 @@ import numpy as np
 import sacn
 import voluptuous as vol
 
+from fx import device_output
 from fx.devices import NetworkedDevice
 
 _LOGGER = logging.getLogger(__name__)
@@ -112,7 +113,9 @@ class E131Device(NetworkedDevice):
             # _LOGGER.warning("sACN sender not started.")
             return
 
-        self.flush(np.zeros(self._config["channel_count"]))
+        # A halted output is being held: this blackout would replace it.
+        if not device_output.halted():
+            self.flush(np.zeros(self._config["channel_count"]))
 
         with self.device_lock:
             self._sacn.stop()

@@ -36,6 +36,69 @@ Spectra, which then stays dark. A stand-down has to finish inside that time;
 the same rule is the backstop when it fails. Deleting the record leaves
 `released`, from which an ordinary take works again.
 
+## Stand-down and come-back
+
+The switch between engines uses two calls. Each carries the switch's counter,
+and a counter older than the record's is refused.
+
+`POST /spectra/api/ownership/stand-down` with `{"switch": N}` records `engine`
+at `N` in the same step as it stops handing frames to any light, so a light
+held off or dimmed stays as it was. It then stops the drawing stack without
+telling a strip to let go and without fading a Hue bulb: a strip keeps its
+last picture for its own realtime timeout, and each Hue session is stopped, so
+the bulbs keep the last colour they were sent. Nothing is sent to River. The
+answer's `report` is read from the running objects and the Hue bridges:
+`drawing_stack_down`, `senders_closed` and `no_hue_session_open`, with what is
+still open named. All three true answers 200; anything else answers 207 with
+the record still naming `engine`, and the same call asks again. It is refused
+(409) for an old counter, during a handover and while a stack is still coming
+up, and (403) on a process that is not armed, which could not take the lights
+back.
+
+`POST /spectra/api/ownership/come-back` with
+`{"switch": N, "other_side_stopped": true}` is refused unless the record names
+`engine` at exactly `N`. It runs the ordinary take, so the readiness gate, the
+message before a take and `wait` behave as they do on the handover route. It
+has no clock check of its own: the night rule is applied by whatever calls it,
+as it is for the take.
+
+The way back from `engine`, by either route, also reads every configured Hue
+area's status before the take. While an area is still streaming it answers 409
+`refused-other-engine-writing`, naming it, and the record stays `engine`. A
+bridge that does not answer is not counted. With `"wait": false` that refusal is
+only logged. Strips are not read: one holding its last picture reads live
+whoever sent it, so waiting for that to lapse would leave the lights dark. For
+strips the proof is the other engine's own report that its senders are closed.
+
+The house layer keeps each strip's power from before the take, and the powers it
+applied, aside while the record names `engine`. They come back into use when the
+record leaves `engine`, unless it has lost its switch counter, so a strip that was off before the
+take is off again after a round trip and the next release.
+
+## Rolling back
+
+The record carries a `format` number beside `switch` once a switch has happened.
+This code reads a record with a newer number as `engine`, which drives nothing.
+
+**Do not roll Disco Lights back to a version without the `engine` owner while
+the record names `engine`.** Such a version reads the record as `released` and
+takes the lights on the next request, with no counter, while the other engine is
+still writing them. Come back first, then roll back.
+
+## A night window left open
+
+If the switch to `engine` lands while a night run has River's window open, the
+close is held back, because it would move lights the other engine holds. The
+marker `night_window.json` in Disco Lights' storage says a window is open, and
+leaving `engine` sends nothing by itself. To close it:
+
+1. Come back, so that the record no longer names `engine`.
+2. When the room may change, restart Disco Lights. Its cold start sends the close
+   and removes the marker. The next night run's exit does the same.
+
+Until then River holds the away automations, and her own morning routine is what
+restores the house. Deleting the marker tells nobody and leaves her window open.
+
 ## STANDING DESIGN (Admiral, 2026-09-07): the latch stays ARMED
 
 `SPECTRA_HANDOVER_ARMED=1` is kept set **permanently** on `spectra.service`.

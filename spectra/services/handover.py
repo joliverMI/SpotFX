@@ -111,15 +111,17 @@ into his house, and the sconce mains rule untouched.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Protocol
 
-from fx import light_ownership
+from fx import device_output, light_ownership
 from fx.host import VENDORED_DEVICE_TYPES
 from spectra import config
+from spectra.engine_port import messages as port_messages
 from spectra.services import activation_report, pretake_ping
 
 logger = logging.getLogger(__name__)
@@ -177,6 +179,10 @@ class HandoverRefused(RuntimeError):
     BEFORE quiescing, not remembered."""
 
 
+class OtherEngineWriting(HandoverRefused):
+    """A take back from `engine` while some light still shows a writer."""
+
+
 class WriterSide(Protocol):
     """One world's stop/start surface. quiesce/deactivate must release every
     room output (Hue DTLS session, DDP sending); activate must bring them
@@ -205,6 +211,49 @@ async def _best_effort(step, label: str) -> None:
 #: Fire-and-forget tasks a take starts after its commit, referenced so the
 #: loop cannot drop them half-run.
 _BACKGROUND: set = set()
+
+#: A stand-down has recorded `engine` and is still closing the drawing stack.
+_standing_down = False
+
+
+def stand_down_running() -> bool:
+    return _standing_down
+
+
+@contextlib.contextmanager
+def standing_down():
+    """Held for one stand-down. Refused while another runs, and while a
+    stack is still coming up: it would finish after the teardown."""
+    from spectra.services.live_host import live
+
+    global _standing_down
+    if _standing_down:
+        raise port_messages.OwnershipRefused("a stand-down is already running")
+    if live.assembling:
+        raise port_messages.OwnershipRefused(
+            "the drawing stack is still coming up; ask again")
+    _standing_down = True
+    try:
+        yield
+    finally:
+        _standing_down = False
+
+
+def yield_to_engine(switch: int) -> None:
+    """Hold every light's last picture and record `engine`, with nothing in
+    between: the house layers drop their holds on seeing the record, and no
+    frame composed after that may reach a light. A refusal is raised under the
+    port's own type: the stand-down route imports no fx."""
+    was_held = device_output.halted()
+    device_output.halt(True)
+    try:
+        light_ownership.yield_to_engine(switch)
+    except light_ownership.OwnershipError as exc:
+        device_output.halt(was_held)
+        raise port_messages.OwnershipRefused(str(exc)) from exc
+    except BaseException:
+        device_output.halt(was_held)
+        raise
 
 
 async def readiness_refusal(to_world: str, sides: dict[str, WriterSide]
@@ -247,9 +296,26 @@ async def run_handover(
     double ping structurally impossible, never to skip the announcement:
     nothing in this app calls it with the default flipped."""
     light_ownership.check_can_begin(to_world, switch)
+    from_engine = light_ownership.engine_holds()
+    if stand_down_running():
+        raise light_ownership.OwnershipError(
+            "a stand-down is still closing the drawing stack")
     refusal = await readiness_refusal(to_world, sides)
     if refusal is not None:
         raise HandoverRefused(refusal)
+    # The counter only says the order is current. Before anything moves, the
+    # Hue bridges have to show the other engine has let go of their areas.
+    ask = getattr(sides[to_world], "other_engine_writing", None)
+    if from_engine and ask is not None:
+        writing = await ask()
+        # The wait is long enough for a stand-down to have begun inside it.
+        if stand_down_running():
+            raise light_ownership.OwnershipError(
+                "a stand-down is still closing the drawing stack")
+        if writing:
+            raise OtherEngineWriting(
+                "refused — something is still streaming to "
+                f"{', '.join(writing)}; the record still names engine")
     # ── THE PRE-TAKE PING (spectra/services/pretake_ping.py) ───────────────
     # THE FIRST LIGHT-AFFECTING ACT OF EVERY TAKE, and its placement IS the
     # correctness property: River's snapshot watch has to be able to read
@@ -277,7 +343,7 @@ async def run_handover(
     # is one of this process's worlds — there is no side to look up, nothing
     # here was writing, and (on activation failure) nothing to restore, so
     # abort() just lands back where it was. For `engine` the switch counter
-    # is the caller's word that the other side has already stopped.
+    # says the order is current, and the Hue areas were asked above.
     nothing_was_writing = handover.from_world in (light_ownership.RELEASED,
                                             light_ownership.ENGINE)
     from_side = None if nothing_was_writing else sides[handover.from_world]
@@ -462,6 +528,10 @@ class SpectraSide:
         self._last_failure_detail: Optional[str] = None
         self._last_outcome: Optional[ActivationOutcome] = None
 
+    async def other_engine_writing(self) -> list[str]:
+        from spectra.services import stand_down
+        return await stand_down.other_engine_writing(self.config_dir)
+
     async def readiness_problems(self) -> list[str]:
         """The order-8 gate: SPECTRA cannot take the room on a missing,
         unreadable, or empty fx-live config — that world activates
@@ -629,14 +699,17 @@ class SpectraSide:
         verification has run."""
         return self._last_outcome
 
-    async def deactivate(self) -> None:
+    async def deactivate(self, *, hold_last_frame: bool = False) -> None:
         from fx import facade
         from spectra.services import engine
         from spectra.services.live_host import live
 
         engine.go_dark()
         facade.set_host(None)
-        await live.deactivate()
+        if hold_last_frame:
+            await live.deactivate(hold_last_frame=True)
+        else:
+            await live.deactivate()
         # A torn-down stack keeps no opinion about lights it no longer
         # drives (the report self-gates on live.active too — belt and braces).
         activation_report.clear()

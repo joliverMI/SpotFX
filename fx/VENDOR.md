@@ -4153,3 +4153,9 @@ against that commit.
      retry would otherwise do that under the other engine. `devices/wled.py`
      (vendored): `reconcile_address` adopts no new address then, since that
      repoints a live sender at the light.
+116. `devices/__init__.py`, `devices/e131.py` (vendored): while output is
+     halted (`fx/device_output.halt`, a stand-down holding the last picture)
+     `_emit_frame` hands a device nothing and `E131Device.deactivate` sends no
+     blackout. `Devices.async_deactivate_devices` logs a device that fails to
+     stop and goes on to the next, so one bad sender cannot leave the rest
+     open.

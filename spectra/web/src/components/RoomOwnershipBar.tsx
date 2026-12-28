@@ -15,6 +15,9 @@
  *               and SPECTRA_HANDOVER_ARMED-gated. UNCHANGED by either move
  *               above (his own "its behaviour after release is
  *               unchanged").
+ *   - engine:   the same banner saying the new engine holds the lights.
+ *               No button: the way back needs the switch's counter and its
+ *               word that the engine stopped.
  * Plus, since 2026-08-21 (owner ruling: one unreachable device must not
  * keep the whole room dark — spectra/services/activation_report.py): the
  * ACTIVATION STRIP. A take-back from released now commits over a light it
@@ -160,6 +163,17 @@ export default function RoomOwnershipBar() {
       onError: (e) => toast(`Take-back failed: ${(e as Error).message}`, 'error'),
     });
   };
+
+  if (data.owner === 'engine') {
+    return (
+      <div className="release-banner" role="status">
+        <span className="release-banner-msg">
+          ⚠ The new engine holds your lights — Disco Lights has stood down and is not driving them
+        </span>
+        <HelpLink topic="new-engine-holds-lights" />
+      </div>
+    );
+  }
 
   if (released) {
     return (

@@ -569,6 +569,10 @@ class HouseState(BaseModel):
     #: Home Assistant switching a fixture off stands until the next mode
     #: change. Cleared when the room is released.
     power_applied: dict[str, dict] = Field(default_factory=dict)
+    #: The two above, kept where no release reads them while the record names
+    #: `engine`: {"switch": N, "pre_take": {...}, "power_applied": {...}}.
+    #: Taken up again once the record, at counter N or later, names another owner.
+    engine_held: Optional[dict] = None
 
     @field_validator("pre_take")
     @classmethod

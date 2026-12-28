@@ -104,9 +104,9 @@ class Device(BaseRegistry):
     _ever_activated = False
     # SpotFX deviation #45: HOLD THE LAST PICTURE. Set by FxHost.shutdown(
     # release_realtime=False) — a planned restart while house lighting
-    # drives the room — so a driver's teardown does not tell the fixture to
-    # let go (WLED's {"live": false}). The fixture keeps its last frame for
-    # its own realtime timeout, and the restarted stack picks it back up.
+    # drives the room, or a stand-down — so a driver's teardown does not tell
+    # the fixture to let go (WLED's {"live": false}). The fixture keeps its
+    # last frame for its own realtime timeout, or until its next writer.
     _hold_last_frame = False
 
     def __init__(self, ledfx, config):
@@ -329,6 +329,8 @@ class Device(BaseRegistry):
         SEND ON CHANGE), a frame byte-identical to the last one sent is
         skipped — no transport write, no update event — until the
         keep-alive is due."""
+        if device_output.halted():
+            return
         keepalive = device_output.send_on_change_s(self.id)
         if (keepalive is not None and getattr(self, "type", None)
                 not in device_output.SEND_ALWAYS_TYPES):
@@ -1152,8 +1154,12 @@ class Devices(RegistryLoader):
             device.deactivate()
 
     async def async_deactivate_devices(self):
+        # One device that fails to stop must not leave the rest sending.
         for device in self.values():
-            await device.async_deactivate()
+            try:
+                await device.async_deactivate()
+            except Exception:
+                _LOGGER.exception("%s: deactivate failed", device.id)
 
     def get_device(self, device_id):
         for device in self.values():

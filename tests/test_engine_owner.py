@@ -151,6 +151,20 @@ def test_the_ownership_answer_reports_the_counter_the_way_back_needs():
     assert _run(ownership_api.get_ownership())["switch"] == 3
 
 
+def test_a_record_in_a_newer_format_drives_nothing():
+    """Intent (the review's ask): the record carries a format version, so code
+    that cannot read a newer one does not take the lights on it."""
+    lo._save(lo.OwnershipRecord(owner=lo.SPECTRA, switch=3))
+    saved = json.loads(lo.OWNERSHIP_FILE.read_text())
+    assert saved["format"] == lo.RECORD_FORMAT
+    lo.OWNERSHIP_FILE.write_text(json.dumps(
+        {**saved, "format": lo.RECORD_FORMAT + 1}))
+    record = lo.load()
+    assert (record.owner, record.switch) == ("engine", 3)
+    with pytest.raises(lo.OwnershipError):
+        lo.mint_activation_grant(lo.SPECTRA)
+
+
 def test_a_record_deleted_while_it_named_engine_drives_nothing(sides, river):
     _engine()
     lo.OWNERSHIP_FILE.unlink()
@@ -467,6 +481,57 @@ def test_a_record_deleted_after_naming_engine_hands_no_power_back(
     # A release by way of no other engine does hand the power back.
     assert house_room.ip_posts == ([] if by_way_of_engine
                                    else [("crystal", {"on": True})])
+
+
+def test_a_light_off_before_the_take_is_off_after_a_round_trip(house_room):
+    """Intent (the review's ask of the `engine` owner): lights that were off
+    before a take are off again after a round trip through the other engine."""
+    house_room.state["porch-rail"].update({"on": False})
+
+    async def released_pass():
+        await house_room.hf.tick()
+        if house_room.hf._rt.handback_task is not None:
+            await house_room.hf._rt.handback_task
+
+    _run(_settle(house_room.hf))
+    assert house_room.state["porch-rail"]["on"] is True
+
+    _engine(switch=3)
+    _run(_settle(house_room.hf))
+    house_room.state["crystal"]["on"] = False       # the other engine's doing
+    lo._save(lo.OwnershipRecord(owner=lo.SPECTRA, switch=3))
+    _run(_settle(house_room.hf))
+    assert house_room.state["crystal"]["on"] is True
+    assert house_room.ip_posts == []
+
+    lo._save(lo.OwnershipRecord(owner=lo.RELEASED, switch=3))
+    _run(released_pass())
+    assert house_room.ip_posts == [("porch-rail", {"on": False})]
+
+
+@pytest.mark.parametrize("passed_between", [False, True])
+def test_a_repeated_stand_down_at_a_later_counter_keeps_the_off_state(
+        house_room, passed_between):
+    """Intent (the same ask): off before the take, off after the round trip,
+    also when the switch stands down again at a later counter."""
+    house_room.state["porch-rail"].update({"on": False})
+    _run(_settle(house_room.hf))
+    _engine(switch=3)
+    _run(_settle(house_room.hf))
+    _engine(switch=4)
+    if passed_between:
+        _run(_settle(house_room.hf))
+    lo._save(lo.OwnershipRecord(owner=lo.SPECTRA, switch=4))
+    _run(_settle(house_room.hf))
+    lo._save(lo.OwnershipRecord(owner=lo.RELEASED, switch=4))
+
+    async def released_pass():
+        await house_room.hf.tick()
+        if house_room.hf._rt.handback_task is not None:
+            await house_room.hf._rt.handback_task
+
+    _run(released_pass())
+    assert house_room.ip_posts == [("porch-rail", {"on": False})]
 
 
 def test_a_power_write_is_not_retried_once_engine_holds_the_lights(house_room):

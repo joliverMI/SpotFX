@@ -113,6 +113,11 @@ HANDOVER_STALE_S = 120.0
 
 HISTORY_LIMIT = 50
 
+#: Written beside `switch`, so a record that never named `engine` keeps the
+#: four keys it always had. A higher number than this code knows is read as
+#: `engine`: it grants nothing and only the counter takes the lights back.
+RECORD_FORMAT = 1
+
 
 class OwnershipError(RuntimeError):
     """A transition or grant the record refuses. Callers land single-owner."""
@@ -153,6 +158,7 @@ class OwnershipRecord:
                 "history": self.history}
         if self.switch:
             data["switch"] = self.switch
+            data["format"] = RECORD_FORMAT
         return data
 
 
@@ -167,6 +173,13 @@ def load() -> OwnershipRecord:
     an answer, and the safe answer grants nothing."""
     try:
         data = json.loads(OWNERSHIP_FILE.read_text())
+        if int(data.get("format", RECORD_FORMAT)) > RECORD_FORMAT:
+            logger.error("light ownership: %s is written in a newer format "
+                         "(%s) — granting nothing", OWNERSHIP_FILE,
+                         data.get("format"))
+            return OwnershipRecord(owner=ENGINE,
+                                   history=list(data.get("history", [])),
+                                   switch=int(data.get("switch", 0)))
         owner = data.get("owner")
         handover = data.get("handover")
         if owner == HANDING_OVER:
@@ -235,6 +248,33 @@ def engine_holds() -> bool:
     """Does the record name the other engine? For the senders that are not
     already behind writes_allowed() or an activation grant."""
     return load().owner == ENGINE
+
+
+def yield_to_engine(switch: int) -> OwnershipRecord:
+    """owner=spectra or released → engine at the switch's counter. One atomic
+    step, taken BEFORE the drawing stack stops: every write gate sheds at once.
+
+    The counter only moves forward, so a late or repeated order changes
+    nothing. The same counter while `engine` already holds is accepted, so a
+    caller that lost the reply can ask again; after a take back it is refused,
+    because the counter it carries is no longer newer than the record's."""
+
+    def mutate(record: OwnershipRecord) -> None:
+        if record.owner == HANDING_OVER:
+            raise OwnershipError("a handover is already in flight")
+        if record.owner == ENGINE and switch == record.switch:
+            _note(record, "engine_repeat", f"already engine at switch {switch}")
+            return
+        if switch <= record.switch:
+            raise OwnershipError(
+                f"old switch counter {switch}: the record is at "
+                f"{record.switch}")
+        _note(record, "engine_holds",
+              f"{record.owner} → engine at switch {switch}")
+        record.owner = ENGINE
+        record.switch = switch
+
+    return _transition(mutate)
 
 
 # ── Write grants (the never-two-writers predicates) ──────────────────────────

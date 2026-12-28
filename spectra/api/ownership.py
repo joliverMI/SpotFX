@@ -21,6 +21,8 @@
       SPECTRA_HANDOVER_ARMED latch is set on the process; 409 when the
       record refuses (already
       owner / already in flight / `engine` without its current `switch`);
+      409 `refused-other-engine-writing` while the record names `engine` and
+      a Hue area is still streaming (only logged with "wait": false);
       412 when the to-side's go-day preparation
       is missing (the readiness gate — refused BEFORE quiesce, room
       untouched, the error names the preparation and its command); on a
@@ -72,6 +74,13 @@
       proven otherwise, not as success).
   POST /api/ownership/recover  — land a crash-orphaned handover (age-gated;
       also runs automatically at engine start).
+  POST /api/ownership/stand-down — {"switch": N}: record `engine`, hold the
+      last picture and stop the drawing stack (spectra/services/
+      stand_down.py). 200 with a report read from real state, 207 when
+      something is left open, 409 for an old counter, a handover in flight or
+      a stack still coming up, 403 when not armed.
+  POST /api/ownership/come-back — {"switch": N, "other_side_stopped": true}:
+      the ordinary take, from `engine` at exactly N.
 
   GET  /api/liveness — THE BINDING CONTRACT (data/spectra-design-decisions
       .md): a stable address whose handler traverses the real render/write
@@ -162,6 +171,7 @@ from spectra.services import handover as handover_svc
 from spectra.services import ownership_reconciler
 from spectra.services import param_watchdog
 from spectra.services import live_host
+from spectra.services import stand_down as stand_down_svc
 from spectra.services.live_host import NEVER_STAMPED_GRACE_S, STALE_AFTER_S
 
 logger = logging.getLogger(__name__)
@@ -445,6 +455,10 @@ async def post_handover(body: HandoverRequest, request: Request = None):
         ownership = await light_engine().prepare_take(wanted).run()
     except port_messages.OwnershipRefused as exc:
         raise HTTPException(409, str(exc))
+    except handover_svc.OtherEngineWriting as exc:
+        return JSONResponse(
+            {"result": "refused-other-engine-writing", "error": str(exc),
+             "record": _record_json()}, status_code=409)
     except handover_svc.HandoverRefused as exc:
         return JSONResponse(
             {"result": "refused-preparation-missing", "error": str(exc),
@@ -479,6 +493,59 @@ async def post_handover(body: HandoverRequest, request: Request = None):
         # something he has to infer from what his house looks like.
         out["scope"] = scope.as_dict()
     return out
+
+
+class StandDownRequest(BaseModel):
+    switch: int
+
+
+class ComeBackRequest(BaseModel):
+    switch: int
+    #: The switch's word that the other engine has stopped writing. For strips
+    #: it is the only evidence; the take also asks the Hue bridges.
+    other_side_stopped: bool = False
+    wait: bool = True
+
+
+@router.post("/ownership/stand-down")
+async def post_stand_down(body: StandDownRequest, request: Request = None):
+    """Give the lights to the other engine (spectra/services/stand_down.py).
+    200 with `ok` true when the report finds everything closed; 207 when it
+    does not, with the record naming `engine` either way. Armed-gated like a
+    take: without the latch there would be no way back."""
+    await _name_the_caller(request, port_messages.OWNER_ENGINE)
+    if not config.handover_armed():
+        raise HTTPException(
+            403, "handover not armed — Disco Lights could not take the "
+            "lights back (export SPECTRA_HANDOVER_ARMED=1)")
+    try:
+        report = await stand_down_svc.stand_down(body.switch)
+    except port_messages.OwnershipRefused as exc:
+        raise HTTPException(409, str(exc))
+    record = light_engine().ownership_record()
+    return JSONResponse(
+        {"result": "stood-down" if report["ok"] else "stood-down-unverified",
+         "owner": record["owner"], "switch": record.get("switch", 0),
+         "report": report},
+        status_code=200 if report["ok"] else 207)
+
+
+@router.post("/ownership/come-back")
+async def post_come_back(body: ComeBackRequest, request: Request = None):
+    """The way back from `engine`: the ordinary take, once the switch says
+    the other side has stopped. The take itself refuses any counter but the
+    record's current one."""
+    if not body.other_side_stopped:
+        raise HTTPException(
+            409, "come-back needs the other engine to have stopped "
+            "(other_side_stopped)")
+    record = light_engine().ownership_record()
+    if record["owner"] != port_messages.OWNER_ENGINE:
+        raise HTTPException(
+            409, f"nothing to come back from: the owner is {record['owner']}")
+    return await post_handover(
+        HandoverRequest(to=port_messages.OWNER_SPECTRA, switch=body.switch,
+                        wait=body.wait), request)
 
 
 @router.post("/ownership/release")

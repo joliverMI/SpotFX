@@ -238,8 +238,9 @@ Five things:
   durable) and, once the owner is RELEASED, writes `{"on": before}` back
   (only where Spectra's own switch changed it) and reads it back — a
   fixture off before a take is off after. Never
-  on a restart or a handover to SpotFX, and never once the record has named
-  `engine`: every stored power is forgotten then. Status labels are unique
+  on a restart or a handover to SpotFX. While the record names `engine` the
+  stored powers are set aside (`HouseState.engine_held`), and taken up again at
+  that switch counter or a later one: a deleted record hands nothing back. Status labels are unique
   (`house.fixture_labels()`: four of his WLEDs are all named "WLED").
   Measure with `scripts/measure_room_energy.py` (read-only, the planner's
   method; measured 2026-10-05: 39.3% → 16.1% of a core, 285 → 120 UDP/s,
