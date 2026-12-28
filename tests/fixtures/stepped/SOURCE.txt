@@ -1,0 +1,13 @@
+ascend_0-61s.flac
+
+Song:    "Ascend" (130 BPM), from "Free Rhythm Game Music Pack 1"
+         (album "Cutting Edge Music from the Past, Present and Future")
+Artist:  Tricks & Traps, published by the same artist as "tricksntraps"
+Licence: CC0 (the page reads "License(s): CC0")
+         https://creativecommons.org/publicdomain/zero/1.0/
+Page:    https://opengameart.org/content/free-rhythm-game-music-pack-1
+File:    https://opengameart.org/sites/default/files/1_ascend.wav
+         sha256 99b7a35e32d760cb3b7d5b1b66801be25a0650b35ad5ff43654b73d086b8a012
+Changes: first 61 seconds, mixed to mono, 44.1 kHz 16-bit FLAC.
+
+The passage is quiet for the first 28 seconds and loud from there on.

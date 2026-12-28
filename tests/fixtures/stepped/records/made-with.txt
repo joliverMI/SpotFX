@@ -1,0 +1,1 @@
+numpy 2.5.5, glibc 2.39, aubio-ledfx 1.1.0

@@ -36,7 +36,7 @@ switched on (`settings.fx_in_process`, default off).
 SpotFX-authored modules living in `fx/` (NOT fork code, no upstream to
 re-diff against): `headless.py`, `facade.py`, `host.py`, `light_ownership.py`,
 `audio_ingest.py`, `device_model.py`, `device_schema.py`, `device_timing.py`,
-`virtual_gain_mask.py`, `device_identity.py`, `second_account.py` (the second
+`virtual_gain_mask.py`, `device_identity.py`, `stepped.py`, `second_account.py` (the second
 Spotify account's lock — not a render module; it lives here because fx/ is the
 one library SPECTRA, SpotFX and the capture lane may all import).
 
@@ -4140,3 +4140,9 @@ against that commit.
      take. The dead inner None branch is gone with it. Evidence:
      `tests/test_render_dead_man.py`'s section 4 (a real headless `FxHost`
      over a vendored dummy device, in a fresh interpreter).
+114. `virtuals.py` (vendored) and `effects/temporal.py` (vendored): one turn of
+     each render loop is its own method, so stepped mode (`fx/stepped.py`,
+     SpotFX-authored) can take the turns itself. `Virtual.render_once()` is the
+     body of `thread_function`'s loop; `TemporalEffect.step_once()` runs
+     `effect_loop` once and returns the seconds until the next. Both threads
+     call them, so live behaviour is unchanged.
