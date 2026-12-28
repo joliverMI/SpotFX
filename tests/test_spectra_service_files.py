@@ -178,6 +178,37 @@ def test_a_hue_sign_in_is_hidden_by_its_names():
     assert set(hidden.values()) == {"[hidden]"}
 
 
+def test_a_secret_name_keeps_a_yes_or_no():
+    """`no_hue_session_open: true` is Disco Lights' answer, not a secret."""
+    assert redact.scrub({"no_hue_session_open": True, "session": None, "pin": 1234}) == {
+        "no_hue_session_open": True, "session": None, "pin": "[hidden]"}
+
+
+def test_keep_ids_keeps_a_uuid_under_an_id_name_and_nothing_else():
+    area = "8a3c1b2e-1f4d-4e6a-9b7c-0d2e4f6a8b1c"
+    value = {"entertainment_id": area, "scene_ids": [area], "parent_id": None,
+             "hue_application_id": area, "name": area}
+    assert redact.scrub(value) == {"entertainment_id": "[hidden]", "scene_ids": ["[hidden]"],
+                                   "parent_id": None, "hue_application_id": "[hidden]",
+                                   "name": "[hidden]"}
+    assert redact.scrub(value, keep_ids=True) == {
+        "entertainment_id": area, "scene_ids": [area], "parent_id": None,
+        "hue_application_id": "[hidden]", "name": "[hidden]"}
+    assert redact.scrub(value, [area], keep_ids=True)["entertainment_id"] == "[hidden]"
+
+
+def test_a_value_held_under_a_secret_name_is_hidden_wherever_it_turns_up():
+    key = "0123456789ABCDEF0123456789ABCDEF"
+    value = {"hue": {"clientkey": key}, "note": f"paired with {key}", "short": {"pin": "42"}}
+    assert redact.named_secrets(value) == [key]
+    assert key not in str(redact.scrub(value, redact.named_secrets(value)))
+
+
+def test_hidden_paths_name_each_hidden_field():
+    scrubbed = redact.scrub({"devices": [{"config": {"username": "x", "name": "crystal"}}]})
+    assert redact.hidden_paths(scrubbed) == ["/devices/0/config/username"]
+
+
 # The records.
 
 def test_a_request_line_names_the_task_and_never_a_value(tmp_path):
