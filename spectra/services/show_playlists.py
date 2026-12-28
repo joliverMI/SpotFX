@@ -320,7 +320,7 @@ def _entry_for(pl: ShowPlaylist, uri: Optional[str]) -> tuple[Optional[SongEntry
 def _arm_status(a) -> tuple[str, str]:
     from spectra.services import show_arms
     if a.status == show_arms.ACTIVE:
-        reason = _refusal()
+        reason = show_arms.held_by_gate(a, _refusal())
         if reason:
             return "armed", f"waiting: {reason}"
         lo = a.last_outcome or {}
@@ -441,7 +441,7 @@ def _apply_steps(r: PlaylistRun, steps: list[PlaylistStep], *, song_uri: Optiona
                               source=source)
             o.status = "armed"
             o.arm_id = a.id
-            reason = _refusal()
+            reason = show_arms.held_by_gate(a, _refusal())
             if reason:
                 o.detail = f"waiting: {reason}"
         except show_arms.ArmError as exc:

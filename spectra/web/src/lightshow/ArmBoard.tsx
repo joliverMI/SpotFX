@@ -55,7 +55,10 @@ export function ArmBoard({ arms, onChange, toast }: {
         ))}
       </ul>
       {arms.refusal && arms.armed.length > 0 && (
-        <p className="muted">Armed sets wait while: {arms.refusal}</p>
+        <p className="muted">
+          A set with a Home Assistant step still fires: that step runs and
+          its light steps are refused. Other armed sets wait while: {arms.refusal}
+        </p>
       )}
       {arms.history.length > 0 && (
         <details>

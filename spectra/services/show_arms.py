@@ -106,6 +106,15 @@ hold the room, or while a preview / camera run / night run has it
 nothing and LEAVES THE ARM ARMED, with the reason on its card — it waits for
 the next occurrence.
 
+  THE GATE IS ABOUT SPECTRA'S OWN LIGHTS, SO IT HOLDS ONLY THEIR STEPS. An
+  arm with a step that needs no room (`needs_room=False`: the Home
+  Assistant steps) fires through a shut gate: those steps run, and the run
+  refuses each light step itself and names why. Holding the whole arm would
+  hold a Home Assistant step back for who holds the lights, which
+  show_actions.py's Home Assistant section rules out: those steps must
+  still work from a released or dark room. An arm with nothing but light
+  steps still waits as above, with no run started.
+
   A RUN THAT CHANGED NOTHING DOES NOT USE THE ARM UP. A run whose state is
   "failed" or "refused" (show_actions._finish: no step applied), or that
   raised, leaves the arm armed and uncounted — no fire_count, no
@@ -397,6 +406,37 @@ def _record(what: str, a: ShowArm, data: dict) -> None:
 
 # ── firing ─────────────────────────────────────────────────────────────────
 
+def _needs_no_room(arm: ShowArm) -> bool:
+    """Does this arm have a step the gate must never hold — one whose kind
+    needs no room (`needs_room=False`), a pause aside? Expanded exactly as
+    show_actions.fire expands it, so a Home Assistant step inside a called
+    set counts. A deleted set answers False: it has nothing to run."""
+    from spectra.services import show_actions, show_refs
+    if arm.action is not None:
+        actions, root_id = [arm.action], None
+    else:
+        s = show_store.get_set(arm.set_id) if arm.set_id else None
+        if s is None:
+            return False
+        actions, root_id = s.actions, s.id
+    for e in show_refs.expand(actions, show_store.list_sets(), root_id=root_id):
+        a = e.action
+        if e.problem or not a.enabled or a.kind == "pause":
+            continue
+        kind = show_actions.ACTION_KINDS.get(a.kind)
+        if kind is not None and not kind.needs_room:
+            return True
+    return False
+
+
+def held_by_gate(arm: ShowArm, reason: Optional[str]) -> Optional[str]:
+    """The gate's `reason` (show_output.refusal()) when it holds this whole
+    arm back, else None."""
+    if reason and not _needs_no_room(arm):
+        return reason
+    return None
+
+
 def _changed_nothing(run: dict) -> Optional[str]:
     """Why a run that applied no step leaves its arm armed (state "failed"
     or "refused", show_actions._finish), else None."""
@@ -414,7 +454,7 @@ async def _fire(a: ShowArm, trigger: dict) -> None:
     from spectra.services import show_actions
     if a.status != ACTIVE:
         return
-    reason = show_output.refusal()
+    reason = held_by_gate(a, show_output.refusal())
     if reason:
         a.last_outcome = {"at_ms": now_ms(), "status": "waiting", "reason": reason,
                           **trigger}
@@ -466,17 +506,22 @@ async def _fire(a: ShowArm, trigger: dict) -> None:
 
 
 def _wait_or_fire(arms: list[ShowArm], trigger: dict) -> list[str]:
-    """Fire `arms` (in arming order) unless the gate is shut, in which case
-    each stays armed and SAYS why. Returns the ids scheduled."""
-    reason = show_output.refusal()
-    if reason:
-        for a in arms:
+    """Fire `arms` (in arming order) unless the gate holds them, in which
+    case each held arm stays armed and SAYS why. Returns the ids scheduled."""
+    gate = show_output.refusal()
+    ids = []
+    held = False
+    for a in arms:
+        reason = held_by_gate(a, gate)
+        if reason:
             a.last_outcome = {"at_ms": now_ms(), "status": "waiting",
                               "reason": reason, **trigger}
-        if arms:
-            _save()
-        return []
-    return [a.id for a in arms]
+            held = True
+        else:
+            ids.append(a.id)
+    if held:
+        _save()
+    return ids
 
 
 def on_scene_change(previous_scene_id: Optional[str], scene_id: Optional[str]) -> list[str]:

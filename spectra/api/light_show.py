@@ -355,9 +355,10 @@ async def post_arm(body: ArmBody):
     except show_arms.ArmError as exc:
         return JSONResponse(status_code=400, content={"detail": str(exc)})
     await _broadcast()
-    # Armed even while the room is not SPECTRA's — the arm waits, and says so.
+    # Armed even while the room is not SPECTRA's — an arm the gate holds
+    # waits, and says so; one with a Home Assistant step does not wait.
     return {**arm.model_dump(), "lead_ms": show_arms.lead_ms(arm),
-            "refusal": show_output.refusal()}
+            "refusal": show_arms.held_by_gate(arm, show_output.refusal())}
 
 
 @router.delete("/arms/{arm_id}")

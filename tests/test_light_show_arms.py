@@ -305,6 +305,51 @@ def test_a_cue_whose_run_failed_stays_armed_and_unrecorded(room, monkeypatch):
     assert len(_arm_fired_records(arm.id)) == 1
 
 
+def test_a_home_assistant_step_runs_whoever_holds_the_lights(room, monkeypatch):
+    """Never hold back a show's Home Assistant step because of who holds the
+    lights (light-show.md's Home Assistant actions, his ruling 2026-10-11):
+    with the room released, an armed set's Home Assistant step runs on its
+    trigger and only its light step is refused, named on the run."""
+    from spectra.services import ha_client, show_actions
+    calls = []
+
+    async def answers(domain, service, data=None, *, client=None):
+        calls.append((domain, service, data))
+        return ha_client.HAResult(status=ha_client.STATUS_SENT, http_status=200,
+                                  detail="ok")
+    monkeypatch.setattr(ha_client, "call_service", answers)
+    s = _set("Music Mode and blackout", [
+        A("ha_activate_scene", scene="scene.music_mode"),
+        A("device_state", target={"kind": "category", "id": "Strips"},
+          state="dark", fade_ms=0)])
+    arm = show_arms.arm(set_id=s.id, on="scene_change")
+    room.gate["reason"] = "the room is released"
+    _scene_changes(("a", "b"))
+    assert calls == [("scene", "turn_on", {"entity_id": "scene.music_mode"})]
+    run = show_actions.runs()[0]
+    assert [(st["kind"], st["status"], st["detail"]) for st in run["steps"]] == [
+        ("ha_activate_scene", "applied", "HA scene activated: scene.music_mode"),
+        ("device_state", "refused", "the room is released")]
+    assert show_store.state().holds == {}
+    done = next(a for a in show_store.state().arms if a.id == arm.id)
+    assert done.status == "fired" and done.last_outcome["run_state"] == "partial"
+
+
+def test_arming_tells_a_home_assistant_set_it_will_not_wait(room):
+    """The same rule as the page shows it: arming with the room released
+    answers the reason it will wait only for a set of light steps — a set
+    with a Home Assistant step fires on its trigger, so it is told none."""
+    from fastapi.testclient import TestClient
+    from spectra.app import create_app
+    c = TestClient(create_app())
+    room.gate["reason"] = "the room is released"
+    lights = c.post("/api/light-show/arms", json={"set_id": _set().id})
+    ha = _set("Music Mode", [A("ha_activate_scene", scene="scene.music_mode")])
+    music = c.post("/api/light-show/arms", json={"set_id": ha.id})
+    assert lights.json()["refusal"] == "the room is released"
+    assert music.json()["refusal"] is None
+
+
 def test_this_song_only_is_missed_when_the_song_changes(room):
     s = _set()
     _play_uri("song-a")
