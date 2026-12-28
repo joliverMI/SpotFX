@@ -288,7 +288,7 @@ def test_a_cue_whose_run_failed_stays_armed_and_unrecorded(room, monkeypatch):
     waiting = show_arms.active_arms()
     assert [w.id for w in waiting] == [arm.id] and waiting[0].fire_count == 0
     assert waiting[0].last_outcome["reason"].startswith(
-        "its run was failed: Home Assistant is not configured")
+        "its run failed: Home Assistant is not configured")
     assert _arm_fired_records(arm.id) == []
 
     calls = []

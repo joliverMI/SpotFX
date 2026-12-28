@@ -445,7 +445,8 @@ def _changed_nothing(run: dict) -> Optional[str]:
         return None
     detail = next((s.get("detail") for s in run.get("steps") or []
                    if s.get("status") == state and s.get("detail")), None)
-    return f"its run was {state}: {detail}" if detail else f"its run was {state}"
+    said = "its run was refused" if state == "refused" else "its run failed"
+    return f"{said}: {detail}" if detail else said
 
 
 async def _fire(a: ShowArm, trigger: dict) -> None:
