@@ -520,8 +520,9 @@ def room(service, context, request):
         attempt = take.arm(service, context, reason, minutes)
         service.records.announce(
             context, "BEFORE",
-            f"taking the room for up to {minutes} min: {reason}. Lights change; released at "
-            f"{stamp(service.system.now() + minutes * 60)}, later only while a run is active")
+            f"taking the room for up to {minutes} min: {reason}. Lights change; released {minutes} "
+            f"min after the take lands, about {stamp(service.system.now() + minutes * 60)}, later only "
+            "while a run is active")
         with service.stepping(context, f"take room {minutes}m", deadline_minutes=minutes) as info:
             service.records.announce(context, "START", "the take has begun")
             with take.asking(service):

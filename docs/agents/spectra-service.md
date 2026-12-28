@@ -372,18 +372,26 @@ looks every 15 seconds and once at start:
   holds it, such as a deploy that restarts Spectra, the next look tries again.
   Nobody is asked: crew access, the testing switch and the sleeping switch
   gate a take, not its end. Global dry-run mode does hold it back.
-- **A run that is really active** adds ten minutes, as often as it has to,
-  with a NOTE each time: a night run (`GET /api/engine/status`), a capture
+- **A run that is really active** adds ten minutes at a time, with a NOTE
+  each time: a night run (`GET /api/engine/status`), a capture
   queue (`GET /api/rooms/capture-queue`), and a capture run or a preview
   (`GET /api/test-session`, kinds `run` and `auto`). A *declared* test is not
   a run; it outlives the work it names. What cannot be read is not counted.
+- **Four hours past the first deadline** (`take.LONGEST`) nothing more is
+  added. The run that still says it is active is named in one last NOTE, and
+  the room is released when it ends, or by `room release`. It is not released
+  under the run: the run may be real, and the lights would change under it.
+- **A release may fall in the night.** The deadline is kept at any hour, and
+  a release puts the lights back as they were before the take. For a take
+  begun in the evening that can mean lights that come on at night.
 - **Anybody else's take** is reported once, as one NOTE that says who asked
   for it out of Spectra's own caller line in the journal (Home Assistant, a
   browser, a program), and is never touched. While a run is active it is
   that run's take and nothing is written; it is looked at again after.
 - **A room that will not be released** (Spectra does not answer, refuses, or
   has a handover part way through) is said once, 3 minutes past the deadline,
-  and tried again until it is.
+  and tried again until it is. The same goes for a take whose
+  `handover_commit` the record no longer shows: it keeps its last fifty rows.
 
 Spectra answers a release 207 when the room was given back and a device did
 not confirm it. `room release` and the deadline both count that as released,

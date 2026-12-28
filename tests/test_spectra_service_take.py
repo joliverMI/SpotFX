@@ -154,6 +154,49 @@ def test_a_run_that_is_really_active_adds_ten_minutes_at_a_time(spectra, path, b
     assert spectra.owner == "released"
 
 
+def test_a_run_that_never_ends_adds_four_hours_at_most_and_is_then_reported(spectra):
+    """Intent: the review of the deadline.  A run that is stuck must not
+    hold the room for ever with a note every ten minutes."""
+    spectra.take(minutes=5)
+    spectra.runs("/engine/status", {"night_run": {"active": True}})
+    spectra.later(12 * 60)
+    assert spectra.owner == "spectra" and spectra.releases == []
+    *extended, last = spectra.said("NOTE")
+    assert len(extended) == 24 and all("is held until" in line for line in extended)
+    assert "not released yet" in last and "a night run is active" in last and "`room release`" in last
+    steps = [json.loads(line) for line in open(spectra.tmp_path / "public" / "steps.log")]
+    assert [step["result"] for step in steps if "deadline" in step["step"]] == ["failed: not released"]
+    spectra.runs("/engine/status", {"night_run": {"active": False}})
+    spectra.later(1)
+    assert spectra.owner == "released" and len(spectra.said("RELEASE")) == 1
+
+
+def test_a_runs_label_stays_on_the_notes_one_line(spectra):
+    """Intent: the review of the deadline.  The channel is read line by line."""
+    spectra.take(minutes=5)
+    spectra.runs("/test-session", {"testing": "yes", "sources": [
+        {"key": "capture_run", "label": "mapping\none room", "kind": "run"}]})
+    spectra.later(6)
+    [note] = spectra.said("NOTE")
+    assert "mapping one room" in note and "is held until" in note
+
+
+def test_a_take_the_history_no_longer_shows_is_reported_and_left_alone(spectra):
+    """Intent: the review of the deadline.  The record keeps its last fifty
+    rows only, and whose hold it is stands in one of them."""
+    spectra.take(minutes=5)
+    record = light_ownership.load()
+    rows, record.history = record.history, []
+    light_ownership._save(record)
+    spectra.later(30)
+    assert spectra.owner == "spectra" and spectra.releases == []
+    assert len(spectra.said("NOTE")) == 1 and "no longer shows" in spectra.said("NOTE")[0]
+    record.history = rows
+    light_ownership._save(record)
+    spectra.later(1)
+    assert spectra.owner == "released"
+
+
 def test_a_declared_test_is_not_a_run(spectra):
     """A declaration outlives the work it names (spectra/services/test_session.py)."""
     spectra.take(minutes=5)
