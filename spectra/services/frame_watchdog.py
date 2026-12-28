@@ -66,6 +66,15 @@ whole run, so the capture path declares here what it took off the air, and
 intended. The excuse is narrow and it expires: a stall still reads as
 sickness. The systemd predicate above needs none of it, because it only
 reads ACTIVE virtuals.
+
+THE LET-GO WINDOW. A release and a stand-down move the record first and take
+the stack down a few seconds later, so for those seconds a live stack reads
+as split-brain. Each declares that window with `letting_go(owner)`: while it
+runs, for at most LETTING_GO_BUDGET_S, a split-brain verdict at the owner it
+moved the record to logs one WARNING and keeps the pings going, with no trip
+record. The rule itself is unchanged: `evaluate_detail` still answers
+split-brain, a dead-man already tripped stays tripped, another owner is not
+excused, and a step still up past its budget trips exactly as before.
 """
 from __future__ import annotations
 
@@ -74,8 +83,9 @@ import logging
 import os
 import socket
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Iterable, Optional
+from typing import Iterable, Iterator, Optional
 
 from fx import light_ownership
 
@@ -200,6 +210,42 @@ def mapping_hold(rendering: set[str],
             "off_air": sorted({v for c in healthy for v in c.off_air})}
 
 
+#: Seconds a release or a stand-down may keep a live stack up after the
+#: record moved. About 2 s is the observed gap; the release's own steps
+#: before the teardown are bounded by the Hue fade and River's 15 s read
+#: timeout, so 30 s covers them and still catches a wedged teardown well
+#: inside WatchdogSec.
+LETTING_GO_BUDGET_S = 30.0
+
+
+@dataclass(eq=False)
+class LettingGo:
+    """One release's or stand-down's declared window."""
+    owner: str                    # the owner the step moved the record to
+    until: float                  # monotonic end of the budget
+    warned: bool = False
+
+
+_letting_go: list[LettingGo] = []
+
+
+@contextmanager
+def letting_go(owner: str,
+               budget_s: float = LETTING_GO_BUDGET_S) -> Iterator[LettingGo]:
+    """Around a release's or a stand-down's record move and teardown."""
+    window = LettingGo(owner, time.monotonic() + budget_s)
+    _letting_go.append(window)
+    try:
+        yield window
+    finally:
+        _letting_go.remove(window)
+
+
+def _letting_go_for(owner: str, now: float) -> Optional[LettingGo]:
+    return next((w for w in _letting_go
+                 if w.owner == owner and now < w.until), None)
+
+
 def sd_notify(state: str) -> bool:
     """One sd_notify datagram to $NOTIFY_SOCKET; silent no-op (False) when
     the socket is unset — i.e. whenever the unit is not Type=notify."""
@@ -288,12 +334,13 @@ def _tick() -> None:
     # cheap check comes first and the record is not re-read every second
     # while SPECTRA drives nothing.
     if not live.active:
-        verdict = evaluate_detail(light_ownership.SPECTRA, False, True)
+        owner = light_ownership.SPECTRA
+        verdict = evaluate_detail(owner, False, True)
         stall = None
     else:
         stall = live.render_stall()
-        verdict = evaluate_detail(light_ownership.load().owner, True,
-                                  stall is None)
+        owner = light_ownership.load().owner
+        verdict = evaluate_detail(owner, True, stall is None)
 
     if verdict.alive:
         _stale_since = None
@@ -326,6 +373,20 @@ def _tick() -> None:
                 sd_notify("WATCHDOG=1")
             return
     else:
+        window = (_letting_go_for(owner, now)
+                  if verdict.kind == SPLIT_BRAIN and not _alarmed else None)
+        if window is not None:
+            _stale_since = None
+            if not window.warned:
+                window.warned = True
+                logger.warning(
+                    "frame watchdog: live stack up while owner=%s, inside "
+                    "the declared let-go window; it trips if the stack is "
+                    "still up %.0fs from now", owner, window.until - now)
+            if _last_ping_at is None or (now - _last_ping_at) >= TICK_S:
+                _last_ping_at = now
+                sd_notify("WATCHDOG=1")
+            return
         _stale_since = now
         run_s = 0.0
 

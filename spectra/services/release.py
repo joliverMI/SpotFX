@@ -233,34 +233,40 @@ async def release_room(reason: str = "owner panic release") -> ReleaseResult:
     `engine` (see fx.light_ownership.release). Device-class cleanup is best-effort, runs
     against BOTH worlds regardless of who the record said owned (see module
     docstring), and is followed by a verification read-back."""
-    from_world = light_ownership.load().owner
-    record = light_ownership.release(reason)
+    from spectra.services import frame_watchdog
 
-    hue_still_on: list[str] = []
-    release_ping: dict = {}
-    if from_world != light_ownership.RELEASED:
-        # THE LIGHT SHOW LETS GO FIRST (spectra/services/show_output.py):
-        # every per-fixture hold is dropped before the fade, so the room
-        # lets go of its TRUE state — never a fixture the show was holding
-        # dark or steady. Best-effort and synchronous: it is a dict clear.
-        try:
-            from spectra.services import show_output
-            show_output.on_release()
-        except Exception:                                  # noqa: BLE001
-            logger.exception("release: light show could not drop its holds")
-        fade_result = await _best_effort(
-            _fade_hue_before_release, "spectra hue release fade")
-        if fade_result:
-            hue_still_on = fade_result.get("still_on", [])
-        # RIGHT HERE, and unconditionally: the fade is what actually lets
-        # his bulbs go, so this is the first moment "released" is a true
-        # statement — and a fade that FAILED is the case where River's
-        # restore matters most, so its outcome must not gate the telling.
-        ping = await _best_effort(_announce_release, "river release ping",
-                                  PING_CONSEQUENCE)
-        if ping is not None:
-            release_ping = ping.as_dict()
-        await _best_effort(_release_spectra_devices, "spectra live stack")
+    from_world = light_ownership.load().owner
+    # The record moves first and the stack comes down last; between the
+    # two the dead-man would read the stack as split-brain.
+    with frame_watchdog.letting_go(light_ownership.RELEASED):
+        record = light_ownership.release(reason)
+
+        hue_still_on: list[str] = []
+        release_ping: dict = {}
+        if from_world != light_ownership.RELEASED:
+            # THE LIGHT SHOW LETS GO FIRST (spectra/services/show_output.py):
+            # every per-fixture hold is dropped before the fade, so the room
+            # lets go of its TRUE state — never a fixture the show was holding
+            # dark or steady. Best-effort and synchronous: it is a dict clear.
+            try:
+                from spectra.services import show_output
+                show_output.on_release()
+            except Exception:                              # noqa: BLE001
+                logger.exception("release: light show could not drop its "
+                                 "holds")
+            fade_result = await _best_effort(
+                _fade_hue_before_release, "spectra hue release fade")
+            if fade_result:
+                hue_still_on = fade_result.get("still_on", [])
+            # RIGHT HERE, and unconditionally: the fade is what actually lets
+            # his bulbs go, so this is the first moment "released" is a true
+            # statement — and a fade that FAILED is the case where River's
+            # restore matters most, so its outcome must not gate the telling.
+            ping = await _best_effort(_announce_release, "river release ping",
+                                      PING_CONSEQUENCE)
+            if ping is not None:
+                release_ping = ping.as_dict()
+            await _best_effort(_release_spectra_devices, "spectra live stack")
 
     verified, problems = await _verify_released()
     if hue_still_on:

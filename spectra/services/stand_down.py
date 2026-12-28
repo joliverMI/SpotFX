@@ -19,7 +19,9 @@ import logging
 from pathlib import Path
 
 from spectra import config
+from spectra.engine_port import messages as port_messages
 from spectra.services import ambient
+from spectra.services import frame_watchdog
 from spectra.services import handover as handover_svc
 from spectra.services import ownership_reconciler
 from spectra.services.live_host import live
@@ -181,17 +183,19 @@ async def stand_down(switch: int) -> dict:
         devices = ({d.id: d for d in live.host.devices.values()}
                    if live.host else {})
         virtuals = list(live.host.virtuals.values()) if live.host else []
-        handover_svc.yield_to_engine(switch)
-        if devices or virtuals:
-            _devices.clear()
-            _devices.update(devices)
-            _virtuals[:] = virtuals
-        repeat = not devices
-        try:
-            await handover_svc.SpectraSide().deactivate(hold_last_frame=True)
-        except Exception:                                   # noqa: BLE001
-            logger.exception("stand-down: the drawing stack did not stop "
-                             "cleanly; the report says what is left")
+        with frame_watchdog.letting_go(port_messages.OWNER_ENGINE):
+            handover_svc.yield_to_engine(switch)
+            if devices or virtuals:
+                _devices.clear()
+                _devices.update(devices)
+                _virtuals[:] = virtuals
+            repeat = not devices
+            try:
+                await handover_svc.SpectraSide().deactivate(
+                    hold_last_frame=True)
+            except Exception:                               # noqa: BLE001
+                logger.exception("stand-down: the drawing stack did not stop "
+                                 "cleanly; the report says what is left")
         report = await _report()
         if repeat and not report["ok"]:
             await _retry_open(report)

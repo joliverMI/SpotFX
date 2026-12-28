@@ -33,8 +33,11 @@ names come-back in its answer. `N` is the `switch` field of
 already running when the record changes keeps streaming until it is stopped, and only for a short time:
 `frame_watchdog` reads `engine` with a live stack as split-brain and withholds
 its pings at once, so within `WatchdogSec` (90 s) systemd kills and restarts
-Spectra, which then stays dark. A stand-down has to finish inside that time;
-the same rule is the backstop when it fails. Deleting the record leaves
+Spectra, which then stays dark. A stand-down's own teardown is excused for at
+most 30 seconds (`frame_watchdog.letting_go`, which a release uses too): it
+logs a WARNING instead of tripping, and a stack still up past that trips as
+above. A stand-down has to finish inside that time; the same rule is the
+backstop when it fails. Deleting the record leaves
 `released`, from which an ordinary take works again.
 
 ## Stand-down and come-back
