@@ -649,7 +649,8 @@ def test_the_confidence_wording_is_the_one_vlad_asked_for():
     assert recorder_jobs.confidence_sentence({"within_ms": None}) is None
 
 
-def test_the_default_runner_is_the_worker_and_the_package_stays_out_of_here():
+def test_the_default_runner_is_the_worker_and_the_package_stays_out_of_here(
+        tmp_path, monkeypatch):
     """TWO HALVES. `DEFAULT_RUNNER` is the worker runner, so a deployment
     with the package installed really does run jobs (the suite itself
     holds `RUNNER` at `None` so no test spawns a child). And the other
@@ -657,21 +658,44 @@ def test_the_default_runner_is_the_worker_and_the_package_stays_out_of_here():
     LIVE process — is checked on `sys.modules` itself, which a source
     grep for "import vlad" cannot see past (it would miss
     `importlib.import_module("vlad")` or an import nested under a
-    guard)."""
+    guard).
+
+    The second half runs a real job through the default runner, its real
+    child included, with a stand-in package this process could import as
+    well as the child: without one the check passes only because the
+    package is absent, as it is on every machine but his."""
+    import importlib.util
+    import os
     import sys
 
     from spectra.services import recorder_runner
+    from tests.test_recorder_worker import _recording
 
     assert recorder_jobs.DEFAULT_RUNNER is recorder_runner.run_worker_job
     assert recorder_jobs.RUNNER is None          # tests/conftest.py, by design
 
-    rec_id = store.new_id(NOW)
-    manifest = store.new_manifest(rec_id, started_wall_s=NOW, started_mono_s=1.0,
-                                  argv=["pw-record"], pid=1, requested_wall_s=NOW)
-    manifest["videos"] = [{"id": "v1", "state": "uploaded", "result": None}]
-    store.create(rec_id, manifest)
+    # tests/test_recorder_worker_real.py imports the real package here
+    for name in [n for n in sys.modules if n.startswith("vlad_capture")]:
+        monkeypatch.delitem(sys.modules, name)
+    package = tmp_path / "standin" / "vlad_capture_avsync"
+    package.mkdir(parents=True)
+    imported_by = tmp_path / "imported-by"
+    (package / "__init__.py").write_text(
+        "import os\n"
+        "import pathlib\n"
+        f"pathlib.Path({str(imported_by)!r}).write_text(str(os.getpid()))\n"
+        "\n"
+        "def produce(*args, **kwargs):\n"
+        "    raise RuntimeError('a stand-in has no answer')\n")
+    monkeypatch.syspath_prepend(str(package.parent))
+    monkeypatch.setenv("PYTHONPATH", str(package.parent))
+    assert importlib.util.find_spec("vlad_capture_avsync") is not None
 
-    asyncio.run(recorder_jobs.run_job(rec_id, "v1"))
+    rec_id, _ = _recording()
+    monkeypatch.setattr(recorder_jobs, "RUNNER", recorder_jobs.DEFAULT_RUNNER)
+    video = asyncio.run(recorder_jobs.run_job(rec_id, "v1"))
 
+    assert video["result"]["reason_code"] == "package_crashed", video
+    assert int(imported_by.read_text()) != os.getpid()
     assert not any(name.startswith("vlad_capture") or name.startswith("vlad-capture")
                    for name in sys.modules)
