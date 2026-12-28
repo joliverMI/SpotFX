@@ -4,39 +4,93 @@ lighting engine, as plain versioned messages (docs/agents/engine-port.md).
   messages     every request, reply and feed frame, and their JSON codec
   port         EnginePort, the typed protocol, and its request table
   in_process   InProcessEngine, the port over today's in-process calls
+  remote       RemoteEngine, the port over another engine's socket
+  mirror       MirroringEngine, today's engine with a copy of every write
+               sent to the other engine
+  settings     the other engine's address and the mirror switch
 
-light_engine() is this process's engine, which callers reach the lights
-through.
+light_engine() is the engine this process reaches its lights through:
+RemoteEngine while the ownership record names `engine`, else today's
+engine, mirrored when the mirror setting is on.
 """
 from __future__ import annotations
 
 from typing import Optional
 
-from spectra.engine_port import messages
+from spectra.engine_port import messages, settings
 from spectra.engine_port.in_process import InProcessEngine
+from spectra.engine_port.mirror import MirroringEngine, Sender
 from spectra.engine_port.port import (FEEDS, REQUESTS, EnginePort, EngineReads, send,
                                       watch)
+from spectra.engine_port.remote import RemoteEngine
+from spectra.engine_port.show_state import ShowState
 
-__all__ = ["messages", "EnginePort", "EngineReads", "InProcessEngine", "REQUESTS",
-           "FEEDS", "apply_writes", "light_engine", "reset_light_engine", "send", "watch"]
+__all__ = ["messages", "EnginePort", "EngineReads", "InProcessEngine", "MirroringEngine",
+           "RemoteEngine", "REQUESTS", "FEEDS", "apply_writes", "close_links",
+           "light_engine", "reset_light_engine", "send", "watch"]
 
 _engine: Optional[InProcessEngine] = None
+_remote: Optional[RemoteEngine] = None
+_mirror: Optional[MirroringEngine] = None
 
 
 def light_engine() -> EnginePort:
-    """The engine this process reaches its lights through. One per process,
-    because an engine holds its planned writes."""
-    global _engine
+    """The engine this process reaches its lights through. One of each kind
+    per process, because an engine holds its planned writes and its
+    connections. Asked on every write, so it reads the ownership record and
+    the settings only when their files have changed."""
+    global _engine, _remote, _mirror
     if _engine is None:
         _engine = InProcessEngine()
+    if _engine.engine_holds():
+        if _mirror is not None:
+            # Two connections cannot both offer the music show.
+            _mirror.sender.close()
+        if _remote is None:
+            _remote = RemoteEngine(_engine, state=_state())
+        _remote.start()
+        return _remote
+    if _remote is not None:
+        _remote.close()
+    if settings.load().mirror:
+        if _mirror is None:
+            _mirror = MirroringEngine(_engine, Sender(state=_state()))
+        _mirror.sender.start()
+        return _mirror
+    if _mirror is not None:
+        _mirror.sender.close()
     return _engine
 
 
+_show_state: Optional[ShowState] = None
+
+
+def _state() -> ShowState:
+    """One record of what the lights were last told, kept by the mirror and
+    by RemoteEngine alike: a switch to the other engine with the mirror on
+    starts from the look that is showing."""
+    global _show_state
+    if _show_state is None:
+        _show_state = ShowState()
+    return _show_state
+
+
+def close_links() -> None:
+    """Let go of the other engine: its connections close, and a music offer
+    lapses by itself. The next reach opens them again."""
+    if _remote is not None:
+        _remote.close()
+    if _mirror is not None:
+        _mirror.sender.close()
+
+
 def reset_light_engine() -> None:
-    """Tests: forget this process's engine, so the next caller builds its own
-    and no planned write, mark or song outlives the test that made it."""
-    global _engine
-    _engine = None
+    """Tests: forget this process's engines, so the next caller builds its
+    own and no planned write, mark, song or connection outlives the test
+    that made it."""
+    global _engine, _remote, _mirror, _show_state
+    close_links()
+    _engine = _remote = _mirror = _show_state = None
 
 
 async def apply_writes(writes: list[dict], *, transition_ms: int = 0, cut: bool = False,

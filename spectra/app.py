@@ -453,6 +453,13 @@ async def _standalone_lifespan(app):
     from spectra.services import house_looks
     house_looks_task = asyncio.create_task(
         house_looks.run_supervised(), name="spectra-house-looks")
+    # THE ENGINE THAT HOLDS THE LIGHTS (spectra/services/engine_link.py):
+    # while the ownership record names the other engine, the music program
+    # writes to it through the port; this keeps its executor and the port's
+    # connections in step with the record.
+    from spectra.services import engine_link
+    engine_link_task = asyncio.create_task(
+        engine_link.run_supervised(), name="spectra-engine-link")
     # THE MEDIA-LIGHTING FLAG, PULLED BACK FROM HOME ASSISTANT (the Admiral,
     # 2026-11-30, after the R18 deploy showed the hole): HA POSTs the flag on
     # every change and at her own start, so a report she sends while SPECTRA
@@ -502,7 +509,7 @@ async def _standalone_lifespan(app):
                 known_buffer_poll_task, known_buffer_sse_task,
                 player_clock_task, speaker_clock_task,
                 light_show_task, light_show_lease_task, house_sleep_task, house_task,
-                house_looks_task, house_fixtures_task,
+                house_looks_task, engine_link_task, house_fixtures_task,
                 media_lighting_pull_task,
                 clock_push_task, tv_auto_open_task, lyric_reading_task)
     for task in all_tasks:
@@ -540,6 +547,8 @@ async def _standalone_lifespan(app):
                            "room — holding the last picture on the fixtures")
         engine.go_dark()
         await live.deactivate(hold_last_frame=hold)
+    from spectra.engine_port import close_links
+    close_links()
     logger.info("SPECTRA shutdown complete.")
 
 

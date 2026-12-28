@@ -11,6 +11,9 @@ Executor. Three implementations, same surface:
       glide, jump and told value goes to the engine through the engine port,
       and this side records what was written.
 
+  RemoteExecutor — the same, while the ownership record names another
+      engine: the port is then that engine's socket.
+
   FacadeExecutor — what the port lands those writes on, driving the shared
       library's tween engine through fx.facade.handle() (in-process, zero
       HTTP). A glide is ONE PUT per virtual per leg
@@ -238,6 +241,25 @@ class PortExecutor(RecordingExecutor):
                    values: dict[str, Any]) -> None:
         if values:
             await self._send("tell", virtual_id, effect_type, values, JUMP_MS)
+
+
+class RemoteExecutor(PortExecutor):
+    """The music program's executor while the ownership record names
+    another engine (engine.go_remote): the same writes, which the port then
+    carries to that engine. The engine in this process stays dark."""
+
+    mode = "remote"
+
+    async def _send(self, kind: str, virtual_id: str, effect_type: str,
+                    params: dict[str, Any], duration_ms: int) -> None:
+        from spectra.engine_port import RemoteEngine, light_engine
+        if isinstance(light_engine(), RemoteEngine):
+            await super()._send(kind, virtual_id, effect_type, params, duration_ms)
+            return
+        # The record has just left the other engine and nothing has put the
+        # music program on this process's engine yet: on paper, as dark.
+        self._record("jump" if kind == "tell" else kind, virtual_id, effect_type,
+                     self._room_scaled(params), duration_ms)
 
 
 async def tell(executor, virtual_id: str, effect_type: str,

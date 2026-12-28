@@ -1148,6 +1148,23 @@ def go_live(live_executor, grant: light_ownership.ActivationGrant) -> None:
     logger.warning("SPECTRA engine LIVE (executor=%s)", live_executor.mode)
 
 
+def go_remote(remote_executor=None) -> None:
+    """The ownership record names another engine: point the conductor and
+    the response engine at it through the port (fx_executor.RemoteExecutor).
+    Refused unless the record names that engine right now; the engine in
+    this process stays dark. spectra/services/engine_link.py calls this."""
+    global executor
+    if light_engine().owner() != port_messages.OWNER_ENGINE:
+        raise light_ownership.OwnershipError(
+            "engine go_remote: the ownership record does not name the other engine")
+    from spectra.services.fx_executor import RemoteExecutor
+    remote_executor = remote_executor or RemoteExecutor()
+    executor = remote_executor
+    conductor.executor = remote_executor
+    responses.executor = remote_executor
+    logger.warning("SPECTRA engine on the other engine (executor=%s)", remote_executor.mode)
+
+
 def go_dark() -> None:
     """Return the engine to the recording executor (always safe — this is
     the shipped S2 state). The handover's quiesce/rollback path."""
@@ -1220,6 +1237,11 @@ def status() -> dict:
         "increment": "S3",
         "dark": executor.mode == "recording",
         "light_ownership": light_engine().owner(),
+        # THE ENGINE THAT HOLDS THE LIGHTS (spectra/engine_port): which one
+        # this process reaches them through and, when that is another
+        # engine, its connection, the music show's offer and turn, and its
+        # own last status.
+        "engine": light_engine().facts(),
         "executor": {"mode": executor.mode,
                      "recent_writes": list(executor.writes)[-20:]},
         "conductor": conductor.status(),

@@ -62,7 +62,11 @@ Phase 2 — silence, the Order 27 gate, stand-down, restore (2026-10-20):
   show every other connected room at 0 %/muted and `Effects Host` exactly as
   it was; a room the volume misses is muted directly (remembered first), a
   room on the TTS stream is an announcement and left alone, and the proof
-  re-runs every `silence_recheck_s`. Every failure — the capture client
+  re-runs every `silence_recheck_s`. The light engine's own listener
+  (Snapcast client id `house-lights-tap`, `ENGINE_LISTENER_ID`) plays into
+  a null sink too and is left out of the proof: never counted as a room,
+  never muted, nothing of it put back, and, unlike `Effects Host`, neither
+  required nor a reason to stop when it moves. Every failure — the capture client
   moved, an unreadable snapserver, River's hard block (her `allow=` label
   rule, label "absorb"), sleeping with `run_while_sleeping` off — STOPS the
   window; a Guest/AirPlay stream playing YIELDS it.

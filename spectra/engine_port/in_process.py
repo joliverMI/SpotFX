@@ -32,6 +32,7 @@ import base64
 import contextlib
 import copy
 import logging
+import os
 import time
 from collections import OrderedDict, deque
 from typing import Any, AsyncIterator, Awaitable, Callable, Optional
@@ -52,6 +53,11 @@ MARKS_KEPT = 4096
 RECENT_REFUSALS_KEPT = 50
 
 _UNTOLD = object()
+
+#: What this engine answers a base show request: it gives the lights to
+#: whoever the ownership record names, not to one show at a time.
+NO_BASE_SHOWS = ("this engine has no base shows; the ownership record says "
+                 "who holds its lights")
 
 
 class _Refused(Exception):
@@ -341,6 +347,8 @@ class InProcessEngine:
         self._marks_waiting: set[str] = set()
         self._refusals: deque[dict] = deque(maxlen=RECENT_REFUSALS_KEPT)
         self._looks: dict[str, m.Look] = {}
+        self._record_seen: object = _UNTOLD
+        self._record_names_engine = False
 
     @property
     def _executor(self):
@@ -446,6 +454,30 @@ class InProcessEngine:
     def take_targets(self) -> tuple[str, ...]:
         from fx import light_ownership
         return tuple(light_ownership.WORLDS)
+
+    def engine_holds(self) -> bool:
+        """Whether the ownership record names the other engine. Asked on
+        every reach for the lights, so the record is read again only when
+        its file has changed. A stale answer cannot make two writers: the
+        write seam reads the record itself before each write."""
+        from fx import light_ownership
+        path = light_ownership.OWNERSHIP_FILE
+        try:
+            stat = os.stat(path)
+            seen = (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns,
+                    stat.st_size)
+        except OSError:
+            seen = (str(path), None)
+        if seen != self._record_seen:
+            self._record_seen = seen
+            self._record_names_engine = (
+                light_ownership.load().owner == light_ownership.ENGINE)
+        return self._record_names_engine
+
+    def facts(self) -> dict:
+        from spectra.services.live_host import live
+        return {"kind": "in-process", "live": bool(live.active),
+                "starting": bool(live.assembling)}
 
     # ── direct writes ───────────────────────────────────────────────────────
 
@@ -642,6 +674,26 @@ class InProcessEngine:
 
     async def set_gain_masks(self, msg: m.SetGainMasks) -> m.WriteResult:
         return await self._write(msg, None, lambda: _set_gain_masks(msg))
+
+    async def set_frame_caps(self, msg: m.SetFrameCaps) -> m.WriteResult:
+        return m.WriteResult(ok=False, refusal=m.Refusal(
+            "invalid", "this engine takes its frame caps from house lighting "
+                       "in its own process, not from a message"))
+
+    # ── base shows ──────────────────────────────────────────────────────────
+
+    def _no_turn(self, show: str) -> m.BaseTurn:
+        return m.BaseTurn(ok=False, show=show, yours=False,
+                          refusal=m.Refusal("invalid", NO_BASE_SHOWS))
+
+    async def offer_base(self, msg: m.OfferBase) -> m.BaseTurn:
+        return self._no_turn(msg.show)
+
+    async def renew_base(self, msg: m.RenewBase) -> m.BaseTurn:
+        return self._no_turn(msg.show)
+
+    async def drop_base(self, msg: m.DropBase) -> m.BaseTurn:
+        return self._no_turn(msg.show)
 
     # ── take and release ────────────────────────────────────────────────────
 
@@ -863,3 +915,8 @@ class InProcessEngine:
                 await asyncio.sleep(av_sync_audio_ref.PUMP_INTERVAL_S)
         finally:
             hub.unsubscribe(sub)
+
+    async def watch_turn(self, msg: m.WatchTurn) -> AsyncIterator[m.BaseTurn]:
+        """No turns to watch: the feed ends at once (NO_BASE_SHOWS)."""
+        return
+        yield

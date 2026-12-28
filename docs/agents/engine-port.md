@@ -1,10 +1,13 @@
 # The engine port
 
 The one interface the music program, the Light Show and the pages use to
-reach a light engine. Today the only engine is the vendored LedFX pipeline
+reach a light engine. Today's engine is the vendored LedFX pipeline
 (`fx/`) running inside the SPECTRA process, and SPECTRA reaches it by
 importing `fx` directly from many files (46 today). `spectra/engine_port/` defines the
-port and wraps today's engine in it.
+port, wraps today's engine in it, and holds the two ways to reach another
+engine on a socket: `RemoteEngine`, used while the ownership record names
+`engine`, and `MirroringEngine`, which copies today's engine's writes to it
+behind a setting that is off by default ("The other engine" below).
 
 **The music program's, the Light Show's and the pages' reads and light
 writes go through `spectra.engine_port.light_engine()`.** What still reaches
@@ -19,9 +22,18 @@ and room-effect work.
 | `spectra/engine_port/messages.py` | Every message: plain, versioned, JSON-shaped frozen dataclasses. Imports nothing from `fx`. |
 | `spectra/engine_port/port.py` | `EnginePort`, the typed protocol: one async method per request, one async iterator per feed. `REQUESTS` and `FEEDS` map each kind to its method and reply; `send()` and `watch()` dispatch a decoded message. |
 | `spectra/engine_port/in_process.py` | `InProcessEngine`: the port over today's calls. The only file under `spectra/engine_port/` that imports `fx`. |
+| `spectra/engine_port/link.py` | One connection to an engine's socket: one JSON message a line, replies in the order of the requests. `post()` writes at once and hands back the reply's future, for a caller that cannot await; `feed()` opens a connection of its own for a watch. |
+| `spectra/engine_port/remote.py` | `RemoteEngine`: the port over the other engine's socket, with the music show's offer and turn. |
+| `spectra/engine_port/mirror.py` | `MirroringEngine` and its `Sender`: today's engine, and a copy of every write to the other engine on a bounded queue. |
+| `spectra/engine_port/show_state.py` | `ShowState`: what the music program last told the lights, sent whole when its turn starts. |
+| `spectra/engine_port/dimmer.py` | The room's brightness dimmer, applied once to a settings write bound for a socket. |
+| `spectra/engine_port/settings.py` | The other engine's address and the mirror switch, read from `config.ENGINE_LINK_FILE`. |
+| `spectra/services/engine_link.py` | Twice a second: keeps the music program's executor on the engine the record names, keeps the connections up, and says a change of the engine's part on the live socket. |
 | `spectra/engine_port/fx_imports_allowed.txt` | The files under `spectra/` allowed to import `fx` directly. It may only shrink. |
 | `scripts/check_fx_imports.py` | The check that holds that list; `tests/test_fx_import_allowlist.py` runs it with the test gate. |
 | `tests/test_engine_port_messages.py`, `tests/test_engine_port_in_process.py` | The message rules, and every in-process write, read and feed, offline: a headless host, a temporary ownership record and temporary settings files. |
+| `tests/engine_stand_in.py` | The recording stand-in for the other engine: its line protocol, one base show at a time with leases, and a record of every line it was sent and whether it took it. No test reaches an installed engine (`tests/conftest.py`, `_no_real_engine_socket`). |
+| `tests/test_engine_remote*.py`, `tests/test_engine_mirror.py`, `tests/test_param_watchdog_remote.py` | `RemoteEngine`, the mirror and the orphan watchdog against the stand-in ("The other engine", "Checks"). |
 
 ## The rules every message follows
 
@@ -51,7 +63,8 @@ and room-effect work.
   `SettingsResult` and `Groups` carry `ok` and a `Refusal(code, detail)`,
   with the code one of `REFUSAL_CODES`: `released`, `handing-over`,
   `not-ready`, `out-of-scope`, `ownership`, `not-armed`, `not-prepared`,
-  `other-song`, `scene-gone`, `repeat-mark`, `invalid`, `failed`.
+  `other-song`, `scene-gone`, `repeat-mark`, `invalid`, `failed`,
+  `not-your-turn`, `lapsed`.
   `apply` and `apply_now` take the same messages for a caller that stands
   where the engine does: they make today's call and raise what it raises
   (`apply_now` for code that cannot await). Today's `FacadeExecutor` drops a
@@ -84,16 +97,32 @@ of three things; `messages.py`'s docstring is the authority and
 
 ### Room brightness
 
-`MoveSettings` and `TellValues` carry the authored level. The in-process
-engine lands them through `FacadeExecutor.glide`/`jump`, which scale
-`brightness` and `background_brightness` by the room's brightness
-multiplier, so a sender never scales them itself. The running music engine's
-executor is `fx_executor.PortExecutor`, which sends each glide, jump and told
-value as one of these two messages and records what was written.
-`MoveSettings` with `glide_ms` 0 is a jump (a 1 ms tween);
+Two settings, `brightness` and `background_brightness`, are dimmed by the
+room's brightness multiplier (`room_controls.apply_brightness`). Who dims
+them depends on the engine a `MoveSettings` or `TellValues` goes to:
+
+- **The engine in this process takes the authored level.** It lands them
+  through `FacadeExecutor.glide`/`jump`, which dim the two settings as they
+  write, so a sender to it never dims them itself.
+- **An engine on a socket applies the values as they arrive.** So
+  `RemoteEngine` and the mirror dim before sending, each value once:
+  `dimmer.final()` is the one place, and what it returns is never passed
+  through it again. That covers the state sent again at a turn start, which
+  is kept as it was sent. The mirror's copy is the value today's engine
+  wrote.
+
+`tests/test_engine_remote.py` and `tests/test_engine_mirror.py` hold this at
+a room brightness of one half: a value authored at 0.8 arrives as 0.4, never
+0.2 and never 0.8.
+
+The running music engine's executor is `fx_executor.PortExecutor`, which
+sends each glide, jump and told value as one of these two messages and
+records what was written (`RemoteExecutor` while the record names the other
+engine). `MoveSettings` with `glide_ms` 0 is a jump (a 1 ms tween);
 `untweened` asks for no tween at all, which a glide of 0 s has always meant.
-`SetEffects` is different: `fx_seam.apply_writes` does not scale, so its
-sender sends the levels it wants lit, as `scene_compiler.py` does.
+`SetEffects` is different: `fx_seam.apply_writes` does not dim, so its
+sender sends the levels it wants lit, as `scene_compiler.py` does, and they
+cross a socket unchanged.
 
 ### Writes as they are made, and planned writes
 
@@ -144,6 +173,8 @@ asks for it. A dash means the engine keeps it for a later part.
 | `SetBackgroundFade` | `background_fade.set_default_s` | `room_controls.py:1616` |
 | `SetGainMasks` | `virtual_gain_mask.apply_masks` with fresh arrays | - (`room_effects.py:274, 924` call it and stay on today's engine) |
 | `NowPlaying` | kept by the engine for the planned-write checks | - |
+| `SetFrameCaps` | refused `invalid`: today's engine takes its frame caps from house lighting in its own process | - (the house show's program on the other engine) |
+| `OfferBase`, `RenewBase`, `DropBase` → `BaseTurn` | refused `invalid`: today's engine has no base shows, the ownership record says who holds its lights | `remote.py` and `mirror.py`, on the other engine's socket |
 | `Take` | `handover.run_handover(to_owner, production_sides(...))`, refused `not-armed` unless the handover latch is armed | `api/ownership.py:459, 481` (`prepare_take`) |
 | `Release` | `release.release_room` | `api/ownership.py:640` |
 | `RecoverHandover` | `light_ownership.recover_stale_handover` | `engine.py:1158`; `api/ownership.py:656` |
@@ -158,6 +189,7 @@ asks for it. A dash means the engine keeps it for a later part.
 | `GetStatus` | `light_ownership.load`, `device_output.snapshot`/`withheld`/`suspended`, `pulse_modulation.snapshot`, `device_timing.delays_ms`, `background_fade.default_s`, `virtual_gain_mask.stats`, `fx_seam.stats`, `activation_report.status`, `live.audio_status` | - (the callers use the immediate reads) |
 | `WatchPreview` → `PreviewFrame` | a `VIRTUAL_UPDATE` listener on the live host, newest frame per group | - (`device_preview.py:563` listens itself) |
 | `WatchSound` → `SoundFrame` | `live.hub.subscribe`, drained every `PUMP_INTERVAL_S` | - (`av_sync_audio_ref.py:132` subscribes itself) |
+| `WatchTurn` → `BaseTurn` | ends at once: no turns to watch | `remote.py` (`_watch`), on the other engine's socket |
 | `KeepLooks` → `LooksHeld` | the engine's own copy of the house looks, by key (below, "House looks") | `house_looks.py` (`_send`) |
 | `GetLooks` → `Looks` | the same copy | none yet: the new house program reads it |
 
@@ -165,7 +197,12 @@ asks for it. A dash means the engine keeps it for a later part.
 
 Many readers cannot await, so `EngineReads` (part of `EnginePort`) has plain
 methods beside the messages. They return plain data and raise what today's
-call raises. An engine in another process answers them from its own copy.
+call raises. `RemoteEngine` answers the ones about the lights from the
+copies it reads from the other engine every second (status, light groups,
+catalogue) and falls back to this process's stores until the first read; the
+ownership record's reads and the Devices list stay with this process.
+`facts()` says which engine this process reaches the lights through, for
+engine status.
 `GET /liveness` reads freshness with the `GetFreshness` message and the
 registry page reads `GetCatalogue`.
 
@@ -188,8 +225,8 @@ registry page reads `GetCatalogue`.
 | The effect registry helpers of `fx.device_model`, `fx.device_schema` and the helpers in `fx/effects/*` (`scene_compiler.py`, `scene_response.py`, `scene_console.py`, `drift_conductor.py` and others) | They describe what an engine understands and hold no engine state; they wait for the shared contract module below. |
 | `handover.py`, `release.py`, `release_fade.py`, `live_host.py`, `frame_watchdog.py`, `ownership_reconciler.py`, `device_relocation.py`, `activation_report.py`, `stand_down.py`, `dark_fixture_watch.py`'s device | The engine's own work, which an engine behind the port does for itself. |
 | `fx_seam.py`, `fx_executor.py`, `device_console.py` | The port's writes and its Devices list land on them. |
-| `param_watchdog.py`'s live effect | Needs the live object: it reads the effect's tweens in flight. |
-| `device_preview.py`'s frame listener, `av_sync_audio_ref.py`'s hub | Needs the live object: `WatchPreview` and `WatchSound` deliver differently, so moving them is its own change. |
+| `param_watchdog.py`'s live effect | Needs the live object: it reads the effect's tweens in flight. While the other engine holds the lights it reads `RemoteEngine`'s copy instead ("The other engine"). |
+| `device_preview.py`'s frame listener, `av_sync_audio_ref.py`'s hub | Needs the live object: `WatchPreview` and `WatchSound` deliver differently, so moving them is its own change. While the other engine holds the lights the sound reference fills from that engine's `WatchSound` feed. |
 | `show_output.py`'s target resolution and labels, `show_mods.py`'s host | Needs the live object: house lighting calls the same functions with its own host. |
 | `preview_layout.py`'s active flags | Reads the host `device_console` picks between live and stored. |
 | `second_account.status`, `hue_scope`, `hue_freeze`, `fx.utils` address reads | Account and network settings, not engine state. |
@@ -242,16 +279,25 @@ through `KeepLooks`. Its module docstring is the binding statement; in short:
   (including every group whose entries overlay a set named by its own id),
   the energy, the display mode the house fires at, the light-group layout
   and the code in `CODE_FILES`. Saving one scene or colour card changes
-  only the versions of the looks that use it.
+  only the versions of the looks that use it. The layout is what every
+  engine's catalogue carries of a category (id, name, parent, role, light
+  groups), so a look keeps its version when the lights move to an engine
+  with the same layout.
 - **Kept current.** `run_supervised()` (started in `app._standalone_lifespan`)
   watches the four stores' file signatures, because colour sets are saved
   by spot-effects in another process and scripts write `scenes.json`
   directly; on a change it rebuilds only the looks whose version moved and
   sends the engine what changed, or the whole set when the engine's
-  `LooksHeld` shows its copy differs (a restarted remote engine). It first
+  `LooksHeld` shows its copy differs (a restarted remote engine). The whole
+  set also goes out when another engine starts being the one reached (the
+  record names the other engine, or the mirror is turned on) and when its
+  connection comes back, and again `RESEND_EVERY_S` after a refresh that
+  engine did not keep. It first
   looks one `WATCH_EVERY_S` after the start. A refresh runs on the event
   loop, so it parses each store once, however many looks it builds
-  (`color_sets.holding`), and gives the loop back between looks.
+  (`color_sets.holding`; a look built on request does the same), gives the
+  loop a turn between reading the stores and working out the pools, and
+  gives it back between looks.
 - **Proof.** `tests/test_house_look_frames.py` (via `tests/house_look_run.py`)
   replays looks on virtual lights in stepped mode against today's house fire
   of the same scene and card: 0 frames differ for House Star, House Fish,
@@ -289,6 +335,143 @@ Output-side house behaviour (`house_fixtures.py` power, withheld lights,
 the scene's writes, and stays with the house program. So do a season's Hue
 looks and fixture hooks (`seasons.py:163`, `build_overlay`): of a season's
 overlay, looks take the scene pool, the colour pool and `flow.intensity`.
+
+## The other engine
+
+A second engine draws the same lights from its own process and listens on a
+socket (one JSON message a line; `link.py`). It gives the lights to one
+**base show** at a time: `game` over `music` over `house`. A program offers
+its show under a short lease on the connection it also writes on, renews it
+while it wants the lights, and may write only while its offer has the turn;
+every other base write is refused `not-your-turn`.
+
+**Which engine `light_engine()` answers with** is read on every reach, from
+files, so a change takes effect on the next write with no restart:
+
+| The ownership record | The mirror setting | `light_engine()` |
+|---|---|---|
+| names `spectra` or `released`, or is in a handover | off (the default) | `InProcessEngine`, as before; no connection is opened |
+| the same | on | `MirroringEngine` over it |
+| names `engine` | either | `RemoteEngine`; the mirror's sender stands down, since two connections cannot both offer `music` |
+
+The address and the mirror switch are `storage/spectra/engine_link.json`
+(`settings.py`): `{"address": "127.0.0.1:8739", "mirror": false}`, both keys
+optional, no file meaning that default address and the mirror off.
+`settings.save(mirror=True)` turns the mirror on and keeps the file's other
+key; a file that cannot be read as these two settings leaves the mirror off
+and logs why.
+
+### RemoteEngine
+
+`remote.py`'s docstring is the binding statement. In short:
+
+- **Three connections.** One offers `music` and writes; one watches the
+  turn (`WatchTurn`); one reads the engine's status, light groups and
+  catalogue about once a second and carries the looks, so a large message
+  never queues ahead of a music write.
+- **The offer.** While a song plays on one of the house's own players
+  (`house.deps.playing()`) it offers `music` for `LEASE_S` 3 s and renews
+  every second. A reading that is not known changes nothing, and a stop
+  shorter than `PAUSE_AFTER_S` 0.5 s is still playing. When the song stops
+  it stops renewing: the offer lapses, the house show has the lights within
+  the lease, and from the moment it stops renewing this side sends no base
+  write.
+- **The turn.** Each time the music show's turn starts, the whole of what
+  the music program last told the lights goes out again (`ShowState`):
+  group configs, effects, then the values told to those effects in a write
+  of their own, then the per-light and whole-room settings. A base write
+  made outside the turn, or while the engine does not answer, is kept in
+  that state and answered `not-your-turn` or `not-ready` ("not shown"),
+  never dropped. A flash and a planned write are of their moment and are
+  not kept.
+- **Two faces, as everywhere.** `apply`/`apply_now` write the line and
+  return without waiting for the answer, so a burst of music writes leaves
+  in the order and at the moment it was made; a refusal that comes back is
+  counted, logged and shown in `facts()`. The request methods wait for the
+  answer and return it.
+- **What stays with this process.** The ownership record (take, release
+  and the record's reads), and the light settings the Devices page edits
+  through the direct face.
+
+The music program's part is `spectra/services/engine_link.py`: while the
+record names `engine` it puts the conductor and the response engine on
+`fx_executor.RemoteExecutor` (`engine.go_remote()`), and takes them off
+again (`engine.go_dark()`) once the record names anything else. Putting the
+music program on this process's own engine stays the take's job.
+
+**The orphan watchdog** (`param_watchdog.py`) keeps working there. Its read
+of a group is the engine's own word (`RemoteEngine.group_settings`, from the
+once-a-second read) and its "held by a tween" is `RemoteEngine.in_flight`:
+the settings inside a glide this side sent, until the glide's end by this
+side's clock. A setting away from its resting value that nothing holds for
+30 s is put back through the port (a `MoveSettings`) and logged, as on
+today's engine. It stands down, restoring nothing, while the music show
+does not have the lights, until the music program is on the other engine,
+and when the engine's word is older than `REMOTE_READ_STALE_S` 5 s.
+
+### MirroringEngine
+
+`mirror.py`'s docstring is the binding statement. Today's engine keeps
+driving the lights and answers every call; after it has taken a write, a
+copy goes on a queue of `QUEUE_SIZE` 2048 and the call returns. Only the
+`Sender` touches the socket. It holds a `music` offer for as long as the
+mirror is on and leaves at most `WINDOW` 16 lines unanswered, so a slow
+engine fills the queue, never a write.
+
+- A full queue drops its oldest copy and counts it (`dropped_full`). The
+  dropped copy still moves the kept state, and that state goes out whole
+  before the next copy, so the other engine is late but is not left showing
+  what today's engine has moved on from. While the engine does not answer,
+  every copy goes there (`not_sent_down`).
+- A write today's engine refused is not copied.
+- The looks today's engine is given to keep go to the other engine too, on
+  a connection of their own, 16 a message.
+- The time the mirror adds to each write is recorded (`Sender.costs`), and
+  `facts()["mirror"]` gives its middle, its 99th of 100 and its longest
+  beside the sent, dropped and queued counts. Engine status shows it.
+
+### The feeds
+
+Engine status (`engine.status()["engine"]`) and the live socket fill their
+engine part from `light_engine().facts()`: which engine holds the lights
+and, for the other engine, its address and connection, the music show's
+offer and turn, the counts of writes sent, not shown and refused, and its
+own last status. The live socket says `{"type": "engine", ...}` when what a
+page shows of it changes (`engine_link.SHOWN`); the counters are not
+announced. A room controls save reaches the engine that holds the lights
+through the port: the background fade as `SetBackgroundFade`, the brightness
+dimmer in every settings write after it, and the port's read of the fade
+answers that engine's value. The AV Sync sound reference fills from that
+engine's `WatchSound` feed; an engine that hears nothing refuses the feed
+and the reference says so. Its moments are on the engine host's steady
+clock, so it is valid only while both programs run on one computer.
+
+### Checks
+
+All against `tests/engine_stand_in.py`; the check against the real engine
+lives in that engine's repository.
+
+- **Whole songs** (`tests/test_engine_remote_golden.py`, through
+  `tests/engine_run.py`): the five songs of the stored write logs run three
+  more ways. The records the stand-in takes through `RemoteEngine` equal the
+  writes today's engine is asked for through its port, in order, value and
+  time; with the mirror on, today's engine is told the stored logs byte for
+  byte and the copies equal the same records.
+- **The stored logs fix more than the writes.** Where two engine tasks are
+  due at one instant their order is the layout of asyncio's timer heap, and
+  the nanosecond the stepped clock stops at is rounded from its last stop.
+  One more timer in the loop moves both, and a write then lands a poll
+  later. `engine_run._BesideLoop` therefore keeps the timers of the link,
+  `RemoteEngine`, the mirror and the stand-in on a list of their own, so a
+  run with another engine beside it stops the engine's own tasks exactly
+  where a run without it does.
+- **The mirror's cost** (`scripts/check_engine_mirror_cost.py`): 10,000
+  writes each with the stand-in stopped, slow and answering; the bar is
+  under 0.2 ms for 99 writes of 100 (`mirror.COST_BAR_NS`), and the script
+  exits 1 over it.
+- **The turn** (`tests/test_engine_remote_turn.py`): a lapsed offer is
+  followed by no further write; the whole state at every turn start; a
+  write outside the turn kept and answered not shown.
 
 ## What the port leaves out, and why
 

@@ -1,7 +1,7 @@
 """EnginePort: the one interface the music program uses to reach an engine.
 
 One method per request message, each taking that message and answering
-with its reply message; two feeds answer with a stream of frames. Nothing
+with its reply message; three feeds answer with a stream of frames. Nothing
 here names an fx type: every argument and every answer is a message from
 spectra.engine_port.messages, so an engine in this process
 (InProcessEngine), in another process or on another computer can stand
@@ -53,6 +53,7 @@ class EngineReads(Protocol):
     def gain_mask_stats(self) -> dict: ...
     def light_flashing(self, light: str) -> bool: ...
     def take_targets(self) -> tuple[str, ...]: ...
+    def facts(self) -> dict: ...
 
 
 class PreparedTake(Protocol):
@@ -90,6 +91,12 @@ class EnginePort(EngineReads, Protocol):
     async def set_background_fade(self, msg: m.SetBackgroundFade) -> m.WriteResult: ...
     async def set_gain_masks(self, msg: m.SetGainMasks) -> m.WriteResult: ...
     async def now_playing(self, msg: m.NowPlaying) -> m.WriteResult: ...
+    async def set_frame_caps(self, msg: m.SetFrameCaps) -> m.WriteResult: ...
+
+    # base shows: whose turn the lights are
+    async def offer_base(self, msg: m.OfferBase) -> m.BaseTurn: ...
+    async def renew_base(self, msg: m.RenewBase) -> m.BaseTurn: ...
+    async def drop_base(self, msg: m.DropBase) -> m.BaseTurn: ...
 
     # the same writes with today's failures: what the engine raises reaches
     # the caller, and a light it silently skips stays silent. Untimed only.
@@ -126,6 +133,7 @@ class EnginePort(EngineReads, Protocol):
     # feeds
     def watch_preview(self, msg: m.WatchPreview) -> AsyncIterator[m.PreviewFrame]: ...
     def watch_sound(self, msg: m.WatchSound) -> AsyncIterator[m.SoundFrame]: ...
+    def watch_turn(self, msg: m.WatchTurn) -> AsyncIterator[m.BaseTurn]: ...
 
 
 #: request kind -> (EnginePort method, reply message class)
@@ -147,6 +155,10 @@ REQUESTS: dict[str, tuple[str, type[m.Message]]] = {
     m.SetBackgroundFade.KIND: ("set_background_fade", m.WriteResult),
     m.SetGainMasks.KIND: ("set_gain_masks", m.WriteResult),
     m.NowPlaying.KIND: ("now_playing", m.WriteResult),
+    m.SetFrameCaps.KIND: ("set_frame_caps", m.WriteResult),
+    m.OfferBase.KIND: ("offer_base", m.BaseTurn),
+    m.RenewBase.KIND: ("renew_base", m.BaseTurn),
+    m.DropBase.KIND: ("drop_base", m.BaseTurn),
     m.Take.KIND: ("take", m.OwnershipReply),
     m.Release.KIND: ("release", m.ReleaseReply),
     m.RecoverHandover.KIND: ("recover_handover", m.OwnershipReply),
@@ -169,6 +181,7 @@ REQUESTS: dict[str, tuple[str, type[m.Message]]] = {
 FEEDS: dict[str, tuple[str, type[m.Message]]] = {
     m.WatchPreview.KIND: ("watch_preview", m.PreviewFrame),
     m.WatchSound.KIND: ("watch_sound", m.SoundFrame),
+    m.WatchTurn.KIND: ("watch_turn", m.BaseTurn),
 }
 
 

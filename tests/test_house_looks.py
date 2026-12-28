@@ -12,10 +12,16 @@ changes, because the export only records. From the review of pull request
 625: a refresh runs on the loop that times the lights' triggers, so it
 parses each store once, not once a look; the display mode the house fires at
 is part of a version; and the watcher's first refresh waits one interval, so
-it does not land while the process is starting.
+it does not land while the process is starting. From the review of pull
+request 628: a look built on request reads each store once too, and a
+refresh gives the loop a turn between reading the stores and working out the
+pools. From the request for the engine on a socket: Disco Lights keeps that
+engine's copy of the looks current, while it holds the lights and while the
+mirror copies to it.
 
 His house content as the seed scripts write it (tests/house_world.py), in
-tmp_path. Nothing here reaches a light, the live services or the network.
+tmp_path. Nothing here reaches a light, the live services or the network;
+the engine on a socket is the recording stand-in (tests/engine_stand_in.py).
 The frames a look shows are compared with the house fire's in
 tests/test_house_look_frames.py.
 """
@@ -29,13 +35,17 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from engine_stand_in import HOST, StandIn, until
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import house_world
+from fx import light_ownership as lo
 from spectra import config
 from spectra.engine_port import light_engine
 from spectra.engine_port import messages as m
+from spectra.engine_port import remote as remote_engine
+from spectra.engine_port import settings as engine_settings
 from spectra.engine_port.in_process import InProcessEngine
 from spectra.services import fx_seam, house_looks, scene_sequencer
 
@@ -92,6 +102,19 @@ def _held() -> dict:
 
 def _versions() -> dict:
     return {lk.key: lk.version for lk in house_looks.looks()}
+
+
+def _count_reads(monkeypatch) -> Counter:
+    """How many times each file is read from here on."""
+    reads: Counter = Counter()
+    read_text = Path.read_text
+
+    def counted(path, *args, **kwargs):
+        reads[path] += 1
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counted)
+    return reads
 
 
 def test_every_pool_scene_gets_a_look_in_every_colour_its_pools_choose(world):
@@ -201,17 +224,45 @@ def test_a_change_to_the_display_mode_the_house_fires_at_changes_every_version(
 
 def test_a_refresh_reads_scenes_and_colour_sets_once_however_many_looks_it_builds(
         world, monkeypatch):
-    reads: Counter = Counter()
-    read_text = Path.read_text
-
-    def counted(path, *args, **kwargs):
-        reads[path] += 1
-        return read_text(path, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "read_text", counted)
+    reads = _count_reads(monkeypatch)
     done = asyncio.run(house_looks.refresh())
     assert len(done["built"]) > 1
     assert (reads[config.SCENES_FILE], reads[config.COLOR_SETS_FILE]) == (1, 1)
+
+
+def test_a_look_on_request_reads_scenes_and_colour_sets_once(world, monkeypatch):
+    """Asked for by name, in a colour group's member: the scene, the group
+    and the member are all found in the one reading."""
+    reads = _count_reads(monkeypatch)
+    look = asyncio.run(house_looks.build_look("House Star", "Calm", 0.4,
+                                              member="Calm - Cyan"))
+    assert look.member == "c"
+    assert (reads[config.SCENES_FILE], reads[config.COLOR_SETS_FILE]) == (1, 1)
+
+
+def test_a_refresh_gives_the_loop_a_turn_between_the_stores_and_the_pools(
+        world, monkeypatch):
+    """A refresh runs on the loop that times the lights' triggers: whatever
+    was waiting when the stores had been read runs before the pools are
+    worked out, not after."""
+    order: list[str] = []
+    read, pools = house_looks._Snapshot.read, house_looks.pool_choices
+
+    def read_and_leave_work_waiting():
+        snapshot = read()
+        order.append("stores read")
+        asyncio.get_running_loop().call_soon(order.append, "the loop's turn")
+        return snapshot
+
+    def pools_noted(snapshot=None):
+        order.append("pools worked out")
+        return pools(snapshot)
+
+    monkeypatch.setattr(house_looks._Snapshot, "read",
+                        staticmethod(read_and_leave_work_waiting))
+    monkeypatch.setattr(house_looks, "pool_choices", pools_noted)
+    asyncio.run(house_looks.refresh())
+    assert order == ["stores read", "the loop's turn", "pools worked out"]
 
 
 def test_a_look_on_request_is_built_kept_and_sent_for_a_scene_outside_the_pools(world):
@@ -289,6 +340,84 @@ def test_an_engine_that_lost_its_copy_is_sent_every_look_again(world, monkeypatc
     asyncio.run(house_looks.refresh())
     assert _held() == _versions()
     assert house_looks.status()["engine_holds"] == len(_versions())
+
+
+def _engine_holds(engine: StandIn) -> dict:
+    return {key: look.version for key, look in engine.looks.items()}
+
+
+def test_the_engine_on_a_socket_is_kept_the_looks_while_it_holds_the_lights(
+        world, monkeypatch):
+    """The whole set when the lights become that engine's, with no version
+    changed because its light groups are laid out the same; then only what
+    a save changed; and the whole set again once that engine has restarted
+    and holds nothing."""
+    monkeypatch.setattr(remote_engine, "RETRY_S", 0.05)
+    monkeypatch.setattr(remote_engine, "COPIES_EVERY_S", 0.02)
+    star = house_world.by_name(world["scenes"], "House Star")
+    watcher = house_looks.Watcher()
+
+    async def main():
+        engine = await StandIn().serve()
+        engine.catalogue = await light_engine().get_catalogue(m.GetCatalogue())
+        engine_settings.save(address=f"{HOST}:{engine.port}")
+        try:
+            await watcher.step()
+            todays = _versions()
+            lo._save(lo.OwnershipRecord(owner=lo.ENGINE))
+            assert await until(lambda: light_engine().connected)
+            # Its second status is asked once its catalogue has been read.
+            assert await until(lambda: len(engine.of(m.GetStatus)) >= 2)
+            first, idle = await watcher.step(), await watcher.step()
+            whole = (engine.whole_look_sets, _engine_holds(engine), _versions())
+            _save_one_field(config.SCENES_FILE, star, ["entry_ramp_ms"], 1200, rename=True)
+            sent_before = len(engine.of(m.KeepLooks))
+            saved = await watcher.step()
+            change = [r.message for r in engine.of(m.KeepLooks)[sent_before:]]
+            after_save = (engine.whole_look_sets, _engine_holds(engine), _versions())
+            await engine.stop()
+            engine.looks.clear()
+            assert await until(lambda: not light_engine().connected)
+            down = await watcher.step()
+            await engine.serve()
+            assert await until(lambda: light_engine().connected)
+            back = await watcher.step()
+            return (first, idle, saved, down, back), todays, whole, change, after_save, (
+                engine.whole_look_sets, _engine_holds(engine), _versions())
+        finally:
+            await engine.close()
+
+    steps, todays, whole, change, after_save, restarted = asyncio.run(main())
+    assert steps == (True, False, True, False, True)
+    assert whole[0] == 1 and whole[1] == whole[2] == todays and len(todays) > 1
+    stars = sorted(lk.key for lk in house_looks.looks() if lk.scene == star)
+    assert [(msg.whole, sorted(lk.key for lk in msg.looks)) for msg in change] == [
+        (False, stars)]
+    assert after_save[0] == 1 and after_save[1] == after_save[2] != whole[2]
+    assert restarted[0] == 2 and restarted[1] == restarted[2] == after_save[2]
+
+
+def test_turning_the_mirror_on_sends_the_other_engine_every_look(world):
+    watcher = house_looks.Watcher()
+
+    async def main():
+        engine = await StandIn().serve()
+        engine_settings.save(address=f"{HOST}:{engine.port}")
+        try:
+            first, idle = await watcher.step(), await watcher.step()
+            off = list(engine.records)
+            engine_settings.save(mirror=True)
+            on = await watcher.step()
+            assert await until(lambda: len(engine.looks) == len(_versions()))
+            todays = (await light_engine().get_looks(m.GetLooks())).looks
+            return (first, idle, on), off, _engine_holds(engine), {
+                lk.key: lk.version for lk in todays}, _versions()
+        finally:
+            await engine.close()
+
+    steps, off, theirs, todays, ours = asyncio.run(main())
+    assert steps == (True, False, True) and off == []
+    assert theirs == ours == todays and len(ours) > 1
 
 
 def test_the_watcher_rebuilds_on_a_save_it_was_not_told_about(world):

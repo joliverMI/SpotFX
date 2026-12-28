@@ -112,6 +112,15 @@ suspicion is dropped, because the lights are legitimately being driven by
 something other than the engine, or not by this process at all):
   - the engine is dark (executor.mode != "facade") or the live stack is
     down — there is no live config to read and nothing of ours to restore;
+  - ANOTHER ENGINE HOLDS THE LIGHTS (the ownership record names `engine`,
+    spectra/engine_port/remote.py) and the music show does not have its
+    turn there, or that engine's settings have not been read for
+    REMOTE_READ_STALE_S — what the lights hold is then another show's, or
+    not known. While music does have the turn the sweep runs as ever: the
+    live settings are the engine's own answer (its light groups, read
+    every second), a value this side sent a glide or blend for counts as
+    tweening until that ends, and a restore goes out through the same
+    executor, in the turn, and is logged the same way;
   - a colour-set Preview or a flare-preview hold is active
     (preview_pause.active() / flare_preview_hold.active()) — both write
     real lights through fx_seam outside the engine and revert on their
@@ -268,7 +277,26 @@ def snapshot_effect(effect) -> Optional[LiveEffect]:
                       tweening=tweening)
 
 
+#: The other engine's light groups are read every second; older than this
+#: they say nothing about what the lights hold now.
+REMOTE_READ_STALE_S = 5.0
+
+
+def _remote():
+    """The other engine while the ownership record names it, else None."""
+    from spectra.engine_port import RemoteEngine, light_engine
+    port = light_engine()
+    return port if isinstance(port, RemoteEngine) else None
+
+
 def _production_live_effect(vid: str) -> Optional[LiveEffect]:
+    remote = _remote()
+    if remote is not None:
+        held = remote.group_settings(vid)
+        if held is None:
+            return None
+        return LiveEffect(effect_type=held[0], config=held[1],
+                          tweening=remote.in_flight(vid))
     from fx.effects import DummyEffect
     from spectra.services.live_host import live
     host = live.host
@@ -286,9 +314,18 @@ def _production_live_effect(vid: str) -> Optional[LiveEffect]:
 def _production_gate() -> Optional[str]:
     from spectra.services import engine, flare_preview_hold, preview_pause
     from spectra.services.live_host import live
-    if engine.executor.mode != "facade":
+    remote = _remote()
+    if remote is not None:
+        if engine.executor.mode != "remote":
+            return "engine dark (recording executor)"
+        if not remote.has_turn:
+            return "the music show does not have the lights"
+        age = remote.groups_age_s()
+        if age is None or age > REMOTE_READ_STALE_S:
+            return "the engine's settings have not been read"
+    elif engine.executor.mode != "facade":
         return "engine dark (recording executor)"
-    if not live.active:
+    elif not live.active:
         return "live stack down"
     if preview_pause.active():
         return "preview active"
