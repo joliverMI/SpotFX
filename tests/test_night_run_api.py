@@ -47,6 +47,9 @@ START = {"event": "sleep-window-start", "ts": "2026-09-01T01:00:00Z",
     {"Authorization": "Bearer wrong"},     # mismatched
     {"Authorization": TOKEN},              # no scheme
     {"Authorization": "Basic " + TOKEN},   # wrong scheme
+    # A byte outside ASCII is a mismatch too, never a 500 (the review of the
+    # switch's token, which compares as bytes, non-blocking item 1).
+    {"Authorization": "Bearer wrong\u00e9".encode("latin-1")},
 ])
 @pytest.mark.parametrize("path", ["/api/night-run/start",
                                   "/api/night-run/abort"])
