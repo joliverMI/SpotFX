@@ -125,8 +125,10 @@ async def post_dispatch(body: DispatchIn,
     MAIN-PROCESS DISPATCH section). The same exhaustive _dispatch() the API
     backend calls, so no new authority exists here."""
     import hmac
+    # Compared as bytes: `hmac.compare_digest` raises on a str holding a
+    # character outside ASCII, which would answer 500 instead of 403.
     if not x_sonic_dispatch_token or not hmac.compare_digest(
-            x_sonic_dispatch_token, settings_agent.DISPATCH_TOKEN):
+            x_sonic_dispatch_token.encode(), settings_agent.DISPATCH_TOKEN.encode()):
         raise HTTPException(403, "bad or missing dispatch token")
     return await settings_agent._dispatch(body.name, body.args)
 
