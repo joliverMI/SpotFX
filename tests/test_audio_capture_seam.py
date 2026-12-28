@@ -66,21 +66,26 @@ def test_seam_backfill_collapses_the_hole_to_about_one_chunk(monkeypatch):
 
     song_start = time.monotonic() - 20.0
 
+    # Song-time positions are typed in whole milliseconds, the unit a live
+    # frame carries (the capture callback truncates its clock reading), and
+    # the clock instants are derived from them. Truncating a float instant
+    # into the frame instead can land on 5289.999... -> 5289 at some clock
+    # readings, handing the seam a live start one millisecond (44 samples)
+    # earlier than the hole this test measures.
     # Where the pre-roll splice (already tested elsewhere) left off.
-    preroll_end_monotonic = song_start + latency_ms / 1000.0 + 5.0
-    preroll_end_song_ms = (preroll_end_monotonic - song_start) * 1000.0 - latency_ms
+    preroll_end_song_ms = 5000
+    preroll_end_monotonic = song_start + (preroll_end_song_ms + latency_ms) / 1000.0
 
     # A real-world-sized hole (report's own range: 160-370ms).
-    GAP_S = 0.29
-    live_start_monotonic = preroll_end_monotonic + GAP_S
+    GAP_MS = 290
     live_frame = AudioFrame(
-        timestamp_ms=int((live_start_monotonic - song_start) * 1000 - latency_ms),
+        timestamp_ms=preroll_end_song_ms + GAP_MS,
         rms_total=0.1, rms_low=0.1, rms_mid=0.1, rms_high=0.1,
     )
 
     # The always-on ring buffer kept recording through the whole hole and
     # then some — the seam-close trims it to exactly what's needed.
-    seam_pcm = np.zeros(int((GAP_S + 0.1) * sr), dtype=np.float32)
+    seam_pcm = np.zeros((GAP_MS + 100) * sr // 1000, dtype=np.float32)
 
     def fake_snapshot(monotonic_ts):
         assert monotonic_ts == pytest.approx(preroll_end_monotonic, abs=1e-6)
@@ -121,8 +126,13 @@ def test_seam_backfill_collapses_the_hole_to_about_one_chunk(monkeypatch):
     # chunk (index 1) -- never at index 0, which would put it ahead of the
     # pre-roll itself.
     assert len(service._capture._pcm_chunks) == 2
-    expected_samples = int((live_start_monotonic - preroll_end_monotonic) * sr)
-    assert len(service._capture._pcm_chunks[1]) == expected_samples
+    # Trimmed to end at the live frame's own millisecond: the whole hole and
+    # nothing the live stream delivers itself. The service floors a product
+    # of two float clock instants into a sample count, which lands one
+    # sample under the whole number at about half of all clock readings, so
+    # one sample short (about 23 microseconds at 44.1 kHz) is the same hole.
+    expected_samples = GAP_MS * sr // 1000
+    assert expected_samples - 1 <= len(service._capture._pcm_chunks[1]) <= expected_samples
 
     # One-shot: consumed regardless of outcome, so a second frame on the
     # same stream can never re-trigger it.

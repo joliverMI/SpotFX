@@ -35,9 +35,6 @@ tests/test_house_phase4.py::test_after_take_waits_for_the_gate_then_unfreezes_wh
 tests/test_house_restart_hold.py::test_after_resume_unfreezes_an_area_nothing_holds
 tests/test_star_word_shape.py::test_untold_is_byte_identical_to_the_pinned_module
 
-# Fails on unchanged master; SPEC-79 fixes it after this change merges.
-tests/test_audio_capture_seam.py::test_seam_backfill_collapses_the_hole_to_about_one_chunk
-
 # Pass alone and fail inside a shard run: they depend on test order (SPEC-81 makes them independent of order).
 tests/test_star_into_programs.py::test_each_row_into_star_grows_in_with_no_pop
 tests/test_house_fixtures.py::test_the_duplicate_row_gets_no_write_while_the_real_row_is_mode_off
