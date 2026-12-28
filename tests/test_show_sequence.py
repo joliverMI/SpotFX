@@ -14,6 +14,7 @@ from spectra.services import (show_actions, show_arms, show_output,
                               show_sequence, show_store)
 
 PLAYING = {"uri": "spotify:track:one"}
+REAL_FIRE_SET = show_actions.fire_set
 
 
 @pytest.fixture
@@ -299,6 +300,83 @@ def test_a_stood_down_trigger_does_not_count_toward_a_home_assistant_set_a_night
         await show_arms.on_cue("high", 1, 0)
         await settle()
         assert cur().index == 0 and cur().wait_count == 0 and world["fired"] == []
+    run_async(go)
+
+def _dark_strips(world):
+    world["ids"]["Dark Strips"] = show_store.put_set(ActionSet(name="Dark Strips", actions=[
+        ShowAction(kind="device_state", params={
+            "target": {"kind": "category", "id": "Strips"}, "state": "dark"})])).id
+
+
+def _not_fired_log():
+    return [(e["what"], e["detail"]) for e in cur().log if e["what"] == "not_fired"]
+
+
+def test_an_instant_item_whose_run_was_refused_stays_current_and_fires_once_the_gate_opens(
+        world, monkeypatch):
+    """DJ's rule 1.46 on a sequence: a preview takes the room just as an
+    instant item's run starts, so every step is refused. The item is not
+    recorded as fired and the sequence does not walk past it; it waits, says
+    why, and the tick that finds the gate open fires it."""
+    _dark_strips(world)
+    s = seq("Show", S(world, "Dark Strips"))
+    faked = show_actions.fire_set
+
+    async def a_preview_takes_the_room_first(*a, **kw):
+        world["gate"]["reason"] = "a preview is holding the room"
+        return await REAL_FIRE_SET(*a, **kw)
+    monkeypatch.setattr(show_actions, "fire_set", a_preview_takes_the_room_first)
+
+    async def go():
+        show_sequence.start(s.id)
+        await settle()
+        why = "its run was refused: a preview is holding the room"
+        assert cur().state == "running" and cur().index == 0 and not cur().fired
+        assert cur().waiting_reason == why
+        assert _not_fired_log() == [("not_fired", why)]
+        show_sequence.tick()
+        await settle()
+        assert world["fired"] == [] and cur().index == 0
+        monkeypatch.setattr(show_actions, "fire_set", faked)
+        world["gate"]["reason"] = None
+        show_sequence.tick()
+        await settle()
+        assert world["fired"] == ["Dark Strips"] and cur().state == "finished"
+    run_async(go)
+
+
+@pytest.mark.parametrize("emptied", [False, True], ids=["run failed", "set emptied"])
+def test_an_instant_item_whose_run_failed_pauses_the_sequence_named(world, monkeypatch, emptied):
+    """DJ's rule 1.46 on a sequence: a Home Assistant scene fired while Home
+    Assistant is not configured fails, and a set emptied after the sequence
+    was built cannot run at all. Neither is recorded as fired; retrying on
+    every tick would fail four times a second, so the run pauses, naming
+    why, and Resume tries the item again."""
+    monkeypatch.delenv("SPECTRA_HA_URL", raising=False)
+    music = show_store.put_set(ActionSet(name="Music Mode", actions=[
+        ShowAction(kind="ha_activate_scene", params={"scene": "scene.music_mode"})]))
+    world["ids"]["Music Mode"] = music.id
+    s = seq("Show", W(kind="songs", count=1), S(world, "Music Mode"))
+    faked = show_actions.fire_set
+    monkeypatch.setattr(show_actions, "fire_set", REAL_FIRE_SET)
+
+    async def go():
+        show_sequence.start(s.id)
+        if emptied:
+            show_store.put_set(music.model_copy(update={"actions": []}))
+        show_sequence.on_track_change("spotify:track:two")
+        await settle()
+        why = ("its set could not run: set 'Music Mode' has no steps" if emptied else
+               "its run failed: Home Assistant is not configured on this host "
+               "(SPECTRA_HA_URL is unset)")
+        assert cur().state == "paused" and cur().index == 1 and not cur().fired
+        assert cur().paused_reason == f"item 2 did not run — {why}"
+        assert _not_fired_log() == [("not_fired", why)]
+        show_store.put_set(music)
+        monkeypatch.setattr(show_actions, "fire_set", faked)
+        show_sequence.resume()
+        await settle()
+        assert world["fired"] == ["Music Mode"] and cur().state == "finished"
     run_async(go)
 
 # ── every Wait kind ────────────────────────────────────────────────────────

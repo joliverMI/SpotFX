@@ -111,7 +111,7 @@ first. Five things:
   moves early — stated on the arm card.
 - **THE GATE HOLDS ONLY LIGHT STEPS, AND A RUN THAT CHANGED NOTHING NEVER
   USES AN ARM UP** (`show_actions.held_by_gate` / `set_held_by_gate` /
-  `needs_no_room`, `show_arms._changed_nothing`). A set with a
+  `needs_no_room`, `show_actions.changed_nothing`). A set with a
   `needs_room=False` step (the Home Assistant kinds, counted through
   called sets by `show_refs.expand`) fires through a shut gate: that step
   runs, and the run's own per-step gate refuses each light step with the
@@ -130,7 +130,9 @@ first. Five things:
   Home Assistant step. A run whose
   state is `failed` or `refused`, or that raised, leaves the arm ACTIVE:
   no `fire_count`, no `arm_fired` record, no sequence/playlist advance,
-  `last_outcome` `waiting` with the run's reason — except
+  `last_outcome` `waiting` with the run's reason (the words come from
+  `show_actions.changed_nothing`, which the sequence and playlist paths
+  share) — except
   `show_actions.ActionError` from `fire_set` (the set was emptied after
   arming), which expires the arm with `its set could not run: …`, as a
   deleted set does. `partial` counts as fired (re-running would repeat
@@ -145,9 +147,16 @@ first. Five things:
   (wrapping on a loop) would fire through the gate — `set_held_by_gate(...,
   automatic=True)` is None, i.e. a set with a Home Assistant step and the
   house awake (`show_sequence._uncounted`); toward a light-only set, or
-  with no Set item after it, it does not count. Still open: a sequence
-  instant item / playlist song-start step records a `failed` or `refused`
-  run as fired.
+  with no Set item after it, it does not count. A sequence instant item
+  whose run changed nothing is not fired (`show_sequence._ran_nothing`,
+  log kind `not_fired`): refused, it stays current with `waiting_reason`
+  and the tick retries it (and `_held` waits for the gate); failed or
+  raised, the run PAUSES, named (`item N did not run — …`) rather than
+  retry every 0.25 s tick. A playlist step whose run changed nothing
+  (song-start or ⚡) is `refused`/`failed` with the run's reason, logged
+  `step_refused`/`step_failed`, and the song's `songs_seen` counts it
+  missed. Fire now on a sequence still records any run state as fired by
+  hand.
 - Phase 1 shipped two defects the room proof found, both fixed here: the
   supervisor crashed every tick on the real `Virtuals` registry (no
   `.items()` — the test fakes now have the real registry shape), and

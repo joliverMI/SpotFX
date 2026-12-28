@@ -1620,6 +1620,21 @@ async def _execute(run: Run, steps: list) -> None:
     run.ready.set()
 
 
+def changed_nothing(run: dict) -> Optional[str]:
+    """Why a run applied no step at all (state "failed" or "refused",
+    `_finish`), with the first such step's reason, else None. DJ's rule
+    1.46: such a run is not recorded as fired — an arm stays armed, a
+    sequence's instant item stays current, a playlist step reads refused or
+    failed."""
+    state = run.get("state")
+    if state not in ("failed", "refused"):
+        return None
+    detail = next((s.get("detail") for s in run.get("steps") or []
+                   if s.get("status") == state and s.get("detail")), None)
+    said = "its run was refused" if state == "refused" else "its run failed"
+    return f"{said}: {detail}" if detail else said
+
+
 def needs_no_room(actions: list[ShowAction], *, set_id: Optional[str] = None) -> bool:
     """Do these steps hold one the gate must never hold back — a kind with
     `needs_room=False`, a pause aside? Expanded exactly as `fire` expands

@@ -62,7 +62,10 @@ and is retried on the next supervisor tick. The gate holds an instant item
 or a Fire now only when its set has nothing but light steps
 (show_actions.held_by_gate): a set with a Home Assistant step fires, the
 step runs and the run refuses each light step itself — except an instant
-item while a night run has the room, which waits whole.
+item while a night run has the room, which waits whole. An instant run
+that changed nothing is not a fire
+(DJ's rule 1.46, `_ran_nothing`): refused, the item stays current and is
+retried like a gate refusal; failed, the run pauses, named.
 
 RESTART. The run lives in light_show_state.json (show_store), and so does
 its arm. On the first supervisor tick of a new process a running sequence
@@ -444,17 +447,22 @@ def _fire_instant(r: SequenceRun) -> None:
 
     async def go():
         from spectra.services import show_actions
-        outcome: dict = {}
         try:
             res = await show_actions.fire_set(item.set_id, source=f"sequence:{run_id}")
-            outcome = {"run": res.get("id"), "run_state": res.get("state")}
         except Exception as exc:                         # noqa: BLE001
             logger.exception("show sequence: instant fire failed")
-            outcome = {"error": str(exc)}
+            res, why = None, f"its set could not run: {exc}"
+        else:
+            why = show_actions.changed_nothing(res)
         cur = _active()
         if cur is None or cur.id != run_id or cur.index != index:
             return
         cur.firing = False
+        if why:
+            _ran_nothing(cur, why, res)
+            _save()
+            return
+        outcome = {"run": res.get("id"), "run_state": res.get("state")}
         cur.fired = True
         if cur.state != RUNNING:
             _save()
@@ -462,6 +470,22 @@ def _fire_instant(r: SequenceRun) -> None:
         _complete(cur, "fired", **outcome)
         _save()
     _spawn(loop, go())
+
+
+def _ran_nothing(r: SequenceRun, why: str, run: Optional[dict]) -> None:
+    """DJ's rule 1.46 for an instant item: a fire that changed nothing is
+    not recorded as fired, so the item stays current. A refused run (the
+    gate shut as it ran) waits for the gate and fires on the tick that finds
+    it open, as a fire the gate held does. A failed one would fail the same
+    way on the next tick, four times a second, so the run pauses, named,
+    and Resume tries it again."""
+    data = {"run": run.get("id"), "run_state": run.get("state")} if run else {}
+    _log(r, "not_fired", why, **data)
+    if run is not None and run.get("state") == "refused":
+        r.waiting_reason = why
+        return
+    if r.state == RUNNING:
+        _pause(r, f"item {r.index + 1} did not run — {why}")
 
 
 def _complete(r: SequenceRun, detail: str, **data: Any) -> None:

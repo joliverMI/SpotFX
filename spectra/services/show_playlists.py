@@ -76,7 +76,9 @@ preview / camera run / night run has it, an arm waits and says so, and a
 song-start fire is refused and recorded — unless its set has a Home
 Assistant step (show_actions.held_by_gate): that set fires, the step runs
 and the run refuses each light step itself. While a night run has the room
-a song-start step is refused whole; only a fire by hand still runs. A room
+a song-start step is refused whole; only a fire by hand still runs. A
+step whose run changed nothing is recorded as refused or failed, never
+fired (DJ's rule 1.46, as show_arms does). A room
 release PAUSES the run, named, before show_arms expires its arms
 (show_output.on_release); Resume re-applies the playing song's entry.
 Nothing here takes or releases the room.
@@ -487,8 +489,14 @@ async def _fire_step(run_id: str, o: StepOutcome, *, by_hand: bool = False) -> N
         return
     try:
         res = await show_actions.fire_set(o.set_id, source=f"{SOURCE_PREFIX}{run_id}")
-        o.status = "fired"
-        o.detail = ("fired by hand" if by_hand else "") or f"ran: {res.get('state')}"
+        why = show_actions.changed_nothing(res)
+        if why:
+            # DJ's rule 1.46: a run that changed nothing is not a fire.
+            o.status = res.get("state")
+            o.detail = why
+        else:
+            o.status = "fired"
+            o.detail = ("fired by hand" if by_hand else "") or f"ran: {res.get('state')}"
     except Exception as exc:                             # noqa: BLE001
         logger.exception("show playlist: firing a step failed")
         o.status = "failed"
@@ -496,8 +504,8 @@ async def _fire_step(run_id: str, o: StepOutcome, *, by_hand: bool = False) -> N
     o.at_ms = now_ms()
     r = run()
     if r is not None and r.id == run_id:
-        _log(r, "step_fired" if o.status == "fired" else "step_failed",
-             o.detail, set=o.set_name, on=o.on)
+        what = {"fired": "step_fired", "refused": "step_refused"}.get(o.status, "step_failed")
+        _log(r, what, o.detail, set=o.set_name, on=o.on)
         _save()
 
 

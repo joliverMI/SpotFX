@@ -19,6 +19,7 @@ from spectra.services import (show_actions, show_arms, show_output,
 CTX = "spotify:playlist:forty"
 OTHER = "spotify:playlist:liked"
 ONE, TWO, THREE = "spotify:track:one", "spotify:track:two", "spotify:track:three"
+REAL_FIRE_SET = show_actions.fire_set
 
 
 @pytest.fixture
@@ -410,6 +411,46 @@ def test_a_night_run_refuses_a_home_assistant_song_start_step_but_not_a_press(wo
         assert o.status == "refused" and world["fired"] == []
         await show_playlists.fire_step(o.step_id)
         assert world["fired"] == ["Music Mode"]
+    run_async(go)
+
+
+@pytest.mark.parametrize("ran", ["refused", "failed"])
+def test_a_song_start_step_whose_run_changed_nothing_is_not_recorded_as_fired(
+        world, monkeypatch, ran):
+    """DJ's rule 1.46 on a playlist: a preview takes the room just as a
+    song-start step's run starts (every light step refused), or its Home
+    Assistant scene fails with Home Assistant not configured. Either way the
+    step reads what happened, never "fired · ran: refused", the show log
+    says so, and the song counts it among its misses."""
+    monkeypatch.delenv("SPECTRA_HA_URL", raising=False)
+    actions = ([ShowAction(kind="device_state", params={
+                   "target": {"kind": "category", "id": "Strips"}, "state": "dark"})]
+               if ran == "refused" else
+               [ShowAction(kind="ha_activate_scene", params={"scene": "scene.music_mode"})])
+    world["ids"]["Opener"] = show_store.put_set(ActionSet(name="Opener", actions=actions)).id
+    program(world, songs=[SongEntry(uri=ONE, steps=[step(world, "Opener", "song_start")])])
+
+    async def the_run_starts(*a, **kw):
+        if ran == "refused":
+            world["gate"]["reason"] = "a preview is holding the room"
+        return await REAL_FIRE_SET(*a, **kw)
+    monkeypatch.setattr(show_actions, "fire_set", the_run_starts)
+    why = ("its run was refused: a preview is holding the room" if ran == "refused" else
+           "its run failed: Home Assistant is not configured on this host "
+           "(SPECTRA_HA_URL is unset)")
+
+    async def go():
+        state(world, ONE)
+        show_playlists.after_track_state()
+        await settle()
+        r = show_playlists.run()
+        o = r.song_steps[0]
+        assert (o.status, o.detail) == (ran, why)
+        assert [(e["what"], e["detail"]) for e in r.log if e["what"].startswith("step_")] == [
+            (f"step_{ran}", why)]
+        world["gate"]["reason"] = None
+        state(world, TWO)
+        assert r.songs_seen[0]["fired"] == 0 and r.songs_seen[0]["missed"] == 1
     run_async(go)
 
 
