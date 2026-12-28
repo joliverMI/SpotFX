@@ -40,7 +40,7 @@ LATE = 180
 #: The deadline file is read, changed and written back under this.
 LOCK = threading.Lock()
 
-ASKED = re.compile(r'handover: REQUESTED to=spectra by (?P<who>.*)')
+ASKED = re.compile(r'handover: REQUESTED to=\S+ by (?P<who>.*)')
 
 
 def path(service):
@@ -184,7 +184,7 @@ def give_back(service, reason):
     unconfirmed = None
     if code == 207:
         problems = body.get("problems") if isinstance(body, dict) else None
-        unconfirmed = service.clean(problems) or "Spectra did not say which devices"
+        unconfirmed = service.clean(problems) or "Disco Lights did not say which devices"
     if released:
         with LOCK:
             state = load(service)
@@ -230,7 +230,7 @@ def who_asked(service, ownership, commit):
     if not asked:
         return "who asked is not in the journal"
     if "IN-PROCESS" in asked[-1]:
-        return "Spectra itself asked for it"
+        return "Disco Lights itself asked for it"
     agent = re.search(r'ua="([^"/ ]*)', asked[-1])
     name = agent.group(1) if agent else ""
     return {"Mozilla": "asked for from a browser",
@@ -247,7 +247,7 @@ def check(service):
     ownership = service.ownership()
     owner = gates.room_owner(ownership)
     if owner is None:
-        return overdue(service, load(service).get("take"), "Spectra does not say who holds the room")
+        return overdue(service, load(service).get("take"), "Disco Lights does not say who holds the room")
     if owner == gates.HANDING_OVER or ownership.get("handover"):
         return overdue(service, load(service).get("take"), "a handover is part way through")
     now, commit = service.system.now(), hold(ownership)
@@ -292,7 +292,7 @@ def at_deadline(service, take):
         return
     released, unconfirmed, code, body = give_back(service, "spectra service: deadline")
     if not released:
-        overdue(service, take, f"Spectra did not release it (status {code}: {service.clean(body)})")
+        overdue(service, take, f"Disco Lights did not release it (status {code}: {service.clean(body)})")
         return
     end = service.system.now()
     service.records.step(context, "release room at its deadline", start, end, end - start,
@@ -318,7 +318,7 @@ def overdue(service, take, why):
 
 
 def unconfirmed_words(unconfirmed):
-    return f"; Spectra could not confirm it on every device: {unconfirmed}" if unconfirmed else ""
+    return f"; Disco Lights could not confirm it on every device: {unconfirmed}" if unconfirmed else ""
 
 
 def change(service, take, **more):
@@ -339,7 +339,7 @@ def report_other(service, ownership, commit):
             return          # a run's own take is given back by the run; looked at again after it
         context = Context("spectra service", "-")
         service.records.announce(
-            context, "NOTE", f"Spectra has held the room since {stamp(commit['at'])} by a take this "
+            context, "NOTE", f"Disco Lights has held the room since {stamp(commit['at'])} by a take this "
             f"service did not make ({who_asked(service, ownership, commit)}). It is left alone")
     with LOCK:
         state = load(service)
