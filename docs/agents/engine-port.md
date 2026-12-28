@@ -154,7 +154,7 @@ asks for it. A dash means the engine keeps it for a later part.
 | `CreateCategory`, `RenameCategory`, `DeleteCategory` | `device_console.create_device_category`, `rename_device_category`, `delete_device_category` | `device_console.py:641, 648, 653` (Sonic's operations) |
 | `GetCatalogue` | `device_model.list_categories`, `category_effect_options`, `effect_types`, `effect_params`, `pre_drop_looks` and the `*_EFFECTS` sets; each category's groups | `api/registry.py`; the category reads are immediate reads (below) |
 | `GetGroups` | `fx_seam.get_virtuals` (each group's effect and config) | - (`room_preview.py`, `room_effects.py`, `commissioning.py` call `fx_seam`) |
-| `GetFreshness` | `live.render_stall`, `live.liveness` | `api/ownership.py:523` |
+| `GetFreshness` | `live.render_stall`, `live.liveness` | `api/ownership.py:526` |
 | `GetStatus` | `light_ownership.load`, `device_output.snapshot`/`withheld`/`suspended`, `pulse_modulation.snapshot`, `device_timing.delays_ms`, `background_fade.default_s`, `virtual_gain_mask.stats`, `fx_seam.stats`, `activation_report.status`, `live.audio_status` | - (the callers use the immediate reads) |
 | `WatchPreview` → `PreviewFrame` | a `VIRTUAL_UPDATE` listener on the live host, newest frame per group | - (`device_preview.py:563` listens itself) |
 | `WatchSound` → `SoundFrame` | `live.hub.subscribe`, drained every `PUMP_INTERVAL_S` | - (`av_sync_audio_ref.py:132` subscribes itself) |
@@ -270,19 +270,19 @@ shows a look must do them itself or leave them out:
 | The colour journey: the wheel walks the room's palette every leg, at the house mode's own pace | `drift_conductor.py:508` (`tick`), `564` (`_colour_leg`), `980` (`_journey_leg`, the house pace at 999-1002), `163` (`LEG_S`); `house.py:1036` (`journey_override`); `color_journey.py:163` (`active_journey`) | Re-worked every 20 s from the room's wheel position; the look holds the palette as fired. |
 | Gradient drift: the 2D drift gradient, when one is active, replaces the wheel journey as the room's colour source | `drift_conductor.py:605-613` (`_colour_leg`), `1173` (`effective_gradient_id`), `1326` (`_gradient_leg`); `house.py:2448` (the re-roll waits for it) | Re-worked every leg from the stored gradient; the look holds the palette as fired, and showing it over an active gradient fights it. |
 | Declared drift (creep, follow) | `drift_conductor.py:508` (`tick`), `219` (`Mechanism`) | Re-worked every leg. None of the house or holiday scenes declares drift today. |
-| The same-scene re-fire palette | `scene_compiler.py:469` (`refire_palette`) | Live only: a re-fire of the scene showing wears the palette the journey has turned it to. |
-| A one-colour effect born at the song's intensity and tempo | `scene_compiler.py:475` (`pulse_fire_overlay`) | Live only, from the song position. A house fire has no song. |
-| The room brightness multiplier | `scene_compiler.py:481` | Applied to the bytes sent, never to the writes. |
-| The glide and entry ramp | `scene_compiler.py:485-487`; `house.py:2365-2369` (the house passes `transition_ms`) | Chosen at show time: the press glide or the clock glide. `Look.set_effects(glide_ms)` takes it. |
+| The same-scene re-fire palette | `scene_compiler.py:470` (`refire_palette`) | Live only: a re-fire of the scene showing wears the palette the journey has turned it to. |
+| A one-colour effect born at the song's intensity and tempo | `scene_compiler.py:476` (`pulse_fire_overlay`) | Live only, from the song position. A house fire has no song. |
+| The room brightness multiplier | `scene_compiler.py:482` | Applied to the bytes sent, never to the writes. |
+| The glide and entry ramp | `scene_compiler.py:486-488`; `house.py:2365-2369` (the house passes `transition_ms`) | Chosen at show time: the press glide or the clock glide. `Look.set_effects(glide_ms)` takes it. |
 | Which member a group wears | `color_set_groups.py:177` (`_pick_member`: a cursor, and the palette-sync anchor at 192) | Chosen at fire time. There is one look per member; the house program picks. |
-| Dice and random bindings | `scene_compiler.py:457` (`FireContext`) | Rolled again at every fire; a look holds one roll and says so (`Look.rolled`). No house look rolls today. |
-| A flow-clock fire with no colour named | `house.py:2410-2413`; `scene_compiler.py:312` (`room_active_set`, the Force Colour pin at 357) | Wears whatever set the room wears then; the look of that set by its own id matches only while no Force Colour pin is set. |
+| Dice and random bindings | `scene_compiler.py:458` (`FireContext`) | Rolled again at every fire; a look holds one roll and says so (`Look.rolled`). No house look rolls today. |
+| A flow-clock fire with no colour named | `house.py:2410-2413`; `scene_compiler.py:313` (`room_active_set`, the Force Colour pin at 358) | Wears whatever set the room wears then; the look of that set by its own id matches only while no Force Colour pin is set. |
 | A colour-only change (the mode keeps its scene) | `house.py:2388` → `house.py:467` → `drift_conductor.py:817` (`apply_set_directly`) | Not a scene fire, so no look: it re-colours the writes the conductor already holds. |
 | Gates: a disabled scene, mode availability, dwell, Force Scene | `scene_sequencer.py:124` (`fire_scene_by_id`); `house.py:2337` (Force Scene) | Decided at fire time; the export leaves disabled scenes and cards out and builds the rest. |
-| A held colour: a light held on one colour by its fixture override | `house.py:2107` (`_apply_held_colours`); `show_output.py:694` (`set_base`, the "steady" state) | Part of the mode's own base layer, laid from the fixture overrides each time the mode is applied. It replaces the scene's picture on that light; the scene's writes do not know of it. |
-| A thematic transition program between two effects | `scene_compiler.py:377` (`transition_program_for`), `492-493` | Chosen at fire time from the effects showing, and only for a fire with no `transition_ms`; a house fire always passes one, and so does `Look.set_effects(glide_ms)`. |
+| A held colour: a light held on one colour by its fixture override | `house.py:2107` (`_apply_held_colours`); `show_output.py:713` (`set_base`, the "steady" state) | Part of the mode's own base layer, laid from the fixture overrides each time the mode is applied. It replaces the scene's picture on that light; the scene's writes do not know of it. |
+| A thematic transition program between two effects | `scene_compiler.py:378` (`transition_program_for`), `493-494` | Chosen at fire time from the effects showing, and only for a fire with no `transition_ms`; a house fire always passes one, and so does `Look.set_effects(glide_ms)`. |
 | House motion (a holiday look's speed) | `house.py:2561` (`_apply_motion`) | A glide sent after the fire from the mode's `motion` setting. |
-| What the engine does after a fire | `engine.py:1082` (`on_scene_fired`): the conductor's baseline, the Light Show's scene-change hooks | Side effects of a real fire; showing a look triggers none of them. |
+| What the engine does after a fire | `engine.py:1083` (`on_scene_fired`): the conductor's baseline, the Light Show's scene-change hooks | Side effects of a real fire; showing a look triggers none of them. |
 
 Output-side house behaviour (`house_fixtures.py` power, withheld lights,
 `house_energy.py` frame caps, the Hue scope) acts on what is sent, not on
