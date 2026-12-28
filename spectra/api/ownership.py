@@ -81,7 +81,10 @@
   POST /api/ownership/come-back — {"switch": N, "other_side_stopped": true}:
       the ordinary take, from `engine` at exactly N, and the only way back
       from `engine`. 409 `refused-other-engine-writing` while a Hue area is
-      still streaming (only logged with "wait": false).
+      still streaming (only logged with "wait": false). The answer carries
+      `strips` (`live`, `lm`, `lip`, `fps` per configured WLED, read just
+      before the take) and `strip_warning`, naming any strip that still
+      looks written; a strip never refuses.
       Both need `Authorization: Bearer <SPECTRA_SWITCH_TOKEN>`, checked
       before every other answer: 401 without it, and for every call while
       the variable is unset.
@@ -155,6 +158,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import time
 from typing import Annotated, Optional
@@ -420,7 +424,7 @@ async def _handover(body: HandoverRequest, request: Optional[Request], *,
     if not from_come_back and light_engine().owner() == port_messages.OWNER_ENGINE:
         # The counter is published on GET /ownership, so it proves only that
         # an order is current. Come-back also carries the switch's word that
-        # the other engine stopped, which is the only evidence for the strips.
+        # the other engine stopped, which is the only proof for the strips.
         raise HTTPException(
             409, "the record names engine: the way back is "
             "POST /api/ownership/come-back, not this route")
@@ -542,7 +546,8 @@ class StandDownRequest(BaseModel):
 class ComeBackRequest(BaseModel):
     switch: int
     #: The switch's word that the other engine has stopped writing. For strips
-    #: it is the only evidence; the take also asks the Hue bridges.
+    #: it is the only proof: come-back reads them and reports, and the take
+    #: also asks the Hue bridges.
     other_side_stopped: bool = False
     wait: bool = True
 
@@ -582,7 +587,10 @@ async def post_come_back(
         authorization: Annotated[Optional[str], Header()] = None):
     """The way back from `engine`: the ordinary take, once the switch says
     the other side has stopped. 401 without the switch's token. The take
-    itself refuses any counter but the record's current one."""
+    itself refuses any counter but the record's current one. Every answer
+    the take gives carries `strips` and `strip_warning`, read just before
+    it (stand_down.strips_before_come_back); a refusal raised before the
+    take carries only the log line."""
     await _name_the_caller(request, port_messages.OWNER_SPECTRA)
     _authorise_switch(authorization, "come-back")
     if not body.other_side_stopped:
@@ -593,9 +601,14 @@ async def post_come_back(
     if record["owner"] != port_messages.OWNER_ENGINE:
         raise HTTPException(
             409, f"nothing to come back from: the owner is {record['owner']}")
-    return await _handover(
+    strips = await stand_down_svc.strips_before_come_back()
+    answer = await _handover(
         HandoverRequest(to=port_messages.OWNER_SPECTRA, switch=body.switch,
                         wait=body.wait), request, from_come_back=True)
+    if isinstance(answer, JSONResponse):
+        return JSONResponse({**json.loads(bytes(answer.body)), **strips},
+                            status_code=answer.status_code)
+    return {**answer, **strips}
 
 
 @router.post("/ownership/release")

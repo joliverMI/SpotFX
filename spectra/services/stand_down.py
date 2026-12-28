@@ -1,5 +1,5 @@
 """Stand-down: hand the lights to the other engine and say what is left open;
-and, on the way back, check that no Hue area is still being streamed to.
+and, on the way back, check that no Hue area is streamed to; read the strips.
 
 The order is the design. The record names `engine` first, in one step with
 freezing the output (handover.yield_to_engine), so every write gate sheds
@@ -21,6 +21,7 @@ from pathlib import Path
 from spectra import config
 from spectra.services import ambient
 from spectra.services import handover as handover_svc
+from spectra.services import ownership_reconciler
 from spectra.services.live_host import live
 
 logger = logging.getLogger(__name__)
@@ -163,8 +164,8 @@ async def _retry_open(report: dict) -> None:
 async def other_engine_writing(config_dir) -> list[str]:
     """The Hue areas someone is still streaming to, asked of the bridges. Only
     for a moment when this process drives nothing, so whatever streams is not
-    ours. Strips are not read: one holding its last picture reads live whoever
-    sent it, and waiting for that to lapse would take the lights dark."""
+    ours. No strip can refuse: one holding its last picture reads live whoever
+    sent it. Come-back reports the strips (`strips_before_come_back`)."""
     areas = _configured("hue", config_dir)
     answers = await asyncio.gather(*(_settled_hue_status(cfg)
                                      for cfg in areas.values()))
@@ -200,3 +201,46 @@ async def stand_down(switch: int) -> dict:
             _devices.clear()
             _virtuals.clear()
         return report
+
+
+async def strips_before_come_back(config_dir=None) -> dict:
+    """What each configured strip's WLED says just before come-back's take:
+    `{"strips": {device id: reading}, "strip_warning": text or None}`.
+    Reported, never a refusal.
+
+    A strip LOOKS WRITTEN when it is live and frames are arriving
+    (`leds.fps` above 0): Disco Lights sends none while the record names
+    `engine`, so someone else is. The opposite proves nothing. Send-on-change
+    gives a strip holding one colour no frames while it is driven, and a strip
+    holding the last picture stays live for its own realtime timeout. So the
+    take goes ahead on the switch's word, and the warning makes that word a
+    record. A lent strip is written by its borrower, so it is named with its
+    lend."""
+    try:
+        configured = _configured("wled", config_dir)
+    except Exception as exc:                                # noqa: BLE001
+        logger.error("come-back: the fx-live config is unreadable, so no "
+                     "strip was read: %r", exc)
+        return {"strips": {}, "strip_warning": "no strip was read: the "
+                "fx-live config is unreadable"}
+    addresses = {did: cfg["ip_address"] for did, cfg in configured.items()
+                 if cfg.get("ip_address")}
+    strips = await ownership_reconciler.strip_readings(addresses)
+    lent = ownership_reconciler.lent_fixtures()
+    named = []
+    for did, reading in sorted(strips.items()):
+        reading["looks_written"] = bool(
+            reading.get("live") and (reading.get("fps") or 0) > 0)
+        if did in lent:
+            reading["lent"] = lent[did]
+        if reading["looks_written"]:
+            named.append(f"{did} ({lent[did]})" if did in lent else did)
+    warning = None
+    if named:
+        verb = "looks" if len(named) == 1 else "look"
+        warning = (f"{', '.join(named)} still {verb} written: live, with "
+                   "frames arriving while Disco Lights sends none. The take "
+                   "goes ahead on the switch's word that the other engine "
+                   "stopped.")
+        logger.warning("come-back: %s", warning)
+    return {"strips": strips, "strip_warning": warning}

@@ -75,9 +75,20 @@ Come-back also reads every configured Hue area's status before the take.
 While an area is still streaming it answers 409
 `refused-other-engine-writing`, naming it, and the record stays `engine`. A
 bridge that does not answer is not counted. With `"wait": false` that refusal is
-only logged. Strips are not read: one holding its last picture reads live
-whoever sent it, so waiting for that to lapse would leave the lights dark. For
-strips the proof is the other engine's own report that its senders are closed.
+only logged.
+
+No strip can refuse come-back: one holding its last picture reads live whoever
+sent it, so waiting for that to lapse would leave the lights dark. For strips
+the proof is the other engine's own report that its senders are closed. Just
+before the take, come-back reads each configured WLED's `json/info` once and
+puts it in its answer as `strips`: `live`, `lm`, `lip` and `fps` (WLED's
+`leds.fps`) per strip, or `"answered": false` with the error. A strip that is
+live with frames arriving `looks_written`: Disco Lights sends nothing while
+the record names `engine`, so someone else is. `strip_warning` and one WARNING
+log line name every such strip, a lent one with its lend, and the take goes
+ahead. A strip at 0 fps proves nothing: a strip held on one colour gets no
+frames while it is driven. A refusal raised before the take carries no
+`strips`; the log line still names them.
 
 The house layer keeps each strip's power from before the take, and the powers it
 applied, aside while the record names `engine`. They come back into use when the

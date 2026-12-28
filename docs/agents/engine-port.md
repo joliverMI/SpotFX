@@ -347,7 +347,7 @@ until these are gone too. Line numbers are as of this change.
 | `spectra/services/release.py` | 160, 162 | music | the host handed to the Hue release fade |
 | `spectra/services/handover.py` | 606 | music | engine-side: the host handed to the facade |
 | `spectra/services/ownership_reconciler.py` | 505, 511 | music | engine-side: the running devices |
-| `spectra/services/stand_down.py` | 70, 103, 121, 145, 151, 158, 180-182 | music | engine-side: the devices and groups the stopping stack held, to stop them and report what is still open |
+| `spectra/services/stand_down.py` | 71, 104, 122, 147, 152, 159, 181-183 | music | engine-side: the devices and groups the stopping stack held, to stop them and report what is still open |
 | `spectra/services/house.py` | 2063, 2149, 2170, 2803, 2859 | house | the house's own devices and host |
 | `spectra/services/house_restart.py` | 73, 131, 291, 334 | house | the house's own devices and host |
 | `spectra/services/house_energy.py` | 199, 259, 284, 310 | house | the house's own devices and host |
@@ -457,8 +457,8 @@ list current, not the line numbers.
   room mapping and capture, the night run and take, held dark, the sconce
   wait and fixture brightness.
 
-Totals: 398 uses (one `fx` name on one line) in 274 rows across 46
-files; by kind 154 read, 63 write and 181 type only; by program 310 music,
+Totals: 399 uses (one `fx` name on one line) in 275 rows across 46
+files; by kind 155 read, 63 write and 181 type only; by program 311 music,
 54 house and 34 camera and night.
 
 #### `spectra/api/house.py`
@@ -825,13 +825,14 @@ Imports at lines 359, 487.
 
 #### `spectra/services/ownership_reconciler.py`
 
-Imports at lines 175, 502.
+Imports at lines 175, 502, 909.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
 | 531 | `utils.get_local_ip` | read | music |
 | 571 | `light_ownership.load` | read | music |
 | 572 | `light_ownership.SPECTRA` | type only | music |
+| 913 | `utils.WLED` | read | music |
 
 #### `spectra/services/param_watchdog.py`
 
