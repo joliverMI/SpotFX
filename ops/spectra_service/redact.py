@@ -61,6 +61,13 @@ KEY_SHAPES = (
 #: How long an opaque run has to be before it is treated as a key.
 OPAQUE = re.compile(r"\A[A-Za-z0-9_=+/.-]{32,}\Z")
 
+#: A quoted JSON member name and its colon, anywhere in a line.  The quote
+#: may be escaped (`\"token\":`) when the JSON sits inside a JSON string.
+MEMBER = re.compile(r'(\\?")([^"\\\r\n]{1,100})\1\s*:[ \t]*')
+
+#: An unquoted member value: a number, `true`, `false` or `null`.
+BARE_VALUE = re.compile(r'[^\s,}\]"]*')
+
 
 def looks_like_key(value):
     """True when this exact string is key-shaped on its own."""
@@ -159,6 +166,56 @@ def hidden_paths(value, at=""):
     return [at] if isinstance(value, str) and HIDDEN in value else []
 
 
+def _value_end(text, start):
+    """Where the JSON value starting at `start` ends: past its closing quote
+    or bracket, or at the end of the text when it is left open, as a value is
+    when `files find` cuts its line at 300 characters."""
+    if text.startswith('\\"', start):
+        close = text.find('\\"', start + 2)
+        return len(text) if close < 0 else close + 2
+    if text[start:start + 1] not in ('"', "{", "["):
+        return BARE_VALUE.match(text, start).end()
+    depth, quoted, index = 0, False, start
+    while index < len(text):
+        char = text[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char == '"':
+            quoted = not quoted
+            if not quoted and depth == 0:
+                return index + 1
+        elif not quoted and char in "{[":
+            depth += 1
+        elif not quoted and char in "}]":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    return len(text)
+
+
+def _hide_members(body):
+    """`body` with the whole value of every secret-named JSON member hidden,
+    wherever in the line the member sits.
+
+    The assignment rule in `scrub_text` sees only a name that starts its
+    line, which is every member of an indented JSON file and none of a file
+    written on one line.  An object or list under a secret name is hidden
+    whole, as `scrub` hides one in a structure.
+    """
+    out, done, at = [], 0, 0
+    while member := MEMBER.search(body, at):
+        at = member.end()
+        if not SECRET_NAME.search(member[2]):
+            continue
+        end = _value_end(body, at)
+        if end > at:
+            out.append(body[done:at] + HIDDEN)
+            done = at = end
+    return "".join(out) + body[done:]
+
+
 def scrub_text(text):
     """Line by line: hide a named secret's value, then any key-shaped word."""
     out = []
@@ -169,6 +226,7 @@ def scrub_text(text):
         if assigned and SECRET_NAME.search(assigned[1]):
             out.append(assigned[1] + HIDDEN + end)
             continue
+        body = _hide_members(body)
         for shape in KEY_SHAPES:
             body = shape.sub(HIDDEN, body)
         body = " ".join(HIDDEN if looks_like_key(word) else word for word in body.split(" "))
