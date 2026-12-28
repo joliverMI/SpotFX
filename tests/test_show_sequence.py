@@ -261,6 +261,46 @@ def test_a_night_run_holds_an_instant_home_assistant_item_but_not_fire_now(world
     run_async(go)
 
 
+def test_a_stood_down_trigger_counts_toward_a_home_assistant_set_the_gate_lets_through(
+        world):
+    """DJ's rule 1.47 reaches a Wait: while the show stands down a crossing
+    counts when the set after the Wait has a Home Assistant step, which
+    fires whoever holds the lights — not counting it stalled the sequence."""
+    _music_mode(world)
+    s = seq("Show", W(kind="trigger_count", trigger="high", count=2),
+            S(world, "Music Mode"), S(world, "A"))
+    world["gate"]["reason"] = "the room is released"
+
+    async def go():
+        show_sequence.start(s.id)
+        await show_arms.on_cue("high", 1, 0)
+        await settle()
+        assert cur().wait_count == 1
+        await show_arms.on_cue("high", 2, 0)
+        await settle()
+        assert world["fired"] == ["Music Mode"]
+        assert cur().index == 2 and cur().waiting_reason == "the room is released"
+    run_async(go)
+
+
+def test_a_stood_down_trigger_does_not_count_toward_a_home_assistant_set_a_night_run_holds(
+        world, monkeypatch):
+    """A night run has the room, so the set the Wait gates would be held
+    whole, its Home Assistant step too; the crossing is not counted."""
+    from spectra.services import night_run
+    _music_mode(world)
+    s = seq("Show", W(kind="trigger_count", trigger="high", count=1), S(world, "Music Mode"))
+    monkeypatch.setattr(night_run, "current",
+                        night_run.NightRun(id="night-1", state=night_run.STATE_RUNNING))
+    world["gate"]["reason"] = show_output.NIGHT_STANDDOWN
+
+    async def go():
+        show_sequence.start(s.id)
+        await show_arms.on_cue("high", 1, 0)
+        await settle()
+        assert cur().index == 0 and cur().wait_count == 0 and world["fired"] == []
+    run_async(go)
+
 # ── every Wait kind ────────────────────────────────────────────────────────
 
 def test_duration_wait(world, monkeypatch):

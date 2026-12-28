@@ -4107,7 +4107,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         body: [
           'A Wait holds the sequence until something happens, then lets the next item start listening. It counts only while it is the current item — the trigger or song that finished the item before it never counts toward it.',
           'A fixed time: minutes and seconds of wall time. A number of triggers: N scene changes, High Triggers or Low Triggers (each song has one High and one Low, so "2 High Triggers" spans two songs). A number of songs: N songs starting after the Wait becomes current — 1 means "until the next song starts". One of these songs: search the songs Disco Lights knows by title or artist, add them (or the song playing now) to the list; the Wait ends when one of them starts — or straight away if one of them is already playing when the Wait\'s turn comes.',
-          'While the Light Show is standing down (Disco Lights does not hold the room, or a preview, camera run or night run has it), triggers are not counted: a Wait holds where it is until the room is Disco Lights\' again, even when the item after it is a set with a Home Assistant step that would fire.',
+          'While the Light Show is standing down (Disco Lights does not hold the room, or a preview, camera run or night run has it), a Wait counts triggers only when the next set after it would fire anyway — a set with a Home Assistant step, while the house is awake. Before a set of light steps alone, or while the house is asleep, triggers are not counted and the Wait holds where it is until the room is Disco Lights\' again.',
         ],
       },
       {

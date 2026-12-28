@@ -30,8 +30,11 @@ item k-1 has COMPLETED, and nothing about item k+1 exists until then:
     counted (show_arms reports a trigger to `on_trigger` synchronously,
     before the arm it fires has run). A trigger crossing while the Light
     Show is standing down (`show_output.refusal()`, the ONE gate every show
-    step asks) is not counted either — the show could not act on it, so a
-    Wait counting it would run ahead of the sets it gates.
+    step asks) counts only when the set the Wait gates — the next Set item —
+    would fire through that gate anyway, as a set with a Home Assistant step
+    does (`_uncounted`). Toward a set of light steps alone it is not counted:
+    the show could not act on it, so a Wait counting it would run ahead of
+    the set it gates.
   * Songs are counted on a song START after the Wait became current
     (`on_track_change`, from engine._on_track_uri). A song-list Wait is
     satisfied by a listed song starting — or by a listed song ALREADY
@@ -397,6 +400,33 @@ def _held(item: SequenceItem, *, automatic: bool) -> Optional[str]:
                                          automatic=automatic)
 
 
+def _next_set(r: SequenceRun) -> Optional[SequenceItem]:
+    """The first Set item after the current one — the set the current Wait
+    gates — wrapping to the top when the run loops; None when no set
+    follows."""
+    after = r.items[r.index + 1:]
+    if r.loop and _has_a_wait(r.items):
+        after = after + r.items[:r.index]
+    return next((it for it in after if it.kind == "set"), None)
+
+
+def _uncounted(r: SequenceRun) -> Optional[str]:
+    """Why a trigger crossing while the show stands down does not count
+    toward the current Wait, or None when it counts. It counts only when the
+    set this Wait gates would fire through the gate anyway (a Home Assistant
+    step, `_held(..., automatic=True)`): counting toward a set the gate holds
+    would run the sequence ahead of it, and not counting toward one it lets
+    through would stall the sequence for nothing."""
+    reason = _refusal()
+    if not reason:
+        return None
+    nxt = _next_set(r)
+    if nxt is None:
+        return reason
+    from spectra.services import show_actions
+    return show_actions.set_held_by_gate(reason, nxt.set_id, automatic=True)
+
+
 def _fire_instant(r: SequenceRun) -> None:
     item = _current(r)
     reason = _held(item, automatic=True)
@@ -639,7 +669,7 @@ def on_trigger(kind: str) -> None:
     if item is None or item.kind != "wait" or item.wait.kind != "trigger_count" \
             or item.wait.trigger != kind:
         return
-    if _refusal():
+    if _uncounted(r):
         return
     r.wait_count += 1
     if r.wait_count >= item.wait.count:

@@ -140,10 +140,14 @@ first. Five things:
   summary counts refused light steps the same way. Everything that says
   an arm "waits" asks `held_by_gate` per arm — `POST
   /api/light-show/arms`'s `refusal`, the playlist step line
-  (`show_playlists._arm_status`). Still open: a sequence's
-  `trigger_count` Wait does not count crossings while standing down
-  (`show_sequence.on_trigger`), and a sequence instant item / playlist
-  song-start step records a `failed` or `refused` run as fired.
+  (`show_playlists._arm_status`). A sequence's `trigger_count` Wait counts
+  a crossing while standing down only when the next Set item after it
+  (wrapping on a loop) would fire through the gate — `set_held_by_gate(...,
+  automatic=True)` is None, i.e. a set with a Home Assistant step and the
+  house awake (`show_sequence._uncounted`); toward a light-only set, or
+  with no Set item after it, it does not count. Still open: a sequence
+  instant item / playlist song-start step records a `failed` or `refused`
+  run as fired.
 - Phase 1 shipped two defects the room proof found, both fixed here: the
   supervisor crashed every tick on the real `Virtuals` registry (no
   `.items()` — the test fakes now have the real registry shape), and
