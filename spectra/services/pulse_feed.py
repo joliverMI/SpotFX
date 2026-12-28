@@ -64,6 +64,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from fx import device_model
+from spectra.services import fx_executor
 
 logger = logging.getLogger(__name__)
 
@@ -329,7 +330,8 @@ class PulseFeed:
             if not patch:
                 continue
             try:
-                await conductor.executor.jump(vid, state.effect_type, patch)
+                await fx_executor.tell(conductor.executor, vid, state.effect_type,
+                                       patch)
             except Exception as exc:                     # noqa: BLE001
                 logger.exception("pulse feed: push to %s failed", vid)
                 self.last_error = f"push to {vid} failed: {exc}"

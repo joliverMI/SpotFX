@@ -219,7 +219,7 @@ import time
 from typing import Any
 
 from fx.effects import word_shape_keys
-from spectra import config
+from spectra import config, engine_port
 from spectra.models.scene import FlareKind, SceneV2
 from spectra.services import flare_preview, fx_seam, room_controls
 
@@ -350,7 +350,7 @@ class _SeamExecutor:
                     params: dict[str, Any], duration_ms: int) -> None:
         if not params:
             return
-        await fx_seam.apply_writes(
+        await engine_port.apply_writes(
             [{"virtual_id": virtual_id, "effect_type": effect_type,
               "config": dict(params)}], transition_ms=duration_ms)
 
@@ -358,7 +358,7 @@ class _SeamExecutor:
                    params: dict[str, Any]) -> None:
         if not params:
             return
-        await fx_seam.apply_writes(
+        await engine_port.apply_writes(
             [{"virtual_id": virtual_id, "effect_type": effect_type,
               "config": dict(params)}], transition_ms=0)
 
@@ -454,7 +454,7 @@ async def _revert_locked(reason: str = "explicit_close") -> None:
         return
     writes = _revert_writes(snap)
     try:
-        await fx_seam.apply_writes(writes, transition_ms=REVERT_TRANSITION_MS)
+        await engine_port.apply_writes(writes, transition_ms=REVERT_TRANSITION_MS)
     except Exception:
         logger.exception("flare_preview_hold: revert failed for %s", sorted(snap))
     if reason == "max_duration":
@@ -696,9 +696,9 @@ class PreviewContext:
             if request is not None:
                 kw["program"] = request
         if cut:
-            await fx_seam.apply_writes(payload, transition_ms=0, cut=True, **kw)
+            await engine_port.apply_writes(payload, transition_ms=0, cut=True, **kw)
         else:
-            await fx_seam.apply_writes(payload, transition_ms=ramp, **kw)
+            await engine_port.apply_writes(payload, transition_ms=ramp, **kw)
 
 
 class PreviewProgram:
@@ -929,7 +929,7 @@ async def recover_stale_hold() -> bool:
         "landing it back", len(snapshot))
     writes = _revert_writes(snapshot)
     try:
-        await fx_seam.apply_writes(writes, transition_ms=REVERT_TRANSITION_MS)
+        await engine_port.apply_writes(writes, transition_ms=REVERT_TRANSITION_MS)
     except Exception:
         logger.exception("flare_preview_hold: startup revert failed for %s",
                          sorted(snapshot))

@@ -149,7 +149,6 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from fx import light_ownership
 from spectra.engine_port import light_engine
 from spectra.engine_port import messages as port_messages
 from spectra import config
@@ -162,7 +161,6 @@ from spectra.services import fx_seam
 from spectra.services import handover as handover_svc
 from spectra.services import ownership_reconciler
 from spectra.services import param_watchdog
-from spectra.services import release as release_svc
 from spectra.services.live_host import (NEVER_STAMPED_GRACE_S,
                                         STALE_AFTER_S, live)
 
@@ -288,7 +286,7 @@ def _pretake_json(to_world: str) -> Optional[dict]:
 
     A `failed` ping is a committed handover with a VISIBLE note attached —
     never a refusal. Nothing about the room changes on it."""
-    if to_world != light_ownership.SPECTRA:
+    if to_world != port_messages.OWNER_SPECTRA:
         return None
     result = pretake_ping.last()
     return None if result is None else result.as_dict()
@@ -300,7 +298,7 @@ def _requested_scope(body: HandoverRequest):
 
     Only ever consulted for a take TO SPECTRA: spot-effects runs its own
     world and there is nothing here that could narrow it."""
-    if body.to != light_ownership.SPECTRA:
+    if body.to != port_messages.OWNER_SPECTRA:
         return None
     if not body.room_id and not body.carrier_ids:
         return None
@@ -355,8 +353,7 @@ async def _name_the_caller(request: Optional[Request], to_world: str) -> None:
                          "itself is unaffected)")
 
 
-async def _run_handover_background(to_world: str, sides, quiet: bool,
-                                   counter: dict) -> None:
+async def _run_handover_background(to_world: str, take) -> None:
     """The `wait: false` half of `POST /ownership/handover`: the caller
     already got its 202, so every outcome here can only be LOGGED, never
     returned — `GET /ownership` is where a poller finds out what actually
@@ -366,9 +363,8 @@ async def _run_handover_background(to_world: str, sides, quiet: bool,
     clauses exist only so a genuinely unexpected exception is seen and
     named instead of vanishing into an unawaited task."""
     try:
-        await handover_svc.run_handover(to_world, sides, quiet=quiet,
-                                        **counter)
-    except light_ownership.OwnershipError as exc:
+        await take.run()
+    except port_messages.OwnershipRefused as exc:
         logger.warning("handover (background): %s refused — %s",
                        to_world, exc)
     except handover_svc.HandoverRefused as exc:
@@ -388,8 +384,9 @@ async def post_handover(body: HandoverRequest, request: Request = None):
     # special-cases the `Request` annotation, so a real HTTP call still gets
     # the real request regardless of the default.
     await _name_the_caller(request, body.to)
-    if body.to not in light_ownership.WORLDS:
-        raise HTTPException(422, f"to must be one of {light_ownership.WORLDS}")
+    targets = light_engine().take_targets()
+    if body.to not in targets:
+        raise HTTPException(422, f"to must be one of {targets}")
     if not config.handover_armed():
         raise HTTPException(
             403, "handover not armed — the room changes hands only on the "
@@ -409,17 +406,11 @@ async def post_handover(body: HandoverRequest, request: Request = None):
     # QUIET IS SPECTRA-ONLY — spot-effects owns no such mode, and passing
     # it there would be a silent no-op wearing a name that implies it did
     # something (see the field's own docstring).
-    quiet = bool(body.quiet) and body.to == light_ownership.SPECTRA
-    # AN UNSCOPED, NOT-QUIET CALL IS THE EXACT OLD SHAPE — no keyword at all
-    # — so the default press, and every test double built for it before
-    # 2026-09-23, is byte-identical. `quiet` is only ever passed when it is
-    # actually True, for the same reason.
-    kwargs: dict = {"quiet": True} if quiet else {}
-    if scope is not None:
-        kwargs["scope"] = scope.scope.virtual_ids
-    # Named only when the caller sent one, so a request without it makes the
-    # same calls as before the counter existed.
-    counter: dict = {} if body.switch is None else {"switch": body.switch}
+    quiet = bool(body.quiet) and body.to == port_messages.OWNER_SPECTRA
+    wanted = port_messages.Take(
+        groups=(port_messages.plain_copy(sorted(scope.scope.virtual_ids))
+                if scope is not None else None),
+        quiet=quiet, to_owner=body.to, switch=body.switch)
     if not body.wait:
         # THE 500 THIS EXISTS FOR: a slow activation (two unreachable
         # sconces' own retries, ~50 s in the field) outran Home Assistant's
@@ -429,17 +420,17 @@ async def post_handover(body: HandoverRequest, request: Request = None):
         # call that was never going to do anything still gets an
         # immediate, honest refusal; only the slow part — pretake ping,
         # quiesce, activate, verify, commit — moves to the background.
-        sides = handover_svc.production_sides(**kwargs)
+        take = light_engine().prepare_take(wanted)
         in_the_way = light_engine().begin_refusal(body.to, body.switch)
         if in_the_way is not None:
             raise HTTPException(409, in_the_way)
-        refusal = await handover_svc.readiness_refusal(body.to, sides)
+        refusal = await take.refusal()
         if refusal is not None:
             return JSONResponse(
                 {"result": "refused-preparation-missing", "error": refusal,
                  "record": _record_json()}, status_code=412)
         task = asyncio.get_running_loop().create_task(
-            _run_handover_background(body.to, sides, quiet, counter),
+            _run_handover_background(body.to, take),
             name=f"handover-background-{body.to}")
         _BACKGROUND_HANDOVERS.add(task)
         task.add_done_callback(_BACKGROUND_HANDOVERS.discard)
@@ -451,10 +442,8 @@ async def post_handover(body: HandoverRequest, request: Request = None):
              "poll": "/api/ownership", "record": _record_json()},
             status_code=202)
     try:
-        sides = handover_svc.production_sides(**kwargs)
-        record = await handover_svc.run_handover(body.to, sides, quiet=quiet,
-                                                 **counter)
-    except light_ownership.OwnershipError as exc:
+        ownership = await light_engine().prepare_take(wanted).run()
+    except port_messages.OwnershipRefused as exc:
         raise HTTPException(409, str(exc))
     except handover_svc.HandoverRefused as exc:
         return JSONResponse(
@@ -473,7 +462,7 @@ async def post_handover(body: HandoverRequest, request: Request = None):
             failed["pretake"] = ping
         return JSONResponse(failed, status_code=502)
     report = activation_report.current()
-    out = {"result": "committed", "owner": record.owner,
+    out = {"result": "committed", "owner": ownership.owner,
            "record": _record_json()}
     if report is not None and report.partial \
             and report.source == activation_report.SOURCE_TAKE_BACK:
@@ -510,22 +499,23 @@ async def post_release():
     whether her restore watch heard about it are two different facts. Empty
     means nothing was announced — the already-released no-op press."""
     try:
-        result = await release_svc.release_room("owner panic release (API)")
-    except light_ownership.OwnershipError as exc:
+        result = await light_engine().apply(
+            port_messages.Release("owner panic release (API)"))
+    except port_messages.OwnershipRefused as exc:
         raise HTTPException(409, str(exc))
     if not result.verified:
         return JSONResponse(
-            {"result": "released-unverified", "owner": result.record.owner,
-             "problems": result.problems, "record": _record_json(),
+            {"result": "released-unverified", "owner": result.ownership.owner,
+             "problems": list(result.problems), "record": _record_json(),
              "release_ping": result.release_ping},
             status_code=207)
-    return {"result": "released", "owner": result.record.owner,
+    return {"result": "released", "owner": result.ownership.owner,
             "record": _record_json(), "release_ping": result.release_ping}
 
 
 @router.post("/ownership/recover")
 async def post_recover():
-    landed = light_ownership.recover_stale_handover()
+    landed = light_engine().apply_now(port_messages.RecoverHandover())
     return {"recovered": landed, "record": _record_json()}
 
 
@@ -546,7 +536,7 @@ async def get_liveness():
     # a reachability signal for a WLED and must never be read as one.
     devices = engine.running_lights() or {}
 
-    activation_gaps = live.activation_gaps() if live.active else {}
+    activation_gaps = live.activation_gaps() if freshness.live else {}
     # THE DEAD-MAN'S OWN VIEW (2026-12-25 watchdog kill, report §8 items 1-2).
     # `render_stall` is the SAME computation the systemd dead-man withholds
     # pings over (`live_host.render_stall()`), named: which ACTIVE virtuals
@@ -554,9 +544,9 @@ async def get_liveness():
     # WHY — read off the live virtual. Before this, the one surface that
     # could have diagnosed the fault live showed a bare `fresh: false` per
     # virtual and the trip log named nothing at all.
-    render_stall = freshness.stall if live.active else None
+    render_stall = freshness.stall if freshness.live else None
     mapping_hold = None
-    if live.active and owner == light_ownership.SPECTRA:
+    if freshness.live and owner == port_messages.OWNER_SPECTRA:
         mapping_hold = frame_watchdog.mapping_hold(
             {vid for vid, v in virtuals.items() if v["active"] and v["fresh"]},
             flare_preview_hold.seconds_since_held())
@@ -567,8 +557,8 @@ async def get_liveness():
             vid: why for vid, why in activation_gaps.items()
             if not (vid in mapping_hold["off_air"] and vid in virtuals
                     and not virtuals[vid]["active"])}
-    if owner == light_ownership.SPECTRA:
-        state = "live" if live.active else "dark"
+    if owner == port_messages.OWNER_SPECTRA:
+        state = "live" if freshness.live else "dark"
         # The crystal lazy-activation class (report gate e3, folded in as
         # first-class alongside the reconciler, 2026-08-13): a config-
         # declared virtual that never came up is a loud failure here too,
@@ -585,16 +575,16 @@ async def get_liveness():
         # share (see live_host.activation_gaps' own docstring): a
         # config-declared virtual that never came up is reported here and
         # must never restart-loop the service.
-        healthy = live.active and not activation_gaps and render_stall is None
-    elif owner == light_ownership.HANDING_OVER:
+        healthy = freshness.live and not activation_gaps and render_stall is None
+    elif owner == port_messages.OWNER_HANDING_OVER:
         state = "switching"
         healthy = False
-    elif owner == light_ownership.RELEASED:
-        state = "split-brain" if live.active else "released"
-        healthy = not live.active
+    elif owner == port_messages.OWNER_RELEASED:
+        state = "split-brain" if freshness.live else "released"
+        healthy = not freshness.live
     else:
-        state = "split-brain" if live.active else "dark"
-        healthy = not live.active
+        state = "split-brain" if freshness.live else "dark"
+        healthy = not freshness.live
 
     return JSONResponse(
         {

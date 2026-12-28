@@ -79,6 +79,8 @@ import uuid
 from typing import Any, Optional
 
 from fx import device_model, device_schema
+from spectra.engine_port import light_engine
+from spectra.engine_port import messages as port
 from spectra.models.device_settings import OFFSET_LIMIT_MS, DeviceSettings
 from spectra.services import device_settings, device_usage, name_resolve
 from spectra.services.sonic_ops import SonicOperation
@@ -518,10 +520,22 @@ async def update_device(device_id: str, config: dict) -> dict:
     raise DeviceOpError(f"no device {device_id!r}")
 
 
-async def rename_device(device_id: str, name: str) -> dict:
+def _device_name(name: str) -> str:
     if not name or not str(name).strip():
         raise DeviceOpError("a device needs a name")
-    return await update_device(device_id, {"name": str(name)})
+    return str(name)
+
+
+async def rename_device(device_id: str, name: str) -> dict:
+    return await update_device(device_id, {"name": _device_name(name)})
+
+
+def _whole_ms(value) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise DeviceOpError(f"timing_offset_ms must be a whole number of "
+                            f"milliseconds, got {value!r}")
 
 
 def set_timing_offset_ms(device_id: str, value: int) -> dict:
@@ -529,11 +543,7 @@ def set_timing_offset_ms(device_id: str, value: int) -> dict:
     pushed into the render pipeline immediately — nothing to restart, and
     it works whether or not the stack is up (an offset with no host is
     simply inert until one exists)."""
-    try:
-        value = int(value)
-    except (TypeError, ValueError):
-        raise DeviceOpError(f"timing_offset_ms must be a whole number of "
-                            f"milliseconds, got {value!r}")
+    value = _whole_ms(value)
     if not -OFFSET_LIMIT_MS <= value <= OFFSET_LIMIT_MS:
         raise DeviceOpError(f"timing_offset_ms must be between "
                             f"-{OFFSET_LIMIT_MS} and {OFFSET_LIMIT_MS} ms")
@@ -583,29 +593,39 @@ def _op_get_device_params(device_type: str) -> dict:
                             known_types=device_schema.device_types())
 
 
+# Sonic's changes are the music program's, so they reach the engine through the
+# port; the functions above are what the engine does with them.
+
 @_guarded_async
 async def _op_create_device(type: str, config: dict) -> dict:  # noqa: A002
-    return await create_device(type, config)
+    return await light_engine().apply(port.SaveLight(
+        port.plain_copy(config or {}), light_type=type))
 
 
 @_guarded_async
 async def _op_update_device(device_id: str, config: dict) -> dict:
-    return await update_device(device_id, config)
+    if not isinstance(config, dict) or not config:
+        raise DeviceOpError("nothing to change")
+    return await light_engine().apply(port.SaveLight(
+        port.plain_copy(config), light=device_id))
 
 
 @_guarded_async
 async def _op_rename_device(device_id: str, name: str) -> dict:
-    return await rename_device(device_id, name)
+    return await light_engine().apply(port.SaveLight(
+        {"name": _device_name(name)}, light=device_id))
 
 
 @_guarded
 def _op_set_device_timing_offset(device_id: str, timing_offset_ms: int) -> dict:
-    return set_timing_offset_ms(device_id, timing_offset_ms)
+    return light_engine().apply_now(port.SetLightOffset(
+        device_id, _whole_ms(timing_offset_ms)))
 
 
 @_guarded
 def _op_set_device_categories(virtual_id: str, categories: list[str]) -> dict:
-    return set_virtual_categories(virtual_id, categories)
+    return light_engine().apply_now(port.SetGroupCategories(
+        virtual_id, port.plain_copy(categories or [])))
 
 
 @_guarded
@@ -618,18 +638,19 @@ def _op_create_device_category(name: str, virtuals: Optional[list[str]] = None,
                                 effects: Optional[list[str]] = None,
                                 parent: Optional[str] = None,
                                 role: Optional[str] = None) -> dict:
-    return create_device_category(name, virtuals=virtuals, effects=effects,
-                                  parent=parent, role=role)
+    return light_engine().apply_now(port.CreateCategory(
+        name, groups=port.plain_copy(virtuals), effects=port.plain_copy(effects),
+        parent=parent, role=role))
 
 
 @_guarded
 def _op_rename_device_category(name: str, new_name: str) -> dict:
-    return rename_device_category(name, new_name)
+    return light_engine().apply_now(port.RenameCategory(name, new_name))
 
 
 @_guarded
 def _op_delete_device_category(name: str) -> dict:
-    return delete_device_category(name)
+    return light_engine().apply_now(port.DeleteCategory(name))
 
 
 OPERATIONS: dict[str, SonicOperation] = {

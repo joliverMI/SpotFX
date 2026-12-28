@@ -6,7 +6,7 @@ lighting engine, as plain versioned messages (docs/agents/engine-port.md).
   in_process   InProcessEngine, the port over today's in-process calls
 
 light_engine() is this process's engine, which callers reach the lights
-through. Reads are routed through it; writes are not yet.
+through.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from spectra.engine_port.port import (FEEDS, REQUESTS, EnginePort, EngineReads, 
                                       watch)
 
 __all__ = ["messages", "EnginePort", "EngineReads", "InProcessEngine", "REQUESTS",
-           "FEEDS", "light_engine", "send", "watch"]
+           "FEEDS", "apply_writes", "light_engine", "reset_light_engine", "send", "watch"]
 
 _engine: Optional[InProcessEngine] = None
 
@@ -30,3 +30,20 @@ def light_engine() -> EnginePort:
     if _engine is None:
         _engine = InProcessEngine()
     return _engine
+
+
+def reset_light_engine() -> None:
+    """Tests: forget this process's engine, so the next caller builds its own
+    and no planned write, mark or song outlives the test that made it."""
+    global _engine
+    _engine = None
+
+
+async def apply_writes(writes: list[dict], *, transition_ms: int = 0, cut: bool = False,
+                       program: Optional[dict] = None,
+                       background_fade_s: Optional[float] = None) -> None:
+    """fx_seam.apply_writes' call, landing through light_engine(), for the
+    callers that hold its write dicts. Raises what that call raises."""
+    await light_engine().apply(messages.SetEffects(
+        messages.group_writes(writes), transition_ms=int(transition_ms), cut=cut,
+        program=messages.plain_copy(program), background_fade_s=background_fade_s))

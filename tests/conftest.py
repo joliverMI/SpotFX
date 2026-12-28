@@ -292,6 +292,17 @@ def _no_carried_particles():
 
 
 @pytest.fixture(autouse=True)
+def _own_light_engine():
+    """Each test gets its own engine behind the port (review of pull request
+    621, N4): planned writes, marks and the song it was told live on the
+    object."""
+    from spectra.engine_port import reset_light_engine
+    reset_light_engine()
+    yield
+    reset_light_engine()
+
+
+@pytest.fixture(autouse=True)
 def _no_real_anthropic_key(tmp_path, monkeypatch):
     """HIS REAL API KEY IS OFF LIMITS TO THE TEST SUITE. Every Claude-calling
     feature now reads the key through config.settings_agent_api_key(), which

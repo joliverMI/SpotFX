@@ -9,7 +9,7 @@ What runs in production (shared process, started from the host lifespan):
                the room's wheel state (SPECTRA's own storage) advances —
                but NO light write of any kind leaves this process. Live
                execution arrives at S3 by swapping the executor for the
-               FacadeExecutor when SPECTRA owns the room; nothing else
+               PortExecutor when SPECTRA owns the room; nothing else
                changes (proven today by the headless tests, which run the
                same engine against the facade on the dummy device).
   responses  — surges fed by the bridge's classified trigger fires.
@@ -64,6 +64,7 @@ from typing import Any, Callable, Optional
 
 from fx import light_ownership
 from spectra.engine_port import light_engine
+from spectra.engine_port import messages as port_messages
 from spectra.models.scene import SceneV2
 from spectra.services import av_sync_lead
 # Safe at module scope: known_buffer constructs nothing at import time
@@ -1154,7 +1155,7 @@ async def start() -> None:
     # A handover orphaned by a crash leaves owner=handing-over — both worlds
     # refusing to write (safe but dark). Land it back at its from-world.
     # Age-gated so a live orchestrator in another process is never fought.
-    light_ownership.recover_stale_handover()
+    light_engine().apply_now(port_messages.RecoverHandover())
     bridge.start()
     if _conductor_task is None or _conductor_task.done():
         _conductor_task = asyncio.create_task(conductor.run(),

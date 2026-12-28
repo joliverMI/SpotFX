@@ -1610,10 +1610,11 @@ def push_background_fade(state: Optional[RoomControlState] = None) -> float:
     never pulled). Called on every room-controls save and when the live
     stack comes up. Never raises."""
     try:
-        from fx import background_fade
-        st = state if state is not None else load_room_controls()
-        background_fade.set_default_s(st.background_fade_s)
         from spectra.engine_port import light_engine
+        from spectra.engine_port import messages as port
+        st = state if state is not None else load_room_controls()
+        light_engine().apply_now(port.SetBackgroundFade(
+            max(0.0, float(st.background_fade_s))))
         return light_engine().background_fade_s()
     except Exception:                                   # noqa: BLE001
         logging.getLogger(__name__).exception(

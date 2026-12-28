@@ -10,11 +10,9 @@
 # spectra/engine_port/in_process.py is the one file the port itself needs:
 # it is the port's in-process engine.
 spectra/api/house.py
-spectra/api/ownership.py
 spectra/api/second_account.py
 spectra/engine_port/in_process.py
 spectra/services/ambient.py
-spectra/services/dark_light.py
 spectra/services/device_console.py
 spectra/services/device_preview.py
 spectra/services/device_relocation.py
@@ -57,6 +55,4 @@ spectra/services/scene_response.py
 spectra/services/scene_transition_lead.py
 spectra/services/sconce_wait.py
 spectra/services/settings_mcp_server.py
-spectra/services/show_mods.py
-spectra/services/show_output.py
 spectra/services/sung_labels.py

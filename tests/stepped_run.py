@@ -398,7 +398,7 @@ class Room:
         from fx.effects import audio as fx_audio
         from fx.host import FxHost
         from spectra.services import engine
-        from spectra.services.fx_executor import FacadeExecutor
+        from spectra.services.fx_executor import PortExecutor
         from spectra.services.preview_stream import profile_cell_index
 
         fx_audio.AudioAnalysisSource = HubMelbankSource
@@ -424,7 +424,7 @@ class Room:
         handover = light_ownership.begin_handover(light_ownership.SPECTRA)
         light_ownership.mark_quiesced(handover.token)
         light_ownership.commit(handover.token)
-        engine.go_live(FacadeExecutor(clock=clock.seconds),
+        engine.go_live(PortExecutor(clock=clock.seconds),
                        light_ownership.mint_activation_grant(light_ownership.SPECTRA))
         return cls(host, source, wires, virtuals, real)
 

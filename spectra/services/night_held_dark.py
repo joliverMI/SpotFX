@@ -634,9 +634,9 @@ async def _rollback(host, snapshots, device_ids) -> None:
         logger.exception("night redarken: rollback could not lift suspension")
     try:
         from fx import light_ownership
-        from spectra.services.fx_executor import FacadeExecutor
+        from spectra.services.fx_executor import PortExecutor
         grant = light_ownership.mint_activation_grant(light_ownership.SPECTRA)
-        engine.go_live(FacadeExecutor(), grant)
+        engine.go_live(PortExecutor(), grant)
     except Exception:                                   # noqa: BLE001
         logger.critical("night redarken: rollback could not bring the "
                         "engine back live — it may be dark and unmeasured "
@@ -812,9 +812,9 @@ async def restore(*, why: str, run_id: str = "") -> RestoreResult:
         # takes it over on its next un-suspended tick.
         device_output.suspend(False)
         from fx import light_ownership
-        from spectra.services.fx_executor import FacadeExecutor
+        from spectra.services.fx_executor import PortExecutor
         grant = light_ownership.mint_activation_grant(light_ownership.SPECTRA)
-        engine.go_live(FacadeExecutor(), grant)
+        engine.go_live(PortExecutor(), grant)
         verified = True
     except Exception:                                   # noqa: BLE001
         logger.exception("night redarken: restoring the held room raised")

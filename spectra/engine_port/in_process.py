@@ -16,8 +16,11 @@ message. What it adds:
   * values leaving the engine are copied into plain Python values, so no
     fx object, numpy array or live buffer reaches the caller.
 
-Spectra's reads come through here (the immediate reads below); its writes do
-not yet. docs/agents/engine-port.md maps every message to the call it wraps.
+Every write has two faces over one call. The reply methods answer with a
+message. `apply` and `apply_now` are for the callers in this process: they
+raise what today's call raises, return what it returns, and add no await, so
+a moved caller behaves as it did. docs/agents/engine-port.md maps every
+message to the call it wraps.
 
 This is the one module in spectra/engine_port allowed to import fx
 (spectra/engine_port/fx_imports_allowed.txt).
@@ -26,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import copy
 import logging
 import time
@@ -69,7 +73,7 @@ def _refusal(exc: BaseException) -> m.Refusal:
         code = "released"
     elif isinstance(exc, fx_seam.HandoverInProgress):
         code = "handing-over"
-    elif isinstance(exc, light_ownership.OwnershipError):
+    elif isinstance(exc, (light_ownership.OwnershipError, m.OwnershipRefused)):
         code = "ownership"
     elif isinstance(exc, handover.HandoverRefused):
         code = "not-prepared"
@@ -82,16 +86,9 @@ def _refusal(exc: BaseException) -> m.Refusal:
     return m.Refusal(code, str(exc) or type(exc).__name__)
 
 
-def _plain(value: Any) -> Any:
-    """`value` with numpy numbers and arrays turned into Python ones and
-    tuples into lists; anything else is left for the message to refuse."""
-    if isinstance(value, dict):
-        return {k: _plain(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_plain(v) for v in value]
-    if type(value).__module__ == "numpy":
-        return value.tolist() if hasattr(value, "tolist") else value
-    return value
+def _refuse_planned(msg: m.Message) -> None:
+    if getattr(msg, "timing", None) is not None:
+        raise ValueError("a planned write goes through its reply method")
 
 
 def _ownership(record) -> m.Ownership:
@@ -108,15 +105,235 @@ def _current_ownership() -> m.Ownership:
     return _ownership(light_ownership.load())
 
 
+# ── the calls, shared by both faces ─────────────────────────────────────────
+
+def _fading(seconds: Optional[float]):
+    """fx.background_fade's override around one write; None changes nothing."""
+    if seconds is None:
+        return contextlib.nullcontext()
+    from fx import background_fade
+    return background_fade.fading(seconds)
+
+
+async def _set_effects(msg: m.SetEffects) -> None:
+    from spectra.services import fx_seam
+    writes = [{"virtual_id": w.group, "effect_type": w.effect_type,
+               "config": copy.deepcopy(w.config)} for w in msg.writes]
+    # Only the arguments that say something, so the seam's own defaults stand.
+    kwargs: dict = {"transition_ms": msg.transition_ms}
+    if msg.cut:
+        kwargs["cut"] = True
+    if msg.program is not None:
+        kwargs["program"] = copy.deepcopy(msg.program)
+    with _fading(msg.background_fade_s):
+        await fx_seam.apply_writes(writes, **kwargs)
+
+
+async def _set_group_config(msg: m.SetGroupConfig) -> None:
+    from spectra.services import fx_seam
+    with _fading(msg.background_fade_s):
+        await fx_seam.set_virtual_config(msg.group, copy.deepcopy(msg.patch))
+
+
+def _set_output_state(msg: m.SetOutputState) -> None:
+    from fx import device_output
+    for light in msg.lights:
+        device_output.set_state(light, msg.state, color=msg.color, fade_s=msg.fade_s)
+
+
+def _set_level(msg: m.SetLevel) -> None:
+    from fx import device_output
+    for light in msg.lights:
+        device_output.set_level(light, msg.level, fade_s=msg.fade_s)
+
+
+def _flash(msg: m.Flash) -> None:
+    from fx import device_output
+    for light in msg.lights:
+        device_output.flash(light, color=msg.color, amount=msg.amount,
+                            attack_s=msg.attack_s, hold_s=msg.hold_s,
+                            decay_s=msg.decay_s)
+
+
+def _clear_output(msg: m.ClearOutput) -> None:
+    from fx import device_output
+    if msg.lights is not None:
+        for light in msg.lights:
+            device_output.clear(light)
+    elif msg.settled_only:
+        device_output.prune()
+    else:
+        device_output.clear_all()
+    if msg.withheld:
+        device_output.clear_withheld()
+
+
+def _set_suspension(msg: m.SetSuspension) -> None:
+    from fx import device_output, pulse_modulation
+    if msg.outputs:
+        device_output.suspend(msg.suspended, scope=msg.lights)
+    if msg.pulses:
+        pulse_modulation.suspend(msg.suspended, scope=msg.groups)
+
+
+def _set_steady_scale(msg: m.SetSteadyScale) -> None:
+    from fx import device_output
+    scales, default = dict(msg.scales), msg.default
+    if not scales and default == 1.0:
+        device_output.set_scale_provider(None)
+    else:
+        device_output.set_scale_provider(lambda light: scales.get(light, default))
+
+
+def _set_pulse_mod(msg: m.SetPulseMod) -> None:
+    from fx import pulse_modulation
+    pulse_modulation.set_mod(msg.group, reactivity=msg.reactivity, floor=msg.floor,
+                             ceiling=msg.ceiling, fade_s=msg.fade_s)
+
+
+def _clear_pulse_mods(msg: m.ClearPulseMods) -> None:
+    from fx import pulse_modulation
+    if msg.groups is not None:
+        for group in msg.groups:
+            pulse_modulation.clear(group)
+    elif msg.settled_only:
+        pulse_modulation.prune()
+    else:
+        pulse_modulation.clear(None)
+
+
+def _set_background_fade(msg: m.SetBackgroundFade) -> None:
+    from fx import background_fade
+    background_fade.set_default_s(msg.default_s)
+
+
+def _set_gain_masks(msg: m.SetGainMasks) -> None:
+    # apply_masks keeps the arrays it is handed and the renderer reads them
+    # every frame; fresh lists make it build arrays nobody else holds.
+    from fx import virtual_gain_mask
+    virtual_gain_mask.apply_masks(
+        {group: list(values) for group, values in msg.masks.items()})
+
+
+def _recover_handover(msg: m.RecoverHandover) -> bool:
+    from fx import light_ownership
+    return bool(light_ownership.recover_stale_handover())
+
+
+def _release_reply(result) -> m.ReleaseReply:
+    return m.ReleaseReply(
+        ok=True, ownership=_ownership(result.record),
+        from_owner=result.from_world, verified=bool(result.verified),
+        problems=tuple(result.problems),
+        release_ping=m.plain_copy(result.release_ping))
+
+
+@contextlib.contextmanager
+def _ownership_errors():
+    """The record's refusal under the port's own type, which a caller can
+    catch without importing fx."""
+    from fx import light_ownership
+    try:
+        yield
+    except light_ownership.OwnershipError as exc:
+        raise m.OwnershipRefused(str(exc)) from exc
+
+
+async def _release(msg: m.Release) -> m.ReleaseReply:
+    from spectra.services import release
+    with _ownership_errors():
+        result = await release.release_room(msg.reason)
+    return _release_reply(result)
+
+
+async def _save_light(msg: m.SaveLight) -> dict:
+    from spectra.services import device_console
+    config = copy.deepcopy(msg.config)
+    if msg.light is None:
+        return await device_console.create_device(msg.light_type, config)
+    return await device_console.update_device(msg.light, config)
+
+
+def _set_light_offset(msg: m.SetLightOffset) -> dict:
+    from spectra.services import device_console
+    return device_console.set_timing_offset_ms(msg.light, msg.timing_offset_ms)
+
+
+def _set_group_categories(msg: m.SetGroupCategories) -> dict:
+    from spectra.services import device_console
+    return device_console.set_virtual_categories(msg.group, list(msg.categories))
+
+
+def _create_category(msg: m.CreateCategory) -> dict:
+    from spectra.services import device_console
+    return device_console.create_device_category(
+        msg.name,
+        virtuals=list(msg.groups) if msg.groups is not None else None,
+        effects=list(msg.effects) if msg.effects is not None else None,
+        parent=msg.parent, role=msg.role)
+
+
+def _rename_category(msg: m.RenameCategory) -> dict:
+    from spectra.services import device_console
+    return device_console.rename_device_category(msg.name, msg.new_name)
+
+
+def _delete_category(msg: m.DeleteCategory) -> dict:
+    from spectra.services import device_console
+    return device_console.delete_device_category(msg.name)
+
+
+#: message -> the call `apply_now` makes for it
+_NOW: dict[type, Callable[[Any], Any]] = {
+    m.SetOutputState: _set_output_state,
+    m.SetLevel: _set_level,
+    m.Flash: _flash,
+    m.ClearOutput: _clear_output,
+    m.SetSuspension: _set_suspension,
+    m.SetSteadyScale: _set_steady_scale,
+    m.SetPulseMod: _set_pulse_mod,
+    m.ClearPulseMods: _clear_pulse_mods,
+    m.SetBackgroundFade: _set_background_fade,
+    m.RecoverHandover: _recover_handover,
+    m.SetLightOffset: _set_light_offset,
+    m.SetGroupCategories: _set_group_categories,
+    m.CreateCategory: _create_category,
+    m.RenameCategory: _rename_category,
+    m.DeleteCategory: _delete_category,
+}
+
+
+class _PreparedTake:
+    def __init__(self, msg: m.Take) -> None:
+        from spectra.services import handover
+        kwargs: dict = {"quiet": True} if msg.quiet else {}
+        if msg.groups is not None:
+            kwargs["scope"] = set(msg.groups)
+        self._msg = msg
+        self._sides = handover.production_sides(**kwargs)
+
+    async def refusal(self) -> Optional[str]:
+        from spectra.services import handover
+        return await handover.readiness_refusal(self._msg.to_owner, self._sides)
+
+    async def run(self) -> m.Ownership:
+        from spectra.services import handover
+        counter: dict = ({} if self._msg.switch is None
+                         else {"switch": self._msg.switch})
+        with _ownership_errors():
+            record = await handover.run_handover(self._msg.to_owner, self._sides,
+                                                 quiet=self._msg.quiet, **counter)
+        return _ownership(record)
+
+
 class InProcessEngine:
     """EnginePort over the fx package running in this process."""
 
     def __init__(self, *, clock: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep) -> None:
-        from spectra.services.fx_executor import FacadeExecutor
         self._clock = clock
         self._sleep = sleep
-        self._executor = FacadeExecutor()
+        self._facade_executor = None
         self._planned: set[asyncio.Task] = set()
         self._song: object = _UNTOLD
         self._scene: object = _UNTOLD
@@ -124,6 +341,17 @@ class InProcessEngine:
         self._marks_waiting: set[str] = set()
         self._refusals: deque[dict] = deque(maxlen=RECENT_REFUSALS_KEPT)
         self._looks: dict[str, m.Look] = {}
+
+    @property
+    def _executor(self):
+        # Built on the first tween: show_output reaches the engine while the
+        # services an executor imports are still loading.
+        if self._facade_executor is None:
+            from spectra.services import room_controls
+            from spectra.services.fx_executor import FacadeExecutor
+            self._facade_executor = FacadeExecutor(
+                room_controls_load=lambda: room_controls.load_room_controls())
+        return self._facade_executor
 
     # ── immediate reads ─────────────────────────────────────────────────────
 
@@ -208,6 +436,57 @@ class InProcessEngine:
     def gain_mask_stats(self) -> dict:
         from fx import virtual_gain_mask
         return virtual_gain_mask.stats()
+
+    def light_flashing(self, light: str) -> bool:
+        from fx import device_output
+        target = device_output.target(light)
+        return (target is not None and target.flash is not None
+                and not target.flash.done(device_output.now()))
+
+    def take_targets(self) -> tuple[str, ...]:
+        from fx import light_ownership
+        return tuple(light_ownership.WORLDS)
+
+    # ── direct writes ───────────────────────────────────────────────────────
+
+    async def apply(self, msg: m.Message) -> Any:
+        _refuse_planned(msg)
+        if isinstance(msg, m.SetEffects):
+            return await _set_effects(msg)
+        if isinstance(msg, m.MoveSettings):
+            return await self._move(msg)
+        if isinstance(msg, m.TellValues):
+            return await self._executor.jump(msg.group, msg.effect_type,
+                                             copy.deepcopy(msg.values))
+        if isinstance(msg, m.SetGroupConfig):
+            return await _set_group_config(msg)
+        if isinstance(msg, m.Release):
+            return await _release(msg)
+        if isinstance(msg, m.SaveLight):
+            return await _save_light(msg)
+        raise TypeError(f"{type(msg).__name__} has no awaited direct call")
+
+    async def _move(self, msg: m.MoveSettings) -> Optional[dict]:
+        """The settings as written, the room's brightness applied."""
+        params = copy.deepcopy(msg.params)
+        if msg.glide_ms > 0 or msg.untweened:
+            return await self._executor.glide(
+                msg.group, msg.effect_type, params, msg.glide_ms)
+        return await self._executor.jump(msg.group, msg.effect_type, params)
+
+    def apply_now(self, msg: m.Message) -> Any:
+        _refuse_planned(msg)
+        call = _NOW.get(type(msg))
+        if call is None:
+            raise TypeError(f"{type(msg).__name__} has no immediate direct call")
+        return call(msg)
+
+    def follow_steady_scale(self, scale: Callable[[str], float]) -> None:
+        from fx import device_output
+        device_output.set_scale_provider(scale)
+
+    def prepare_take(self, msg: m.Take) -> _PreparedTake:
+        return _PreparedTake(msg)
 
     # ── planned writes ──────────────────────────────────────────────────────
 
@@ -296,51 +575,33 @@ class InProcessEngine:
     # ── base writes ─────────────────────────────────────────────────────────
 
     async def set_effects(self, msg: m.SetEffects) -> m.WriteResult:
-        async def apply() -> None:
-            from fx import background_fade
-            from spectra.services import fx_seam
-            writes = [{"virtual_id": w.group, "effect_type": w.effect_type,
-                       "config": copy.deepcopy(w.config)} for w in msg.writes]
-            program = copy.deepcopy(msg.program) if msg.program is not None else None
-            if msg.background_fade_s is None:
-                await fx_seam.apply_writes(writes, transition_ms=msg.transition_ms,
-                                           cut=msg.cut, program=program)
-                return
-            with background_fade.fading(msg.background_fade_s):
-                await fx_seam.apply_writes(writes, transition_ms=msg.transition_ms,
-                                           cut=msg.cut, program=program)
-        return await self._write(msg, msg.timing, apply)
+        return await self._write(msg, msg.timing, lambda: _set_effects(msg))
 
-    async def _tune(self, group: str, effect_type: str, params: dict,
-                    glide_ms: int) -> None:
-        """A glide over `glide_ms`, or a jump at 0, through the executor's
-        own methods, which apply the room brightness."""
+    def _check_reachable(self, group: str) -> None:
+        """The executor returns silently in both cases here; a reply says so
+        instead, because its caller may be in another process."""
         from fx import facade
         from spectra.services import fx_seam
-        # The executor returns silently in both cases below; the port says so
-        # instead, because its caller may be in another process.
         if not fx_seam.facade_host_ready():
             raise _Refused("not-ready", "the live stack is still starting or is down")
         if facade.out_of_scope(group):
             raise _Refused("out-of-scope", f"{group} is outside the active take scope")
-        params = copy.deepcopy(params)
-        if glide_ms > 0:
-            await self._executor.glide(group, effect_type, params, glide_ms)
-        else:
-            await self._executor.jump(group, effect_type, params)
 
     async def move_settings(self, msg: m.MoveSettings) -> m.WriteResult:
-        return await self._write(msg, msg.timing, lambda: self._tune(
-            msg.group, msg.effect_type, msg.params, msg.glide_ms))
+        async def apply() -> None:
+            self._check_reachable(msg.group)
+            await self._move(msg)
+        return await self._write(msg, msg.timing, apply)
 
     async def tell_values(self, msg: m.TellValues) -> m.WriteResult:
-        return await self._write(msg, msg.timing, lambda: self._tune(
-            msg.group, msg.effect_type, msg.values, 0))
+        async def apply() -> None:
+            self._check_reachable(msg.group)
+            await self._executor.jump(msg.group, msg.effect_type,
+                                      copy.deepcopy(msg.values))
+        return await self._write(msg, msg.timing, apply)
 
     async def set_group_config(self, msg: m.SetGroupConfig) -> m.WriteResult:
-        from spectra.services import fx_seam
-        return await self._write(msg, msg.timing, lambda: fx_seam.set_virtual_config(
-            msg.group, copy.deepcopy(msg.patch)))
+        return await self._write(msg, msg.timing, lambda: _set_group_config(msg))
 
     async def set_group_active(self, msg: m.SetGroupActive) -> m.WriteResult:
         from spectra.services import fx_seam
@@ -353,137 +614,63 @@ class InProcessEngine:
             msg.group, msg.effect_type, copy.deepcopy(msg.config)))
 
     async def set_output_state(self, msg: m.SetOutputState) -> m.WriteResult:
-        def apply() -> None:
-            from fx import device_output
-            for light in msg.lights:
-                device_output.set_state(light, msg.state, color=msg.color,
-                                        fade_s=msg.fade_s)
-        return await self._write(msg, msg.timing, apply)
+        return await self._write(msg, msg.timing, lambda: _set_output_state(msg))
 
     async def set_level(self, msg: m.SetLevel) -> m.WriteResult:
-        def apply() -> None:
-            from fx import device_output
-            for light in msg.lights:
-                device_output.set_level(light, msg.level, fade_s=msg.fade_s)
-        return await self._write(msg, msg.timing, apply)
+        return await self._write(msg, msg.timing, lambda: _set_level(msg))
 
     async def flash(self, msg: m.Flash) -> m.WriteResult:
-        def apply() -> None:
-            from fx import device_output
-            for light in msg.lights:
-                device_output.flash(light, color=msg.color, amount=msg.amount,
-                                    attack_s=msg.attack_s, hold_s=msg.hold_s,
-                                    decay_s=msg.decay_s)
-        return await self._write(msg, msg.timing, apply)
+        return await self._write(msg, msg.timing, lambda: _flash(msg))
 
     async def clear_output(self, msg: m.ClearOutput) -> m.WriteResult:
-        def apply() -> None:
-            from fx import device_output
-            if msg.lights is not None:
-                for light in msg.lights:
-                    device_output.clear(light)
-            elif msg.settled_only:
-                device_output.prune()
-            else:
-                device_output.clear_all()
-            if msg.withheld:
-                device_output.clear_withheld()
-        return await self._write(msg, None, apply)
+        return await self._write(msg, None, lambda: _clear_output(msg))
 
     async def set_suspension(self, msg: m.SetSuspension) -> m.WriteResult:
-        def apply() -> None:
-            from fx import device_output, pulse_modulation
-            device_output.suspend(msg.suspended, scope=msg.lights)
-            pulse_modulation.suspend(msg.suspended, scope=msg.groups)
-        return await self._write(msg, None, apply)
+        return await self._write(msg, None, lambda: _set_suspension(msg))
 
     async def set_steady_scale(self, msg: m.SetSteadyScale) -> m.WriteResult:
-        def apply() -> None:
-            from fx import device_output
-            scales, default = dict(msg.scales), msg.default
-            if not scales and default == 1.0:
-                device_output.set_scale_provider(None)
-            else:
-                device_output.set_scale_provider(lambda light: scales.get(light, default))
-        return await self._write(msg, None, apply)
+        return await self._write(msg, None, lambda: _set_steady_scale(msg))
 
     async def set_pulse_mod(self, msg: m.SetPulseMod) -> m.WriteResult:
-        def apply() -> None:
-            from fx import pulse_modulation
-            pulse_modulation.set_mod(msg.group, reactivity=msg.reactivity,
-                                     floor=msg.floor, ceiling=msg.ceiling,
-                                     fade_s=msg.fade_s)
-        return await self._write(msg, None, apply)
+        return await self._write(msg, None, lambda: _set_pulse_mod(msg))
 
     async def clear_pulse_mods(self, msg: m.ClearPulseMods) -> m.WriteResult:
-        def apply() -> None:
-            from fx import pulse_modulation
-            if msg.groups is not None:
-                for group in msg.groups:
-                    pulse_modulation.clear(group)
-            elif msg.settled_only:
-                pulse_modulation.prune()
-            else:
-                pulse_modulation.clear(None)
-        return await self._write(msg, None, apply)
+        return await self._write(msg, None, lambda: _clear_pulse_mods(msg))
 
     async def set_background_fade(self, msg: m.SetBackgroundFade) -> m.WriteResult:
-        def apply() -> None:
-            from fx import background_fade
-            background_fade.set_default_s(msg.default_s)
-        return await self._write(msg, None, apply)
+        return await self._write(msg, None, lambda: _set_background_fade(msg))
 
     async def set_gain_masks(self, msg: m.SetGainMasks) -> m.WriteResult:
-        # apply_masks keeps the arrays it is handed and the renderer reads
-        # them every frame; fresh lists make it build arrays nobody else holds.
-        def apply() -> None:
-            from fx import virtual_gain_mask
-            virtual_gain_mask.apply_masks(
-                {group: list(values) for group, values in msg.masks.items()})
-        return await self._write(msg, None, apply)
+        return await self._write(msg, None, lambda: _set_gain_masks(msg))
 
     # ── take and release ────────────────────────────────────────────────────
 
     async def take(self, msg: m.Take) -> m.OwnershipReply:
-        from fx import light_ownership
         from spectra import config
-        from spectra.services import handover
         # The same latch POST /ownership/handover checks before anything moves.
         if not config.handover_armed():
             return m.OwnershipReply(
                 ok=False, ownership=_current_ownership(),
                 refusal=m.Refusal("not-armed", "handover not armed — the room "
                                   "changes hands only on the owner's word"))
-        kwargs: dict = {"quiet": True} if msg.quiet else {}
-        if msg.groups is not None:
-            kwargs["scope"] = set(msg.groups)
         try:
-            sides = handover.production_sides(**kwargs)
-            record = await handover.run_handover(light_ownership.SPECTRA, sides,
-                                                 quiet=msg.quiet)
+            ownership = await self.prepare_take(msg).run()
         except Exception as exc:
             return m.OwnershipReply(ok=False, ownership=_current_ownership(),
                                     refusal=_refusal(exc))
-        return m.OwnershipReply(ok=True, ownership=_ownership(record), changed=True)
+        return m.OwnershipReply(ok=True, ownership=ownership, changed=True)
 
     async def release(self, msg: m.Release) -> m.ReleaseReply:
-        from spectra.services import release
         try:
-            result = await release.release_room(msg.reason)
+            return await _release(msg)
         except Exception as exc:
             return m.ReleaseReply(ok=False, ownership=_current_ownership(),
                                   refusal=_refusal(exc))
-        return m.ReleaseReply(
-            ok=True, ownership=_ownership(result.record),
-            from_owner=result.from_world, verified=bool(result.verified),
-            problems=tuple(result.problems),
-            release_ping=_plain(result.release_ping))
 
     async def recover_handover(self, msg: m.RecoverHandover) -> m.OwnershipReply:
-        from fx import light_ownership
-        landed = light_ownership.recover_stale_handover()
+        landed = _recover_handover(msg)
         return m.OwnershipReply(ok=True, ownership=_current_ownership(),
-                                changed=bool(landed))
+                                changed=landed)
 
     # ── light settings ──────────────────────────────────────────────────────
 
@@ -494,48 +681,29 @@ class InProcessEngine:
                 out = await out
         except Exception as exc:
             return m.SettingsResult(ok=False, refusal=_refusal(exc))
-        return m.SettingsResult(ok=True, result=_plain(out))
+        return m.SettingsResult(ok=True, result=m.plain_copy(out))
 
     async def get_lights(self, msg: m.GetLights) -> m.SettingsResult:
         from spectra.services import device_console
         return await self._settings(device_console.list_devices)
 
     async def save_light(self, msg: m.SaveLight) -> m.SettingsResult:
-        from spectra.services import device_console
-        config = copy.deepcopy(msg.config)
-        if msg.light is None:
-            return await self._settings(
-                lambda: device_console.create_device(msg.light_type, config))
-        return await self._settings(
-            lambda: device_console.update_device(msg.light, config))
+        return await self._settings(lambda: _save_light(msg))
 
     async def set_light_offset(self, msg: m.SetLightOffset) -> m.SettingsResult:
-        from spectra.services import device_console
-        return await self._settings(lambda: device_console.set_timing_offset_ms(
-            msg.light, msg.timing_offset_ms))
+        return await self._settings(lambda: _set_light_offset(msg))
 
     async def set_group_categories(self, msg: m.SetGroupCategories) -> m.SettingsResult:
-        from spectra.services import device_console
-        return await self._settings(
-            lambda: device_console.set_virtual_categories(msg.group, list(msg.categories)))
+        return await self._settings(lambda: _set_group_categories(msg))
 
     async def create_category(self, msg: m.CreateCategory) -> m.SettingsResult:
-        from spectra.services import device_console
-        return await self._settings(lambda: device_console.create_device_category(
-            msg.name,
-            virtuals=list(msg.groups) if msg.groups is not None else None,
-            effects=list(msg.effects) if msg.effects is not None else None,
-            parent=msg.parent, role=msg.role))
+        return await self._settings(lambda: _create_category(msg))
 
     async def rename_category(self, msg: m.RenameCategory) -> m.SettingsResult:
-        from spectra.services import device_console
-        return await self._settings(
-            lambda: device_console.rename_device_category(msg.name, msg.new_name))
+        return await self._settings(lambda: _rename_category(msg))
 
     async def delete_category(self, msg: m.DeleteCategory) -> m.SettingsResult:
-        from spectra.services import device_console
-        return await self._settings(
-            lambda: device_console.delete_device_category(msg.name))
+        return await self._settings(lambda: _delete_category(msg))
 
     # ── reads ───────────────────────────────────────────────────────────────
 
@@ -560,7 +728,7 @@ class InProcessEngine:
                        for name, value in vars(device_model).items()
                        if name.endswith("_EFFECTS")
                        and isinstance(value, (set, frozenset))}
-        return m.Catalogue(categories=_plain(categories), effects=_plain(effects),
+        return m.Catalogue(categories=m.plain_copy(categories), effects=m.plain_copy(effects),
                            effect_sets=effect_sets,
                            all_groups=tuple(device_model.get_all_virtual_ids()))
 
@@ -572,15 +740,15 @@ class InProcessEngine:
             return m.Groups(ok=False, refusal=_refusal(exc))
         if msg.groups is not None:
             virtuals = {g: virtuals[g] for g in msg.groups if g in virtuals}
-        return m.Groups(ok=True, groups=_plain(virtuals))
+        return m.Groups(ok=True, groups=m.plain_copy(virtuals))
 
     async def get_freshness(self, msg: m.GetFreshness) -> m.Freshness:
         from spectra.services.live_host import STALE_AFTER_S, live
         stale = msg.stale_after_s if msg.stale_after_s is not None else STALE_AFTER_S
         stall = live.render_stall(stale)
         return m.Freshness(live=live.active, fresh=stall is None,
-                           stale_after_s=stale, groups=_plain(live.liveness(stale)),
-                           stall=_plain(stall))
+                           stale_after_s=stale, groups=m.plain_copy(live.liveness(stale)),
+                           stall=m.plain_copy(stall))
 
     async def get_status(self, msg: m.GetStatus) -> m.EngineStatus:
         from fx import (background_fade, device_output, device_timing, pulse_modulation,
@@ -593,18 +761,18 @@ class InProcessEngine:
             live=live.active,
             starting=bool(live.assembling),
             scope=tuple(sorted(live.scope)) if live.scope is not None else None,
-            audio=_plain(live.audio_status()),
-            output=_plain(device_output.snapshot()),
+            audio=m.plain_copy(live.audio_status()),
+            output=m.plain_copy(device_output.snapshot()),
             withheld=device_output.withheld(),
             suspended=device_output.suspended(),
             suspended_lights=(tuple(sorted(suspended_scope))
                               if suspended_scope is not None else None),
-            pulse_mods=_plain(pulse_modulation.snapshot()),
-            light_delays_ms=_plain(device_timing.delays_ms()),
+            pulse_mods=m.plain_copy(pulse_modulation.snapshot()),
+            light_delays_ms=m.plain_copy(device_timing.delays_ms()),
             background_fade_s=background_fade.default_s(),
-            gain_masks=_plain(virtual_gain_mask.stats()),
-            write_seam=_plain(fx_seam.stats()),
-            activation=_plain(activation_report.status()),
+            gain_masks=m.plain_copy(virtual_gain_mask.stats()),
+            write_seam=m.plain_copy(fx_seam.stats()),
+            activation=m.plain_copy(activation_report.status()),
             song=None if self._song is _UNTOLD else self._song,
             scene=None if self._scene is _UNTOLD else self._scene,
             planned_writes=len(self._planned),

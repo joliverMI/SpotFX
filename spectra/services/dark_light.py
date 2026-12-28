@@ -179,7 +179,7 @@ import sys
 import tempfile
 from typing import Optional
 
-from spectra import config
+from spectra import config, engine_port
 from spectra.services import fx_seam
 
 logger = logging.getLogger(__name__)
@@ -289,7 +289,17 @@ def _clear_light_snapshot() -> None:
         pass
 
 
-async def _restore_pre_light(virtual_ids: list[str], shielded: set[str]) -> list[str]:
+async def _set_dark_lock(virtual_id: str, locked: bool,
+                         background_fade_s: Optional[float]) -> None:
+    from spectra.engine_port import light_engine
+    from spectra.engine_port import messages as port
+    await light_engine().apply(port.SetGroupConfig(
+        port.plain_copy(virtual_id), {"dark_lock": bool(locked)},
+        background_fade_s=background_fade_s))
+
+
+async def _restore_pre_light(virtual_ids: list[str], shielded: set[str],
+                             background_fade_s: Optional[float] = None) -> list[str]:
     snap = _load_light_snapshot()
     if not snap:
         return []
@@ -316,7 +326,8 @@ async def _restore_pre_light(virtual_ids: list[str], shielded: set[str]) -> list
     restored: list[str] = []
     if writes:
         try:
-            await fx_seam.apply_writes(writes, transition_ms=0)
+            await engine_port.apply_writes(writes,
+                                           background_fade_s=background_fade_s)
             restored = [w["virtual_id"] for w in writes]
         except Exception:
             _log_failure("dark/light: putting back the pre-Light background failed")
@@ -378,13 +389,14 @@ async def reconcile(mode: str, shield_categories: list[str], shield_virtuals: li
     Show Display-mode step's own length) or, when None, the room's
     background_fade_s. A switch arriving mid-fade picks up from the colour
     on the fixture right now."""
-    from fx import background_fade
     from spectra.engine_port import light_engine
     async with _get_lock():
         try:
-            with background_fade.fading(fade_s):
-                result = await _reconcile_impl(mode, shield_categories, shield_virtuals,
-                                               light_bg_color, light_bg_brightness)
+            result = await _reconcile_impl(
+                mode, shield_categories, shield_virtuals, light_bg_color,
+                light_bg_brightness,
+                background_fade_s=(None if fade_s is None
+                                   else max(0.0, float(fade_s))))
             if result.get("status") in ("default", "dark", "light"):
                 result["fade_s"] = (light_engine().background_fade_s()
                                     if fade_s is None else float(fade_s))
@@ -402,7 +414,8 @@ async def reconcile(mode: str, shield_categories: list[str], shield_virtuals: li
 
 async def _reconcile_impl(mode: str, shield_categories: list[str],
                           shield_virtuals: list[str], light_bg_color: str,
-                          light_bg_brightness: float) -> dict:
+                          light_bg_brightness: float,
+                          background_fade_s: Optional[float] = None) -> dict:
     from spectra.engine_port import light_engine
     virtual_ids = light_engine().all_groups()
     # A SCOPED TAKE (spectra/services/take_scope.py) brought up only some
@@ -439,7 +452,7 @@ async def _reconcile_impl(mode: str, shield_categories: list[str],
     for vid in virtual_ids:
         want = (mode == "dark") and vid not in shielded and vid not in house_held
         try:
-            await fx_seam.set_virtual_config(vid, {"dark_lock": want})
+            await _set_dark_lock(vid, want, background_fade_s)
         except Exception:
             _log_failure("dark/light: dark_lock push failed for '%s' (want %s)",
                          vid, want)
@@ -492,7 +505,8 @@ async def _reconcile_impl(mode: str, shield_categories: list[str],
         if writes:
             _save_light_snapshot(pre_light)
             try:
-                await fx_seam.apply_writes(writes, transition_ms=0)
+                await engine_port.apply_writes(writes,
+                                               background_fade_s=background_fade_s)
                 lit = [w["virtual_id"] for w in writes]
             except Exception:
                 _log_failure("dark/light: forcing the light background failed")
@@ -553,13 +567,15 @@ async def _reconcile_impl(mode: str, shield_categories: list[str],
                                        "config": snap["config"]})
                 if writes:
                     try:
-                        await fx_seam.apply_writes(writes, transition_ms=0)
+                        await engine_port.apply_writes(writes,
+                                                       background_fade_s=background_fade_s)
                         restored = [w["virtual_id"] for w in writes]
                     except Exception:
                         _log_failure("dark/light: repaint after unlock failed")
             _clear_snapshot()
         # AFTER the pre-dark replay, which may itself carry Light's paint.
-        restored_pre_light = await _restore_pre_light(virtual_ids, shielded | house_held)
+        restored_pre_light = await _restore_pre_light(virtual_ids, shielded | house_held,
+                                                 background_fade_s)
         restored = sorted(set(restored) | set(restored_pre_light))
 
     # Verify at the bridge — read the ACTUAL resulting state back rather

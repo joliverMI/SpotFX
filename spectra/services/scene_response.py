@@ -434,7 +434,7 @@ from spectra.models.scene import (FlareBand, FlareKind, ParamTarget,
 from spectra.models.sequencer import CurvePoint, SelectorEntry
 from spectra.services import binding_resolver, color_journey, color_rotate
 from spectra.services import selection_kernel as kernel
-from spectra.services import drop_colour, lyric_events, pre_drop_play
+from spectra.services import drop_colour, fx_executor, lyric_events, pre_drop_play
 from spectra.services.binding_resolver import FireContext
 
 logger = logging.getLogger(__name__)
@@ -1874,9 +1874,9 @@ class ResponseEngine:
                  for k, _s in attached if k.type == "momentary"]
         hold_s = round(max(holds) if holds else PULSE_HOLD_S, 3)
         for vid, effect_type in targets:
-            await self.executor.jump(vid, effect_type,
-                                     {lull_dark.PUNCH_KEY: 1,
-                                      lull_dark.PUNCH_HOLD_KEY: hold_s})
+            await fx_executor.tell(self.executor, vid, effect_type,
+                                   {lull_dark.PUNCH_KEY: 1,
+                                    lull_dark.PUNCH_HOLD_KEY: hold_s})
         return {"virtuals": [vid for vid, _et in targets], "hold_s": hold_s}
 
     async def _run_kinds_inner(self, scene: SceneV2,
