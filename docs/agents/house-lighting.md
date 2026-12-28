@@ -509,9 +509,12 @@ colour under `lyric_word` with its `phrase` (`engine.py`), each with the
 mode's sentence as `detail`. Two have no entry by design: the lyric shape
 moment returns `held` with none (a shape is neither a scene nor a colour
 change, so 1.46 asks nothing of it), and a drop-led switch's planner names
-`house_mode` as its no-switch sentence. The review page's wording for a
-`house_mode` deferral still reads as minimum dwell
-(`spectra/web/src/review/describeEvent.ts`); that is a follow-up.
+`house_mode` as its no-switch sentence. The Review page words every
+`house_mode` deferral as "Held by the house mode: <what it put off> — <the
+mode's sentence>" (`spectra/web/src/review/describeEvent.ts`, matched on the
+reason because a put-off scene change is keyed by the scene's id, as a dwell
+hold is); `tests/test_review_house_mode_put_offs.py` feeds it the entries the
+five writers above really produce.
 Two real gaps remained, both because the underlying mechanism reacts to
 "a track is playing" with no device awareness of its own:
 
