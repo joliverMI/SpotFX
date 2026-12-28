@@ -17,9 +17,13 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import steady_random  # noqa: E402
 
 # Recorded from the live LedFX API (GET /api/virtuals, /api/devices/{id}) —
 # trimmed to the fields ambient-mode discovery actually reads.
@@ -233,6 +237,14 @@ def fresh_ledfx_client():
         return lc
 
     yield make
+
+
+@pytest.fixture(autouse=True)
+def _steady_random(monkeypatch):
+    """Every test draws the same random numbers every time, whatever ran
+    before it (tests/steady_random.py)."""
+    steady_random.reseed()
+    monkeypatch.setattr(np.random, "default_rng", steady_random.default_rng)
 
 
 @pytest.fixture(autouse=True)

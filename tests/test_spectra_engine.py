@@ -650,10 +650,12 @@ def test_mid_group_scenes_animate_on_the_harness(tmp_path):
     from spectra.models.scene import SceneV2
     from spectra.services import scene_compiler
     from spectra.services.binding_resolver import FireContext
+    stored = REPO_ROOT / "storage" / "spectra" / "scenes.json"
+    if not stored.is_file():
+        pytest.skip("needs the stored scene library storage/spectra/scenes.json, "
+                    "which a fresh checkout does not have")
     _categories_fixture(tmp_path)
-    live = {v["name"]: SceneV2(**v) for v in json.loads(
-        (REPO_ROOT / "storage" / "spectra" / "scenes.json").read_text()
-    ).values()}
+    live = {v["name"]: SceneV2(**v) for v in json.loads(stored.read_text()).values()}
 
     async def main():
         host, virtual = await _host(tmp_path, "midgroup")

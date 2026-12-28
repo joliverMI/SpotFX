@@ -16,6 +16,12 @@ from pathlib import Path
 import pytest
 
 
+def _need_build(dist_dir: Path) -> None:
+    if not (dist_dir / "index.html").is_file():
+        pytest.skip(f"no web build at {dist_dir}; run `npx vite build` in its "
+                    f"web folder (the automatic checks build both)")
+
+
 def _hashed_asset_name(dist_dir: Path) -> str:
     assets = sorted((dist_dir / "assets").glob("*.js"))
     assert assets, f"no built JS assets under {dist_dir}/assets — run the frontend build first"
@@ -28,11 +34,13 @@ def spa_client(request):
     if request.param == "spotfx":
         import main
         from fastapi.testclient import TestClient
+        _need_build(main.WEB_DIST)
         return TestClient(main.app), main.WEB_DIST, "/app/"
     else:
         from fastapi.testclient import TestClient
         from spectra import config
         from spectra.app import create_app
+        _need_build(config.WEB_DIST)
         return TestClient(create_app()), config.WEB_DIST, "/"
 
 
