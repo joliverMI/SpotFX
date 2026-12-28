@@ -56,7 +56,7 @@ What this does NOT change:
 - **The panic RELEASE stays un-gated, exactly as before.**
   `POST /spectra/api/ownership/release` was never behind this latch (see
   "Panic release" above and `spectra/services/release.py`) — going to
-  no-writer is always safe.
+  no-writer is always safe. It is refused while the record names `engine`.
 - **The readiness gate, the staged switch and the rollback are untouched.**
   Armed only means the route is reachable; every refusal below (412 readiness,
   409 in-flight, 502 failed-and-landed-single-owner) is unchanged.
@@ -113,8 +113,8 @@ first (every write gate sheds immediately), then each device is told to let
 go explicitly — WLED gets the JSON API's `{"live": false}`, Hue's
 entertainment session is stopped. Home Assistant then has ordinary
 direct control of every device. Idempotent (press it again, nothing errors);
-refuses (409) only if a handover happens to be mid-flight at that exact
-instant — wait a beat and press again.
+refuses (409) if a handover happens to be mid-flight at that exact instant
+(wait a beat and press again), or while the record names `engine`.
 
 The way back is the SAME guarded handover as below (`{"to": "spectra"}`),
 still armed- and readiness-gated — released is just another `from_world` to

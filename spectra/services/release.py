@@ -9,7 +9,8 @@ verify into existence — so it is one atomic step
 and a post-cleanup verification read-back.
 Not gated by SPECTRA_HANDOVER_ARMED: going TO no-writer is always safe to
 allow regardless of whether the S3 takeover is armed, and a panic handle
-that needs an env var first is not a panic handle.
+that needs an env var first is not a panic handle. It IS refused while the
+record names `engine`: those lights are not this process's to let go of.
 
 Ordering is deliberate: the ownership record moves to `released` FIRST,
 before any device is touched. The write gate (spectra/services/fx_seam's
@@ -227,9 +228,9 @@ class ReleaseResult:
 
 
 async def release_room(reason: str = "owner panic release") -> ReleaseResult:
-    """THE PANIC HANDLE. Idempotent and always lands `released` (or raises
-    OwnershipError only if a handover is genuinely mid-flight — see
-    fx.light_ownership.release). Device-class cleanup is best-effort, runs
+    """THE PANIC HANDLE. Idempotent and always lands `released`, or raises
+    OwnershipError if a handover is genuinely mid-flight or the record names
+    `engine` (see fx.light_ownership.release). Device-class cleanup is best-effort, runs
     against BOTH worlds regardless of who the record said owned (see module
     docstring), and is followed by a verification read-back."""
     from_world = light_ownership.load().owner

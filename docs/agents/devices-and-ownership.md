@@ -1279,7 +1279,8 @@ A third owner state, `released` (`fx/light_ownership.RELEASED`), is the
 owner's panic handle — `spectra/services/release.py`, `POST
 /spectra/api/ownership/release`, the SPECTRA UI's red button
 (`RoomOwnershipBar.tsx`). Unlike the handover above it is NOT armed-gated
-(going to no-writer is always safe): one atomic step sheds both worlds'
+(going to no-writer is always safe; it is refused only mid-handover or while
+the record names `engine`): one atomic step sheds both worlds'
 write grants, then each device is told to let go explicitly rather than
 left to time out — WLED gets the JSON API's `{"live": false}`
 (`fx/utils.py WLED.release_realtime`, wired in `fx/devices/wled.py`; WLED's

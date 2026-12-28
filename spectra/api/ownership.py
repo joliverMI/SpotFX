@@ -4,7 +4,10 @@
       owner, in-flight handover (step/from/to/age), armed latch, whether the
       live stack is up, history trail.
   POST /api/ownership/handover — the owner's switch: {"to": "spectra" |
-      "spot-effects", "quiet": false}. `quiet: true` (spectra only — see
+      "spot-effects", "quiet": false, "switch": N}. `switch` is needed only
+      while the record names `engine`: it must be the record's current
+      counter, and `"to": "spectra"` then runs the way back described below
+      for `released`. `quiet: true` (spectra only — see
       `handover.run_handover`'s own `quiet` parameter and `night_take.py`'s
       module docstring for the full mechanism) brings the stack up BLACK
       and never calls `engine.go_live()`, so nothing is animating the room
@@ -17,7 +20,8 @@
       restriction that lever carries. REFUSED (403) unless the
       SPECTRA_HANDOVER_ARMED latch is set on the process; 409 when the
       record refuses (already
-      owner / already in flight); 412 when the to-side's go-day preparation
+      owner / already in flight / `engine` without its current `switch`);
+      412 when the to-side's go-day preparation
       is missing (the readiness gate — refused BEFORE quiesce, room
       untouched, the error names the preparation and its command); on a
       step failure returns 502 with the landing — always a settled single
@@ -53,10 +57,11 @@
   POST /api/ownership/release  — THE PANIC HANDLE (spectra/services/
       release.py): one press, no body, no confirmation — the press is the
       consent. NOT gated by SPECTRA_HANDOVER_ARMED (going to no-writer is
-      always safe to allow). Idempotent — pressing it again while already
+      safe to allow unless `engine` holds the lights). Idempotent — pressing it again while already
       released just repeats the note in history. 409 only if a handover is
       genuinely mid-flight (settle it, or wait for the stale-handover
-      recovery, then press again). The record always lands `released`;
+      recovery, then press again), or while the record names `engine`. A
+      press that is not refused always lands `released`;
       cleanup runs against BOTH worlds regardless of which the record said
       owned, announces itself to River the moment the Hue fade has let his
       bulbs go (`release_ping`, additive — see the handler), and a
@@ -484,8 +489,9 @@ async def post_handover(body: HandoverRequest, request: Request = None):
 @router.post("/ownership/release")
 async def post_release():
     """THE PANIC HANDLE. No body, no confirmation, not armed-gated — the
-    press is the consent. 409 only if a handover is genuinely mid-flight.
-    The record always lands `released`; when post-release verification
+    press is the consent. 409 if a handover is genuinely mid-flight, or
+    while the record names `engine`. Otherwise the record lands `released`;
+    when post-release verification
     can't confirm reality matches (a device still lit), this reports
     result="released-unverified" with the specific `problems` instead of a
     clean "released", at HTTP 207 — loud, not silent, per the merge-scout

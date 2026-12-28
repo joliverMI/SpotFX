@@ -336,8 +336,9 @@ class WLEDDevice(NetworkedDevice):
     async def reconcile_address(self, peer_addresses=(), sweep=True):
         """Find this device by its identity and adopt wherever it actually
         is. Returns the `Location` (whose `.moved` is False when the pin was
-        right all along) or None — None being "no identity stored" or "could
-        not find it", never "it is dead". Safe to call on a healthy device:
+        right all along) or None — None being "no identity stored", "could
+        not find it" or "found elsewhere while `engine` holds the lights",
+        never "it is dead". Safe to call on a healthy device:
         the pinned address is checked first and confirming it changes
         nothing."""
         mac = self.hardware_id

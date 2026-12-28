@@ -40,8 +40,10 @@ single owner, never a split one.
 SPECTRA IS THE ONLY WORLD (the Admiral, 2026-12-24: "we don't ever use the
 old spotfx world or old ledfx, only spectra"). The `spot-effects` side that
 used to stop and start an external LedFX program to hand the room BACK to
-the old stack is gone, with the old program itself; the only handover this
-orchestrator still runs is the way back from `released` (below), so every
+the old stack is gone, with the old program itself; the only handovers this
+orchestrator still runs are the way back from `released` (below) and from
+`engine`, which follows the same path and needs the record's current
+`switch` counter, so every
 "from-world" passage here now describes that path or a hypothetical future
 second world, not a shipped one.
 
@@ -66,7 +68,7 @@ on the owner's ruling ("one unreachable device must not be able to keep his
 entire room dark"): step 2's verify/rollback. A fresh handover FROM A
 RUNNING SHOW keeps its strict all-or-nothing rollback — there a working
 show is genuinely at risk and there is a real from-world to land back on.
-But the way back from `released` has no such fallback: abort() there lands
+But the way back from `released` (or `engine`) has no such fallback: abort() there lands
 on DARKNESS, not safety, and aborting never saves the light that could not
 be reached (it is unreachable either way) — it only darkens the ones that
 DID come up. He hit exactly this six times in one night on one WLED whose
@@ -650,8 +652,8 @@ class SpectraSide:
 def production_sides(*, quiet: bool = False,
                      scope: Optional[set] = None) -> dict[str, WriterSide]:
     """The real writer sides — SPECTRA is the only one left (the Admiral,
-    2026-12-24: "only spectra"), so the only handover this still runs is
-    the way back from `released`. `quiet` builds the SPECTRA side in its
+    2026-12-24: "only spectra"), so the only handovers this still runs are
+    the ways back from `released` and `engine`. `quiet` builds the SPECTRA side in its
     quiet mode — the self-taking night's take, and, since 2026-09-23, the
     same quiet take exposed on `POST /ownership/handover` with
     `{"quiet": true}` (`spectra/api/ownership.py`); every other caller gets

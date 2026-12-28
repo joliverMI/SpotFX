@@ -387,7 +387,7 @@ def commit(token: str, detail: Optional[str] = None) -> OwnershipRecord:
     """handing-over(activating) → owner=<to>. The new writer is up and
     verified; the room changes hands. `detail`, when given, is appended to
     the durable history note — the orchestrator uses it to name a PARTIAL
-    take-back (the way back from `released` committing over a device it
+    take-back (the way back from `released` or `engine` committing over a device it
     could not bring up, spectra/services/handover.py) so the record itself
     says which light was skipped, not only a log line."""
 
@@ -427,7 +427,7 @@ def abort(token: str, reason: str) -> OwnershipRecord:
 def release(reason: str) -> OwnershipRecord:
     """owner=spectra → released: THE PANIC HANDLE. One atomic
     step, unlike the two-step handover — there is no new writer coming up to
-    verify, so there is nothing to gate on. Refuses only mid-handover (every
+    verify, so there is nothing to gate on. Refuses mid-handover (every
     transition in this module requires a settled owner first); a genuinely
     stuck handover self-heals via recover_stale_handover after
     HANDOVER_STALE_S and the press can be repeated once it lands. Idempotent:
