@@ -177,7 +177,7 @@ asks for it. A dash means the engine keeps it for a later part.
 | `OfferBase`, `RenewBase`, `DropBase` → `BaseTurn` | refused `invalid`: today's engine has no base shows, the ownership record says who holds its lights | `remote.py` and `mirror.py`, on the other engine's socket |
 | `Take` | `handover.run_handover(to_owner, production_sides(...))`, refused `not-armed` unless the handover latch is armed | `api/ownership.py:459, 481` (`prepare_take`) |
 | `Release` | `release.release_room` | `api/ownership.py:640` |
-| `RecoverHandover` | `light_ownership.recover_stale_handover` | `engine.py:1158`; `api/ownership.py:656` |
+| `RecoverHandover` | `light_ownership.recover_stale_handover` | `engine.py:1184`; `api/ownership.py:656` |
 | `GetLights` | `device_console.list_devices`, which also carries the light types and their fields (`device_schema`) and the applied delays | `api/devices.py`, `api/av_sync.py`, `api/rooms.py`, `av_sync_pattern.py` (the `lights` read) |
 | `SaveLight` | `device_console.create_device` (`light_type`) or `update_device` (`light`) | `api/devices.py:76, 103`; `device_console.py:601, 609, 615` (Sonic's operations) |
 | `SetLightOffset` | `device_console.set_timing_offset_ms` | `api/devices.py:94`; `device_console.py:621` |
@@ -188,7 +188,7 @@ asks for it. A dash means the engine keeps it for a later part.
 | `GetFreshness` | `live.render_stall`, `live.liveness`; `RemoteEngine` answers it from this process too (below, "Immediate reads") | `api/ownership.py:664` |
 | `GetStatus` | `light_ownership.load`, `device_output.snapshot`/`withheld`/`suspended`, `pulse_modulation.snapshot`, `device_timing.delays_ms`, `background_fade.default_s`, `virtual_gain_mask.stats`, `fx_seam.stats`, `activation_report.status`, `live.audio_status` | - (the callers use the immediate reads) |
 | `WatchPreview` → `PreviewFrame` | a `VIRTUAL_UPDATE` listener on the live host, newest frame per group | - (`device_preview.py:563` listens itself) |
-| `WatchSound` → `SoundFrame` | `live.hub.subscribe`, drained every `PUMP_INTERVAL_S` | - (`av_sync_audio_ref.py:132` subscribes itself) |
+| `WatchSound` → `SoundFrame` | `live.hub.subscribe`, drained every `PUMP_INTERVAL_S` | - (`av_sync_audio_ref.py:170` subscribes itself) |
 | `WatchTurn` → `BaseTurn` | ends at once: no turns to watch | `remote.py` (`_watch`), on the other engine's socket |
 | `KeepLooks` → `LooksHeld` | the engine's own copy of the house looks, by key (below, "House looks") | `house_looks.py` (`_send`) |
 | `GetLooks` → `Looks` | the same copy | none yet: the new house program reads it |
@@ -251,8 +251,8 @@ sharing found, is written as a message. None is unsolved.
 | Background fade | `spectra/services/dark_light.py:296, 329` (the writes); `room_controls.py:1616` (the default) | `fading()` sets a context variable that the effects' background change reads on the same call stack, so it works only while the write and the render share a process. | `SetEffects.background_fade_s` and `SetGroupConfig.background_fade_s`: the engine applies the write inside its own `fading()`. `SetBackgroundFade` sets the default. | Solved, routed |
 | Steady scale | `spectra/services/show_output.py:480` (`steady_scale`), `987, 1012` (`follow_steady_scale`) | A SPECTRA function the renderer calls per light per frame: the room dimmer times the room effect's gain. | `SetSteadyScale`: the whole map of light to scale, to be sent whenever it changes; an empty map at default 1.0 removes it. In this process `follow_steady_scale` hands over the function itself, as today. Nothing sends the message yet: `RemoteEngine` and the mirror pass the function to the engine in this process and send the other engine no map, so a held colour there is drawn without the room dimmer or a room effect's gain (see "MirroringEngine"). | Solved, built; not sent yet |
 | Preview frames | `spectra/services/device_preview.py:563` (the `VIRTUAL_UPDATE` listener, its handler just above) | The listener receives each frame's numpy pixel array from the render thread. | `WatchPreview` → `PreviewFrame`: base64 RGB bytes, newest frame per group. | Solved, built |
-| AV Sync's sound reference | `spectra/services/av_sync_audio_ref.py:132` (`hub.subscribe`), `71` (`live.hub`) | A subscription on the live audio hub, drained in the SPECTRA process. | `WatchSound` → `SoundFrame`: the block's centre moment, its energy in dB and its sample count. | Solved, built |
-| The running effect | `spectra/services/param_watchdog.py:272, 280-281`; `show_actions.py:1053` | Each reads `virtual.active_effect` off the live host on demand. | `GetGroups`: each group's effect and config, as data. | Solved, built |
+| AV Sync's sound reference | `spectra/services/av_sync_audio_ref.py:170` (`hub.subscribe`), `81` (`live.hub`) | A subscription on the live audio hub, drained in the SPECTRA process. | `WatchSound` → `SoundFrame`: the block's centre moment, its energy in dB and its sample count. | Solved, built |
+| The running effect | `spectra/services/param_watchdog.py:300, 308-309`; `show_actions.py:1053` | Each reads `virtual.active_effect` off the live host on demand. | `GetGroups`: each group's effect and config, as data. | Solved, built |
 | Freshness | `spectra/services/live_host.py:262-263` (listeners that stamp each group's last frame) | Engine-internal: the listeners stay with the engine. | `GetFreshness`: live, fresh, each group's age and any render stall. | Solved, built |
 
 ## House looks
@@ -631,9 +631,9 @@ the music program, the Light Show or the pages that goes round the port.
 | `services/fx_seam.py`, `services/fx_executor.py` | The calls the port's effect and settings writes land on. |
 | `services/device_console.py` | The calls the port's light-settings messages land on; its Sonic operations send those messages (`601-653`). |
 | `services/device_settings.py` | Hands the stored per-light offsets to the engine at its start (`live_host.py:460`) and after a port save (`160`). |
-| `services/live_host.py`, `services/engine.py` | Start, stop and run the engine stack. `engine.py:1158` sends `RecoverHandover`. |
+| `services/live_host.py`, `services/engine.py` | Start, stop and run the engine stack. `engine.py:1184` sends `RecoverHandover`. |
 | `services/handover.py`, `services/release.py`, `services/release_fade.py` | The steps `Take` and `Release` land on. `handover.py:618` starts the engine with a `PortExecutor`. |
-| `services/frame_watchdog.py`, `services/ownership_reconciler.py`, `services/param_watchdog.py` | The engine watching itself; `param_watchdog.py:476, 479` repairs through the engine's executor, which sends `MoveSettings`. |
+| `services/frame_watchdog.py`, `services/ownership_reconciler.py`, `services/param_watchdog.py` | The engine watching itself; `param_watchdog.py:513, 516` repairs through the engine's executor, which sends `MoveSettings`. |
 | `services/device_relocation.py` | Follows a light to its new address and saves the engine's own config (`156`). |
 | `services/device_preview.py` | Listens to rendered frames; writes no light. |
 
