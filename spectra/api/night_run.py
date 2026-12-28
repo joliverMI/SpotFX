@@ -75,8 +75,10 @@ def _authorise(authorization: Optional[str]) -> None:
     presented = ""
     if authorization and authorization.lower().startswith("bearer "):
         presented = authorization[7:].strip()
-    if not expected or not presented or not hmac.compare_digest(presented,
-                                                                expected):
+    # Compared as bytes: `hmac.compare_digest` raises on a str holding a
+    # character outside ASCII, which would answer 500 instead of 401.
+    if not expected or not presented or not hmac.compare_digest(
+            presented.encode(), expected.encode()):
         # Never log the presented value.
         logger.warning("night run: rejected an unauthenticated push")
         raise HTTPException(401, "night-run pushes need the shared bearer "

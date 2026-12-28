@@ -129,13 +129,15 @@ _last_ping_at: Optional[float] = None  # monotonic time of the last WATCHDOG=1
 
 
 def reset_state() -> None:
-    """Forget the episode latch, the stale run and the ping clock. For test
-    isolation: all three are process state, so one test's tripped dead-man
-    would otherwise be read by the next."""
+    """Forget the episode latch, the stale run, the ping clock and every
+    let-go window. For test isolation: all four are process state, so one
+    test's tripped dead-man would otherwise be read by the next, and one
+    test's window would excuse the next one's split-brain."""
     global _alarmed, _stale_since, _last_ping_at
     _alarmed = False
     _stale_since = None
     _last_ping_at = None
+    _letting_go.clear()
 
 
 def tripped() -> bool:
@@ -238,7 +240,9 @@ def letting_go(owner: str,
     try:
         yield window
     finally:
-        _letting_go.remove(window)
+        # reset_state() may have forgotten the window already.
+        if window in _letting_go:
+            _letting_go.remove(window)
 
 
 def _letting_go_for(owner: str, now: float) -> Optional[LettingGo]:

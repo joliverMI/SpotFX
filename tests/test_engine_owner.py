@@ -198,9 +198,8 @@ def test_a_take_without_the_current_counter_is_refused_before_any_message(
         sides, river, wait, switch):
     _engine(switch=3)
     before = lo.OWNERSHIP_FILE.read_text()
-    with pytest.raises(HTTPException) as refused:
-        _run(_come_back(wait=wait, switch=switch))
-    assert refused.value.status_code == 409
+    refused = _run(_come_back(wait=wait, switch=switch))
+    assert refused.status_code == 409
     assert (sides, river) == ([], [])
     assert lo.OWNERSHIP_FILE.read_text() == before
 

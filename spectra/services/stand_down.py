@@ -242,9 +242,11 @@ async def strips_before_come_back(config_dir=None) -> dict:
     warning = None
     if named:
         verb = "looks" if len(named) == 1 else "look"
+        # Worded to stay true on a refusal too: a 409 from the take carries
+        # this warning.
         warning = (f"{', '.join(named)} still {verb} written: live, with "
-                   "frames arriving while Disco Lights sends none. The take "
-                   "goes ahead on the switch's word that the other engine "
-                   "stopped.")
+                   "frames arriving while Disco Lights sends none. No strip "
+                   "stops the take, which rests on the switch's word that "
+                   "the other engine stopped.")
         logger.warning("come-back: %s", warning)
     return {"strips": strips, "strip_warning": warning}
