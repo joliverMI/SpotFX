@@ -93,6 +93,10 @@ class EnginePort(EngineReads, Protocol):
     async def get_freshness(self, msg: m.GetFreshness) -> m.Freshness: ...
     async def get_status(self, msg: m.GetStatus) -> m.EngineStatus: ...
 
+    # house looks
+    async def keep_looks(self, msg: m.KeepLooks) -> m.LooksHeld: ...
+    async def get_looks(self, msg: m.GetLooks) -> m.Looks: ...
+
     # feeds
     def watch_preview(self, msg: m.WatchPreview) -> AsyncIterator[m.PreviewFrame]: ...
     def watch_sound(self, msg: m.WatchSound) -> AsyncIterator[m.SoundFrame]: ...
@@ -131,6 +135,8 @@ REQUESTS: dict[str, tuple[str, type[m.Message]]] = {
     m.GetGroups.KIND: ("get_groups", m.Groups),
     m.GetFreshness.KIND: ("get_freshness", m.Freshness),
     m.GetStatus.KIND: ("get_status", m.EngineStatus),
+    m.KeepLooks.KIND: ("keep_looks", m.LooksHeld),
+    m.GetLooks.KIND: ("get_looks", m.Looks),
 }
 
 #: feed kind -> (EnginePort method, frame message class)

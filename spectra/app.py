@@ -45,6 +45,7 @@ from spectra.api import night_run as night_run_api
 from spectra.api import timing as timing_api
 from spectra.api import light_show as light_show_api
 from spectra.api import house as house_api
+from spectra.api import house_looks as house_looks_api
 from spectra.api import house_audio as house_audio_api
 from spectra.api import second_account as second_account_api
 from spectra.api import house_plan as house_plan_api
@@ -166,6 +167,7 @@ def create_app() -> FastAPI:
     app.include_router(room_effects_api.router)
     app.include_router(light_show_api.router)
     app.include_router(house_api.router)
+    app.include_router(house_looks_api.router)
     app.include_router(house_audio_api.router)
     app.include_router(second_account_api.router)
     app.include_router(video_recorder_api.router)
@@ -437,6 +439,13 @@ async def _standalone_lifespan(app):
     from spectra.services import house
     house_task = asyncio.create_task(
         house.run_supervised(), name="spectra-house-lighting")
+    # THE LOOK EXPORT (spectra/services/house_looks.py): works out every
+    # house scene in every colour set its pools can choose as a look, keeps
+    # each current as its scene or colour set is saved, and sends the
+    # engine its copy. A dry run of the house fire: it lights nothing.
+    from spectra.services import house_looks
+    house_looks_task = asyncio.create_task(
+        house_looks.run_supervised(), name="spectra-house-looks")
     # THE MEDIA-LIGHTING FLAG, PULLED BACK FROM HOME ASSISTANT (the Admiral,
     # 2026-11-30, after the R18 deploy showed the hole): HA POSTs the flag on
     # every change and at her own start, so a report she sends while SPECTRA
@@ -485,7 +494,8 @@ async def _standalone_lifespan(app):
                 activation_recheck_task, dark_fixture_task,
                 known_buffer_poll_task, known_buffer_sse_task,
                 player_clock_task, speaker_clock_task,
-                light_show_task, light_show_lease_task, house_task, house_fixtures_task,
+                light_show_task, light_show_lease_task, house_task,
+                house_looks_task, house_fixtures_task,
                 media_lighting_pull_task,
                 clock_push_task, tv_auto_open_task, lyric_reading_task)
     for task in all_tasks:

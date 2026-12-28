@@ -143,6 +143,8 @@ callers that would send it once they move onto the port.
 | `GetStatus` | `light_ownership.load`, `device_output.snapshot`/`withheld`/`suspended`, `pulse_modulation.snapshot`, `device_timing.delays_ms`, `background_fade.default_s`, `virtual_gain_mask.stats`, `fx_seam.stats`, `activation_report.status`, `live.audio_status` | `app.py:203`; `api/ownership.py:228, 617`; `show_output.py:113, 1009`; `show_mods.py:375`; `room_effects.py:422, 988`; `av_sync_session.py:402` (one light's applied delay, `device_timing.delay_s`); the `light_ownership.load` rows below |
 | `WatchPreview` → `PreviewFrame` | a `VIRTUAL_UPDATE` listener on the live host, newest frame per group | `device_preview.py:562` |
 | `WatchSound` → `SoundFrame` | `live.hub.subscribe`, drained every `PUMP_INTERVAL_S` | `av_sync_audio_ref.py:132` |
+| `KeepLooks` → `LooksHeld` | the engine's own copy of the house looks, by key (below, "House looks") | `house_looks.py` (`_send`) |
+| `GetLooks` → `Looks` | the same copy | none yet: the new house program reads it |
 
 ## Immediate reads
 
@@ -193,6 +195,76 @@ sharing found, is written as a message. None is unsolved.
 | The running effect | `spectra/services/param_watchdog.py:272, 280-281`; `show_actions.py:1053` | Each reads `virtual.active_effect` off the live host on demand. | `GetGroups`: each group's effect and config, as data. | Solved, built |
 | Freshness | `spectra/services/live_host.py:262-263` (listeners that stamp each group's last frame) | Engine-internal: the listeners stay with the engine. | `GetFreshness`: live, fresh, each group's age and any render stall. | Solved, built |
 
+## House looks
+
+House lighting shows a scene through the music program's own fire path
+(`house._apply_scene_and_colour` → `scene_sequencer.fire_scene_by_id(origin="house")`
+→ `scene_compiler.fire_scene`), so a separate house program cannot show a
+scene by itself. `spectra/services/house_looks.py` works each house scene
+out ahead of time as a **look**: the ordered base writes that show one scene
+in one colour card at one energy, with no music state, kept in the engine
+through `KeepLooks`. Its module docstring is the binding statement; in short:
+
+- **Which looks.** Every scene in a house mode's pool, and in each mode
+  with each season's overlay laid over it, by every colour card in the
+  pool, at the mode's `flow.intensity`. A group card gives one look per
+  member as the group wears it (the member overlaid by the group's own
+  entries, `color_set_groups.resolve_group_member`) and one of each member
+  named by its own id. Picks of weight 0 and disabled or missing scenes and
+  cards make none. `build_look()` (and `POST /api/house/looks`) builds one
+  more on request for any scene, colour card (and member) and energy; an
+  unknown name is refused by name.
+- **How.** `scene_compiler.fire_scene(dry_run=True)` with the house's own
+  arguments: the energy as intensity, the colour card resolved as the fire
+  resolves it, `display_mode=scene_sequencer.HOUSE_DISPLAY_MODE`. A dry run
+  shares every step with the real fire up to the write seam and returns the
+  writes the seam would get, so it is the recorder; nothing is sent and no
+  store is written. A look shows by sending its writes as one `SetEffects`
+  (`Look.set_effects(glide_ms)`).
+- **Version.** A SHA-256 of the scene as stored, the colour cards it wears
+  (including every group whose entries overlay a set named by its own id),
+  the energy, the light-group layout and the code in `CODE_FILES`. Saving
+  one scene or colour card changes only the versions of the looks that use
+  it.
+- **Kept current.** `run_supervised()` (started in `app._standalone_lifespan`)
+  watches the four stores' file signatures, because colour sets are saved
+  by spot-effects in another process and scripts write `scenes.json`
+  directly; on a change it rebuilds only the looks whose version moved and
+  sends the engine what changed, or the whole set when the engine's
+  `LooksHeld` shows its copy differs (a restarted remote engine).
+- **Proof.** `tests/test_house_look_frames.py` (via `tests/house_look_run.py`)
+  replays looks on virtual lights in stepped mode against today's house fire
+  of the same scene and card: 0 frames differ for House Star, House Fish,
+  Holiday Twinkle and Holiday Chase in three cards each and for one look on
+  request. `tests/test_house_looks.py` holds the pools, the versions, the
+  refusals and the engine's copy.
+
+### What a look cannot carry
+
+A look is the fire's own writes. These are worked out at fire time from
+room state, or re-worked by the engine after the fire, so a program that
+shows a look must do them itself or leave them out:
+
+| What | Where | Why a look does not hold it |
+|---|---|---|
+| The colour journey: the wheel walks the room's palette every leg, at the house mode's own pace | `drift_conductor.py:508` (`tick`), `564` (`_colour_leg`), `980` (`_journey_leg`, the house pace at 999-1002), `163` (`LEG_S`); `house.py:1036` (`journey_override`); `color_journey.py:163` (`active_journey`) | Re-worked every 20 s from the room's wheel position; the look holds the palette as fired. |
+| Declared drift (creep, follow) | `drift_conductor.py:508` (`tick`), `219` (`Mechanism`) | Re-worked every leg. None of the house or holiday scenes declares drift today. |
+| The same-scene re-fire palette | `scene_compiler.py:469` (`refire_palette`) | Live only: a re-fire of the scene showing wears the palette the journey has turned it to. |
+| A one-colour effect born at the song's intensity and tempo | `scene_compiler.py:475` (`pulse_fire_overlay`) | Live only, from the song position. A house fire has no song. |
+| The room brightness multiplier | `scene_compiler.py:481` | Applied to the bytes sent, never to the writes. |
+| The glide and entry ramp | `scene_compiler.py:485-487`; `house.py:2365-2369` (the house passes `transition_ms`) | Chosen at show time: the press glide or the clock glide. `Look.set_effects(glide_ms)` takes it. |
+| Which member a group wears | `color_set_groups.py:177` (`_pick_member`: a cursor, and the palette-sync anchor at 192) | Chosen at fire time. There is one look per member; the house program picks. |
+| Dice and random bindings | `scene_compiler.py:457` (`FireContext`) | Rolled again at every fire; a look holds one roll and says so (`Look.rolled`). No house look rolls today. |
+| A flow-clock fire with no colour named | `house.py:2410-2413`; `scene_compiler.py:312` (`room_active_set`, the Force Colour pin at 357) | Wears whatever set the room wears then; the look of that set by its own id matches only while no Force Colour pin is set. |
+| A colour-only change (the mode keeps its scene) | `house.py:2388` → `house.py:467` → `drift_conductor.py:817` (`apply_set_directly`) | Not a scene fire, so no look: it re-colours the writes the conductor already holds. |
+| Gates: a disabled scene, mode availability, dwell, Force Scene | `scene_sequencer.py:124` (`fire_scene_by_id`); `house.py:2337` (Force Scene) | Decided at fire time; the export leaves disabled scenes and cards out and builds the rest. |
+| House motion (a holiday look's speed) | `house.py:2561` (`_apply_motion`) | A glide sent after the fire from the mode's `motion` setting. |
+| What the engine does after a fire | `engine.py:1082` (`on_scene_fired`): the conductor's baseline, the Light Show's scene-change hooks | Side effects of a real fire; showing a look triggers none of them. |
+
+Output-side house behaviour (`house_fixtures.py` power, withheld lights,
+`house_energy.py` frame caps, the Hue scope) acts on what is sent, not on
+the scene's writes, and stays with the house program.
+
 ## What the port leaves out, and why
 
 - **The engine's own work**: starting and stopping the live host
@@ -206,7 +278,7 @@ sharing found, is written as a message. None is unsolved.
   `show_output.py`'s base and overlay functions): withheld lights,
   frame-rate caps, send-on-change, the Hue freeze and scope. It stays on
   today's engine; the house is not one of the three users this port
-  serves. `EngineStatus.withheld` shows the house's withheld lights, and
+  serves. Only its looks cross the port (above, "House looks"). `EngineStatus.withheld` shows the house's withheld lights, and
   `ClearOutput.withheld` covers the one place the Light Show clears them
   (`show_output.py:795`, when the room is released).
 - **Camera and night work** (`room_mapping.py`, `night_run.py`,

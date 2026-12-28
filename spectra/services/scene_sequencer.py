@@ -75,6 +75,10 @@ POOL_EXHAUSTED = "pool_exhausted"
 # different cause, and the cause is what he needs to see.
 FORCED_COLOR = "forced_color"
 
+# What an origin="house" fire compiles as, whatever the room's own display
+# mode (fire_scene_by_id below); house_looks builds its looks with the same.
+HOUSE_DISPLAY_MODE = "default"
+
 
 def automatic_pool_cards(scene, room, intensity: float) -> list:
     """THE AUTOMATIC COLOUR-SET POOL's gate chain — the ONE definition, read
@@ -356,7 +360,7 @@ async def fire_scene_by_id(scene_id: str,
     # display_mode="default" so an authored black background stays
     # literal black, never Light's substitution; every other caller keeps
     # the room's own stored mode (scene_compiler.fire_scene's default).
-    display_mode_kw = {} if origin != "house" else {"display_mode": "default"}
+    display_mode_kw = {} if origin != "house" else {"display_mode": HOUSE_DISPLAY_MODE}
     cut_kw = {"cut": True} if cut else {}
     # Only passed when Force Scene actually substituted a different scene —
     # every other caller (and every existing test double of fire_scene)

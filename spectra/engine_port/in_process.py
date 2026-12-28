@@ -123,6 +123,7 @@ class InProcessEngine:
         self._marks: OrderedDict[str, None] = OrderedDict()
         self._marks_waiting: set[str] = set()
         self._refusals: deque[dict] = deque(maxlen=RECENT_REFUSALS_KEPT)
+        self._looks: dict[str, m.Look] = {}
 
     # ── immediate reads ─────────────────────────────────────────────────────
 
@@ -607,6 +608,22 @@ class InProcessEngine:
             scene=None if self._scene is _UNTOLD else self._scene,
             planned_writes=len(self._planned),
             recent_refusals=tuple(self._refusals))
+
+    # ── house looks ─────────────────────────────────────────────────────────
+
+    async def keep_looks(self, msg: m.KeepLooks) -> m.LooksHeld:
+        if msg.whole:
+            self._looks = {}
+        for key in msg.drop:
+            self._looks.pop(key, None)
+        for look in msg.looks:
+            self._looks[look.key] = look
+        return m.LooksHeld(ok=True, versions={key: look.version for key, look
+                                              in sorted(self._looks.items())})
+
+    async def get_looks(self, msg: m.GetLooks) -> m.Looks:
+        keys = sorted(self._looks) if msg.keys is None else sorted(set(msg.keys))
+        return m.Looks(looks=tuple(self._looks[k] for k in keys if k in self._looks))
 
     # ── feeds ───────────────────────────────────────────────────────────────
 
