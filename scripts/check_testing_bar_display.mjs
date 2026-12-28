@@ -1,6 +1,7 @@
 // Pure-logic, network-free, browser-free proof of the TESTING IN PROGRESS
-// bar's display decisions — the formulas extracted VERBATIM from
-// spectra/web/src/components/TestingBar.tsx.
+// bar's display decisions — `paintingLine` read out of
+// spectra/web/src/components/TestingBar.tsx, the other formulas copied
+// VERBATIM from it. Run from the repository root.
 //
 // Why an offline extraction rather than a rendered check: the properties
 // that matter here are DECISIONS ("does it show?", "which sentence?"),
@@ -31,6 +32,8 @@
 //           earlier run's reason. The pre-fix rule is driven against the
 //           same state to prove it produced exactly that.
 
+import { readFileSync } from 'node:fs';
+
 function check(cond, label) {
   if (!cond) { console.error(`FAIL: ${label}`); process.exit(1); }
   console.log(`ok: ${label}`);
@@ -54,36 +57,10 @@ function formatElapsed(sinceMs, nowMs) {
   return `${hrs}h ${mins % 60}m`;
 }
 
-function paintingLine(live) {
-  if (!live) return 'can\'t read whether your lights are being painted';
-  if (live.state === 'switching') return 'the room is changing hands right now';
-  if (live.owner !== 'spectra') {
-    if (live.owner === 'released') {
-      return 'your room is RELEASED — nothing is driving your lights';
-    }
-    if (live.owner === 'engine') {
-      return `the new engine holds your lights right now (Disco Lights is ${live.state})`;
-    }
-    return `spot-effects owns your lights right now (Disco Lights is ${live.state})`;
-  }
-  if (live.state !== 'live') {
-    return 'Disco Lights holds the room but its live stack is DOWN — that\'s a fault, not a test';
-  }
-  const gaps = Object.keys(live.activation_gaps ?? {}).length;
-  const vals = Object.values(live.virtuals ?? {});
-  const active = vals.filter((v) => v.active);
-  const stale = active.filter((v) => !v.fresh);
-  if (active.length === 0) {
-    return 'holding the room but NOT painting — that\'s a fault, not a test';
-  }
-  if (stale.length > 0) {
-    return `holding the room but ${stale.length} of ${active.length} light(s) STOPPED painting — that's a fault, not a test`;
-  }
-  if (gaps > 0) {
-    return `driving ${active.length} light(s), but ${gaps} never came up — partly dark`;
-  }
-  return `driving your lights (${active.length} painting, frames flowing)`;
-}
+// Run from the component itself, so a changed sentence there fails here.
+const paintingLine = new Function('live', readFileSync(
+  'spectra/web/src/components/TestingBar.tsx', 'utf8',
+).match(/export function paintingLine\(.*\): string \{\n([\s\S]*?)\n\}\n/)[1]);
 
 function whoLine(st) {
   const run = st.sources.find((s) => s.kind === 'run');

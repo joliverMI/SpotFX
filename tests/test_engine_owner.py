@@ -24,6 +24,7 @@ from fastapi import HTTPException
 
 from fx import light_ownership as lo
 from fx.devices import hue as hue_driver
+from fx.devices import wled as wled_module
 from spectra.api import ownership as ownership_api
 from spectra.services import activation_report as ar
 from spectra.services import (ambient, dark_fixture_watch, engine, fx_seam,
@@ -37,6 +38,9 @@ from tests.test_activation_report import (_FakeDevice, _FakeWled, _room,  # noqa
 from tests.test_ambient import (FakeHost, FakeHueDevice,  # noqa: F401
                                 _clear_light_cache, _fast_ambient_pacing,
                                 _hue_handler, _install_bridge)
+from tests.test_device_identity import (ACTUAL, LEFT_SCONCE_BARE,  # noqa: F401
+                                        LEFT_SCONCE_MAC, PINNED, _device,
+                                        _patch_network)
 from tests.test_house_fixtures import _settle, seam  # noqa: F401
 
 
@@ -498,3 +502,25 @@ def test_a_driver_rebuilt_as_engine_arrives_is_not_started():
     lo._save(lo.OwnershipRecord(owner=lo.SPECTRA))
     assert _run(ar._retry_driver_init(device)) is False
     assert device.activate_calls == 0
+
+
+def test_a_light_found_elsewhere_as_engine_arrives_keeps_its_old_address(
+        monkeypatch):
+    _patch_network(monkeypatch, {ACTUAL: LEFT_SCONCE_BARE},
+                   names={"wled-5c3a78.local": ACTUAL})
+    answer = wled_module.read_info
+
+    def answer_and_flip(address, timeout):
+        _engine()
+        return answer(address, timeout)
+
+    monkeypatch.setattr(wled_module, "read_info", answer_and_flip)
+    device = _device(hardware_id=LEFT_SCONCE_MAC)
+    device._destination = PINNED
+    device.setup_subdevice()
+    lo._save(lo.OwnershipRecord(owner=lo.SPECTRA))
+
+    assert _run(device.reconcile_address()) is None
+    assert lo.load().owner == "engine"
+    assert (device._config["ip_address"], device._destination,
+            device.subdevice._destination) == (PINNED, PINNED, PINNED)

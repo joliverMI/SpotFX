@@ -4150,4 +4150,6 @@ against that commit.
      started while the light-ownership record names `engine`
      (`_trigger_reconnect`, `_activation_unwanted`). Starting a session
      switches on every bulb in the area, and the driver's own frame-driven
-     retry would otherwise do that under the other engine.
+     retry would otherwise do that under the other engine. `devices/wled.py`
+     (vendored): `reconcile_address` adopts no new address then, since that
+     repoints a live sender at the light.

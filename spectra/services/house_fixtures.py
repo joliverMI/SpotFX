@@ -110,7 +110,9 @@ picture); when the room is RELEASED it writes `{"on": <before>}` back
 (read back) to the address it had — and only when Spectra's own last power
 write left it different, so a fixture Spectra never switched is never
 touched. A TV strip is never recorded and never handed back (its power is
-Home Assistant's); a stale entry for one is dropped unwritten. Found
+Home Assistant's); a stale entry for one is dropped unwritten. Once the
+ownership record names `engine` every stored power is forgotten, so a later
+release hands nothing back. Found
 2026-10-05: a take left his dining table under-glow ON — it had been off.
 The rule: a fixture that was off before a take is off after.
 Only a release hands back: a handover to the older SpotFX process needs

@@ -5,7 +5,7 @@ import socket
 import requests
 import voluptuous as vol
 
-from fx import device_identity
+from fx import device_identity, light_ownership
 from fx.devices import NetworkedDevice
 from fx.devices.ddp import DDPDevice
 from fx.devices.e131 import E131Device
@@ -352,6 +352,9 @@ class WLEDDevice(NetworkedDevice):
             sweep=sweep,
         )
         if location is not None and location.moved:
+            # Asked here, after the search: adopting repoints a live sender.
+            if light_ownership.engine_holds():
+                return None
             self.adopt_address(location.address)
         return location
 

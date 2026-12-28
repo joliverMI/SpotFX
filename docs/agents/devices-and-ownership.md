@@ -1271,7 +1271,8 @@ most senders already refuse it. The ones that are not behind a grant must
 ask: `fx/devices/hue.py` session starts, `ambient.room_available()`,
 `night_window.close_for_run`, the driver retry shared by the activation
 report and the house recheck (`activation_report._retry_driver_init`), and
-`house_fixtures`, before each power post. A new
+`house_fixtures`, before each power post, and
+`WLEDDevice.reconcile_address`, before it adopts a new address. A new
 sender that does not go through `fx_seam` or a grant needs the same check.
 
 A third owner state, `released` (`fx/light_ownership.RELEASED`), is the
