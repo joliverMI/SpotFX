@@ -9,6 +9,7 @@ import time
 
 import pytest
 
+from fx import light_ownership
 from ops.spectra_service import config as conf
 from ops.spectra_service import gates
 from ops.spectra_service.errors import Off, Refused
@@ -145,8 +146,27 @@ def test_two_writers_is_refused_and_an_unreadable_room_is_too():
 
 
 def test_a_handover_part_way_through_is_not_a_room_to_touch():
-    with pytest.raises(Refused, match="handover"):
-        gates.require_room_safe({"owner": "handing_over"}, {"state": "dark"})
+    """A review of this check found it: the record spells a handover in
+    flight the way `fx.light_ownership.HANDING_OVER` does, and the check once
+    compared it with another spelling, so a liveness read of `dark` let a
+    room verb through in the middle of a handover."""
+    in_flight = {"owner": light_ownership.HANDING_OVER,
+                 "handover": {"from": "released", "to": "spectra", "step": "quiescing"}}
+    with pytest.raises(Refused, match="handover is part way through"):
+        gates.require_room_safe(in_flight, {"state": "dark"})
+
+
+def test_a_handover_block_is_in_flight_whatever_the_owner_word():
+    with pytest.raises(Refused, match="handover is part way through"):
+        gates.require_room_safe({"owner": "spectra", "handover": {"step": "activating"}},
+                                {"state": "live"})
+
+
+def test_the_service_spells_the_owners_as_the_record_does():
+    """The service is installed apart from the app and cannot import the
+    record's module, so it keeps its own copy of the words."""
+    assert gates.HANDING_OVER == light_ownership.HANDING_OVER
+    assert gates.ENGINE == light_ownership.ENGINE
 
 
 def test_the_night_window_is_the_one_the_safety_rules_name():

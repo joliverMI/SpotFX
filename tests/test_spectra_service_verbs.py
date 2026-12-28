@@ -9,6 +9,7 @@ import os
 
 import pytest
 
+from fx import light_ownership
 from ops.spectra_service import config as conf
 from ops.spectra_service import verbs
 from ops.spectra_service.errors import Context, Off, Refused, Waiting
@@ -156,6 +157,21 @@ def test_the_room_verb_announces_nothing_while_the_new_engine_holds(tmp_path, re
     write_testing(service)
     with pytest.raises(Refused, match="new engine"):
         verbs.room(service, ctx(), request_)
+    assert not [r for r in system.requests if r[0] == "POST"]
+    assert tap.asked == []
+    assert not os.path.exists(service.config["channel_status"])
+
+
+def test_a_take_is_refused_while_a_handover_is_in_flight(tmp_path):
+    """A review of the two-writer check found it: with the record naming a
+    handover in flight and liveness answering `released`, the take used to
+    go ahead."""
+    system, tap = FakeSystem(now=_at(14, 0)), FakeTap()
+    service = build_service(tmp_path, system=system, tap=tap)
+    room_is(system, service, owner=light_ownership.HANDING_OVER, state="released")
+    write_testing(service)
+    with pytest.raises(Refused, match="handover is part way through"):
+        verbs.room(service, ctx(), {"do": "take", "reason": "a check", "minutes": 5})
     assert not [r for r in system.requests if r[0] == "POST"]
     assert tap.asked == []
     assert not os.path.exists(service.config["channel_status"])

@@ -158,6 +158,13 @@ def held_because(held, commit, pr=None):
 
 # The room.
 
+#: The ownership record's own words (fx/light_ownership.py).  The service is
+#: installed apart from the app and cannot import that module, so the words
+#: are copied here and a test holds them equal.
+HANDING_OVER = "handing-over"
+ENGINE = "engine"
+
+
 def room_owner(ownership):
     """The owner word from Spectra's `GET /api/ownership`, or None."""
     if not isinstance(ownership, dict):
@@ -177,6 +184,11 @@ def two_writers(ownership, liveness):
     owner = room_owner(ownership)
     if owner is None:
         return "the room's owner cannot be read"
+    # Before liveness: liveness is read a moment after the record, and a
+    # handover that lands in between leaves a liveness answer that looks
+    # settled beside a record that says it is not.
+    if owner == HANDING_OVER or ownership.get("handover"):
+        return "a handover is part way through"
     if not isinstance(liveness, dict):
         return "the room's liveness cannot be read"
     state = liveness.get("state")
@@ -184,8 +196,6 @@ def two_writers(ownership, liveness):
         return None
     if owner == "released" and state == "live":
         return "the record says the room is released while the render plane reports itself live"
-    if owner == "handing_over":
-        return "a handover is part way through"
     if owner != "spectra" and state == "live":
         return f"the record says {owner} owns the room while the render plane reports itself live"
     return None
