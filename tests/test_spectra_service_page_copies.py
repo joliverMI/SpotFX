@@ -120,6 +120,15 @@ def test_a_copy_a_listed_run_names_stays_behind_any_number_of_newer_ones(live):
     assert web(live) == "web one" and system.builds == []
 
 
+def test_a_rollback_clears_old_copies_too(live):
+    """Intent: the review of the clearing.  A rollback that builds a page
+    makes a copy as a deploy does."""
+    first = one_good_deploy_and_six_that_failed(live)
+    named, oldest, *rest = web_copies(live)
+    assert rollback(live, first["run"])["cleared"] == [{"page": "web", "copy": oldest}]
+    assert web_copies(live) == [named, *rest] and web(live) == "web one"
+
+
 @pytest.mark.parametrize("trouble", ["one record is cut short", "the folder does not open"])
 def test_no_copy_goes_while_the_run_records_cannot_all_be_read(live, monkeypatch, trouble):
     system = live.system

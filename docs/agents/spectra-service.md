@@ -196,7 +196,8 @@ Notable refusals, each one a test:
   So a deploy that moves `fx/` or `requirements.txt` is refused while Spectra
   owns the room, as every spotfx restart is: release the room first.
 - **A rollback restarts the run's units and every other unit whose code goes
-  back with the checkout**, such as one a later deploy moved.
+  back with the checkout**, such as one a later deploy moved. A unit the record
+  names and the service may not restart is left alone.
 
 **`music spotify-recreate`** (`player.py`) is the runbook's step for a
 player that says playing without sound: it runs the watchdog program's
@@ -252,19 +253,23 @@ the new page. So:
   |---|---|---|---|
   | `web` | `web/dist` | `web/` | `npm run build` |
   | `spectra` | `spectra/web/dist` | `spectra/web/`, except the TV app, the guest page and the harness | `npm run build` |
-  | `tv` | `spectra/web/tv-dist` | `tv/`, `src/tv/`, `src/lib/` | `npx vite build -c vite.tv.config.ts` |
-  | `guest` | `spectra/web/guest-dist` | `guest/`, `src/guest/` | `npx vite build -c vite.guest.config.ts` |
+  | `tv` | `spectra/web/tv-dist` | `tv/`, `src/tv/`, `src/lib/` | `npx tsc --noEmit`, then `npx vite build -c vite.tv.config.ts` |
+  | `guest` | `spectra/web/guest-dist` | `guest/`, `src/guest/` | `npx tsc --noEmit`, then `npx vite build -c vite.guest.config.ts` |
 
   The package files and `tsconfig.json` in `spectra/web` belong to all three
-  pages there. `npm install` runs once in a folder before its first build. The
+  pages there. `npm ci` runs once in a folder before its first build: it
+  refuses a lock file that disagrees with `package.json`, where `npm install`
+  would rewrite it in the live checkout and stop the next deploy's
+  fast-forward. All four check the types first. The
   harness is a development tool and is never built. `pages.PAGES` is this
   table; a test fails when the TV app or the guest page imports a file the
   table does not count as its source.
 - **A build is judged by the page it wrote**, not by its exit code: one that
   ended well and wrote nothing stops the deploy like one that failed. The
   answer gives each page's short hash `before` and `after`, and `status`
-  gives all four under `dist`. The `spectra` page's type check and build need
-  about 600 MB of memory, so a memory limit on the unit must leave room for it.
+  gives all four under `dist`. The type check, which reads all of
+  `spectra/web/src` for any of the three pages there, needs about 600 MB of
+  memory, so a memory limit on the unit must leave room for it.
 - **Before a build**, each page folder that will be built is copied beside
   itself under its own name, as `dist.bak-YYYYmmdd-HHMMSS` or
   `tv-dist.bak-YYYYmmdd-HHMMSS`. git ignores the copies. A page whose source
@@ -281,13 +286,13 @@ the new page. So:
   after it, so a deploy whose restart failed can still be rolled back.
 
 A copy stays after a rollback used it. **Old copies go after a deploy that
-finished**, and its answer names them under `cleared`. What stays, per page:
-the newest five (`pages.KEPT`), and every copy named by a run the `runs` call
-still lists, which is the newest fifty of any kind. An older run can still be
-rolled back, and its pages are then rebuilt. While one of those records will
-not open, nothing is cleared. A copy made by hand counts too when its name is
-exactly `dist.bak-YYYYmmdd-HHMMSS`; any other name is left alone. Both
-`.gitignore` files beside the pages cover the copies.
+finished and after a rollback**, and the answer names them under `cleared`.
+What stays, per page: the newest five (`pages.KEPT`), and every copy named by a
+run the `runs` call still lists, which is the newest fifty of any kind. An
+older run can still be rolled back, and its pages are then rebuilt. While one
+of those records will not open, nothing is cleared. A copy made by hand counts
+too when its name is exactly `dist.bak-YYYYmmdd-HHMMSS`; any other name is left
+alone. Both `.gitignore` files beside the pages cover the copies.
 
 **A restore cut short** (the service stopping between the two renames of
 `put_back`) leaves the page's folder set aside as `dist.going` and nothing
