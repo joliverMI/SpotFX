@@ -5,10 +5,11 @@
 While house lighting drives the room, a planned Spectra restart no longer
 tells the WLEDs to let go: each keeps its last frame for its OWN realtime
 timeout (`if.live.timeout`, in 100 ms units) and the restarted stack picks it
-back up. His crystal, TV strip and porch rail are at 500 (50 s) — longer than
-a restart. The two kitchen sconces are at 25 (2.5 s), so they still drop to
-their boot preset (Breathe / Candle) for most of a restart. This sets the
-timeout on the fixtures you name.
+back up. His crystal and porch rail are at 500 (50 s) — longer than a
+restart. The TV strip, the dining table, the holiday strip and the two kitchen
+sconces are at 25 (2.5 s), so they still drop to their boot preset (the
+sconces' is Breathe / Candle) for most of a restart. This sets the timeout on
+the fixtures you name.
 
 DRY RUN BY DEFAULT: it reads each fixture's current value and prints what it
 would write. `--apply` writes `{"if": {"live": {"timeout": N}}}` to the
@@ -33,7 +34,7 @@ from pathlib import Path
 import requests
 
 DEFAULT_DEVICES = ["sconce-kitchen-left", "sconce-kitchen-right"]
-DEFAULT_TENTHS = 500          # 50 s, matching the crystal / TV / porch
+DEFAULT_TENTHS = 500          # 50 s, matching the crystal and porch rail
 TIMEOUT_S = 3.0
 
 

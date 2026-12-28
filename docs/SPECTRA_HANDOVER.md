@@ -55,8 +55,11 @@ at `N` in the same step as it stops handing frames to any light, so a light
 held off or dimmed stays as it was. It then stops the drawing stack without
 telling a strip to let go and without fading a Hue bulb: a strip keeps its
 last picture for its own realtime timeout, and each Hue session is stopped, so
-the bulbs keep the last colour they were sent. Nothing is sent to River. The
-answer's `report` is read from the running objects and the Hue bridges:
+the bulbs keep the last colour they were sent. The realtime timeout is a WLED
+setting: 50 seconds on the crystal and the porch rail only, and 2.5 seconds on
+the TV strip, the dining table, the holiday strip and both kitchen sconces.
+Nothing is sent to River. The answer's `report` is read from the running
+objects and the Hue bridges:
 `drawing_stack_down`, `senders_closed` and `no_hue_session_open`, with what is
 still open named. All three true answers 200; anything else answers 207 with
 the record still naming `engine`, and the same call asks again. It is refused
@@ -117,7 +120,11 @@ leaving `engine` sends nothing by itself. To close it:
    and removes the marker. The next night run's exit does the same.
 
 Until then River holds the away automations, and her own morning routine is what
-restores the house. Deleting the marker tells nobody and leaves her window open.
+restores the house. That morning restore does not yet know the `engine` owner
+and stands aside only while the record names `spectra`, so until SPEC-58 teaches
+it, a window still open when it runs means River restores the house over lights
+the other engine holds. Deleting the marker tells nobody and leaves her window
+open.
 
 ## STANDING DESIGN (Admiral, 2026-09-07): the latch stays ARMED
 
