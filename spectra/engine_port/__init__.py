@@ -32,6 +32,8 @@ __all__ = ["messages", "EnginePort", "EngineReads", "InProcessEngine", "Mirrorin
 _engine: Optional[InProcessEngine] = None
 _remote: Optional[RemoteEngine] = None
 _mirror: Optional[MirroringEngine] = None
+#: The last reach found the other engine holding the lights.
+_let_go = False
 
 
 def light_engine() -> EnginePort:
@@ -39,11 +41,23 @@ def light_engine() -> EnginePort:
     per process, because an engine holds its planned writes and its
     connections. Asked on every write, so it reads the ownership record and
     the settings only when their files have changed."""
-    global _engine, _remote, _mirror
+    global _engine, _remote, _mirror, _let_go
     if _engine is None:
         _engine = InProcessEngine()
     if _engine.engine_holds():
         _engine.taken = None
+        if not _let_go:
+            # From here every write goes to the other engine, the orders to
+            # let a light go among them, so today's own per-light and Pulse
+            # layers would show what they held again when the lights come
+            # back. They forget it now: a stand-down holds the last picture
+            # before it records the other engine, so this lifts nothing on
+            # a light, and the come-back installs what the stores hold
+            # (show_output.repush). The listener is off, so the state the
+            # other engine starts from keeps the look that was showing.
+            _let_go = True
+            _engine.apply_now(messages.ClearOutput())
+            _engine.apply_now(messages.ClearPulseMods())
         if _mirror is not None:
             # Two connections cannot both offer the music show.
             _mirror.sender.close()
@@ -51,6 +65,7 @@ def light_engine() -> EnginePort:
             _remote = RemoteEngine(_engine, state=_state())
         _remote.start()
         return _remote
+    _let_go = False
     if _remote is not None:
         _remote.close()
     if settings.load().mirror:
@@ -101,9 +116,10 @@ def reset_light_engine() -> None:
     """Tests: forget this process's engines, so the next caller builds its
     own and no planned write, mark, song or connection outlives the test
     that made it."""
-    global _engine, _remote, _mirror, _show_state
+    global _engine, _remote, _mirror, _show_state, _let_go
     close_links()
     _engine = _remote = _mirror = _show_state = None
+    _let_go = False
 
 
 async def apply_writes(writes: list[dict], *, transition_ms: int = 0, cut: bool = False,

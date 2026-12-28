@@ -644,7 +644,16 @@ class RemoteEngine:
         return reply
 
     async def get_catalogue(self, msg: m.GetCatalogue) -> m.Catalogue:
-        return await self._read(msg, m.Catalogue)
+        """The engine's catalogue; when it does not answer, what the
+        immediate category reads fall back to: the last one it gave, else
+        this process's own."""
+        try:
+            return await self._read(msg, m.Catalogue)
+        except (OSError, m.MessageError):
+            # LinkDown is an OSError.
+            if self._catalogue is not None:
+                return self._catalogue
+            return await self._local.get_catalogue(msg)
 
     async def get_groups(self, msg: m.GetGroups) -> m.Groups:
         try:
@@ -653,7 +662,10 @@ class RemoteEngine:
             return m.Groups(ok=False, refusal=m.Refusal("not-ready", str(exc)))
 
     async def get_freshness(self, msg: m.GetFreshness) -> m.Freshness:
-        return await self._read(msg, m.Freshness)
+        """This process's own drawing stack, like the ownership record's
+        reads: its health answer says whether this process draws while the
+        record names someone else, whatever the other engine is doing."""
+        return await self._local.get_freshness(msg)
 
     async def get_status(self, msg: m.GetStatus) -> m.EngineStatus:
         return await self._read(msg, m.EngineStatus)

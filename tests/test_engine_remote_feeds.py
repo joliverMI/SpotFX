@@ -3,6 +3,9 @@
 Intent (the request this part was built to): "Disco Lights' three shared
 feeds (engine status, room controls, its live socket) and the AV Sync sound
 reference fill their engine part from the engine that holds the lights."
+From the review of this part: the health answer and the registry answer for
+this process while the other engine holds the lights, whether or not that
+engine answers, as they did before there was another engine.
 
 The app's own routes and socket are asked, in the process that also runs
 the recording stand-in (tests/engine_stand_in.py) on a loopback port the
@@ -242,3 +245,60 @@ def test_the_av_sync_sound_reference_says_when_that_engine_hears_nothing(song):
     assert reason == ("no server audio reference: the engine that holds the lights gives "
                       "no sound feed (this engine is not listening to any sound)")
     assert frames == 0
+
+
+# ── the reads that answer for this process ──────────────────────────────────
+
+@pytest.mark.parametrize("answering", [True, False])
+def test_the_health_answer_is_this_processs_own_while_the_other_engine_holds_the_lights(
+        song, answering):
+    """The stand-in answers a freshness read as an engine that is drawing;
+    this process draws nothing."""
+    async def main():
+        async with Room() as room:
+            if not answering:
+                await room.engine.close()
+            _record_names(lo.ENGINE)
+            if answering:
+                assert await until(lambda: engine_port.light_engine().connected)
+            return await room.http.get("/api/liveness")
+
+    health = asyncio.run(main())
+    said = health.json()
+    assert health.status_code == 200
+    assert (said["owner"], said["state"], said["healthy"], said["virtuals"]) == (
+        "engine", "dark", True, {})
+
+
+@pytest.mark.parametrize("engine, categories", [
+    ("answering", ["Matrix", "Strips", "Singles"]),
+    ("answered once", ["Matrix", "Strips", "Singles"]),
+    ("never reached", None),
+])
+def test_the_registry_answers_whether_or_not_the_other_engine_does(
+        song, engine, categories):
+    """`categories` is what the stand-in's catalogue names; None for this
+    process's own registry, as it answers while it holds the lights."""
+    async def main():
+        async with Room() as room:
+            _record_names(lo.SPECTRA)
+            ours = (await room.http.get("/api/registry")).json()
+            if engine == "never reached":
+                await room.engine.close()
+            _record_names(lo.ENGINE)
+            if engine != "never reached":
+                assert await until(lambda: engine_port.light_engine().categories())
+            if engine == "answered once":
+                await room.engine.close()
+                assert await until(lambda: not engine_port.light_engine().connected)
+            return ours, await room.http.get("/api/registry")
+
+    ours, registry = asyncio.run(main())
+    assert registry.status_code == 200
+    assert "pulse" in ours["effects"] and ours["categories"] == {}
+    if categories is None:
+        assert registry.json() == ours
+    else:
+        assert list(registry.json()["categories"]) == categories
+        assert registry.json()["categories"]["Singles"]["virtuals"] == [
+            "hues", "single-color-effect"]

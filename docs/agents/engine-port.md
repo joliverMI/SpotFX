@@ -185,7 +185,7 @@ asks for it. A dash means the engine keeps it for a later part.
 | `CreateCategory`, `RenameCategory`, `DeleteCategory` | `device_console.create_device_category`, `rename_device_category`, `delete_device_category` | `device_console.py:641, 648, 653` (Sonic's operations) |
 | `GetCatalogue` | `device_model.list_categories`, `category_effect_options`, `effect_types`, `effect_params`, `pre_drop_looks` and the `*_EFFECTS` sets; each category's groups | `api/registry.py`; the category reads are immediate reads (below) |
 | `GetGroups` | `fx_seam.get_virtuals` (each group's effect and config) | - (`room_preview.py`, `room_effects.py`, `commissioning.py` call `fx_seam`) |
-| `GetFreshness` | `live.render_stall`, `live.liveness` | `api/ownership.py:664` |
+| `GetFreshness` | `live.render_stall`, `live.liveness`; `RemoteEngine` answers it from this process too (below, "Immediate reads") | `api/ownership.py:664` |
 | `GetStatus` | `light_ownership.load`, `device_output.snapshot`/`withheld`/`suspended`, `pulse_modulation.snapshot`, `device_timing.delays_ms`, `background_fade.default_s`, `virtual_gain_mask.stats`, `fx_seam.stats`, `activation_report.status`, `live.audio_status` | - (the callers use the immediate reads) |
 | `WatchPreview` → `PreviewFrame` | a `VIRTUAL_UPDATE` listener on the live host, newest frame per group | - (`device_preview.py:563` listens itself) |
 | `WatchSound` → `SoundFrame` | `live.hub.subscribe`, drained every `PUMP_INTERVAL_S` | - (`av_sync_audio_ref.py:132` subscribes itself) |
@@ -203,8 +203,14 @@ catalogue) and falls back to this process's stores until the first read; the
 ownership record's reads and the Devices list stay with this process.
 `facts()` says which engine this process reaches the lights through, for
 engine status.
-`GET /liveness` reads freshness with the `GetFreshness` message and the
-registry page reads `GetCatalogue`.
+`GET /liveness` reads freshness with the `GetFreshness` message. It is this
+process's own health answer, and its split-brain rule is about this
+process's drawing stack, so `RemoteEngine` answers `GetFreshness` from this
+process as well: while the other engine holds the lights and this stack is
+down the answer is `dark` and healthy, whether or not that engine can be
+reached. The registry page reads `GetCatalogue`: the other engine's
+catalogue while it answers, else the last one it gave, else this process's
+own, as the immediate category reads fall back.
 
 | Read | Today's call |
 |---|---|
@@ -403,8 +409,20 @@ and logs why.
   counted, logged and shown in `facts()`. The request methods wait for the
   answer and return it.
 - **What stays with this process.** The ownership record (take, release
-  and the record's reads), and the light settings the Devices page edits
-  through the direct face.
+  and the record's reads), the freshness of this process's own drawing
+  stack (`GetFreshness`, which `GET /liveness` answers from), and the light
+  settings the Devices page edits through the direct face.
+- **Today's own layers let go at the switch.** Once the record names the
+  other engine every write goes there, the orders to let a light go among
+  them: the supervisor's whole `ClearOutput` when the stack goes down,
+  house lighting's empty base, a Pulse setting End show removes. So on the
+  first reach that finds the other engine holding, `light_engine()` has
+  today's engine forget its per-light and Pulse layers (`ClearOutput`,
+  `ClearPulseMods`). A stand-down holds each light's last picture before it
+  writes the record, so this lifts nothing on a light. On the way back the
+  stores are installed again (`show_output.repush()` and house lighting's
+  new base), and a light the earlier house mode had dimmed or dark is
+  neither under the next one.
 
 The music program's part is `spectra/services/engine_link.py`: while the
 record names `engine` it puts the conductor and the response engine on
@@ -500,6 +518,13 @@ lives in that engine's repository.
   `tests/test_engine_mirror.py`): after a stretch on today's engine, and
   after the mirror was off or was closed with copies queued, the state the
   other engine is sent is what today's engine was last told.
+- **The way back** (`tests/test_engine_way_back.py`,
+  `tests/test_engine_remote_feeds.py`): after a stand-down and a come-back
+  into another base, a light that was dimmed or dark before is neither and
+  a Pulse setting ended meanwhile is gone, with no frame sent while the
+  other engine held; `GET /liveness` and `GET /api/registry` answer for
+  this process while the other engine holds the lights, whether or not it
+  answers.
 
 ## What the port leaves out, and why
 
