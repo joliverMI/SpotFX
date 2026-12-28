@@ -2340,7 +2340,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       {
         id: 'review-lane-and-list',
         title: 'The lane bar and the list',
-        keywords: 'lane bar marker tick pin vertical list fill progress time swatch held deferred put off minimum dwell house mode absorb',
+        keywords: 'lane bar marker tick pin vertical list fill progress time swatch held deferred put off minimum dwell house mode absorb preview',
         table: [
           ['Thin tick', 'A show-log event — colour-coded by kind (scene / response / colour set / trigger); the same colour swatch shows on its row in the list below.'],
           ['Tall pin', 'One of your notes, pinned at the song position it was nudged to.'],
@@ -2351,7 +2351,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         kbd: false,
         body: [
           'The lane bar mirrors the Disco Lights trigger strip elsewhere in the app, but read-only — nothing here can be dragged or edited. The list below it shows the same merged timeline vertically, which is easier to scan on a narrow screen.',
-          'A row that starts with "Held" is something that did not happen, and it names what held it back. "Held (minimum dwell)" is a scene change the showing scene\'s minimum dwell kept from landing. "Held for Absorb Music" is Absorb keeping the lights still. "Held by the house mode" is a scene change or colour change a house mode put off, followed by the mode\'s own reason, such as "house mode \'Evening\' keeps its look while music plays (calm)".',
+          'A row that starts with "Held" is something that did not happen, and it names what held it back. "Held (minimum dwell)" is a scene change the showing scene\'s minimum dwell kept from landing. "Held for Absorb Music" is Absorb keeping the lights still. "Held by the house mode" is a scene change or colour change a house mode put off, followed by the mode\'s own reason, such as "house mode \'Evening\' keeps its look while music plays (calm)". "Held by a Preview" is a scene change that did not land because a Preview held the room.',
         ],
       },
       {
