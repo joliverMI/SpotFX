@@ -2,8 +2,8 @@
 """HIS 2026-09-04 FAILURE, REPRODUCED AND THEN FIXED — with one variable
 changed and everything else held.
 
-The night: `sconce-kitchen-left` was pinned `192.168.40.112`, the fixture
-had taken a new lease and was answering at `192.168.40.110`, and the room
+The night: `sconce-kitchen-left` was pinned to its old address, the
+fixture had taken a new lease and was answering at a new one, and the room
 had no way to tell that from a dead light. This drives the REAL production
 chain — `fx.devices.wled.WLEDDevice.async_initialize` -> `reconcile_address`
 -> `fx.device_identity.locate` -> `spectra.services.device_relocation.
@@ -31,7 +31,8 @@ from spectra.services import device_relocation     # noqa: E402
 
 #: Placeholder for the left sconce.
 MAC = "02:00:00:00:00:01"
-#: TEST-NET-3 (RFC 5737) standing in for his 192.168.40.112 — the stale pin.
+#: TEST-NET-3 (RFC 5737) standing in for the left sconce's stale pinned
+#: address.
 STALE_PIN = "203.0.113.112"
 
 failures: list[str] = []
