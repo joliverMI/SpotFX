@@ -37,6 +37,7 @@ from spectra.services import handover as handover_svc
 from spectra.services import stand_down as stand_down_svc
 from spectra.services.live_host import LiveLights, live
 from tests.test_ambient import _install_bridge
+from tests.test_engine_owner import SWITCH_AUTH, SWITCH_TOKEN
 from tests.test_engine_owner import river  # noqa: F401
 
 STRIPS = {"crystal": "127.0.0.21", "porch-rail": "127.0.0.22",
@@ -142,6 +143,7 @@ def lights(tmp_path, monkeypatch):
     monkeypatch.setattr(scfg, "FX_LIVE_CONFIG_DIR", config_dir)
     headless.silence_audio()
     monkeypatch.setenv("SPECTRA_HANDOVER_ARMED", "1")
+    monkeypatch.setenv("SPECTRA_SWITCH_TOKEN", SWITCH_TOKEN)
     monkeypatch.setattr(
         handover_svc, "production_sides",
         lambda **kw: {lo.SPECTRA: handover_svc.SpectraSide(open_audio=False)})
@@ -208,13 +210,14 @@ def _room(rig, body):
 
 
 async def _stand_down(switch: int):
-    response = await api.post_stand_down(api.StandDownRequest(switch=switch))
+    response = await api.post_stand_down(api.StandDownRequest(switch=switch),
+                                         authorization=SWITCH_AUTH)
     return response.status_code, json.loads(bytes(response.body))
 
 
 async def _come_back(switch: int, stopped: bool = True):
     return await api.post_come_back(api.ComeBackRequest(
-        switch=switch, other_side_stopped=stopped))
+        switch=switch, other_side_stopped=stopped), authorization=SWITCH_AUTH)
 
 
 async def _refused(call) -> int:

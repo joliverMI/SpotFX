@@ -42,6 +42,14 @@ the same rule is the backstop when it fails. Deleting the record leaves
 The switch between engines uses two calls. Each carries the switch's counter,
 and a counter older than the record's is refused.
 
+Both calls need the switch's shared secret as
+`Authorization: Bearer <token>`. Disco Lights reads it from
+`SPECTRA_SWITCH_TOKEN` in its own environment at each call, compares it in
+constant time and never logs what was presented. Without the right token, or
+while the variable is unset, both calls answer 401 and change nothing. The
+release handle (`POST /spectra/api/ownership/release`) needs no token: it is
+the panic handle.
+
 `POST /spectra/api/ownership/stand-down` with `{"switch": N}` records `engine`
 at `N` in the same step as it stops handing frames to any light, so a light
 held off or dimmed stays as it was. It then stops the drawing stack without

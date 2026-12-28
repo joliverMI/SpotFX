@@ -53,6 +53,12 @@
 # and a token belongs in neither. Absent or empty = every HA action
 # reports "Home Assistant is not configured" and changes nothing; this is
 # the shipped state until that file is provisioned.
+#
+# THE SWITCH'S TOKEN: SPECTRA_SWITCH_TOKEN, the bearer the switch between
+# engines presents on stand-down and come-back (docs/SPECTRA_HANDOVER.md's
+# "Stand-down and come-back"). Loaded the same way as the Home Assistant
+# token above and never inlined here. Absent or empty = both calls answer
+# 401; the release handle needs no token.
 
 [Unit]
 Description=SPECTRA

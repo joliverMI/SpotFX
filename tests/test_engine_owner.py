@@ -53,6 +53,12 @@ def _run(coro):
     return asyncio.run(coro)
 
 
+#: A test fixture, not his: the real token lives only in the service's
+#: environment.
+SWITCH_TOKEN = "a-test-switch-token-not-his"
+SWITCH_AUTH = f"Bearer {SWITCH_TOKEN}"
+
+
 def _engine(switch: int = 3) -> None:
     lo._save(lo.OwnershipRecord(owner=lo.ENGINE, switch=switch))
 
@@ -109,6 +115,7 @@ class _Side:
 def sides(monkeypatch):
     log: list[str] = []
     monkeypatch.setenv("SPECTRA_HANDOVER_ARMED", "1")
+    monkeypatch.setenv("SPECTRA_SWITCH_TOKEN", SWITCH_TOKEN)
     monkeypatch.setattr(handover, "production_sides",
                         lambda **kw: {lo.SPECTRA: _Side(log)})
 
@@ -182,7 +189,7 @@ def test_a_record_deleted_while_it_named_engine_drives_nothing(sides, river):
 
 def _come_back(**body):
     return ownership_api.post_come_back(ownership_api.ComeBackRequest(
-        other_side_stopped=True, **body))
+        other_side_stopped=True, **body), authorization=SWITCH_AUTH)
 
 
 @pytest.mark.parametrize("wait", [True, False])

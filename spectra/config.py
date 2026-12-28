@@ -362,6 +362,17 @@ def night_run_token() -> str:
     return os.getenv("SPECTRA_NIGHT_RUN_TOKEN", "")
 
 
+def switch_token() -> str:
+    """The shared secret the switch between engines presents on stand-down
+    and come-back (spectra/api/ownership.py). `night_run_token()`'s rules:
+    from the environment only, read at request time, never logged.
+
+    UNSET MEANS BOTH ROUTES ARE SHUT: each answers 401 to every call while
+    this is empty. The release route needs no token: it is the panic
+    handle."""
+    return os.getenv("SPECTRA_SWITCH_TOKEN", "")
+
+
 def night_self_take() -> bool:
     """THE ARMING LEVER on the SELF-TAKING NIGHT (spectra/services/
     night_take.py) — the Admiral's overrule of the no-room-take boundary,

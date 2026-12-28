@@ -57,7 +57,8 @@
   POST /api/ownership/release  — THE PANIC HANDLE (spectra/services/
       release.py): one press, no body, no confirmation — the press is the
       consent. NOT gated by SPECTRA_HANDOVER_ARMED (going to no-writer is
-      safe to allow unless `engine` holds the lights). Idempotent — pressing it again while already
+      safe to allow unless `engine` holds the lights), and it needs no
+      token. Idempotent — pressing it again while already
       released just repeats the note in history. 409 only if a handover is
       genuinely mid-flight (settle it, or wait for the stale-handover
       recovery, then press again), or while the record names `engine`. A
@@ -81,6 +82,9 @@
       the ordinary take, from `engine` at exactly N, and the only way back
       from `engine`. 409 `refused-other-engine-writing` while a Hue area is
       still streaming (only logged with "wait": false).
+      Both need `Authorization: Bearer <SPECTRA_SWITCH_TOKEN>`, checked
+      before every other answer: 401 without it, and for every call while
+      the variable is unset.
 
   GET  /api/liveness — THE BINDING CONTRACT (data/spectra-design-decisions
       .md): a stable address whose handler traverses the real render/write
@@ -150,11 +154,12 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import time
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -401,7 +406,9 @@ async def _handover(body: HandoverRequest, request: Optional[Request], *,
     # `from_come_back` is a parameter of this function and not of the route:
     # FastAPI would read a route parameter from the query string, and then
     # any caller could claim it.
-    await _name_the_caller(request, body.to)
+    if not from_come_back:
+        # Come-back named its caller before its token check.
+        await _name_the_caller(request, body.to)
     targets = light_engine().take_targets()
     if body.to not in targets:
         raise HTTPException(422, f"to must be one of {targets}")
@@ -510,6 +517,24 @@ async def _handover(body: HandoverRequest, request: Optional[Request], *,
     return out
 
 
+def _authorise_switch(authorization: Optional[str], route: str) -> None:
+    """The switch's bearer token, by the night-run routes' rule
+    (spectra/api/night_run.py): read fresh, compared in constant time, and
+    401 alike for an absent, malformed or mismatched token, and for every
+    call while none is set."""
+    expected = config.switch_token()
+    presented = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        presented = authorization[7:].strip()
+    # Compared as bytes: `hmac.compare_digest` raises on a str holding a
+    # character outside ASCII, which would answer 500 instead of 401.
+    if not expected or not presented or not hmac.compare_digest(
+            presented.encode(), expected.encode()):
+        # Never log the presented value.
+        logger.warning("%s: refused a call without the switch's token", route)
+        raise HTTPException(401, f"{route} needs the switch's bearer token")
+
+
 class StandDownRequest(BaseModel):
     switch: int
 
@@ -522,13 +547,19 @@ class ComeBackRequest(BaseModel):
     wait: bool = True
 
 
+# `authorization` defaults to None rather than `Header(default=None)` so that
+# a direct call without it reads as no token, not as a truthy FieldInfo.
 @router.post("/ownership/stand-down")
-async def post_stand_down(body: StandDownRequest, request: Request = None):
+async def post_stand_down(
+        body: StandDownRequest, request: Request = None,
+        authorization: Annotated[Optional[str], Header()] = None):
     """Give the lights to the other engine (spectra/services/stand_down.py).
     200 with `ok` true when the report finds everything closed; 207 when it
-    does not, with the record naming `engine` either way. Armed-gated like a
-    take: without the latch there would be no way back."""
+    does not, with the record naming `engine` either way. 401 without the
+    switch's token. Armed-gated like a take: without the latch there would
+    be no way back."""
     await _name_the_caller(request, port_messages.OWNER_ENGINE)
+    _authorise_switch(authorization, "stand-down")
     if not config.handover_armed():
         raise HTTPException(
             403, "handover not armed — Disco Lights could not take the "
@@ -546,10 +577,14 @@ async def post_stand_down(body: StandDownRequest, request: Request = None):
 
 
 @router.post("/ownership/come-back")
-async def post_come_back(body: ComeBackRequest, request: Request = None):
+async def post_come_back(
+        body: ComeBackRequest, request: Request = None,
+        authorization: Annotated[Optional[str], Header()] = None):
     """The way back from `engine`: the ordinary take, once the switch says
-    the other side has stopped. The take itself refuses any counter but the
-    record's current one."""
+    the other side has stopped. 401 without the switch's token. The take
+    itself refuses any counter but the record's current one."""
+    await _name_the_caller(request, port_messages.OWNER_SPECTRA)
+    _authorise_switch(authorization, "come-back")
     if not body.other_side_stopped:
         raise HTTPException(
             409, "come-back needs the other engine to have stopped "
