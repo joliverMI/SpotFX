@@ -19,6 +19,7 @@ import json
 import os
 import re
 
+from . import camera
 from . import config as conf
 from . import files_view, gates, player, switch
 from .core import LIVE, READ, TAP
@@ -656,29 +657,25 @@ def restore_snap_clients(service, saved):
 
 
 def kiosk(service, context, request):
-    """Send the deployed capture client to the kiosk and restart its unit."""
+    """Send the deployed camera client to the folder its unit runs from, and
+    restart that unit (`camera.py`)."""
     if str(request.get("do") or "") != "update-client":
         raise Refused("kiosk takes update-client")
-    host = service.config.get("kiosk_ssh")
-    if not host:
+    if not service.config.get("kiosk_ssh"):
         raise Refused("the service does not know the kiosk, so nothing is sent")
+    # Before the camera computer is asked anything at all.
+    gates.require_access(service.crew_access())
+    busy = busy_because(service)
+    if busy:
+        raise Refused(f"{busy}, so the camera client is not restarted until it finishes")
+    found = camera.where(service)
     service.authorize(context, TAP, "kiosk update-client",
-                      "send the deployed capture client to the kiosk and restart it")
-    source = os.path.join(service.config["repo"], "spectra/capture_client") + "/"
+                      f"send the deployed camera client to {found['folder']} on the kiosk and restart "
+                      f"its {found['scope']} unit")
     if context.dry:
-        return {"dry_run": True, "would": {"rsync": source, "to": host}}
+        return {"dry_run": True, "would": {"send_to": found["folder"], "restart": found["scope"]}}
     with service.only_one(), service.stepping(context, "kiosk update-client") as info:
-        sent = service.system.run(["rsync", "-a", "--delete", source,
-                                   f"{host}:spectra-capture-client/"], timeout=600)
-        info["code"] = sent.code
-        if not sent.ok:
-            raise Failed(f"the kiosk could not be reached: {service.clean(sent.err)[:200]}")
-        restarted = service.system.run(
-            ["ssh", host, "systemctl", "--user", "restart", "spectra-capture-client"], timeout=300)
-        info["restart_code"] = restarted.code
-        if not restarted.ok:
-            raise Failed(f"the kiosk client would not restart: {service.clean(restarted.err)[:200]}")
-    return {"kiosk": "updated"}
+        return camera.update(service, found, info)
 
 
 def hold(service, context, request):

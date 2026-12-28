@@ -192,6 +192,17 @@ which it was, and with compose's own last line. A save that fails is named in
 `diagnostics` and does not hold up the repair. The call neither selects the
 source nor presses play; `not_done` in its answer says so.
 
+**`kiosk update-client`** (`camera.py`) first asks the camera computer, read
+only, how the client runs: one status of `spectra-capture-client` from the
+user's service manager and one from the system's. The one that is running
+decides. The code goes into `spectra/capture_client` under the folder that
+process runs from, and the same manager restarts the unit (`sudo -n` for the
+system's). It refuses, before a file is sent or anyone is asked, when a
+manager does not answer, when the client runs in both scopes or in neither,
+when the folder holds no client, and during a night run or a capture. It
+answers `updated` only when a new process was still up a few seconds later.
+Its dry run asks the same questions and says the folder and the scope.
+
 Every live verb takes `dry_run: true`, and `config["dry_run"]` (or
 `--dry-run` on the unit's command line) forces it on for the whole service.
 The tests use the global mode to walk the whole menu with the fakes
