@@ -42,7 +42,7 @@ section is one of the plan's acceptance bars:
 
 Read-only, offline. No live access.
 
-    .venv/bin/python scripts/check_fish_tail_drive.py
+    .venv/bin/python scripts/check_fish_tail_drive.py [--part NAME ...]
     .venv/bin/python scripts/check_fish_tail_drive.py --write-fixtures \
         [--shapes-dir /home/javi/SpotFX/storage/audio_shapes]
 """
@@ -461,7 +461,7 @@ def section_burst():
 
 
 # ── 6. the guards, tail drive on ────────────────────────────────────────
-def section_guards():
+def guards_wall():
     print("\n6  THE GUARDS, TAIL DRIVE ON — his music Fish at tail_drive 1")
     seeds, seconds = (0, 1, 2), 30.0
     off = W.measure_scene(W.MUSIC_FISH, "fish", seeds, seconds)
@@ -481,6 +481,8 @@ def section_guards():
           "the lit edge (negative = inside)")
     check(max(worst) <= 0.0, "a real song: no middle past the lit edge")
 
+
+def guards_bursts():
     import check_fish_burst_bounds as BB
     worst_b = worst_0 = -1e9
     for seed in range(4):
@@ -499,6 +501,8 @@ def section_guards():
     check(worst_b <= worst_0 + 3.0,
           "the swim burst still stays on screen")
 
+
+def guards_avoidance():
     import check_fish_avoidance as AV
     saved = AV.HIS
     try:
@@ -513,6 +517,8 @@ def section_guards():
           f"{his:.2%} at his 0.45")
     check(his < none, "mutual avoidance still cuts the overlap")
 
+
+def guards_big_fish():
     import check_fish_big_fish_avoid as BF
     for intensity in (0.2, 0.8):
         m = BF.summarize(intensity, 1.0, **ON)
@@ -521,6 +527,8 @@ def section_guards():
         check(m["middles_mid"] == 0, f"big fish at {intensity}: no ordinary "
               "fish swims through it where the panel has room")
 
+
+def guards_dispersal():
     import check_fish_disperse as DISP
     from fx.effects import lull_handoff as lh
     print("   dispersal (the searching lull), tail_drive 1:")
@@ -553,11 +561,31 @@ def section_guards():
                       f"{tag}: no fish dims while it is on the panel")
 
 
+#: The proof in the order it prints. Each part draws its chance from its own
+#: `steady_random.pinned()`, so a part run alone (`--part`, which
+#: tests/test_fish_tail_drive.py runs side by side) prints what it prints in
+#: a whole run.
+PARTS = {
+    "identity": section_identity,
+    "speed": section_speed,
+    "beats": section_beats,
+    "glide": section_glide,
+    "burst": section_burst,
+    "guards-wall": guards_wall,
+    "guards-bursts": guards_bursts,
+    "guards-avoidance": guards_avoidance,
+    "guards-big-fish": guards_big_fish,
+    "guards-dispersal": guards_dispersal,
+}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--write-fixtures", action="store_true")
     ap.add_argument("--shapes-dir", default=WB.LIVE_SHAPES)
     ap.add_argument("--record", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--part", action="append", choices=list(PARTS),
+                    help="run only this part of the proof (repeatable)")
     args = ap.parse_args()
     if args.record:
         record_song(args.shapes_dir)
@@ -567,14 +595,11 @@ def main():
         subprocess.run([sys.executable, __file__, "--record",
                         "--shapes-dir", args.shapes_dir], cwd=REPO,
                        check=True)
-    print("FISH TAIL DRIVE — the tail's own stroke pushes the fish")
-    with steady_random.pinned():
-        section_identity()
-        section_speed()
-        section_beats()
-        section_glide()
-        section_burst()
-        section_guards()
+    if not args.part:
+        print("FISH TAIL DRIVE — the tail's own stroke pushes the fish")
+    for name in args.part or PARTS:
+        with steady_random.pinned():
+            PARTS[name]()
     if FAILURES:
         print("\nFAILED:")
         for f in FAILURES:

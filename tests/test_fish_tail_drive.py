@@ -4,8 +4,9 @@ swimming and that motion would visually propel the fish ... so we still get
 the good reactive movement, but also a more realistic swim" — and the plan
 he approved, "tail-driven swimming with beats as strong as today".
 
-The measured proof is scripts/check_fish_tail_drive.py (run here as a
-subprocess, like every fish check script): `tail_drive = 0` byte-identical
+The measured proof is scripts/check_fish_tail_drive.py (run here as
+subprocesses, like every fish check script, one per part of the proof side
+by side): `tail_drive = 0` byte-identical
 to the pinned pre-change module, the steady and real-song speed, beats at
 three levels, burst and glide, the swim burst, and the existing guards with
 the tail drive on.
@@ -17,8 +18,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -43,6 +46,14 @@ class AvoidanceRaisesOverlap(AssertionError):
 AVOIDANCE_CHECK = "mutual avoidance still cuts the overlap"
 
 
+def _run_part(name):
+    return name, subprocess.run(
+        [sys.executable, str(REPO / "scripts" / "check_fish_tail_drive.py"),
+         "--part", name],
+        cwd=REPO, capture_output=True, text=True, timeout=3000,
+    )
+
+
 @pytest.mark.xfail(
     strict=True, raises=AvoidanceRaisesOverlap,
     reason="fish effect fault: with the pond wall on, avoid_strength 0.45 "
@@ -50,20 +61,35 @@ AVOIDANCE_CHECK = "mutual avoidance still cuts the overlap"
            "cutting it (mean of 4 seeds, tail_drive 1; it does the same with "
            "tail drive off); remove this mark when the effect is repaired")
 def test_the_measured_tail_drive_proof_passes():
-    proc = subprocess.run(
-        [sys.executable, str(REPO / "scripts" / "check_fish_tail_drive.py")],
-        cwd=REPO, capture_output=True, text=True, timeout=3000,
-    )
-    out = proc.stdout + proc.stderr
-    if "cannot read" in out and "out of git" in out:
-        pytest.skip(out.strip().splitlines()[-1])
-    _, _, listed = proc.stdout.partition("\nFAILED:\n")
-    failed = [line.strip() for line in listed.splitlines() if line.strip()]
-    assert proc.stdout.count("bit for bit") == 2, out[-4000:]
-    if proc.returncode == 1 and failed == [AVOIDANCE_CHECK]:
-        raise AvoidanceRaisesOverlap(out[-4000:])
-    assert proc.returncode == 0, out[-4000:]
-    assert "ALL TAIL DRIVE CHECKS PASS" in proc.stdout, out[-4000:]
+    cpus = (len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity")
+            else os.cpu_count() or 1)
+    # each part peaks near 300 MiB resident: four at once stay near 1.2 GiB
+    with ThreadPoolExecutor(max(1, min(4, cpus))) as pool:
+        runs = dict(pool.map(_run_part, TD.PARTS))
+    for proc in runs.values():
+        out = proc.stdout + proc.stderr
+        if "cannot read" in out and "out of git" in out:
+            pytest.skip(out.strip().splitlines()[-1])
+    failed, broken = [], []
+    for name, proc in runs.items():
+        _, _, listed = proc.stdout.partition("\nFAILED:\n")
+        own = [line.strip() for line in listed.splitlines() if line.strip()]
+        failed += own
+        passed = (proc.returncode == 0
+                  and "ALL TAIL DRIVE CHECKS PASS" in proc.stdout)
+        # a part that exits 1 without naming a failed check crashed
+        if not passed and not (proc.returncode == 1 and own):
+            broken.append(name)
+    report = "\n".join(
+        f"--- {name}: exit {proc.returncode}\n"
+        f"{(proc.stdout + proc.stderr)[-3000:]}"
+        for name, proc in runs.items() if proc.returncode or name in broken)
+    assert not broken, report
+    assert sum(p.stdout.count("bit for bit") for p in runs.values()) == 2, \
+        report
+    if failed == [AVOIDANCE_CHECK]:
+        raise AvoidanceRaisesOverlap(report)
+    assert not failed, report
 
 
 def _tank(*a, **k):

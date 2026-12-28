@@ -771,7 +771,9 @@ audio and library, with `test_fish_pond_rest.py`),
 `test_fish_tail_drive.py` — its own guards section re-runs
 `check_fish_disperse.py`'s searching-lull dispersal measurement at
 `tail_drive=1` too, alongside the wall, repeated bursts, mutual avoidance
-and big-fish avoidance),
+and big-fish avoidance; `--part NAME` runs one part of the proof, each
+seeded on its own so it prints what a whole run prints, and the test runs
+the ten parts four at a time),
 `check_fish_wall.py` (`--gifs DIR` writes old-edge / PR 361 / new GIFs and
 track plots on his real crystal shape), `tests/test_fish.py`, `test_fish_camera.py`,
 `test_fish_disperse.py`, `test_fish_wall.py`,
