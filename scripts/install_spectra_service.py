@@ -22,7 +22,9 @@ service is installed with crew access OFF and stays that way until he turns
 the switch on in Home Assistant.
 
 The installed config carries NO SECRET.  `key_file` names where his Home
-Assistant token lives; the value is read at call time and never copied here.
+Assistant token lives, and `switch_token_file` where the shared secret for
+Disco Lights' stand-down and come-back lives; each value is read at call
+time and never copied here.
 """
 import argparse
 import json
@@ -45,6 +47,7 @@ STARTING_CONFIG = {
     "notify_service": "mobile_app_javi_s_s25",
     "ha_url": "http://192.168.40.16:8123",
     "key_file": "~/.config/spectra-service/ha_token",
+    "switch_token_file": "~/.config/spectra-service/switch_token",
     "repo": "/home/javi/SpotFX",
     "branch": "origin/master",
     "dry_run": False,
@@ -132,6 +135,9 @@ def main(argv=None):
     say("")
     say("NOT DONE BY THIS SCRIPT, on purpose:")
     say("  * the Home Assistant token file (~/.config/spectra-service/ha_token, mode 600)")
+    say("  * the switch's shared secret file (~/.config/spectra-service/switch_token, mode 600):")
+    say("    the same value as SPECTRA_SWITCH_TOKEN in spectra.service's environment, which Disco")
+    say("    Lights checks on stand-down and come-back; without either, both refuse")
     say("  * the helper input_boolean.spectra_crew_access — House creates it; leave it OFF")
     say("  * owner_user_id in the config (his Home Assistant user id; without it no tap is accepted)")
     say("  * starting the service")

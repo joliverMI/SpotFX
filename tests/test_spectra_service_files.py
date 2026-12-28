@@ -260,6 +260,19 @@ def test_the_client_turns_its_options_into_one_request(monkeypatch):
                                "dry_run": True, "target": "spectra"}
 
 
+def test_the_client_sends_the_switch_counter_as_a_number(monkeypatch):
+    """The service refuses a counter that is not a whole number."""
+    from ops.spectra_service import client
+    sent = {}
+    monkeypatch.setattr(client, "call", lambda address, payload, timeout=1800: sent.update(
+        payload=payload) or {"status": "done"})
+    client.main(["come_back", "--task", "SPEC-12", "--switch", "4", "--other-side-stopped"])
+    assert sent["payload"] == {"action": "come_back", "task": "SPEC-12", "switch": 4,
+                               "other_side_stopped": True}
+    client.main(["stand_down", "--task", "SPEC-12", "--switch", "5"])
+    assert sent["payload"] == {"action": "stand_down", "task": "SPEC-12", "switch": 5}
+
+
 def test_the_client_tells_a_no_from_a_breakage_by_its_exit_code(monkeypatch):
     from ops.spectra_service import client
     for status, expected in (("done", 0), ("refused", 1), ("waiting", 1), ("off", 1),

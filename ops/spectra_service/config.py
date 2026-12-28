@@ -35,6 +35,9 @@ DEFAULTS = {
     "notify_service": "mobile_app_javi_s_s25",
     "ha_url": "http://192.168.40.16:8123",
     "key_file": "~/.config/spectra-service/ha_token",
+    # The shared secret Disco Lights' stand-down and come-back routes check,
+    # sent as a bearer and read at call time like the token above.
+    "switch_token_file": "~/.config/spectra-service/switch_token",
 
     # The live checkout and the two apps.
     "repo": "/home/javi/SpotFX",
@@ -113,6 +116,20 @@ API_REFUSED = (
     "/api/handover", "/api/night", "/api/tv-launch", "/api/house-audio",
 )
 
+#: What `switch_export` reads for the copy step, below the live checkout:
+#: (name, file, the top-level keys kept or None for all of it).  The LedFX
+#: config keeps only its devices and virtuals; the rest of it is LedFX's
+#: own state, integrations included, and is no part of a copy.
+EXPORT_SOURCES = (
+    ("light_settings", "storage/spectra/fx-live/config.json", ("devices", "virtuals")),
+    ("delays", "storage/spectra/device_settings.json", None),
+    ("roles", "storage/device_categories.json", None),
+    ("house_modes", "storage/spectra/house_modes.json", None),
+    ("seasons", "storage/spectra/seasons.json", None),
+)
+#: Bytes: a source longer than this is named as unreadable, never cut.
+EXPORT_MOST = 16_000_000
+
 #: `files` may show these, below the live checkout unless the path is
 #: absolute.  Key-like values are hidden in whatever it shows (redact.py).
 FILES_ALLOWED = (
@@ -145,7 +162,7 @@ FILES_ABSOLUTE = (
 #: crew does not; showing one would undo the whole point.
 FILES_CLOSED = (
     ".env", ".ssh", ".git-credentials", ".netrc", "anthropic", "ha.env",
-    "ha_token", "credentials", "secrets", "id_rsa", "id_ed25519",
+    "ha_token", "switch_token", "credentials", "secrets", "id_rsa", "id_ed25519",
 )
 
 #: `emergency run`: refused outright.  Advisory in the same way the
@@ -164,6 +181,7 @@ def load_config(path):
     """DEFAULTS with `path`'s JSON on top, and `~` expanded where it matters."""
     with open(path) as file:
         settings = {**DEFAULTS, **json.load(file)}
-    for key in ("state_dir", "key_file", "repo", "channel_status", "testing_dir"):
+    for key in ("state_dir", "key_file", "switch_token_file", "repo", "channel_status",
+                "testing_dir"):
         settings[key] = os.path.expanduser(settings[key])
     return settings

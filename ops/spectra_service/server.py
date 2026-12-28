@@ -135,7 +135,7 @@ def request_words(request):
     left out: the line is world-readable."""
     parts = [request.get(key) for key in
              ("do", "target", "unit", "name", "commit", "run", "snapshot", "path", "method",
-              "app", "under", "find", "pr", "hours")]
+              "app", "under", "find", "pr", "hours", "switch")]
     return " ".join(str(part) for part in parts if part not in (None, ""))[:300]
 
 

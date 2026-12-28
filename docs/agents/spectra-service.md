@@ -79,13 +79,26 @@ tested without a running service.
   not an empty one.
 - **The room's owner and the two-writer check**, from `GET /api/ownership`
   and `GET /api/liveness`. Either half unreadable is a refusal for a room
-  verb, not a pass.
+  verb, not a pass. A handover in flight is read from the record **before**
+  liveness, as the record spells it — `handing-over`
+  (`fx/light_ownership.HANDING_OVER`), or any `handover` block — and refuses
+  every room verb. The service cannot import that module (it is installed
+  apart from the app), so `gates.HANDING_OVER` and `gates.ENGINE` are copies
+  and a test holds them equal; a different spelling once let a take through
+  in the middle of a handover whenever liveness answered settled.
+- **The engine switch's record rules** (`gates.switch_refused`): a stand-down
+  takes a counter newer than the record's, or the record's own while
+  `engine` already holds; a come-back takes exactly the record's counter,
+  from `engine`; neither goes while a handover is in flight or the owner
+  cannot be read. Disco Lights judges each call itself too; this only keeps
+  a call it would refuse off his phone.
 - **The night rule**: 22:30–08:30 local, no fixture switched from off to on,
-  so a take of a room Spectra does not already hold is refused outright in
-  those hours.
+  so a take of a room Spectra does not already hold, and every `come_back`,
+  is refused outright in those hours.
 - **Busy**: a running night run (`storage/spectra/night_runs.json`) or a
   running capture (`GET /api/rooms/capture-queue`) refuses every restart,
-  deploy and rollback — one shared check, `verbs.require_restart_safe`.
+  deploy and rollback — one shared check, `verbs.require_restart_safe` — and
+  every `stand_down` and `come_back`, through the same `verbs.busy_because`.
 
 Three permission levels, declared per verb in `verbs.MENU`:
 
@@ -124,11 +137,15 @@ config value is the only place that prefix needs to live.
 ## The menu
 
 `status`, `logs`, `health`, `files`, `runs`, `storage`,
-`house_plan_read` (read);
+`house_plan_read`, `switch_state`, `switch_export` (read);
 `restart spectra|spotfx`, `deploy <commit>`, `rollback <run>`,
-`room take|release`, `api`, `script` (live);
+`room take|release`, `api`, `script`, `stand_down <switch>`,
+`come_back <switch>` (live);
 `music`, `kiosk`, `hold` (his tap);
 `emergency open|close|run|status` (his tap).
+
+The four switch calls are in their own module, `switch.py`, and have their
+own section below.
 
 **There is no `restart ledfx`** and there never was one here: the separate
 LedFX program is stopped and retired (report 7.2), and a test asserts the
@@ -139,6 +156,10 @@ Notable refusals, each one a test:
 
 - **While the ownership record names `engine`**, `room take`, `room release`
   and restarting spotfx are all refused, before any announcement or approval.
+  `come_back` is the way back.
+- **While a handover is in flight** (`handing-over`, or a `handover`
+  block), every room verb, `stand_down` and `come_back` are refused, before
+  any announcement or approval.
 - **Restarting spotfx is refused while Spectra owns the room** — whether
   that restart comes from `restart spotfx`, a `deploy` whose units include
   `spotfx`, or a `rollback` of a run that restarted it. spot-effects runs
@@ -160,6 +181,70 @@ Every live verb takes `dry_run: true`, and `config["dry_run"]` (or
 The tests use the global mode to walk the whole menu with the fakes
 asserting that no command ran at all.
 
+## The engine switch's calls (`switch.py`)
+
+The crew's switch moves the lights between Disco Lights and the new engine
+and back. These are the four calls it makes here:
+
+| Call | Level | What it does |
+|---|---|---|
+| `switch_state` | read | Owner, switch counter, whether a handover is in flight (and its block), `armed`, and the last stand-down report this service stored. Answers with the master switch off. |
+| `stand_down --switch N` | live | `POST /api/ownership/stand-down {"switch": N}`: the record names `engine` at N and Disco Lights stops drawing; the lights hold their last picture. Disco Lights' report is returned and kept as the last stand-down report. A 207 (something left open) is `done` with `verified: false`. |
+| `come_back --switch N --other-side-stopped` | live | `POST /api/ownership/come-back {"switch": N, "other_side_stopped": true, "wait": true}`: Disco Lights takes the lights back from `engine` at exactly N. Its report on the strips, read just before the take (`live`, `lm`, `lip` and `fps` per strip, and a warning naming any strip that still looks written), is lifted to `strips` and `strip_warning` and ends the END line; its whole answer comes back in `answer`, redacted and otherwise as given. A refused take passes the strip warning on in its refusal. |
+| `switch_export` | read | Light settings, delays, roles, house modes and seasons for the copy step (below). |
+
+Order of the checks on both live calls, each before anything is announced or
+anyone is asked: the counter is a whole number from 1 (and `come_back` has
+`other_side_stopped: true`); the master switch; `gates.switch_refused` on
+the record; busy; for `come_back`, the night rule; the shared secret is
+there. Then `Service.authorize` at `LIVE`, unchanged — the testing switch
+open or his tap on this exact step, and `waiting` with the phone not asked
+while the house sleeps or the sleeping switch cannot be read. A dry run
+(`dry_run: true`, or the global mode) stops there, having sent nothing, and
+answers what it would post, the hidden bearer, the record it would start
+from and the testing switch as it reads now. A live call takes the one-run
+lock, writes BEFORE / START / END, a steps line and a run record whose undo
+is the other call (`come_back` at N for a stand-down, `stand_down` at N+1
+for a come-back).
+
+**The shared secret.** Disco Lights checks a bearer on both routes, the way
+its night-run and pre-take routes already do, against `SPECTRA_SWITCH_TOKEN`
+in its own environment (401 without it, and for every call while that
+variable is unset). The service reads the same value at call
+time from `switch_token_file` (`~/.config/spectra-service/switch_token`,
+mode 600, outside this repository) and sends `Authorization: Bearer ...`.
+`Service.switch_token` adds the value to the secrets every record and answer
+is scrubbed with before it is used, and `System.http` follows no redirect
+on a call that carries `Authorization` (urllib would copy the header onto
+the redirected request). A missing or empty file is a refusal naming the
+file, before anyone is asked; a 401 from Disco Lights is a refusal naming
+the file and saying the two secrets do not match or Disco Lights holds none.
+`FILES_CLOSED` closes `switch_token` wherever it appears.
+
+**Answers Disco Lights gives instead of doing it**: 401, 403 (not armed),
+409, 412 and 422 are `refused` with Disco Lights' own reason; no answer at
+all is `failed` and says to read `switch_state`, because the record may
+have moved; anything else is `failed`.
+
+**The export.** `config.EXPORT_SOURCES` names the five files below the live
+checkout: `storage/spectra/fx-live/config.json` (its `devices` and
+`virtuals` only — the rest is LedFX's own state, integrations included),
+`storage/spectra/device_settings.json` (delays),
+`storage/device_categories.json` (roles), `storage/spectra/house_modes.json`
+and `storage/spectra/seasons.json`. Each comes back as `{"source",
+"present", "data", "hidden"}`, or with `error`; a missing file is named in
+`absent`, one that will not read, parse or fit `EXPORT_MOST` (16 MB, never
+cut) in `unreadable`, and `complete` is true only when all five were read.
+Everything goes through `redact.scrub` with three additions for this call:
+the values held under a secret name anywhere in the five files are hidden by
+value too (`redact.named_secrets`); a canonical UUID under an id name
+(`id`, `scene_id`, `parent_id`, `card_ids`, ...) is kept, so the copy can
+follow scene, colour set, category and entertainment-area ids
+(`keep_ids=True`); and `hidden` lists every path that was hidden, so a
+hidden field is never read as an empty one. A Hue sign-in is three values
+in a LedFX device's config — `username`, `clientkey`, `hue_application_id`
+— and all three are secret names (`redact.SECRET_NAME`).
+
 ## What it writes down
 
 - `/var/tmp/spectra-service/requests.log` — one line per call, public.
@@ -169,6 +254,8 @@ asserting that no command ran at all.
   command of an emergency window.
 - `~/.local/state/spectra-service/runs/` — a run record per change, with its
   undo.
+- `~/.local/state/spectra-service/last-stand-down.json` — the report of the
+  last live stand-down, mode 600, which `switch_state` reads back.
 - `/home/javi/fleet-spotfx/state/parent-replies.status` — BEFORE / START /
   END / RELEASE for anything that touches his physical room, in the same
   shape a crewmate writes, so firstmate reads a crew action the same way
@@ -218,6 +305,15 @@ The Home Assistant token is read at call time from
 is never an `Environment=` line in the unit, because the unit is checked into
 a public repository. Absent or empty means every switch reads as unreadable,
 which every gate treats as closed — the service degrades to **refusing**.
+The switch's shared secret follows the same rule from its own file (see the
+engine switch's calls above).
+
+`redact.SECRET_NAME` holds the Hue sign-in names `clientkey` and
+`application_id`/`application_key` beside `username`, because a client key
+is 32 hex characters, which `PLAIN` passes as if it were a commit: only its
+name can hide it, in `files` as in the export. A secret name's value is
+kept when it is true, false or null, which cannot hold a secret — Disco
+Lights' stand-down report says `no_hue_session_open: true`.
 
 ## Testing
 
@@ -271,4 +367,7 @@ The installer is a dry run by default and **never** starts anything, creates
 the Home Assistant helper, writes a token or changes a permission. The exact
 owner commands, how to verify the read-only verbs from the `infinitary`
 account, and what House must create are in the install runbook at the end of
-`/home/javi/fleet-spotfx/data/dj-infinitary-transition/report.md`.
+`/home/javi/fleet-spotfx/data/dj-infinitary-transition/report.md`. The
+switch's shared secret file is one more thing it never writes: its
+"NOT DONE" list names it, and `stand_down` and `come_back` refuse until it
+is there.

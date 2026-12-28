@@ -39,17 +39,22 @@ TESTING_STALE = 180         # the panel must have checked the state this recentl
 TESTING_SKEW = 5            # a `checked` this far in the future is still allowed
 
 
-def read_plain(path, limit=64_000):
+def read_plain(path, limit=64_000, whole=False):
     """The text of a small plain file another account wrote.
 
     `O_NOFOLLOW` so a symlink planted where the state file goes cannot aim
     the read somewhere else, and a check that it is a regular file so a
-    fifo cannot hang the service.
+    fifo cannot hang the service.  `whole` refuses a file longer than
+    `limit` instead of reading its first `limit` bytes, for a reader that
+    would otherwise take a cut-off file for a broken one.
     """
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as file:
-        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode):
             raise OSError("not a plain file")
+        if whole and info.st_size > limit:
+            raise OSError(f"larger than {limit} bytes")
         return file.read(limit).decode()
 
 
@@ -199,6 +204,37 @@ def two_writers(ownership, liveness):
     if owner != "spectra" and state == "live":
         return f"the record says {owner} owns the room while the render plane reports itself live"
     return None
+
+
+def switch_refused(ownership, switch, coming_back):
+    """Why Disco Lights would refuse this stand-down or come-back, or None.
+
+    The ownership record's own rules (fx/light_ownership.py), judged on
+    `GET /api/ownership` before anything is announced or anyone is asked,
+    so a call the app would refuse never reaches his phone.  The app still
+    judges the call itself; this only saves the asking.
+
+    A stand-down takes a counter newer than the record's, or the record's
+    own while `engine` already holds (a repeat after a lost reply).  A
+    come-back takes exactly the record's counter, from `engine`.
+    """
+    owner = room_owner(ownership)
+    if owner is None:
+        return "the room's owner cannot be read"
+    if owner == HANDING_OVER or ownership.get("handover"):
+        return "a handover is part way through"
+    current = ownership.get("switch", 0)
+    if isinstance(current, bool) or not isinstance(current, int):
+        return "the record's switch counter cannot be read"
+    if coming_back:
+        if owner != ENGINE:
+            return f"there is nothing to come back from: the record names {owner}"
+        if switch != current:
+            return f"a come-back carries the record's counter {current}, not {switch}"
+        return None
+    if switch > current or (switch == current and owner == ENGINE):
+        return None
+    return f"counter {switch} is not newer than the record's {current}"
 
 
 # What a verb calls.
