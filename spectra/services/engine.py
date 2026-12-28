@@ -211,7 +211,12 @@ async def fire_analysed_color_event(selection_intensity: float,
         return {"skipped": absorb_hold.REASON}
     house_reason = house.scene_deferral()
     if house_reason is not None:
-        # A house mode that keeps its look owns the colours (house.py).
+        # A house mode that keeps its look owns the colours (house.py) —
+        # put off, never silently: the show log names it, as it does a
+        # scene change the house mode puts off (scene_sequencer).
+        fire_history.record_fire("deferred", "analysed_colour", {
+            "scene_id": scene_id, "reason": "house_mode",
+            "detail": house_reason})
         return {"skipped": "house_mode", "reason": house_reason}
     scene = (scene_store.get_by_id(scene_id) if scene_id is not None
              else None) or conductor.scene

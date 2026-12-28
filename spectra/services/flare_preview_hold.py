@@ -222,7 +222,7 @@ from typing import Any
 from fx.effects import word_shape_keys
 from spectra import config, engine_port
 from spectra.models.scene import FlareKind, SceneV2
-from spectra.services import flare_preview, fx_seam, room_controls
+from spectra.services import flare_preview, fx_seam, room_controls, show_mods
 
 logger = logging.getLogger(__name__)
 
@@ -838,8 +838,12 @@ async def open_program_hold(program: PreviewProgram, intensity: float, *,
         live = await fx_seam.get_virtuals() if first_open else None
         clock = time.monotonic
         executor = _SeamExecutor()
+        # This pair's writes reach real lights, so its flares, lulls and
+        # drops go through the Light Show's flares-off filter — the same
+        # one engine.py wires into the live ResponseEngine.
         conductor, responder, writes = flare_preview._scratch_engine(
-            scene, intensity, clock, executor)
+            scene, intensity, clock, executor,
+            flare_blocked=show_mods.blocked_virtuals)
         if not writes:
             _rearm(heartbeat_timeout_s)
             return {"held": False, "fire_record": {"result": "no_writes"}}

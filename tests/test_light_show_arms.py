@@ -228,6 +228,128 @@ def test_the_gate_never_consumes_an_arm(room):
     assert show_store.state().holds == {}
 
 
+def _arm_fired_records(arm_id):
+    from spectra.services import fire_history
+    return [e for e in fire_history.load_show_log()
+            if e.get("bucket") == "show" and e.get("key") == "arm_fired"
+            and (e.get("detail") or {}).get("arm") == arm_id]
+
+
+def _scene_changes(*pairs):
+    async def go():
+        for previous, scene in pairs:
+            show_arms.on_scene_change(previous, scene)
+            await asyncio.sleep(0.05)
+    asyncio.run(go())
+
+
+def test_a_cue_whose_steps_were_refused_stays_armed_and_unrecorded(room, monkeypatch):
+    """A refused cue stays armed (light-show.md: the gate never consumes an
+    arm): a preview taking the room just as a once arm's run starts refuses
+    its light step, and the arm is not used up, counted or logged as fired —
+    it says why and fires on the next scene change instead."""
+    from spectra.services import show_actions
+    s = _set()
+    arm = show_arms.arm(set_id=s.id, on="scene_change")
+    fire_set = show_actions.fire_set
+
+    async def a_preview_takes_the_room_first(*a, **kw):
+        room.gate["reason"] = "a preview is holding the room"
+        return await fire_set(*a, **kw)
+    monkeypatch.setattr(show_actions, "fire_set", a_preview_takes_the_room_first)
+    _scene_changes(("a", "b"))
+    waiting = show_arms.active_arms()
+    assert [w.id for w in waiting] == [arm.id] and waiting[0].fire_count == 0
+    assert waiting[0].last_outcome["status"] == "waiting"
+    assert waiting[0].last_outcome["reason"] == \
+        "its run was refused: a preview is holding the room"
+    assert _arm_fired_records(arm.id) == []
+    assert show_store.state().holds == {}
+
+    monkeypatch.setattr(show_actions, "fire_set", fire_set)
+    room.gate["reason"] = None
+    _scene_changes(("b", "c"))
+    done = next(a for a in show_store.state().arms if a.id == arm.id)
+    assert done.status == "fired" and done.fire_count == 1
+    assert len(_arm_fired_records(arm.id)) == 1
+    assert "tv" in show_store.state().holds
+
+
+def test_a_cue_whose_run_failed_stays_armed_and_unrecorded(room, monkeypatch):
+    """A failed cue stays armed too: a once arm whose only step is a Home
+    Assistant scene, fired while Home Assistant is not configured, is not
+    used up, counted or logged as fired; once Home Assistant answers, the
+    next scene change fires it and it is done."""
+    from spectra.services import ha_client
+    monkeypatch.delenv("SPECTRA_HA_URL", raising=False)
+    s = _set("Music Mode", [A("ha_activate_scene", scene="scene.music_mode")])
+    arm = show_arms.arm(set_id=s.id, on="scene_change")
+    _scene_changes(("a", "b"))
+    waiting = show_arms.active_arms()
+    assert [w.id for w in waiting] == [arm.id] and waiting[0].fire_count == 0
+    assert waiting[0].last_outcome["reason"].startswith(
+        "its run failed: Home Assistant is not configured")
+    assert _arm_fired_records(arm.id) == []
+
+    calls = []
+
+    async def answers(domain, service, data=None, *, client=None):
+        calls.append((domain, service, data))
+        return ha_client.HAResult(status=ha_client.STATUS_SENT, http_status=200,
+                                  detail="ok")
+    monkeypatch.setattr(ha_client, "call_service", answers)
+    _scene_changes(("b", "c"))
+    done = next(a for a in show_store.state().arms if a.id == arm.id)
+    assert done.status == "fired" and done.fire_count == 1
+    assert calls == [("scene", "turn_on", {"entity_id": "scene.music_mode"})]
+    assert len(_arm_fired_records(arm.id)) == 1
+
+
+def test_a_home_assistant_step_runs_whoever_holds_the_lights(room, monkeypatch):
+    """Never hold back a show's Home Assistant step because of who holds the
+    lights (light-show.md's Home Assistant actions, his ruling 2026-10-11):
+    with the room released, an armed set's Home Assistant step runs on its
+    trigger and only its light step is refused, named on the run."""
+    from spectra.services import ha_client, show_actions
+    calls = []
+
+    async def answers(domain, service, data=None, *, client=None):
+        calls.append((domain, service, data))
+        return ha_client.HAResult(status=ha_client.STATUS_SENT, http_status=200,
+                                  detail="ok")
+    monkeypatch.setattr(ha_client, "call_service", answers)
+    s = _set("Music Mode and blackout", [
+        A("ha_activate_scene", scene="scene.music_mode"),
+        A("device_state", target={"kind": "category", "id": "Strips"},
+          state="dark", fade_ms=0)])
+    arm = show_arms.arm(set_id=s.id, on="scene_change")
+    room.gate["reason"] = "the room is released"
+    _scene_changes(("a", "b"))
+    assert calls == [("scene", "turn_on", {"entity_id": "scene.music_mode"})]
+    run = show_actions.runs()[0]
+    assert [(st["kind"], st["status"], st["detail"]) for st in run["steps"]] == [
+        ("ha_activate_scene", "applied", "HA scene activated: scene.music_mode"),
+        ("device_state", "refused", "the room is released")]
+    assert show_store.state().holds == {}
+    done = next(a for a in show_store.state().arms if a.id == arm.id)
+    assert done.status == "fired" and done.last_outcome["run_state"] == "partial"
+
+
+def test_arming_tells_a_home_assistant_set_it_will_not_wait(room):
+    """The same rule as the page shows it: arming with the room released
+    answers the reason it will wait only for a set of light steps — a set
+    with a Home Assistant step fires on its trigger, so it is told none."""
+    from fastapi.testclient import TestClient
+    from spectra.app import create_app
+    c = TestClient(create_app())
+    room.gate["reason"] = "the room is released"
+    lights = c.post("/api/light-show/arms", json={"set_id": _set().id})
+    ha = _set("Music Mode", [A("ha_activate_scene", scene="scene.music_mode")])
+    music = c.post("/api/light-show/arms", json={"set_id": ha.id})
+    assert lights.json()["refusal"] == "the room is released"
+    assert music.json()["refusal"] is None
+
+
 def test_this_song_only_is_missed_when_the_song_changes(room):
     s = _set()
     _play_uri("song-a")

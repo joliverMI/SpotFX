@@ -109,6 +109,22 @@ first. Five things:
   armed set needs; each set waits the difference to its own
   (`show_arms.lead_ms`, longest fade before the first pause). The whole set
   moves early — stated on the arm card.
+- **THE GATE HOLDS ONLY LIGHT STEPS, AND A RUN THAT CHANGED NOTHING NEVER
+  USES AN ARM UP** (`show_arms.held_by_gate`, `_changed_nothing`). An arm
+  with a `needs_room=False` step (the Home Assistant kinds, counted
+  through called sets by `show_refs.expand`) fires through a shut gate:
+  that step runs, and the run's own per-step gate refuses each light step
+  with the reason — a Home Assistant step is never held back for who
+  holds the lights (the Home Assistant section below). A light-only arm
+  still waits with no run started. A run whose state is `failed` or
+  `refused`, or that raised, leaves the arm ACTIVE: no `fire_count`, no
+  `arm_fired` record, no sequence/playlist advance, `last_outcome`
+  `waiting` with the run's reason. `partial` counts as fired (re-running
+  would repeat the steps that landed). Everything that says an arm
+  "waits" asks `held_by_gate` per arm — `POST /api/light-show/arms`'s
+  `refusal`, the playlist step line (`show_playlists._arm_status`).
+  Sequence instant items, playlist song-start steps, the page's Fire
+  buttons and Sonic's `fire_show_set` still gate the whole set.
 - Phase 1 shipped two defects the room proof found, both fixed here: the
   supervisor crashed every tick on the real `Virtuals` registry (no
   `.items()` — the test fakes now have the real registry shape), and
@@ -285,7 +301,10 @@ is the binding statement. Four things:
   the held `pulse_mods` (engine status `light_show`). `pulse-effect` skill;
   `tests/test_pulse_lull_dark_floor.py`.
 - **FLARES OFF IS `ResponseEngine._flare_states()`** (wired as
-  `flare_blocked` in engine.py; scratch preview engines are unfiltered):
+  `flare_blocked` in engine.py AND in `flare_preview_hold.open_program_hold`,
+  whose flare / drop-sequence preview writes reach real lights — one filter
+  for every flare, lull and drop on a real light; only an engine that
+  drives no real light, the preview's dark timeline, is unfiltered):
   every flare kind's loop AND `_drive_phase`/`rearm_phase` read it, so a
   flares-off target gets no flare and no charge climb / lull darkness /
   drop burst (his ruling). Releases and the analysed scene-cue colour
@@ -535,7 +554,8 @@ group), all `needs_room=False` (they have nothing to do with who owns the
 lights, so they still fire from a released or dark room — AND they never
 consult `house.py`: a resting house mode must never block or defer an HA
 action, his own explicit ruling, 2026-10-11, held by a test that actively
-simulates a resting house mode and fires anyway):
+simulates a resting house mode and fires anyway; an ARMED set holding
+one fires through a shut gate too — the arms bullet under PHASE 2 above):
 `ha_volume_absolute` (`script.music_volume_set`, field `volume` 0-100 —
 River's `input_number.snap_volume` has its own step of 4, but that only
 shapes HA's dashboard slider, never enforced on a write), `ha_volume_relative`

@@ -199,6 +199,36 @@ def test_open_fires_scene_then_kind_on_real_fixture(tmp_path, monkeypatch):
     _run(main())
 
 
+def test_a_light_marked_flares_off_gets_the_scene_but_never_the_flare(
+        tmp_path, monkeypatch):
+    """Flares off holds for a preview too: the preview's writes reach real
+    lights, so a light under a Light Show "flares off" switch is never
+    flared by it (the flares-off ruling, docs/agents/light-show.md's FLARES
+    OFF entry). The held scene still lands — only the flare is withheld."""
+    from spectra.services import flare_preview_hold as fph
+    from spectra.services import scene_response, show_mods
+    # Hold the momentary spike well past the window, so a flare that did
+    # land could not have released back to the scene's value by itself.
+    monkeypatch.setattr(scene_response, "PULSE_HOLD_S", 10.0)
+    _own(monkeypatch, tmp_path)
+    show_mods.add_flare_block([VID], label="Flares off", source="set:flares")
+    scene, kind = _scene_and_kind()
+
+    async def main():
+        host, virtual = await _start_host(tmp_path)
+        try:
+            result = await fph.open_hold(scene, kind, 1.0, heartbeat_timeout_s=5.0)
+            assert result["held"] is True
+            await _pump_frames_for(virtual, LAND_S)
+            # 0.2 is the held scene's own spin; the flare kind's 0.9 never came
+            assert virtual.active_effect.config["spin"] == pytest.approx(0.2, abs=0.01)
+        finally:
+            facade.set_host(None)
+            await host.shutdown()
+
+    _run(main())
+
+
 # ── 2. a momentary kind's release lands for real after its hold ────────────
 
 def test_momentary_release_lands_live_after_its_hold(tmp_path, monkeypatch):
