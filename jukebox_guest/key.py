@@ -39,4 +39,8 @@ def load_or_create(path: Path = DEFAULT_FILE) -> str:
 
 
 def matches(given: Optional[str], key: str) -> bool:
-    return bool(key) and isinstance(given, str) and hmac.compare_digest(given, key)
+    # Compared as bytes: `hmac.compare_digest` raises on a str holding a
+    # character outside ASCII, and a header byte outside ASCII arrives as one
+    # (Starlette reads headers as latin-1), which would answer 500, not 401.
+    return bool(key) and isinstance(given, str) and hmac.compare_digest(
+        given.encode(), key.encode())
