@@ -272,6 +272,27 @@ def blocked_virtuals() -> frozenset:
                      for v in b.virtual_ids)
 
 
+def flares_off_among(virtual_ids: Iterable[str]) -> dict:
+    """The fixtures `virtual_ids` feed — `lights`, a count — and, by name,
+    those a flares-off switch keeps every one of these virtuals' flares
+    from (`off`). The flare preview's panel says this, because its ruler
+    draws from an unfiltered dark timeline while its live fire skips these
+    lights (flare_preview_hold). A virtual whose fixtures cannot be read
+    (no live stack) counts as one light under its own id."""
+    from spectra.services import show_output
+    blocked = blocked_virtuals()
+    host = _host()
+    feeds: dict[str, set] = {}
+    for vid in virtual_ids:
+        vid = str(vid)
+        for light in _virtual_device_ids(host, vid) or [vid]:
+            feeds.setdefault(light, set()).add(vid)
+    off = [light for light, vids in feeds.items() if vids <= blocked]
+    return {"lights": len(feeds),
+            "off": [show_output.device_label(d) if host is not None
+                    and d in host.devices else d for d in off]}
+
+
 # ── lifecycle (called from show_output) ────────────────────────────────────
 
 def _mark_started() -> None:

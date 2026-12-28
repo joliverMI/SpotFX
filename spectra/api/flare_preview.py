@@ -24,7 +24,10 @@ where the drawn trigger mark sat. Now:
       long as the preview stays open. Call again whenever the intensity
       slider changes — recomputes the timeline at the new value (still no
       live fire; the frontend resets its playhead and waits for the mark
-      like a fresh open).
+      like a fresh open). Its `flares_off` ({lights, off}) counts the
+      fixtures this kind's writes reach and names those a Light Show
+      "flares off" switch keeps the live fire from (show_mods.
+      flares_off_among) — the ruler is drawn unfiltered, the room is not.
   POST /api/flare-preview/fire       {scene_id, kind_name, intensity,
                                       shape?} —
       the live half: fires the scene + kind for real (`shape` carries the
@@ -77,7 +80,7 @@ from pydantic import BaseModel, Field
 
 from spectra.models.scene import FlareKind, SceneV2
 from spectra.services import (flare_preview, flare_preview_hold,
-                              preview_pause, scene_store)
+                              preview_pause, scene_store, show_mods)
 
 router = APIRouter(prefix="/api/flare-preview", tags=["spectra-flare-preview"])
 
@@ -117,6 +120,8 @@ async def open_preview(body: OpenRequest):
     scene, kind = _resolve_scene_and_kind(body.scene_id, body.kind_name)
     timeline = await flare_preview.build_timeline(scene, kind, body.intensity,
                                                   shape=body.shape)
+    timeline["flares_off"] = show_mods.flares_off_among(
+        w["virtual_id"] for w in timeline["writes"])
     # A real /open is a deliberate new look — a mount, or him moving the
     # intensity slider — never a bare heartbeat, so it's always allowed to
     # clear a ceiling lock from a prior session and let a new one begin.

@@ -195,7 +195,7 @@ async def _op_fire_show_set(set_name: str) -> dict:
     s, rejection = _resolve_set(set_name)
     if rejection is not None:
         return rejection
-    reason = show_output.refusal()
+    reason = show_actions.held_by_gate(show_output.refusal(), s.actions, set_id=s.id)
     if reason:
         return {"status": "refused", "reason": reason,
                 "summary": f"'{s.name}' did not fire — the show is standing down: {reason}"}
@@ -205,8 +205,11 @@ async def _op_fire_show_set(set_name: str) -> dict:
         return {"status": "rejected", "reason": str(exc)}
     called = sorted({v for st in run.get("steps", []) for v in (st.get("via") or [])})
     via = f" (including the steps of {', '.join(repr(c) for c in called)})" if called else ""
+    refused = [st for st in run.get("steps", []) if st.get("status") == "refused"]
+    held = (f"; {len(refused)} light step{'' if len(refused) == 1 else 's'} refused: "
+            f"{refused[0].get('detail')}") if refused else ""
     return {"status": "applied", "run": run,
-            "summary": f"fired '{s.name}'{via}"}
+            "summary": f"fired '{s.name}'{via}{held}"}
 
 
 async def _op_arm_show_set(set_name: str, on: str = "scene_change", repeat: bool = False,
@@ -648,7 +651,10 @@ OPERATIONS: dict[str, SonicOperation] = {
         summary="Fire an already-saved Light Show set right now.",
         instructions="set_name may be the set's id or its exact name "
                     "(case-insensitive). A set holding a room-effect step "
-                    "fires it exactly like any other step.",
+                    "fires it exactly like any other step. While the show "
+                    "is standing down a set with a Home Assistant step "
+                    "still fires: that step runs and each light step is "
+                    "refused, which the summary counts.",
         input_schema={"type": "object",
                      "properties": {"set_name": {"type": "string"}},
                      "required": ["set_name"], "additionalProperties": False},

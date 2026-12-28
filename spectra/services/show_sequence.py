@@ -55,7 +55,11 @@ ONE AT A TIME. Starting a sequence while another runs is refused by name;
 THE ROOM. A room release PAUSES the run, named, before show_arms expires
 its arm (show_output.on_release). Nothing here takes or releases the room;
 an instant fire refused by the gate leaves the item current with the reason
-and is retried on the next supervisor tick.
+and is retried on the next supervisor tick. The gate holds an instant item
+or a Fire now only when its set has nothing but light steps
+(show_actions.held_by_gate): a set with a Home Assistant step fires, the
+step runs and the run refuses each light step itself — except an instant
+item while a night run has the room, which waits whole.
 
 RESTART. The run lives in light_show_state.json (show_store), and so does
 its arm. On the first supervisor tick of a new process a running sequence
@@ -384,9 +388,18 @@ def _arm(r: SequenceRun, item: SequenceItem) -> None:
     r.waiting_reason = ""
 
 
+def _held(item: SequenceItem, *, automatic: bool) -> Optional[str]:
+    """Why the gate holds this Set item's whole set back, or None — a set
+    with a Home Assistant step runs it whoever holds the lights, unless
+    the fire is `automatic` and a night run has the room."""
+    from spectra.services import show_actions
+    return show_actions.set_held_by_gate(_refusal(), item.set_id,
+                                         automatic=automatic)
+
+
 def _fire_instant(r: SequenceRun) -> None:
     item = _current(r)
-    reason = _refusal()
+    reason = _held(item, automatic=True)
     if reason:
         r.waiting_reason = reason
         return
@@ -580,7 +593,7 @@ async def fire_now() -> SequenceRun:
         return r
     if r.firing:
         raise SequenceError("the current item is already firing")
-    reason = _refusal()
+    reason = _held(item, automatic=False)
     if reason:
         raise SequenceError(f"The Light Show is standing down: {reason}")
     _disarm(r, "fired by hand from the sequence")

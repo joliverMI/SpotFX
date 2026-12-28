@@ -110,21 +110,40 @@ first. Five things:
   (`show_arms.lead_ms`, longest fade before the first pause). The whole set
   moves early — stated on the arm card.
 - **THE GATE HOLDS ONLY LIGHT STEPS, AND A RUN THAT CHANGED NOTHING NEVER
-  USES AN ARM UP** (`show_arms.held_by_gate`, `_changed_nothing`). An arm
-  with a `needs_room=False` step (the Home Assistant kinds, counted
-  through called sets by `show_refs.expand`) fires through a shut gate:
-  that step runs, and the run's own per-step gate refuses each light step
-  with the reason — a Home Assistant step is never held back for who
-  holds the lights (the Home Assistant section below). A light-only arm
-  still waits with no run started. A run whose state is `failed` or
-  `refused`, or that raised, leaves the arm ACTIVE: no `fire_count`, no
-  `arm_fired` record, no sequence/playlist advance, `last_outcome`
-  `waiting` with the run's reason. `partial` counts as fired (re-running
-  would repeat the steps that landed). Everything that says an arm
-  "waits" asks `held_by_gate` per arm — `POST /api/light-show/arms`'s
-  `refusal`, the playlist step line (`show_playlists._arm_status`).
-  Sequence instant items, playlist song-start steps, the page's Fire
-  buttons and Sonic's `fire_show_set` still gate the whole set.
+  USES AN ARM UP** (`show_actions.held_by_gate` / `set_held_by_gate` /
+  `needs_no_room`, `show_arms._changed_nothing`). A set with a
+  `needs_room=False` step (the Home Assistant kinds, counted through
+  called sets by `show_refs.expand`) fires through a shut gate: that step
+  runs, and the run's own per-step gate refuses each light step with the
+  reason — a Home Assistant step is never held back for who holds the
+  lights (the Home Assistant section below). A light-only set still waits
+  with no run started. Every way of firing a set asks that one rule: an
+  arm (`show_arms.held_by_gate`), the page's Fire and ad-hoc Fire
+  (`api/light_show._gate_or_none`), Sonic's `fire_show_set`, a sequence's
+  instant item and Fire now (`show_sequence._held`), a playlist's
+  song-start step and fire by hand (`show_playlists._held`). The one
+  exception: an automatic fire (`automatic=True`: an arm, a sequence's
+  instant item, a playlist's song-start step) is held whole while
+  `show_output.night_holds_the_room()` — a night run starts only after the
+  house has slept, and AGENTS.md rules out automated sound or light while
+  it sleeps; a press (Fire, Sonic, Fire now, fire by hand) still runs the
+  Home Assistant step. A run whose
+  state is `failed` or `refused`, or that raised, leaves the arm ACTIVE:
+  no `fire_count`, no `arm_fired` record, no sequence/playlist advance,
+  `last_outcome` `waiting` with the run's reason — except
+  `show_actions.ActionError` from `fire_set` (the set was emptied after
+  arming), which expires the arm with `its set could not run: …`, as a
+  deleted set does. `partial` counts as fired (re-running would repeat
+  the steps that landed), and its `end_reason` names what it did not do
+  (`show_arms._short_of`: `fired on scene change; 1 step refused (the
+  room is released)`), so Recent never reads a plain fired. Sonic's
+  summary counts refused light steps the same way. Everything that says
+  an arm "waits" asks `held_by_gate` per arm — `POST
+  /api/light-show/arms`'s `refusal`, the playlist step line
+  (`show_playlists._arm_status`). Still open: a sequence's
+  `trigger_count` Wait does not count crossings while standing down
+  (`show_sequence.on_trigger`), and a sequence instant item / playlist
+  song-start step records a `failed` or `refused` run as fired.
 - Phase 1 shipped two defects the room proof found, both fixed here: the
   supervisor crashed every tick on the real `Virtuals` registry (no
   `.items()` — the test fakes now have the real registry shape), and
@@ -310,7 +329,11 @@ is the binding statement. Four things:
   drop burst (his ruling). Releases and the analysed scene-cue colour
   moment (`_color_jump(flare=False)`) are deliberately NOT filtered. A NEW
   flare kind or phase path must iterate `_flare_states()`, not
-  `conductor.virtuals`, or it leaks onto the Hues.
+  `conductor.virtuals`, or it leaks onto the Hues. Because the preview's
+  ruler draws that unfiltered timeline, `POST /api/flare-preview/open`
+  returns `flares_off` (`show_mods.flares_off_among`: the fixtures the
+  kind's writes reach, and by label those whose every preview virtual is
+  in `blocked_virtuals()`), and the panel prints a line when any is off.
 - **Every entity picker in the editor is `SearchSelect`**, labelled by
   `spectra/web/src/lib/pickerOptions.ts` (shared with the top bar's Force
   Scene/Colour); only short fixed enums stay `<select>`. Proofs:
