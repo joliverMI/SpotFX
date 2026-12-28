@@ -5,8 +5,9 @@ before the take is asked for, and `check` (every `CHECK` seconds,
 from a thread of its own in `server.py`) keeps it:
 
 * a take this service made is released at its deadline;
-* a run that is really active past the deadline adds `LONGER`
-  seconds, as often as it has to;
+* a run that is really active past the deadline adds `LONGER` seconds at a
+  time and `LONGEST` in all; a run still active then is reported, and the
+  room is released when it ends;
 * a room held by a take this service did not make is reported once, and
   never touched: it may be his own show.
 
@@ -31,11 +32,13 @@ from .errors import Context, Failed, Refused
 from .records import stamp, write_json_whole
 
 #: Seconds.  How often a deadline is looked at, what a run that is really
-#: active past one adds, and how long past one a room may stay held before
-#: that is said: long enough for a restart or a handover to finish, and so
-#: also for the handover that was asked for to begin.
+#: active past one adds, the most that such runs add in all, and how long
+#: past one a room may stay held before that is said: long enough for a
+#: restart or a handover to finish, and so also for the handover that was
+#: asked for to begin.
 CHECK = 15
 LONGER = 600
+LONGEST = 4 * 3600
 LATE = 180
 
 #: The deadline file is read, changed and written back under this.
@@ -81,8 +84,11 @@ def history(ownership):
 
 def hold(ownership):
     """The `handover_commit` row that began the hold the room is under now,
-    or None when Spectra does not hold it.  Nothing is added to the history
-    while she does, so the row is always still in it.
+    or None when Spectra does not hold it.
+
+    The record keeps its last fifty rows (`light_ownership.HISTORY_LIMIT`).
+    Nothing is added while she holds the room, so the row is still in it; if
+    it ever is not, `check` says so and releases nothing.
     """
     if gates.room_owner(ownership) != "spectra":
         return None
@@ -286,6 +292,9 @@ def check(service):
     if owner == gates.HANDING_OVER or ownership.get("handover"):
         return overdue(service, load(service).get("take"), "a handover is part way through")
     now, commit = service.system.now(), hold(ownership)
+    if owner == "spectra" and commit is None:
+        return overdue(service, load(service).get("take"),
+                       "the ownership record no longer shows whose take the room is under")
     with LOCK:
         state = load(service)
         before = json.dumps(state, sort_keys=True)
@@ -309,10 +318,17 @@ def deadline_context(take):
 
 def at_deadline(service, take):
     context, start = deadline_context(take), service.system.now()
-    reasons = running(service)
+    reasons, until = running(service), service.system.now() + LONGER
+    first = take.get("first", take["until"])
+    if reasons and until > first + LONGEST:
+        # Not released all the same: the run may be a real one, and the lights
+        # would change under it.
+        overdue(service, take, f"{'; '.join(reasons)}, more than {LONGEST // 3600} hours past the deadline "
+                f"it was taken with, {stamp(first)}. It is not extended again, and `room release` ends "
+                "it by hand")
+        return
     if reasons:
-        until = service.system.now() + LONGER
-        change(service, take, until=until, said=False)
+        change(service, take, until=until, first=first, said=False)
         service.records.step(context, "extend room take", start, service.system.now(),
                              because=reasons, until=stamp(until), result="done")
         service.records.announce(
@@ -353,7 +369,7 @@ def overdue(service, take, why):
                          result="failed: not released", why=why)
     service.records.announce(
         context, "NOTE", f"the take's deadline was {stamp(take['until'])} and the room is not "
-        f"released yet: {why}. It is tried again until it is")
+        f"released yet: {why}. The service goes on trying")
 
 
 def unconfirmed_words(unconfirmed):
