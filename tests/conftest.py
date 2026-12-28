@@ -23,7 +23,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import checkout_guard  # noqa: E402  (first: it moves storage before any import)
+import run_tempdir  # noqa: E402,F401  (first: every temporary file follows it)
+import checkout_guard  # noqa: E402  (before any import: it moves storage)
 import steady_random  # noqa: E402
 
 checkout_guard.repoint_fixed_paths()

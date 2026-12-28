@@ -81,6 +81,7 @@ jobs:
           while IFS= read -r id; do
             DESELECT+=(--deselect "$id")
           done < <(grep -v '^#' .github/test-deselect.txt | grep -v '^$')
+          ls -A /tmp | sort > "$RUNNER_TEMP/tmp-before.txt"
           python -m pytest -p no:cacheprovider -rfE "${DESELECT[@]}" $FILES
 
       - name: The run left the checkout's stored state alone
@@ -88,6 +89,21 @@ jobs:
         run: |
           test ! -e storage/spectra
           test ! -e storage/fx
+
+      - name: The run left nothing in /tmp
+        if: always()
+        run: |
+          # no listing means the test step never started
+          test -f "$RUNNER_TEMP/tmp-before.txt" || exit 0
+          # pytest's own base folder stays; the run's folder inside it does not
+          # (tests/run_tempdir.py)
+          left=$(ls -A /tmp | sort | comm -13 "$RUNNER_TEMP/tmp-before.txt" - | grep -v '^pytest-of-' || true)
+          kept=$(find /tmp/pytest-of-* -maxdepth 1 -name 'spotfx-tmp-*' 2>/dev/null || true)
+          if [ -n "$left$kept" ]; then
+            echo "The test run left these in /tmp:"
+            printf '%s\n' $left $kept
+            exit 1
+          fi
 
   pictures:
     name: pytest recorded pictures

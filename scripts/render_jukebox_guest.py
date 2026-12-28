@@ -408,7 +408,7 @@ async def run() -> int:
     server = start_uvicorn(app, port)
     base = f"http://127.0.0.1:{port}"
     dport = free_port()
-    profile = f"/tmp/jukebox-guest-render-{dport}"
+    profile = tempfile.mkdtemp(prefix="jukebox-guest-render-")
     proc = subprocess.Popen(  # noqa: S603
         [chrome, "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
          f"--remote-debugging-port={dport}", f"--user-data-dir={profile}", "--window-size=500,1000"],
