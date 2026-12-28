@@ -40,6 +40,8 @@ from spectra.services import (calibration_runs, calibration_store,
 from spectra.services.fx_executor import FacadeExecutor
 from tests.test_pose_fingerprint import AXIS, CARRIERS, SPREAD_ROOM, _Session, _deps
 
+pytestmark = pytest.mark.usefixtures("evening_planned_end")
+
 REPO = Path(__file__).resolve().parent.parent
 
 _ORIGINAL_OWNERSHIP_FILE = lo.OWNERSHIP_FILE
