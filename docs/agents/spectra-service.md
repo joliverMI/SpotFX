@@ -213,7 +213,11 @@ for a come-back).
 **The shared secret.** Disco Lights checks a bearer on both routes, the way
 its night-run and pre-take routes already do, against `SPECTRA_SWITCH_TOKEN`
 in its own environment (401 without it, and for every call while that
-variable is unset). The service reads the same value at call
+variable is unset). A deploy does not need it: unset, both calls answer 401
+and change nothing. Before the first switch it is set through a systemd
+drop-in `EnvironmentFile=` for `spectra.service`, never in the checked-in
+unit (`deploy/spectra.service`'s header says how), with the same value as
+`switch_token_file`. The service reads that value at call
 time from `switch_token_file` (`~/.config/spectra-service/switch_token`,
 mode 600, outside this repository) and sends `Authorization: Bearer ...`.
 `Service.switch_token` adds the value to the secrets every record and answer
