@@ -99,6 +99,7 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from fx import virtual_gain_mask
+from spectra.engine_port import light_engine
 from spectra import config
 from spectra.models.room_map import PixelRange, RoomMap
 from spectra.services import emitters as emitters_mod
@@ -985,7 +986,7 @@ def status() -> dict:
                       "min": round(float(np.min(m)), 4),
                       "max": round(float(np.max(m)), 4)}
                   for k, m in _state.masks.items()},
-        "mask_engine": virtual_gain_mask.stats(),
+        "mask_engine": light_engine().gain_mask_stats(),
         "base": {k: round(v, 4) for k, v in _state.base.items()},
         "held_params": sorted(f"{v}:{p}" for v, p in holds()),
         "cost": write_cost(),

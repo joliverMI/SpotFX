@@ -33,6 +33,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from spectra.engine_port import light_engine
 from spectra.services import device_console
 
 router = APIRouter(prefix="/api/devices", tags=["spectra-devices"])
@@ -63,7 +64,7 @@ def _refused(exc: device_console.DeviceOpError) -> JSONResponse:
 @router.get("")
 async def get_devices():
     try:
-        return await device_console.list_devices()
+        return await light_engine().lights()
     except device_console.DeviceOpError as exc:
         return _refused(exc)
 

@@ -63,6 +63,7 @@ import time
 from typing import Any, Callable, Optional
 
 from fx import light_ownership
+from spectra.engine_port import light_engine
 from spectra.models.scene import SceneV2
 from spectra.services import av_sync_lead
 # Safe at module scope: known_buffer constructs nothing at import time
@@ -1208,7 +1209,7 @@ def status() -> dict:
     return {
         "increment": "S3",
         "dark": executor.mode == "recording",
-        "light_ownership": light_ownership.load().owner,
+        "light_ownership": light_engine().owner(),
         "executor": {"mode": executor.mode,
                      "recent_writes": list(executor.writes)[-20:]},
         "conductor": conductor.status(),

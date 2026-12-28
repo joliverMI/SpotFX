@@ -39,13 +39,13 @@ safety gate vacuously pass.
 """
 from __future__ import annotations
 
-from fx import device_model
+from spectra.engine_port import light_engine
 
 
 def genuinely_driven_virtual_ids() -> set[str]:
     from spectra.services import scene_store
 
-    driven: set[str] = set(device_model.get_all_virtual_ids())
+    driven: set[str] = set(light_engine().all_groups())
     for scene in scene_store.list_all():
         for dev in scene.devices:
             if dev.target_kind == "virtual" and dev.target:

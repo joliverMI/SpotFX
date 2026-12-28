@@ -78,6 +78,7 @@ import time
 from typing import Iterable, Optional
 
 from fx import device_output, light_ownership
+from spectra.engine_port import light_engine
 from spectra.models.light_show import DeviceHold, LevelHold, now_ms
 from spectra.services import show_store
 
@@ -110,7 +111,7 @@ _task: Optional[asyncio.Task] = None
 def ownership_refusal() -> Optional[str]:
     """Why the show may not touch the lights at all right now, or None."""
     try:
-        owner = light_ownership.load().owner
+        owner = light_engine().owner()
     except Exception:                                    # noqa: BLE001
         return "the light-ownership record could not be read"
     if owner == light_ownership.RELEASED:
@@ -403,8 +404,7 @@ def resolve_target(target: dict) -> tuple[list[str], list[str]]:
             return [tid], []
         return [], [f"no fixture called {tid!r} is in the live stack"]
     if kind == "category":
-        from fx import device_model
-        vids = device_model.get_virtuals_for_category(tid or "")
+        vids = light_engine().category_groups(tid or "")
         if not vids:
             return [], [f"no category called {tid!r} (or it has no virtuals)"]
         devices: list[str] = []
@@ -442,8 +442,7 @@ def list_targets() -> dict:
                          "held_by_ambient": held_by_ambient(did)})
     cats = []
     try:
-        from fx import device_model
-        for c in device_model.list_categories():
+        for c in light_engine().categories():
             name = c.get("name") if isinstance(c, dict) else None
             if name:
                 devs, _ = resolve_target({"kind": "category", "id": name}) \
@@ -772,7 +771,7 @@ def release_all(fade_ms: int = DEFAULT_RELEASE_FADE_MS) -> list[str]:
     st = show_store.state()
     devices = set(st.holds) | {d for lv in st.levels for d in lv.device_ids}
     based = set(_base_levels) | set(_base_states)
-    devices |= set(device_output.snapshot()) - based - set(_overlay)
+    devices |= set(light_engine().output_state()) - based - set(_overlay)
     st.holds.clear()
     st.levels.clear()
     for did in devices:
@@ -912,7 +911,7 @@ def tick() -> None:
                           scope=_redarken_suspend_scope() if reason else None)
     from fx import pulse_modulation
     pulse_modulation.suspend(
-        device_output.suspended(),
+        light_engine().output_suspended(),
         scope=_redarken_suspend_virtual_scope() if reason else None)
     try:
         from spectra.services import show_arms
@@ -1000,10 +999,10 @@ def status() -> dict:
               for lv in st.levels]
     from spectra.services import show_mods
     return {"holds": holds, "levels": levels, **show_mods.status(),
-            "suspended": device_output.suspended(),
+            "suspended": light_engine().output_suspended(),
             "standdown": standdown_reason(),
             "refusal": ownership_refusal(),
             "base": base_snapshot(),
             "voice": overlay_snapshot(),
-            "withheld": device_output.withheld(),
-            "output": device_output.snapshot()}
+            "withheld": light_engine().withheld_lights(),
+            "output": light_engine().output_state()}

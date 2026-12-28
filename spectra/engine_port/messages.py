@@ -59,6 +59,11 @@ from typing import Any, ClassVar, Optional, Union
 
 PROTOCOL_VERSION = 1
 
+#: Who the ownership record names, as the record spells it.
+OWNER_SPECTRA = "spectra"
+OWNER_HANDING_OVER = "handing-over"
+OWNER_RELEASED = "released"
+
 #: fx.device_output.STATES, spelled out because a message module must not
 #: import fx; tests/test_engine_port_messages.py holds the two equal.
 OUTPUT_STATES = ("show", "steady", "freeze", "dark")

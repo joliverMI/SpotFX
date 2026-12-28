@@ -398,8 +398,8 @@ def live_applied_delay_ms(device_id: str) -> int:
     the device flush layer reads it from (`fx/devices/__init__.py::
     _flush_timed`), so this is what was in the light path, not a
     re-derivation from the stored offsets that could disagree with it."""
-    from fx import device_timing
-    return int(round(device_timing.delay_s(device_id) * 1000.0))
+    from spectra.engine_port import light_engine
+    return int(round(light_engine().light_delay_s(device_id) * 1000.0))
 
 
 class Session:

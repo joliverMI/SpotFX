@@ -308,8 +308,8 @@ async def virtuals_for_device(device_id: str) -> list[str]:
     the device console so there is ONE definition of that mapping (the same
     one the device page shows), and so it answers with the room up or
     down."""
-    from spectra.services import device_console
-    listing = await device_console.list_devices()
+    from spectra.engine_port import light_engine
+    listing = await light_engine().lights()
     for entry in listing.get("devices") or []:
         if entry.get("id") == device_id:
             return list(entry.get("virtuals") or [])

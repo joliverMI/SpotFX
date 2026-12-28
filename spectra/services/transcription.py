@@ -124,10 +124,10 @@ def vocabulary_hint(limit: int = 200) -> str:
         logger.exception("vocabulary_hint: color_sets read failed")
 
     try:
-        from fx import device_model
-        words += device_model.get_all_virtual_ids()
+        from spectra.engine_port import light_engine
+        words += light_engine().all_groups()
     except Exception:
-        logger.exception("vocabulary_hint: device_model read failed")
+        logger.exception("vocabulary_hint: group list read failed")
 
     return " ".join(words[:limit])
 

@@ -11,15 +11,9 @@
 # it is the port's in-process engine.
 spectra/api/house.py
 spectra/api/ownership.py
-spectra/api/registry.py
 spectra/api/second_account.py
-spectra/app.py
 spectra/engine_port/in_process.py
 spectra/services/ambient.py
-spectra/services/av_sync_audio_ref.py
-spectra/services/av_sync_session.py
-spectra/services/color_set_groups.py
-spectra/services/dark_fixture_watch.py
 spectra/services/dark_light.py
 spectra/services/device_console.py
 spectra/services/device_preview.py
@@ -57,7 +51,6 @@ spectra/services/release_fade.py
 spectra/services/room_controls.py
 spectra/services/room_effects.py
 spectra/services/room_mapping.py
-spectra/services/room_topology.py
 spectra/services/scene_compiler.py
 spectra/services/scene_console.py
 spectra/services/scene_response.py
@@ -67,4 +60,3 @@ spectra/services/settings_mcp_server.py
 spectra/services/show_mods.py
 spectra/services/show_output.py
 spectra/services/sung_labels.py
-spectra/services/transcription.py
