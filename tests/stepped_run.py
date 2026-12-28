@@ -26,6 +26,10 @@ Streams:
                    a strip, the Hue stream payload before encryption to a
                    bridge.
 
+A record holds for one C library version: its maths functions round
+differently between versions, and Fish amplifies that into another picture.
+made-with.txt names the version, and the checks run these records on it.
+
 The crystal is capped at 30 frames a second in the room and most effects were
 tuned at 60, so every scene is recorded at both (FPS).
 """
@@ -39,6 +43,7 @@ import hashlib
 import json
 import logging
 import os
+import platform
 import subprocess
 import sys
 import tempfile
@@ -217,19 +222,24 @@ def record_path(scene: str) -> Path:
     return RECORDS / f"{scene}.bin"
 
 
-def version_path() -> Path:
-    return RECORDS / "numpy.txt"
+def made_with_path() -> Path:
+    return RECORDS / "made-with.txt"
 
 
-def numpy_note() -> str:
-    """Empty when this numpy is the one the records were made with. Another
-    may round differently, so a difference under it need not be the code's."""
+def made_with() -> str:
+    """The libraries whose rounding the records depend on."""
     import numpy
-    made = version_path().read_text(encoding="utf-8").strip()
-    if made == numpy.__version__:
+    return f"numpy {numpy.__version__}, {' '.join(platform.libc_ver())}"
+
+
+def platform_note() -> str:
+    """Empty when this run has the libraries the records were made with.
+    Others may round differently, so a difference need not be the code's."""
+    recorded = made_with_path().read_text(encoding="utf-8").strip()
+    if recorded == made_with():
         return ""
-    return (f"the records were made with numpy {made}, "
-            f"this run used {numpy.__version__}")
+    return (f"the records were made with {recorded}; "
+            f"this run used {made_with()}")
 
 
 def check(scenes, *, update: bool = False, workers: Optional[int] = None) -> list[str]:
@@ -243,9 +253,8 @@ def check(scenes, *, update: bool = False, workers: Optional[int] = None) -> lis
     for scene in scenes:
         mine = {(e, f): results[s, e, f] for s, e, f in keys if s == scene}
         if update:
-            import numpy
             RECORDS.mkdir(parents=True, exist_ok=True)
-            version_path().write_text(numpy.__version__ + "\n", encoding="utf-8")
+            made_with_path().write_text(made_with() + "\n", encoding="utf-8")
             record_path(scene).write_bytes(pack(
                 {run_name(e, f): streams for (e, f), streams in mine.items()}))
             continue
@@ -257,8 +266,8 @@ def check(scenes, *, update: bool = False, workers: Optional[int] = None) -> lis
             found = difference(scene, energy, fps, streams, record)
             if found:
                 problems.append(found)
-    if problems and numpy_note():
-        problems.append(numpy_note())
+    if problems and platform_note():
+        problems.append(platform_note())
     return problems
 
 

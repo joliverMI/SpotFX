@@ -46,8 +46,12 @@ group, and of every DDP and Hue packet, with `tests/fixtures/stepped/records/`.
   and the fish's course amplifies it, so comparing within a tolerance does not
   work either. The records are therefore of the baseline code, which the live
   process does not use.
-- `records/numpy.txt` holds the numpy version the records were made with; a
-  failing run under another version says so.
+- A record also holds for one C library version. On glibc 2.43 (Ubuntu 26.04)
+  Fish and House Fish differ from records made on 2.39, with the same Python
+  and packages. `records/made-with.txt` names both versions, a failing run on
+  others says so, and the checks run `tests/test_stepped_scenes.py` in their
+  own job on Ubuntu 24.04. Moving that job to a newer image means recording
+  every scene again on it.
 - A new effect that draws from a thread of its own, or reads a clock
   `install_clock()` does not patch, is not repeatable until stepped mode takes
   it over: the gate's two-runs test covers only the gate's scenes.

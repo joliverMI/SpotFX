@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import os
+import platform
 
 import numpy as np
 import pytest
@@ -56,7 +57,7 @@ def test_the_scene_is_drawn_as_recorded(runs, scene):
     differences = [stepped_run.difference(scene, energy, fps,
                                           runs[scene, energy, fps], record)
                    for energy in stepped_run.ENERGIES for fps in stepped_run.FPS]
-    assert [d for d in differences if d] == [], stepped_run.numpy_note()
+    assert [d for d in differences if d] == [], stepped_run.platform_note()
 
 
 def test_two_runs_are_identical(runs):
@@ -93,8 +94,10 @@ def test_a_run_opens_no_light_or_sound_device(reach_out, refusal, tmp_path):
                         frames=tmp_path)
 
 
-def test_a_difference_under_another_numpy_says_so(tmp_path, monkeypatch):
+def test_a_difference_on_other_libraries_says_so(tmp_path, monkeypatch):
     monkeypatch.setattr(stepped_run, "RECORDS", tmp_path)
-    (tmp_path / "numpy.txt").write_text("1.0.0\n", encoding="utf-8")
-    assert stepped_run.numpy_note() == (
-        f"the records were made with numpy 1.0.0, this run used {np.__version__}")
+    (tmp_path / "made-with.txt").write_text("numpy 1.0.0, glibc 2.0\n",
+                                            encoding="utf-8")
+    assert stepped_run.platform_note() == (
+        f"the records were made with numpy 1.0.0, glibc 2.0; this run used "
+        f"numpy {np.__version__}, {' '.join(platform.libc_ver())}")

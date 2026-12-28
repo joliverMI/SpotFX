@@ -63,9 +63,39 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: 4
         run: |
-          FILES=$(ls tests/test_*.py | sort | awk -v k="$SHARD" -v n="$SHARDS" 'NR % n == k')
+          # The recorded pictures hold for one C library version, so the
+          # pictures job runs them instead.
+          FILES=$(ls tests/test_*.py | sort | awk -v k="$SHARD" -v n="$SHARDS" 'NR % n == k' \
+            | grep -v '^tests/test_stepped_scenes.py$')
           DESELECT=()
           while IFS= read -r id; do
             DESELECT+=(--deselect "$id")
           done < <(grep -v '^#' .github/test-deselect.txt | grep -v '^$')
           python -m pytest -p no:cacheprovider -rfE "${DESELECT[@]}" $FILES
+
+  pictures:
+    name: pytest recorded pictures
+    # The glibc that tests/fixtures/stepped/records/made-with.txt names; a newer
+    # one rounds differently and Fish draws another picture.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PortAudio
+        # sounddevice loads libportaudio when the test setup imports it.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libportaudio2
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Compare the recorded scenes
+        run: python -m pytest -p no:cacheprovider -rfE tests/test_stepped_scenes.py
