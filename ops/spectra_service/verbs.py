@@ -526,6 +526,11 @@ def room(service, context, request):
         with service.stepping(context, f"take room {minutes}m", deadline_minutes=minutes) as info:
             service.records.announce(context, "START", "the take has begun")
             with take.asking(service):
+                try:
+                    take.posting(service, attempt)
+                except Failed as error:
+                    service.records.announce(context, "END", f"the take FAILED: {error}")
+                    raise
                 code, body = service.system.http(
                     "POST", service.app_url("spectra") + "/api/ownership/handover",
                     {"to": "spectra", "reason": f"spectra service: {reason}", "wait": True},

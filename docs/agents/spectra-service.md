@@ -378,9 +378,12 @@ looks every 15 seconds and once at start:
 - **A take that did not answer yes** stays this service's only when the record,
   read right after, shows a handover that began with it, landed or still under
   way. One that shows nothing, or a record that cannot be read, is let go and
-  said (`nothing here releases it`): the next take is somebody else's. An
-  attempt nobody settled, because the service itself died while asking, claims
-  only a handover begun within 3 minutes of it.
+  said (`nothing here releases it`): the next take is somebody else's.
+- **What a take can claim** is only a handover that began within 30 seconds
+  of the request (`take.BEGAN_WITHIN`; a real one needs about 22 at the
+  worst). The time the request goes out is written into the attempt just
+  before it does (`posted`). An attempt without it, left by a service that
+  died before it asked, claims nothing.
 - **At the deadline** the room is released, with a steps line and RELEASE,
   under the same one-run-at-a-time lock as every live call. While another run
   holds it, such as a deploy that restarts Spectra, the next look tries again.
