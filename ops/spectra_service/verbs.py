@@ -20,7 +20,7 @@ import os
 import re
 
 from . import config as conf
-from . import files_view, gates, switch
+from . import files_view, gates, player, switch
 from .core import LIVE, READ, TAP
 from .errors import Failed, Refused
 from .records import new_run_id, stamp
@@ -596,8 +596,8 @@ def music(service, context, request):
     `snapserver-restart` saves every client's volume, mute and group before
     the container goes down and puts them back after, because a snapserver
     that comes back with everything at 100 is a genuinely unpleasant
-    surprise in a quiet house.  Order 27 holds: neither runs while he
-    sleeps.
+    surprise in a quiet house.  `spotify-recreate` is `player.recreate`.
+    Order 27 holds: neither runs while he sleeps.
     """
     what = str(request.get("do") or "")
     if what not in ("snapserver-restart", "spotify-recreate"):
@@ -607,7 +607,10 @@ def music(service, context, request):
                       "restart snapserver, putting every client's volume back"
                       if what == "snapserver-restart" else "recreate the Spotify container")
     if context.dry:
-        return {"dry_run": True, "would": {"music": what}}
+        would = {"music": what}
+        if what == "spotify-recreate":
+            would["argv"] = player.recreate_argv(service)
+        return {"dry_run": True, "would": would}
     with service.only_one(), service.stepping(context, f"music {what}") as info:
         if what == "snapserver-restart":
             saved = snap_clients(service)
@@ -619,12 +622,7 @@ def music(service, context, request):
             service.system.sleep(service.config["health_gap"])
             info["restored"] = restore_snap_clients(service, saved)
             return {"restarted": "snapserver", "clients": len(saved), "restored": info["restored"]}
-        done = service.system.run(service.system.systemctl + ["restart", "spotify-watchdog.service"],
-                                 timeout=service.config["restart_wait"])
-        info["code"] = done.code
-        if not done.ok:
-            raise Failed(f"the watchdog would not run: {service.clean(done.err)[:200]}")
-    return {"recreated": "spotify"}
+        return player.recreate(service, context, info)
 
 
 def snap_clients(service):

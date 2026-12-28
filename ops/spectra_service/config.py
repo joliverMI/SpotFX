@@ -61,6 +61,11 @@ DEFAULTS = {
     # His own held-deploy list, inside the live checkout's storage.
     "held_deploys": "storage/spectra/held_deploys.json",
 
+    # The music player's compose folder, and the watchdog program whose
+    # `--save-diag` keeps the player's state before a recreate destroys it.
+    "player_compose_dir": "/home/javi/spotify-stack",
+    "player_watchdog": "/home/javi/spotify-stack/watchdog/watchdog.py",
+
     "tap_timeout": 600,
     "restart_wait": 600,
     "script_timeout": 900,
@@ -87,6 +92,13 @@ DEFAULTS = {
 #: the separate LedFX program is stopped and retired (report 7.2), so there
 #: is no `restart ledfx` verb and a deploy never starts it.
 RESTARTABLE = ("spectra", "spotfx")
+
+#: The one compose service, and container, `music spotify-recreate` touches.
+PLAYER = "spotify"
+#: Seconds.  The recreate limit is the watchdog's own.  Its save stops itself
+#: after about 30, so 60 only ends one that hangs.
+PLAYER_WAIT = 180
+PLAYER_SAVE_WAIT = 60
 
 #: `logs` may read these, and no others.
 READ_UNITS = ("spotfx", "spectra", "spotfx-capture-lane", "spotfx-jukebox-guest",
