@@ -147,12 +147,24 @@ def bulb(row):
             "color": (row.get("color") or {}).get("xy")}
 
 
+def bulbs(seen):
+    return {rid: row for answer in seen["bridges"].values() for rid, row in (answer or {"bulbs": {}})["bulbs"].items()}
+
+
 def lit(seen):
-    """{light: on or off} for everything that answered in this look."""
-    out = {name: answer["on"] for name, answer in seen["strips"].items() if answer}
-    for answer in seen["bridges"].values():
-        out.update({row["name"]: row["on"] for row in (answer or {"bulbs": {}})["bulbs"].values()})
-    return out
+    """{light: on or off} for everything that answered in this look.  A bulb
+    goes by its id: two bridges may each have a bulb of the same name."""
+    return {**{name: answer["on"] for name, answer in seen["strips"].items() if answer},
+            **{rid: row["on"] for rid, row in bulbs(seen).items()}}
+
+
+def called(seen):
+    """{light: what an answer calls it}, a shared name with its id's start."""
+    rows = bulbs(seen)
+    names = [row["name"] for row in rows.values()] + list(seen["strips"])
+    return {**{name: name for name in seen["strips"]},
+            **{rid: row["name"] if names.count(row["name"]) == 1 else f"{row['name']} ({rid[:8]})"
+               for rid, row in rows.items()}}
 
 
 def silent(seen):
@@ -226,9 +238,9 @@ def judge(service, units, found, first, looks, journals, start):
     why += [f"the Hue bridge of {name} has no such area" for answer in last["bridges"].values()
             for name in (answer or {}).get("missing", [])]
 
-    was, now = lit(first) if first else {}, lit(last)
-    why += [f"{name} was on before the restart and is off now"
-            for name in now if was.get(name) and not now[name]]
+    was, now, name_of = lit(first) if first else {}, lit(last), called(last)
+    why += [f"{name_of[light]} was on before the restart and is off now"
+            for light in now if was.get(light) and not now[light]]
     streaming = sorted(area for answer in last["bridges"].values() for area in (answer or {}).get("streaming", []))
     held = hue_hold(service, found)
     why += [f"{area} is streaming under the Hue Hold" for area in streaming if area in held]
@@ -244,14 +256,14 @@ def judge(service, units, found, first, looks, journals, start):
                                   if isinstance(value, dict) and not value.get("online")),
         "lights": {
             "strips": last["strips"],
-            "bulbs": {row["name"]: {key: row[key] for key in ("on", "brightness", "color")}
-                      for answer in last["bridges"].values() for row in (answer or {"bulbs": {}})["bulbs"].values()},
+            "bulbs": {name_of[rid]: {key: row[key] for key in ("on", "brightness", "color")}
+                      for rid, row in bulbs(last).items()},
             "bridges": {name: answer is not None for name, answer in last["bridges"].items()},
             "streaming": streaming, "hue_hold": sorted(held),
             "not_answering": dead_strips + dead_bridges, "not_read": found.unread,
-            "lit_for_a_while": sorted({name for seen in looks for name, on in lit(seen).items()
-                                       if on and was.get(name) is False and now.get(name) is False}),
-            "came_on": sorted(name for name in now if now[name] and was.get(name) is False)},
+            "lit_for_a_while": sorted({name_of[light] for seen in looks for light, on in lit(seen).items()
+                                       if on and was.get(light) is False and now.get(light) is False}),
+            "came_on": sorted(name_of[light] for light in now if now[light] and was.get(light) is False)},
         "window": [glance(seen, start) for seen in looks],
         "journal": journals,
         "devices": devices(service), "ownership": service.clean(ownership)}

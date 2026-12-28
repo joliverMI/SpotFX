@@ -32,6 +32,7 @@ class Room(FakeSystem):
         self.restarted = None
         self.strips = {SHELF: lambda t: True, DESK: lambda t: True}      # on, off, or None for no answer
         self.bulbs = {LEFT: lambda t: True, RIGHT: lambda t: False}
+        self.named = {LEFT: "Lamp 21", RIGHT: "Lamp 22"}
         self.streams = {LEFT: lambda t: False, RIGHT: lambda t: False}
         self.pid = lambda t: 4100
         self.log = lambda t: "2026-01-05T10:00:01 host python[4100]: INFO started\n"
@@ -83,7 +84,7 @@ class Room(FakeSystem):
             return 200, {"errors": [], "data": {
                 "light": [
                     {"id": f"light-{address}", "owner": {"rid": f"device-{address}", "rtype": "device"},
-                     "metadata": {"name": f"Lamp {address[-2:]}"}, "on": {"on": on},
+                     "metadata": {"name": self.named[address]}, "on": {"on": on},
                      "dimming": {"brightness": 60.0}, "color": {"xy": {"x": 0.45, "y": 0.41}}, "type": "light"},
                     # On the bridge and in no area of Spectra's, so none of her business.
                     {"id": f"other-{address}", "owner": {"rid": "device-other", "rtype": "device"},
@@ -189,6 +190,15 @@ def test_what_is_wrong_at_the_end_of_the_window_is_named(room, break_it, why):
     break_it(room)
     seen = room.restart()
     assert seen["healthy"] is False and why in seen["why"]
+
+
+def test_two_bulbs_of_one_name_on_two_bridges_are_both_read(room):
+    """Each bridge names its own bulbs, and both begin at "Hue color lamp 1"."""
+    room.named = {LEFT: "Hue color lamp 1", RIGHT: "Hue color lamp 1"}
+    room.bulbs[LEFT] = lambda t: False
+    seen = room.restart()
+    assert len(seen["lights"]["bulbs"]) == 2
+    assert [why for why in seen["why"] if "was on before" in why and "lamp 1" in why]
 
 
 def test_a_stream_under_a_hue_hold_is_a_fault_and_without_one_is_not(room):
