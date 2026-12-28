@@ -354,7 +354,7 @@ def _music_mode(world):
             "target": {"kind": "category", "id": "Strips"}, "state": "dark"})])).id
 
 
-def test_a_home_assistant_song_start_step_fires_whoever_holds_the_lights(world):
+def test_a_home_assistant_song_start_step_fires_whoever_holds_the_lights(world, house_awake):
     """DJ's rule 1.47 on a playlist: the gate refuses a song-start step only
     when its set has nothing but light steps."""
     _music_mode(world)
@@ -416,7 +416,7 @@ def test_a_night_run_refuses_a_home_assistant_song_start_step_but_not_a_press(wo
 
 @pytest.mark.parametrize("ran", ["refused", "failed"])
 def test_a_song_start_step_whose_run_changed_nothing_is_not_recorded_as_fired(
-        world, monkeypatch, ran):
+        world, monkeypatch, ran, house_awake):
     """DJ's rule 1.46 on a playlist: a preview takes the room just as a
     song-start step's run starts (every light step refused), or its Home
     Assistant scene fails with Home Assistant not configured. Either way the

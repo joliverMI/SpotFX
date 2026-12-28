@@ -62,8 +62,11 @@ and is retried on the next supervisor tick. The gate holds an instant item
 or a Fire now only when its set has nothing but light steps
 (show_actions.held_by_gate): a set with a Home Assistant step fires, the
 step runs and the run refuses each light step itself — except an instant
-item while a night run has the room, which waits whole. An instant run
-that changed nothing is not a fire
+item while the house counts as asleep (a night run, or the house's sleep
+signal reading asleep or unreadable: show_output.night_holds_the_room),
+which waits whole, the gate open or shut, and fires once the house reads
+awake — so not when a night run ends and hands the room back while the
+house still sleeps. An instant run that changed nothing is not a fire
 (DJ's rule 1.46, `_ran_nothing`): refused, the item stays current and is
 retried like a gate refusal; failed, the run pauses, named.
 

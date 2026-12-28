@@ -61,9 +61,14 @@ no room (a Home Assistant step) is never held back for who holds the
 lights, so every way of firing a set asks `held_by_gate` before it starts:
 it holds the whole run back only when nothing in it could run, and
 otherwise lets the run's own per-step gate refuse each light step. The one
-exception is a night run: the house is asleep, so a fire nobody pressed
-(an arm, a sequence's instant item, a playlist's song-start step) waits
-whole.
+exception is a house that counts as asleep (a night run, or the house's
+sleep signal reading asleep or unreadable: show_output.night_holds_the_room):
+a fire nobody pressed of a set with a Home Assistant step is held whole,
+light steps too, whether the gate is open or shut, and each kind goes its
+own way from there — an arm stays armed (a plain one expires on the
+30-minute idle clock without music), a sequence's instant item fires once
+the house reads awake, a playlist's song-start step is refused for that
+song.
 
 A SET NEVER HALF-FAILS SILENTLY: firing returns one outcome per step
 (applied / skipped / refused / failed, each with a sentence) and the run
@@ -1660,14 +1665,25 @@ def held_by_gate(reason: Optional[str], actions: list[ShowAction], *,
     gate holds this whole run back, else None: a run with a step that needs
     no room starts anyway, and `_execute` refuses each light step itself.
     An `automatic` fire (an arm, a sequence's instant item, a playlist's
-    song-start step) is held whole while a night run has the room, Home
-    Assistant steps too: the house is asleep, and nobody pressed anything
-    (show_output.night_holds_the_room)."""
-    if not reason:
+    song-start step) of a set with such a step is held whole while the house
+    counts as asleep — a night run, or its sleep signal reading asleep or
+    unreadable (show_output.night_holds_the_room) — with the gate open or
+    shut, since nobody pressed anything; the answer then names that too. A
+    set of light steps alone is never held by the sleep signal, so an
+    unreadable one cannot take the Light Show out."""
+    if not reason and not automatic:
         return None
-    if automatic and show_output.night_holds_the_room():
+    no_room = needs_no_room(actions, set_id=set_id)
+    if reason and not no_room:
         return reason
-    return None if needs_no_room(actions, set_id=set_id) else reason
+    if automatic and no_room:
+        # Gate open as well as shut: a night run ends when its captures
+        # finish, which can be 3 AM, and hands the room back to the show
+        # with the house still asleep.
+        asleep = show_output.night_holds_the_room()
+        if asleep:
+            return asleep if not reason or asleep == reason else f"{reason}; {asleep}"
+    return None
 
 
 def set_held_by_gate(reason: Optional[str], set_id: Optional[str], *,

@@ -117,8 +117,11 @@ the next occurrence.
   show_actions.held_by_gate, which every other way of firing a set asks
   too (the page's Fire, Sonic, a sequence's instant item and Fire now, a
   playlist's song-start step and its fire by hand). An arm is an automatic
-  fire, so while a night run has the room it waits whole, Home Assistant
-  steps too: the house is asleep (show_output.night_holds_the_room).
+  fire, so while the house counts as asleep — a night run has the room, or
+  the house's sleep signal reads asleep or cannot be read — an arm with a
+  Home Assistant step waits whole, light steps too, whoever holds the room
+  (show_output.night_holds_the_room). A plain arm held so, with no music,
+  expires on the 30-minute idle clock like any.
 
   A run that counts as fired with steps refused or failed says so in the
   arm's end reason (`_short_of`), which is what the Recent list prints.

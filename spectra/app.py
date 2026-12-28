@@ -434,6 +434,13 @@ async def _standalone_lifespan(app):
     from spectra.services import show_lease
     light_show_lease_task = asyncio.create_task(
         show_lease.run_supervised(), name="spectra-light-show-lease")
+    # THE HOUSE'S SLEEP SIGNAL for the Light Show (spectra/services/
+    # house_sleep.py): input_boolean.sleeping read once a minute, so a fire
+    # nobody pressed holds its Home Assistant steps while the house sleeps
+    # and the show stands down. Read only; inert without Home Assistant.
+    from spectra.services import house_sleep
+    house_sleep_task = asyncio.create_task(
+        house_sleep.run_supervised(), name="spectra-house-sleep")
     # HOUSE LIGHTING's resting layer (spectra/services/house.py) — inert
     # unless SPECTRA holds the room AND a mode is set.
     from spectra.services import house
@@ -494,7 +501,7 @@ async def _standalone_lifespan(app):
                 activation_recheck_task, dark_fixture_task,
                 known_buffer_poll_task, known_buffer_sse_task,
                 player_clock_task, speaker_clock_task,
-                light_show_task, light_show_lease_task, house_task,
+                light_show_task, light_show_lease_task, house_sleep_task, house_task,
                 house_looks_task, house_fixtures_task,
                 media_lighting_pull_task,
                 clock_push_task, tv_auto_open_task, lyric_reading_task)

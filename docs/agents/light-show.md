@@ -123,11 +123,26 @@ first. Five things:
   instant item and Fire now (`show_sequence._held`), a playlist's
   song-start step and fire by hand (`show_playlists._held`). The one
   exception: an automatic fire (`automatic=True`: an arm, a sequence's
-  instant item, a playlist's song-start step) is held whole while
-  `show_output.night_holds_the_room()` — a night run starts only after the
-  house has slept, and AGENTS.md rules out automated sound or light while
-  it sleeps; a press (Fire, Sonic, Fire now, fire by hand) still runs the
-  Home Assistant step. A run whose
+  instant item, a playlist's song-start step) of a set with a Home
+  Assistant step is held whole, light steps too, while
+  `show_output.night_holds_the_room()` answers — a night run or its
+  redarken window, or the house's sleep signal (`input_boolean.sleeping`,
+  read every minute by `spectra/services/house_sleep.py`) reading on, not
+  read yet, unreadable or stale, as the Absorb lane counts it — with the
+  gate OPEN as well as shut, because AGENTS.md rules out automated sound or
+  light while the house sleeps and a night run can end at 3 AM and hand the
+  room back with the house still asleep. A light-only set is never held by
+  the sleep signal (an unreadable one cannot take the Light Show out), and
+  a press (Fire, Sonic, Fire now, fire by hand) still runs the Home
+  Assistant step. So on a host where Home Assistant cannot be read, an
+  automatic fire of a set with a Home Assistant step waits — a plain arm
+  included. The three automatic kinds then differ and the help says so: a
+  plain arm stays armed (and expires on the 30-minute idle clock without
+  music), a sequence instant item stays current and fires once the house
+  reads awake, a playlist song-start step is refused for that song. A
+  trigger-count Wait asks the sleep signal only while standing down
+  (`_uncounted` returns early on an open gate), so with the gate open it
+  can count toward a set the sleep hold then keeps waiting. A run whose
   state is `failed` or `refused`, or that raised, leaves the arm ACTIVE:
   no `fire_count`, no `arm_fired` record, no sequence/playlist advance,
   `last_outcome` `waiting` with the run's reason (the words come from

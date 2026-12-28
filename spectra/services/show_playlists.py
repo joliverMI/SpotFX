@@ -75,8 +75,11 @@ THE ROOM. Every fire and arm goes through the Light Show's ONE gate
 preview / camera run / night run has it, an arm waits and says so, and a
 song-start fire is refused and recorded — unless its set has a Home
 Assistant step (show_actions.held_by_gate): that set fires, the step runs
-and the run refuses each light step itself. While a night run has the room
-a song-start step is refused whole; only a fire by hand still runs. A
+and the run refuses each light step itself. While the house counts as
+asleep (a night run, or the house's sleep signal reading asleep or
+unreadable: show_output.night_holds_the_room) a song-start step whose set
+has a Home Assistant step is refused whole, the gate open or shut, and not
+tried again for that song; only a fire by hand still runs. A
 step whose run changed nothing is recorded as refused or failed, never
 fired (DJ's rule 1.46, as show_arms does). A room
 release PAUSES the run, named, before show_arms expires its arms

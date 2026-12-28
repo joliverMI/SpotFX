@@ -209,7 +209,7 @@ def _music_mode(world):
             "target": {"kind": "category", "id": "Strips"}, "state": "dark"})])).id
 
 
-def test_an_instant_home_assistant_item_fires_whoever_holds_the_lights(world):
+def test_an_instant_home_assistant_item_fires_whoever_holds_the_lights(world, house_awake):
     """DJ's rule 1.47 on a sequence: the gate holds an instant item back only
     when its set has nothing but light steps."""
     _music_mode(world)
@@ -263,7 +263,7 @@ def test_a_night_run_holds_an_instant_home_assistant_item_but_not_fire_now(world
 
 
 def test_a_stood_down_trigger_counts_toward_a_home_assistant_set_the_gate_lets_through(
-        world):
+        world, house_awake):
     """DJ's rule 1.47 reaches a Wait: while the show stands down a crossing
     counts when the set after the Wait has a Home Assistant step, which
     fires whoever holds the lights — not counting it stalled the sequence."""
@@ -301,6 +301,7 @@ def test_a_stood_down_trigger_does_not_count_toward_a_home_assistant_set_a_night
         await settle()
         assert cur().index == 0 and cur().wait_count == 0 and world["fired"] == []
     run_async(go)
+
 
 def _dark_strips(world):
     world["ids"]["Dark Strips"] = show_store.put_set(ActionSet(name="Dark Strips", actions=[
@@ -346,7 +347,8 @@ def test_an_instant_item_whose_run_was_refused_stays_current_and_fires_once_the_
 
 
 @pytest.mark.parametrize("emptied", [False, True], ids=["run failed", "set emptied"])
-def test_an_instant_item_whose_run_failed_pauses_the_sequence_named(world, monkeypatch, emptied):
+def test_an_instant_item_whose_run_failed_pauses_the_sequence_named(
+        world, monkeypatch, emptied, house_awake):
     """DJ's rule 1.46 on a sequence: a Home Assistant scene fired while Home
     Assistant is not configured fails, and a set emptied after the sequence
     was built cannot run at all. Neither is recorded as fired; retrying on
@@ -378,6 +380,81 @@ def test_an_instant_item_whose_run_failed_pauses_the_sequence_named(world, monke
         await settle()
         assert world["fired"] == ["Music Mode"] and cur().state == "finished"
     run_async(go)
+
+
+def test_an_item_a_night_run_held_stays_held_after_it_ends_while_the_house_sleeps(
+        world, monkeypatch):
+    """DJ's review of PR 634: a night run ends when its captures finish,
+    which can be 3 AM. While the house's own sleep signal still says asleep
+    the instant item it held keeps waiting, Home Assistant step and all; it
+    fires once the house reads awake."""
+    from spectra.services import ha_client, house_sleep, night_run
+    _music_mode(world)
+    s = seq("Show", S(world, "Music Mode"))
+    night = night_run.NightRun(id="night-1", state=night_run.STATE_RUNNING)
+    monkeypatch.setattr(night_run, "current", night)
+    world["gate"]["reason"] = "the room is released"
+    house = {"state": "on"}
+
+    async def read(entity_id):
+        return ha_client.HAEntityState(status=ha_client.STATUS_SENT, http_status=200,
+                                       state=house["state"])
+
+    async def go():
+        await house_sleep.refresh(read=read)
+        show_sequence.start(s.id)
+        await settle()
+        assert world["fired"] == []
+        assert cur().waiting_reason == "the room is released; a night run is in progress"
+        night.state = night_run.STATE_COMPLETE
+        show_sequence.tick()
+        await settle()
+        assert world["fired"] == []
+        assert cur().waiting_reason == "the room is released; the house is asleep"
+        house["state"] = "off"
+        await house_sleep.refresh(read=read)
+        show_sequence.tick()
+        await settle()
+        assert world["fired"] == ["Music Mode"] and cur().state == "finished"
+    run_async(go)
+
+
+def test_an_item_a_night_run_held_stays_held_when_it_hands_the_room_back_while_the_house_sleeps(
+        world, monkeypatch):
+    """DJ's review of PR 635, the 3 AM case: the night run is the only thing
+    standing the show down, so when its captures finish the gate opens. The
+    house's sleep signal still says asleep, so the instant item it held keeps
+    waiting, Home Assistant step and all, and fires once the house reads
+    awake."""
+    from spectra.services import ha_client, house_sleep, night_run
+    _music_mode(world)
+    s = seq("Show", S(world, "Music Mode"))
+    night = night_run.NightRun(id="night-1", state=night_run.STATE_RUNNING)
+    monkeypatch.setattr(night_run, "current", night)
+    world["gate"]["reason"] = show_output.NIGHT_STANDDOWN
+    house = {"state": "on"}
+
+    async def read(entity_id):
+        return ha_client.HAEntityState(status=ha_client.STATUS_SENT, http_status=200,
+                                       state=house["state"])
+
+    async def go():
+        await house_sleep.refresh(read=read)
+        show_sequence.start(s.id)
+        await settle()
+        assert world["fired"] == [] and cur().waiting_reason == "a night run is in progress"
+        night.state = night_run.STATE_COMPLETE
+        world["gate"]["reason"] = None
+        show_sequence.tick()
+        await settle()
+        assert world["fired"] == [] and cur().waiting_reason == "the house is asleep"
+        house["state"] = "off"
+        await house_sleep.refresh(read=read)
+        show_sequence.tick()
+        await settle()
+        assert world["fired"] == ["Music Mode"] and cur().state == "finished"
+    run_async(go)
+
 
 # ── every Wait kind ────────────────────────────────────────────────────────
 
