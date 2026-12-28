@@ -507,7 +507,10 @@ visible cold:
   and resamples the SAME spine (profile, throw, wave) every
   BIG_FISH_NODE_PX, each node weighted spacing / reach so the level along
   it is an ordinary fish's. `test_its_body_is_one_continuous_fish_not_
-  beads` goes red at six nodes.
+  beads` goes red at six nodes, and `test_six_splats_magnified_fall_apart_
+  into_beads` is its control: with `BIG_FISH_NODE_PX` past the fish's
+  length the six nodes dip about 0.23 of the peak between them, against
+  0.04 for the dense spine and the 0.12 bar (`BEAD_DIP_MAX`).
 - **Its motion is read in BODY LENGTHS A SECOND** against an ordinary fish
   at cruise (`_big_fish_motion`): the ordinary flap rules then give a big
   slow fish a slow, gentle stroke, exactly what an ordinary fish crossing
