@@ -155,17 +155,21 @@ def test_a_run_that_is_really_active_adds_ten_minutes_at_a_time(spectra, path, b
 
 
 def test_a_run_that_never_ends_adds_four_hours_at_most_and_is_then_reported(spectra):
-    """Intent: the review of the deadline.  A run that is stuck must not
-    hold the room for ever with a note every ten minutes."""
+    """Intent: the reviews of the deadline.  A run that is stuck must not
+    hold the room for ever with a note every ten minutes, nor with one note
+    that is easily missed."""
     spectra.take(minutes=5)
     spectra.runs("/engine/status", {"night_run": {"active": True}})
     spectra.later(12 * 60)
     assert spectra.owner == "spectra" and spectra.releases == []
-    *extended, last = spectra.said("NOTE")
-    assert len(extended) == 24 and all("is held until" in line for line in extended)
-    assert "not released yet" in last and "a night run is active" in last and "`room release`" in last
+    notes = spectra.said("NOTE")
+    extended, after = notes[:24], notes[24:]
+    assert all("is held until" in line for line in extended)
+    assert len(after) == 8                         # 4:08 after the take, and every hour from there
+    assert all("not released yet" in line and "a night run is active" in line and "`room release`" in line
+               for line in after)
     steps = [json.loads(line) for line in open(spectra.tmp_path / "public" / "steps.log")]
-    assert [step["result"] for step in steps if "deadline" in step["step"]] == ["failed: not released"]
+    assert [step["result"] for step in steps if "deadline" in step["step"]] == ["failed: not released"] * 8
     spectra.runs("/engine/status", {"night_run": {"active": False}})
     spectra.later(1)
     assert spectra.owner == "released" and len(spectra.said("RELEASE")) == 1
@@ -356,9 +360,45 @@ def test_a_service_that_died_before_it_asked_claims_nothing(spectra, monkeypatch
     again = killed_at(spectra, monkeypatch, moment)
     spectra.system.clock += 2
     spectra.somebody_takes()
-    spectra.later(40, service=again)
-    assert spectra.owner == "spectra" and spectra.releases == []
+    spectra.later(2, service=again)
     assert len(spectra.said("NOTE")) == 1 and "did not make" in spectra.said("NOTE")[0]
+    spectra.later(38, service=again)
+    assert spectra.owner == "spectra" and spectra.releases == []
+
+
+def test_a_take_nobody_settled_that_came_to_nothing_is_said_and_forgotten(spectra, monkeypatch):
+    """Intent: the review of the deadline.  Its BEFORE line promised a release,
+    and the service that would have written the end was gone."""
+    again = killed_at(spectra, monkeypatch, "request")
+    spectra.later(2.5, service=again)
+    assert spectra.said("NOTE") == [] and "attempt" in take.load(again)
+    spectra.later(30, service=again)
+    [note] = spectra.said("NOTE")
+    assert "SPEC-12 the take asked for at" in note and "was cut short" in note
+    assert take.load(again) == {}
+
+
+def test_a_hold_that_may_be_a_take_of_ours_is_not_called_somebody_elses(spectra):
+    """Intent: the review of the deadline.  The take landed, its answer was
+    lost and the record could not be read, so nothing was claimed."""
+    def lost():
+        spectra.somebody_takes()
+        spectra.system.answer("GET", spectra.base + "/ownership", 0, "ConnectionRefusedError")
+        return 0, "TimeoutError"
+    spectra.system.answer_with("POST", spectra.base + "/ownership/handover", lost)
+    with pytest.raises(Failed, match="nothing here releases it"):
+        spectra.take(minutes=5)
+    spectra.later(10)
+    spectra.system.answer_with("GET", spectra.base + "/ownership", spectra.record)
+    spectra.runs("/engine/status", {"night_run": {"active": True}})
+    spectra.later(1)                # nothing is reported during a run
+    assert spectra.said("NOTE") == []
+    spectra.runs("/engine/status", {"night_run": {"active": False}})
+    spectra.later(30)
+    assert spectra.owner == "spectra" and spectra.releases == []
+    [note] = spectra.said("NOTE")
+    assert "may be the take SPEC-12 asked for" in note and "`room release`" in note
+    assert "did not make" not in note
 
 
 def test_a_take_that_got_no_answer_never_claims_one_that_began_meanwhile(spectra):
@@ -454,10 +494,10 @@ def test_a_release_spectra_could_not_confirm_is_a_release_and_says_which(spectra
     assert "strip-1 is still lit" in spectra.said("RELEASE")[1]
 
 
-def test_a_room_that_will_not_be_released_is_said_once_and_tried_again(spectra):
+def test_a_room_that_will_not_be_released_is_said_every_hour_and_tried_again(spectra):
     spectra.take(minutes=5)
     spectra.release_answer = (0, "ConnectionRefusedError")
-    spectra.later(30)
+    spectra.later(67)
     assert len(spectra.said("NOTE")) == 1 and "not released yet" in spectra.said("NOTE")[0]
     steps = [json.loads(line) for line in open(spectra.tmp_path / "public" / "steps.log")]
     assert [step["result"] for step in steps if "deadline" in step["step"]] == ["failed: not released"]
