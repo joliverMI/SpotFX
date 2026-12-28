@@ -1,15 +1,19 @@
 """`music spotify-recreate`, against a stand-in docker.
 
-Intent, all of it from the ask this call was fixed for: the call recreates
-the player's container and answers `recreated` only when it did.  The runbook
-adds the order: the player's state is saved before the container goes.
+Intent, from the ask this call was fixed for: the call recreates the player's
+container and answers `recreated` only when it did.  The runbook adds the
+order: the player's state is saved before the container goes.  The review of
+that fix adds two things: the answer says that the music will not resume by
+itself, and the call holds off for 10 minutes after the watchdog recreated the
+player.
 """
 import json
+import time
 
 import pytest
 
 from ops.spectra_service import verbs
-from ops.spectra_service.errors import Context, Failed
+from ops.spectra_service.errors import Context, Failed, Refused
 from ops.spectra_service.system import Result
 from tests.spectra_service_fakes import FakeSystem, FakeTap, build_service
 
@@ -37,8 +41,31 @@ class Docker:
         return Result(self.code, "", self.err)
 
 
-def recreate(tmp_path, system):
-    service = build_service(tmp_path, system=system, tap=FakeTap())
+def log_line(system, ago, words, name="watchdog.log"):
+    """One line of the watchdog's log, in the shape its logging format gives."""
+    at = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(system.now() - ago))
+    return name, f"{at},417 {words}\n"
+
+
+def save(system, ago, reason):
+    """The `meta.json` of one of the watchdog's dated saves."""
+    at = system.now() - ago
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(at))
+    return f"diag/{stamp}/meta.json", json.dumps({
+        "saved_at": stamp, "saved_at_epoch": at, "reason": reason, "note": None,
+        "recoveries_last_hour": 1, "files": ["mpris.txt"], "skipped": []}, indent=1)
+
+
+def write(tmp_path, record):
+    name, text = record
+    (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+    with open(tmp_path / name, "a") as file:
+        file.write(text)
+
+
+def recreate(tmp_path, system, tap=None):
+    write(tmp_path, log_line(system, 86400, "INFO starting; poll=10s stuck=30s suspect=60s cooldown=600s max=3/h"))
+    service = build_service(tmp_path, system=system, tap=tap or FakeTap())
     return service, lambda: verbs.music(service, Context("infinitary", "SPEC-12"),
                                         {"do": "spotify-recreate"})
 
@@ -55,7 +82,8 @@ def test_it_saves_the_state_then_recreates_that_one_container(tmp_path):
                   "up", "-d", "--no-deps", "--no-build", "--force-recreate", "spotify"]
     assert answer["recreated"] == "spotify"
     assert (answer["replaced"], answer["container"]) == ("3f1c9a7be2d0", "9d8c7b6a5f4e")
-    assert "play is not pressed" in answer["not_done"]
+    assert ("the music will not resume until someone selects the Serenity source and presses play"
+            in answer["not_done"])
 
 
 @pytest.mark.parametrize("leaves,code,err,says", [
@@ -101,3 +129,75 @@ def test_a_new_running_player_is_reported_with_what_compose_complained_of(tmp_pa
     answer = call()
     assert answer["recreated"] == "spotify"
     assert "timed out after 180s" in answer["warning"]
+
+
+MINUTE = 60
+WATCHDOGS_OWN = [
+    lambda system, ago: log_line(system, ago, "WARNING RECOVERY: recreating the spotify container only"),
+    lambda system, ago: log_line(system, ago, "WARNING QUIET RESTART: playlist end (flag since 04:58:10, "
+                                              "entry #4) at 2027-01-15T04:59:20+00:00"),
+    lambda system, ago: log_line(system, ago, "WARNING RECOVERY: recreating the spotify container only",
+                                 name="watchdog.log.1"),
+    lambda system, ago: save(system, ago, "watchdog rebuild: stuck flag already set"),
+    lambda system, ago: save(system, ago, "quiet restart: playlist end"),
+]
+
+
+@pytest.mark.parametrize("record", WATCHDOGS_OWN)
+def test_it_holds_off_for_ten_minutes_after_the_watchdog_recreated_the_player(tmp_path, record):
+    system, tap = FakeSystem(), FakeTap()
+    Docker(system)
+    service, call = recreate(tmp_path, system, tap)
+    write(tmp_path, record(system, 9 * MINUTE))
+    with pytest.raises(Refused, match="spotify-watchdog recreated the player at"):
+        call()
+    assert system.commands == [] and tap.asked == []
+    system.clock += 2 * MINUTE
+    assert call()["recreated"] == "spotify"
+
+
+@pytest.mark.parametrize("record", [
+    lambda system: save(system, MINUTE, "hand restart"),
+    lambda system: log_line(system, MINUTE, "WARNING QUIET RESTART CHECK 5 min on: Home Assistant's Spotify "
+                                            "source='Serenity' source_list=['Serenity'] - Serenity is there"),
+])
+def test_only_a_recreate_of_the_watchdogs_own_holds_it_off(tmp_path, record):
+    system = FakeSystem()
+    Docker(system)
+    service, call = recreate(tmp_path, system)
+    write(tmp_path, record(system))
+    assert call()["recreated"] == "spotify"
+
+
+def test_a_recreate_by_the_watchdog_while_the_phone_is_asked_is_seen(tmp_path):
+    system = FakeSystem()
+    Docker(system)
+
+    class SlowTap(FakeTap):
+        def ask(self, *asked):
+            write(tmp_path, WATCHDOGS_OWN[0](system, 0))
+            system.clock += MINUTE
+            return super().ask(*asked)
+
+    service, call = recreate(tmp_path, system, SlowTap())
+    with pytest.raises(Refused, match="spotify-watchdog recreated the player at"):
+        call()
+    assert not system.ran("compose")
+
+
+def test_it_refuses_when_nothing_says_what_the_watchdog_did(tmp_path):
+    system = FakeSystem()
+    Docker(system)
+    service, call = recreate(tmp_path, system)
+    (tmp_path / "watchdog.log").unlink()
+    with pytest.raises(Refused, match="nothing is recreated"):
+        call()
+    assert system.commands == []
+
+
+def test_a_dry_run_says_that_it_would_be_refused(tmp_path):
+    system = FakeSystem()
+    service, call = recreate(tmp_path, system)
+    write(tmp_path, WATCHDOGS_OWN[0](system, MINUTE))
+    service.config["dry_run"] = True
+    assert "spotify-watchdog recreated the player" in call()["would"]["refuse"]
