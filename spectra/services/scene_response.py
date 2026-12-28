@@ -1434,8 +1434,10 @@ class ResponseEngine:
         self._room_energy = room_energy or (lambda: None)
         self._drop_energy = drop_energy
         # FLARES OFF (the Light Show, spectra/services/show_mods.py): the
-        # virtuals no flare kind may write to right now. engine.py wires the
-        # show's switches; None (scratch engines — the previews) = none.
+        # virtuals no flare kind may write to right now. engine.py and the
+        # live preview hold (flare_preview_hold) wire the show's switches;
+        # None — an engine that drives no real light, such as the preview's
+        # dark timeline — = none.
         self._flare_blocked = flare_blocked or (lambda: frozenset())
         # THE LULL HAND-OFF HOOK: the live song for a resolver's LullContext
         # (engine.py wires the bridge); a per-instance resolver override for

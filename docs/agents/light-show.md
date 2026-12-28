@@ -285,7 +285,10 @@ is the binding statement. Four things:
   the held `pulse_mods` (engine status `light_show`). `pulse-effect` skill;
   `tests/test_pulse_lull_dark_floor.py`.
 - **FLARES OFF IS `ResponseEngine._flare_states()`** (wired as
-  `flare_blocked` in engine.py; scratch preview engines are unfiltered):
+  `flare_blocked` in engine.py AND in `flare_preview_hold.open_program_hold`,
+  whose flare / drop-sequence preview writes reach real lights — one filter
+  for every flare, lull and drop on a real light; only an engine that
+  drives no real light, the preview's dark timeline, is unfiltered):
   every flare kind's loop AND `_drive_phase`/`rearm_phase` read it, so a
   flares-off target gets no flare and no charge climb / lull darkness /
   drop burst (his ruling). Releases and the analysed scene-cue colour

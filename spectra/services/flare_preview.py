@@ -195,7 +195,8 @@ class _FakeClock:
 
 
 def _scratch_engine(scene: SceneV2, intensity: float,
-                    clock: Callable[[], float], executor: Any
+                    clock: Callable[[], float], executor: Any, *,
+                    flare_blocked: Callable[[], frozenset] | None = None,
                     ) -> tuple[DriftConductor, ResponseEngine, list[dict]]:
     """Seed a conductor+responder pair exactly the way a real scene fire
     would (reusing scene_compiler.resolve_scene/compile_scene — the same
@@ -208,7 +209,13 @@ def _scratch_engine(scene: SceneV2, intensity: float,
     dry-run test-fire already makes; only the write side is stubbed out.
     Returns the compiled writes too, alongside the pair — a caller that
     needs to apply them for real (flare_preview_hold's own "call the
-    scene" step) must not re-derive them a second, possibly-diverging way."""
+    scene" step) must not re-derive them a second, possibly-diverging way.
+
+    `flare_blocked` is the Light Show's flares-off filter, and a caller
+    whose executor reaches real lights must pass it: every flare, lull and
+    drop that lands on a light goes through that one filter. None leaves
+    the pair unfiltered, which only an engine that drives no real light
+    may be (this module's dark timeline, phase_preview's lead reads)."""
     conductor = DriftConductor(
         executor=executor, clock=clock,
         room_save=lambda _st: None,   # a preview must never move the room
@@ -230,7 +237,8 @@ def _scratch_engine(scene: SceneV2, intensity: float,
     responder = ResponseEngine(
         conductor=conductor, executor=executor, clock=clock,
         rng=Random(2),
-        room_save=lambda _st: None)   # same rule for _color_jump's own save
+        room_save=lambda _st: None,   # same rule for _color_jump's own save
+        flare_blocked=flare_blocked)
     return conductor, responder, writes
 
 
