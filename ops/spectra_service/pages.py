@@ -7,7 +7,7 @@ build empties it, and a rollback puts that copy back.  Where there is no
 copy the page is built again at the commit gone back to, and the answer says
 that is what happened.
 
-Old copies are cleared after a deploy (`prune`).
+Old copies are cleared after a deploy or a rollback (`prune`).
 """
 import hashlib
 import os
@@ -27,7 +27,7 @@ class Page(NamedTuple):
     name: str
     folder: str      # where the build runs
     dist: str
-    command: tuple
+    commands: tuple  # run in turn; the first that fails ends the build
     sources: tuple   # a changed path that starts with one of these builds it
     others: tuple = ()   # unless it starts with one of these
 
@@ -40,15 +40,19 @@ TV = tuple(SPECTRA_WEB + name for name in ("tv/", "src/tv/", "vite.tv.config.ts"
 GUEST = tuple(SPECTRA_WEB + name for name in ("guest/", "src/guest/", "vite.guest.config.ts"))
 HARNESS = tuple(SPECTRA_WEB + name for name in ("harness/", "vite.harness.config.ts"))
 
+# `npm run build` checks the types before it builds, and a bare vite does not.
+# Not a script in `package.json`: a rollback builds at commits without it.
+BUILD = (("npm", "run", "build"),)
+TYPES = ("npx", "tsc", "--noEmit")
+
 PAGES = (
-    Page("web", "web", "web/dist", ("npm", "run", "build"), ("web/",)),
-    Page("spectra", "spectra/web", "spectra/web/dist", ("npm", "run", "build"),
-         (SPECTRA_WEB,), TV + GUEST + HARNESS),
+    Page("web", "web", "web/dist", BUILD, ("web/",)),
+    Page("spectra", "spectra/web", "spectra/web/dist", BUILD, (SPECTRA_WEB,), TV + GUEST + HARNESS),
     # The TV app draws its join code with `src/lib/qr.ts`.
-    Page("tv", "spectra/web", "spectra/web/tv-dist", ("npx", "vite", "build", "-c", "vite.tv.config.ts"),
-         TV + SHARED + (SPECTRA_WEB + "src/lib/",)),
+    Page("tv", "spectra/web", "spectra/web/tv-dist",
+         (TYPES, ("npx", "vite", "build", "-c", "vite.tv.config.ts")), TV + SHARED + (SPECTRA_WEB + "src/lib/",)),
     Page("guest", "spectra/web", "spectra/web/guest-dist",
-         ("npx", "vite", "build", "-c", "vite.guest.config.ts"), GUEST + SHARED),
+         (TYPES, ("npx", "vite", "build", "-c", "vite.guest.config.ts")), GUEST + SHARED),
 )
 
 
@@ -112,7 +116,8 @@ def copies(service, page):
 
 
 def prune(service, run):
-    """After the deploy `run`: delete the old copies.  [{"page", "copy"}].
+    """After the deploy `run`, or a rollback of it: delete the old copies.
+    [{"page", "copy"}].
 
     The newest KEPT of each page stay, and so does every copy named by a run
     the `runs` call still lists.  An older run can still be rolled back; its
@@ -216,9 +221,11 @@ def build(service, page, installed):
     row = {"page": page.name, "copy": None, "before": served(service, page), "after": None,
            "ok": False, "why": ""}
     if page.folder not in installed:
-        done = service.system.run(["npm", "install"], cwd=inside(service, page.folder), timeout=BUILD_WAIT)
+        # Not `npm install`: it may rewrite the lock file, and the next
+        # deploy's fast-forward stops at a file changed in the checkout.
+        done = service.system.run(["npm", "ci"], cwd=inside(service, page.folder), timeout=BUILD_WAIT)
         if not done.ok:
-            row["why"] = f"npm install failed, so it was not built: {service.clean(done.err)[:200]}"
+            row["why"] = f"npm ci failed, so it was not built: {service.clean(done.err)[:200]}"
             return row
         installed.add(page.folder)
     try:
@@ -227,7 +234,10 @@ def build(service, page, installed):
         row["why"] = f"its folder could not be copied, so it was not built: {error}"
         return row
     before = written(service, page)
-    done = service.system.run(list(page.command), cwd=inside(service, page.folder), timeout=BUILD_WAIT)
+    for command in page.commands:
+        done = service.system.run(list(command), cwd=inside(service, page.folder), timeout=BUILD_WAIT)
+        if not done.ok:
+            break
     row["after"] = served(service, page)
     if not done.ok:
         row["why"] = service.clean(done.err or done.out)[-300:]

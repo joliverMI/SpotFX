@@ -198,8 +198,33 @@ def test_packages_are_installed_once_before_the_first_build_in_a_folder(live):
     system = live.system
     deploy(live, system.commit({"spectra/web/package-lock.json": "{}"}))
     ran = [argv[:3] for argv in system.commands if argv[0] in ("npm", "npx")]
-    assert ran == [["npm", "install"], ["npm", "run", "build"],
-                   ["npx", "vite", "build"], ["npx", "vite", "build"]]
+    assert ran == [["npm", "ci"], ["npm", "run", "build"],
+                   ["npx", "tsc", "--noEmit"], ["npx", "vite", "build"],
+                   ["npx", "tsc", "--noEmit"], ["npx", "vite", "build"]]
+
+
+def test_a_page_whose_packages_will_not_install_is_not_built(live):
+    """Intent: the review of the page builds.  `npm ci` refuses a lock file
+    that disagrees with `package.json`, where `npm install` rewrites it."""
+    system = live.system
+    system.reply(["npm", "ci"], Result(1, "", "npm error `npm ci` can only install packages when your "
+                                             "package.json and package-lock.json are in sync."))
+    with pytest.raises(Failed, match="nothing was restarted: the web page: npm ci failed.*in sync"):
+        deploy(live, system.commit({"web/src/page.txt": "web two"}))
+    assert system.builds == [] and system.page("web/dist") == "web one"
+
+
+@pytest.mark.parametrize("source,page,dist", [
+    ("spectra/web/src/tv/page.txt", "tv", "spectra/web/tv-dist"),
+    ("spectra/web/src/guest/page.txt", "guest", "spectra/web/guest-dist"),
+])
+def test_a_page_whose_types_are_wrong_is_never_served(live, source, page, dist):
+    """Intent: the review of the page builds.  Vite alone does not check them."""
+    system = live.system
+    before = system.page(dist)
+    with pytest.raises(Failed, match=f"nothing was restarted: the {page} page: .*error TS2322"):
+        deploy(live, system.commit({source: "type error"}))
+    assert system.builds == [] and system.page(dist) == before
 
 
 def test_a_build_that_wrote_nothing_is_not_taken_for_a_build(live, monkeypatch):

@@ -463,6 +463,38 @@ def test_a_deploy_leaves_a_run_record_a_rollback_can_use(tmp_path):
     assert system.ran("reset", "--hard", "0001111")
 
 
+def test_a_rollback_starts_no_unit_this_service_may_not_restart(tmp_path):
+    """Intent: the review of the unit choice.  A run record is a file, and a
+    unit named in it can be retired by now or written in by hand."""
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    room_is(system, service)
+    _deploy_ready(system, service)
+    write_testing(service)
+    done = verbs.deploy(service, ctx(), {"commit": "abc1234"})
+    record = service.records.load_run(done["run"])
+    service.records.save_run({**record, "units": ["ledfx", "spectra", "sshd"]})
+    system.commands.clear()
+    assert verbs.rollback(service, ctx(), {"run": done["run"]})["units"] == ["spectra"]
+    assert [argv for argv in system.commands if "restart" in argv] == [
+        ["systemctl", "--user", "restart", "spectra"]]
+
+
+@pytest.mark.parametrize("changed,installs", [("requirements.txt", True), ("requirements-dev.txt", False)])
+def test_a_deploy_installs_the_list_the_units_run_from_and_no_other(tmp_path, changed, installs):
+    """Intent: the review of the unit choice: what is installed and what is
+    restarted for it go by the same file."""
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    room_is(system, service, owner="released")
+    _deploy_ready(system, service)
+    system.reply(["git", "diff", "--name-only"], Result(0, changed + "\n"))
+    write_testing(service)
+    done = verbs.deploy(service, ctx(), {"commit": "abc1234"})
+    assert any("requirements.txt" in argv for argv in system.commands) is installs
+    assert bool(done["units"]) is installs
+
+
 def test_a_rollback_also_restarts_what_a_later_deploy_moved(tmp_path):
     """The checkout goes back past both deploys, so the capture lane would
     otherwise go on running code that is no longer there."""

@@ -182,7 +182,8 @@ class CheckoutSystem(FakeSystem):
     npm and vite are the stand-ins: like vite a build empties its own
     folder before it writes, and it writes what the page's source says, so a
     page on disk always tells which commit it was built at.  Source holding
-    "syntax error" fails the build after the emptying.
+    "syntax error" fails the build after the emptying.  Source holding "type
+    error" fails tsc, which `npm run build` runs first, and vite builds it.
     """
 
     #: (where, command) -> the folder that build writes, and its source.
@@ -238,6 +239,11 @@ class CheckoutSystem(FakeSystem):
             return None
 
     def build(self, where, command):
+        typed = [page.read_text() for page in (self.repo / where / "src").rglob("page.txt")]
+        if command in ("npx tsc --noEmit", "npm run build") and any("type error" in text for text in typed):
+            return Result(2, "page.txt(1,1): error TS2322: Type 'string' is not assignable to type 'number'.", "")
+        if command == "npx tsc --noEmit":
+            return Result(0, "", "")
         out, source = self.BUILDS[(where, command)]
         dist, source = self.repo / out, (self.repo / source).read_text()
         self.builds.append(out)
@@ -254,6 +260,6 @@ class CheckoutSystem(FakeSystem):
         if argv[0] == "git":
             done = self.really(*argv[1:])
             return Result(done.returncode, done.stdout, done.stderr)
-        if argv[0] in ("npm", "npx") and argv[:2] != ["npm", "install"]:
+        if argv[0] in ("npm", "npx") and argv[:2] != ["npm", "ci"]:
             return self.build(os.path.relpath(cwd, self.repo), " ".join(argv))
         return canned
