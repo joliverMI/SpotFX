@@ -428,6 +428,7 @@ class LiveLights:
                                       detail="live stack activate")
         if self.active:
             raise RuntimeError("live stack already active")
+        device_output.halt(False)     # a stand-down left the output held
 
         host = FxHost(config_dir, live_grant=grant)
         self.assembling = True    # cleared at the end, or by deactivate()

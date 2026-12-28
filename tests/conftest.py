@@ -495,6 +495,7 @@ def _isolated_light_show(tmp_path, monkeypatch):
     spotify_context.reset()
     ha_volume_ease.reset()
     device_output.reset_clock()
+    device_output.halt(False)
 
 
 @pytest.fixture(autouse=True)

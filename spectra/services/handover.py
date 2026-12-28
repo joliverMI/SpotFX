@@ -111,15 +111,17 @@ into his house, and the sconce mains rule untouched.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Protocol
 
-from fx import light_ownership
+from fx import device_output, light_ownership
 from fx.host import VENDORED_DEVICE_TYPES
 from spectra import config
+from spectra.engine_port import messages as port_messages
 from spectra.services import activation_report, pretake_ping
 
 logger = logging.getLogger(__name__)
@@ -206,6 +208,49 @@ async def _best_effort(step, label: str) -> None:
 #: loop cannot drop them half-run.
 _BACKGROUND: set = set()
 
+#: A stand-down has recorded `engine` and is still closing the drawing stack.
+_standing_down = False
+
+
+def stand_down_running() -> bool:
+    return _standing_down
+
+
+@contextlib.contextmanager
+def standing_down():
+    """Held for one stand-down. Refused while another runs, and while a
+    stack is still coming up: it would finish after the teardown."""
+    from spectra.services.live_host import live
+
+    global _standing_down
+    if _standing_down:
+        raise port_messages.OwnershipRefused("a stand-down is already running")
+    if live.assembling:
+        raise port_messages.OwnershipRefused(
+            "the drawing stack is still coming up; ask again")
+    _standing_down = True
+    try:
+        yield
+    finally:
+        _standing_down = False
+
+
+def yield_to_engine(switch: int) -> None:
+    """Hold every light's last picture and record `engine`, with nothing in
+    between: the house layers drop their holds on seeing the record, and no
+    frame composed after that may reach a light. A refusal is raised under the
+    port's own type: the stand-down route imports no fx."""
+    was_held = device_output.halted()
+    device_output.halt(True)
+    try:
+        light_ownership.yield_to_engine(switch)
+    except light_ownership.OwnershipError as exc:
+        device_output.halt(was_held)
+        raise port_messages.OwnershipRefused(str(exc)) from exc
+    except BaseException:
+        device_output.halt(was_held)
+        raise
+
 
 async def readiness_refusal(to_world: str, sides: dict[str, WriterSide]
                             ) -> Optional[str]:
@@ -247,6 +292,9 @@ async def run_handover(
     double ping structurally impossible, never to skip the announcement:
     nothing in this app calls it with the default flipped."""
     light_ownership.check_can_begin(to_world, switch)
+    if stand_down_running():
+        raise light_ownership.OwnershipError(
+            "a stand-down is still closing the drawing stack")
     refusal = await readiness_refusal(to_world, sides)
     if refusal is not None:
         raise HandoverRefused(refusal)
@@ -629,14 +677,17 @@ class SpectraSide:
         verification has run."""
         return self._last_outcome
 
-    async def deactivate(self) -> None:
+    async def deactivate(self, *, hold_last_frame: bool = False) -> None:
         from fx import facade
         from spectra.services import engine
         from spectra.services.live_host import live
 
         engine.go_dark()
         facade.set_host(None)
-        await live.deactivate()
+        if hold_last_frame:
+            await live.deactivate(hold_last_frame=True)
+        else:
+            await live.deactivate()
         # A torn-down stack keeps no opinion about lights it no longer
         # drives (the report self-gates on live.active too — belt and braces).
         activation_report.clear()

@@ -36,6 +36,32 @@ Spectra, which then stays dark. A stand-down has to finish inside that time;
 the same rule is the backstop when it fails. Deleting the record leaves
 `released`, from which an ordinary take works again.
 
+## Stand-down and come-back
+
+The switch between engines uses two calls. Each carries the switch's counter,
+and a counter older than the record's is refused.
+
+`POST /spectra/api/ownership/stand-down` with `{"switch": N}` records `engine`
+at `N` in the same step as it stops handing frames to any light, so a light
+held off or dimmed stays as it was. It then stops the drawing stack without
+telling a strip to let go and without fading a Hue bulb: a strip keeps its
+last picture for its own realtime timeout, and each Hue session is stopped, so
+the bulbs keep the last colour they were sent. Nothing is sent to River. The
+answer's `report` is read from the running objects and the Hue bridges:
+`drawing_stack_down`, `senders_closed` and `no_hue_session_open`, with what is
+still open named. All three true answers 200; anything else answers 207 with
+the record still naming `engine`, and the same call asks again. It is refused
+(409) for an old counter, during a handover and while a stack is still coming
+up, and (403) on a process that is not armed, which could not take the lights
+back.
+
+`POST /spectra/api/ownership/come-back` with
+`{"switch": N, "other_side_stopped": true}` is refused unless the record names
+`engine` at exactly `N`. It runs the ordinary take, so the readiness gate, the
+message before a take and `wait` behave as they do on the handover route. It
+has no clock check of its own: the night rule is applied by whatever calls it,
+as it is for the take.
+
 ## STANDING DESIGN (Admiral, 2026-09-07): the latch stays ARMED
 
 `SPECTRA_HANDOVER_ARMED=1` is kept set **permanently** on `spectra.service`.

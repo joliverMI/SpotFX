@@ -237,6 +237,33 @@ def engine_holds() -> bool:
     return load().owner == ENGINE
 
 
+def yield_to_engine(switch: int) -> OwnershipRecord:
+    """owner=spectra or released → engine at the switch's counter. One atomic
+    step, taken BEFORE the drawing stack stops: every write gate sheds at once.
+
+    The counter only moves forward, so a late or repeated order changes
+    nothing. The same counter while `engine` already holds is accepted, so a
+    caller that lost the reply can ask again; after a take back it is refused,
+    because the counter it carries is no longer newer than the record's."""
+
+    def mutate(record: OwnershipRecord) -> None:
+        if record.owner == HANDING_OVER:
+            raise OwnershipError("a handover is already in flight")
+        if record.owner == ENGINE and switch == record.switch:
+            _note(record, "engine_repeat", f"already engine at switch {switch}")
+            return
+        if switch <= record.switch:
+            raise OwnershipError(
+                f"old switch counter {switch}: the record is at "
+                f"{record.switch}")
+        _note(record, "engine_holds",
+              f"{record.owner} → engine at switch {switch}")
+        record.owner = ENGINE
+        record.switch = switch
+
+    return _transition(mutate)
+
+
 # ── Write grants (the never-two-writers predicates) ──────────────────────────
 
 def writes_allowed(world: str) -> bool:

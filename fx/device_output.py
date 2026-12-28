@@ -139,6 +139,7 @@ DEFAULT_KEEPALIVE_S = 1.0
 SEND_ALWAYS_TYPES = frozenset({"hue"})
 #: None = send every frame (the shipped state); else the keep-alive seconds
 _keepalive_s: Optional[float] = None
+_halted = False
 
 
 @dataclass(frozen=True)
@@ -351,6 +352,21 @@ def prune() -> list[str]:
     for d in gone:
         clear(d)
     return gone
+
+
+# ── halted: every device holds its last picture ──────────────────────────────
+
+def halt(on: bool) -> None:
+    """While on, no device is handed another frame (Device._emit_frame), so
+    each keeps the last picture it was sent. Set BEFORE whatever would change
+    what a frame says: a frame composed earlier may still land, none composed
+    later can."""
+    global _halted
+    _halted = bool(on)
+
+
+def halted() -> bool:
+    return _halted
 
 
 # ── withheld: no stream at all ──────────────────────────────────────────────

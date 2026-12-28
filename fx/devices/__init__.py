@@ -329,6 +329,8 @@ class Device(BaseRegistry):
         SEND ON CHANGE), a frame byte-identical to the last one sent is
         skipped — no transport write, no update event — until the
         keep-alive is due."""
+        if device_output.halted():
+            return
         keepalive = device_output.send_on_change_s(self.id)
         if (keepalive is not None and getattr(self, "type", None)
                 not in device_output.SEND_ALWAYS_TYPES):
@@ -1152,8 +1154,12 @@ class Devices(RegistryLoader):
             device.deactivate()
 
     async def async_deactivate_devices(self):
+        # One device that fails to stop must not leave the rest sending.
         for device in self.values():
-            await device.async_deactivate()
+            try:
+                await device.async_deactivate()
+            except Exception:
+                _LOGGER.exception("%s: deactivate failed", device.id)
 
     def get_device(self, device_id):
         for device in self.values():

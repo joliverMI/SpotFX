@@ -1274,6 +1274,14 @@ report and the house recheck (`activation_report._retry_driver_init`), and
 `house_fixtures`, before each power post, and
 `WLEDDevice.reconcile_address`, before it adopts a new address. A new
 sender that does not go through `fx_seam` or a grant needs the same check.
+A stand-down (`spectra/services/stand_down.py`) gets there by freezing the
+output in the same step (`handover.yield_to_engine`): a frame reaches a light
+only through `Device._emit_frame`, which hands over nothing while
+`fx/device_output.halted()`, so a driver must send frames nowhere else. A
+take clears it (`live_host.activate`). A new driver that writes on its own
+`deactivate` must skip that write while halted, and must drop its transport
+attribute (`_sock`, `_sacn`, `serial`) once closed, which is what the
+stand-down report reads.
 
 A third owner state, `released` (`fx/light_ownership.RELEASED`), is the
 owner's panic handle — `spectra/services/release.py`, `POST
