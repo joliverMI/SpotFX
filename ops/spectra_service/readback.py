@@ -24,11 +24,10 @@ from . import gates
 LIGHTS = "storage/spectra/fx-live/config.json"
 LIGHTS_MOST = 16_000_000     # bytes
 
-#: Seconds.  Six measured restarts of Spectra took 9 to 35; the second read
-#: of the journal comes a whole 30 after the first.
+#: Seconds.  Six measured restarts of Spectra took 9 to 35.  The journal is
+#: read at both ends of the window, which must keep those 30 apart or more.
 WINDOW = 45
 BETWEEN = 5
-JOURNAL_GAP = 30
 
 BRIDGE = "/clip/v2/resource/"
 JOURNAL_LINES = 400
@@ -224,12 +223,10 @@ def check(service, units=(), was=None, since=None):
     between = BETWEEN if units else service.config["health_gap"]
     looks = [look(service, found)]
     journals = [journal(service, units, since or start)] if units else []
-    read_at = service.system.now()
     while service.system.now() < ends or len(looks) < 2:
         service.system.sleep(between)
         looks.append(look(service, found))
     if units:
-        service.system.sleep(max(0, read_at + JOURNAL_GAP - service.system.now()))
         journals.append(journal(service, units, since or start))
     return judge(service, units, found, first, looks, journals, start)
 
@@ -290,10 +287,10 @@ def room_faults(looks):
     seconds is not healthy."""
     earlier, room = looks[-2]["room"], looks[-1]["room"]
     if room is None:
-        return ["Spectra does not answer"]
+        return ["Disco Lights does not answer"]
     out = []
     if room.get("healthy") is not True:
-        out.append(f"Spectra reports the room {room.get('state')} and not healthy")
+        out.append(f"Disco Lights reports the room {room.get('state')} and not healthy")
     if earlier is None or earlier.get("state") != room.get("state"):
         out.append(f"the room only just became {room.get('state')}")
     out += [f"{name} never came up" for name in sorted(room.get("activation_gaps") or {})]
@@ -340,19 +337,23 @@ def glance(seen, start):
             "streaming": streams(seen)}
 
 
+def count(many, what):
+    return f"{many} {what}" + ("" if many == 1 else "s")
+
+
 def words(answer):
     """What the END line says about it.  Errors are counted out loud, good
     or not: they are never left for somebody to come across."""
     lights = answer["lights"]
     out = ["health good" if answer["healthy"] else "health NOT good: " + "; ".join(answer["why"][:4])
            + (f"; and {len(answer['why']) - 4} more" if len(answer["why"]) > 4 else "")]
-    out.append(f"read {len(lights['strips'])} strips, {len(lights['bulbs'])} Hue bulbs and "
-               f"{len(lights['bridges'])} bridges {answer['looks']} times")
+    out.append(f"read {count(len(lights['strips']), 'strip')}, {count(len(lights['bulbs']), 'Hue bulb')} and "
+               f"{count(len(lights['bridges']), 'bridge')} {answer['looks']} times")
     if answer["unwatched"]:
-        out.append("unwatched, as Spectra does not hold the room")
+        out.append("unwatched, as Disco Lights does not hold the room")
     if lights["lit_for_a_while"]:
-        out.append(f"{len(lights['lit_for_a_while'])} lights came on for a while and went off again")
+        out.append(f"{count(len(lights['lit_for_a_while']), 'light')} came on for a while and went off again")
     out += [f"{area} streamed before and does not now" for area in lights["stopped_streaming"]]
     for unit, seen in (answer["journal"] or [{}])[-1].items():
-        out.append(f"{seen['error_lines']} error lines in the journal of {unit}")
+        out.append(f"{count(seen['error_lines'], 'error line')} in the journal of {unit}")
     return "; ".join(out)

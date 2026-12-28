@@ -163,7 +163,7 @@ def test_the_journal_is_read_again_thirty_seconds_later_and_its_errors_are_said(
     assert len(asked) == 2 and asked[1] - asked[0] >= 30
     assert [read["spectra"]["error_lines"] for read in seen["journal"]] == [0, 1]
     assert "the strip went away" in seen["journal"][1]["spectra"]["errors"][0]
-    assert "1 error lines in the journal of spectra" in room.end_line
+    assert "1 error line in the journal of spectra" in room.end_line
 
 
 def test_a_strip_the_restart_lost_is_not_good_and_is_named(room):
@@ -235,7 +235,7 @@ def test_bulbs_that_were_lit_for_twenty_seconds_are_told(room):
     room.bulbs[RIGHT] = lambda t: 5 <= t < 25
     seen = room.restart()
     assert seen["lights"]["lit_for_a_while"] == ["Lamp 22"]
-    assert "1 lights came on for a while and went off again" in room.end_line
+    assert "1 light came on for a while and went off again" in room.end_line
 
 
 def test_a_restart_nobody_could_watch_is_called_unwatched(room):

@@ -295,7 +295,7 @@ the look before. `health` is the same check on demand: two looks,
 | Each WLED strip | its own `/json/state` (on, brightness) and `/json/info` (live) |
 | Each Hue bridge | its lights (on, brightness, colour) and its entertainment areas (streaming or not) |
 | The unit | its state and process number, twice |
-| The journal | since the restart began, twice, 30 seconds apart |
+| The journal | since the restart began, at the start and at the end of those 45 seconds |
 
 **Not good**, each with its reason in `why` and in the END line: Spectra does
 not answer, is not healthy, or only just settled; a group never came up or is
