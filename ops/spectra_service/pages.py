@@ -7,16 +7,19 @@ build empties it, and a rollback puts that copy back.  Where there is no
 copy the page is built again at the commit gone back to, and the answer says
 that is what happened.
 
-A copy is never deleted here.
+Old copies are cleared after a deploy (`prune`).
 """
 import os
+import re
 import shutil
+import sys
 import time
 from typing import NamedTuple
 
-from .errors import Failed
+from .errors import Failed, Refused
 
 BUILD_WAIT = 1800
+KEPT = 5        # the newest copies of a page that stay, whoever names them
 
 
 class Page(NamedTuple):
@@ -62,6 +65,7 @@ def copy(service, page):
     and 32 letters and digits without a space do, so
     `spectra/web/dist.bak-...` would not be there when a rollback asks.
     """
+    finish_swap(service, page)
     if not os.path.isdir(inside(service, page.dist)):
         return None
     at = time.strftime("%Y%m%d-%H%M%S", service.system.localtime())
@@ -77,12 +81,78 @@ def copy(service, page):
     return made
 
 
+def copies(service, page):
+    """The page's copies, newest first.  Only a name `copy` gives counts."""
+    name = re.compile(re.escape(os.path.basename(page.dist)) + r"\.bak-\d{8}-\d{6}")
+    try:
+        with os.scandir(os.path.dirname(inside(service, page.dist))) as found:
+            return sorted((entry.name for entry in found
+                           if name.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False)),
+                          reverse=True)
+    except OSError:
+        return []
+
+
+def prune(service, run):
+    """After the deploy `run`: delete the old copies.  [{"page", "copy"}].
+
+    The newest KEPT of each page stay, and so does every copy named by a run
+    the `runs` call still lists.  An older run can still be rolled back; its
+    pages are then built again.  Nothing is raised: the deploy is done.
+    """
+    try:
+        listed = service.records.list_runs()
+        if run["id"] not in listed:
+            return []       # the records did not open, and that reads as an empty list
+        named_in = {(row.get("page"), row.get("copy")) for run_id in listed
+                    for row in service.records.load_run(run_id).get("pages") or []}
+    except (Refused, OSError):
+        return []           # a record that does not open may name any of them
+    cleared = []
+    for page in PAGES:
+        for made in copies(service, page)[KEPT:]:
+            if (page.name, made) in named_in:
+                continue
+            # Renamed first: a deletion cut short must not leave half a copy
+            # under a name some old run record still gives.
+            scratch = inside(service, page.dist) + ".coming"
+            shutil.rmtree(scratch, ignore_errors=True)
+            try:
+                os.rename(beside(service, page, made), scratch)
+            except OSError as error:
+                print(f"{made}: {error}", file=sys.stderr, flush=True)
+                continue
+            shutil.rmtree(scratch, ignore_errors=True)
+            cleared.append({"page": page.name, "copy": made})
+    return cleared
+
+
+def finish_swap(service, page):
+    """A service that stopped between `put_back`'s two renames left no served
+    folder, only the one it had set aside.  That one is served again."""
+    dist = inside(service, page.dist)
+    if not os.path.isdir(dist) and os.path.isdir(dist + ".going"):
+        os.rename(dist + ".going", dist)
+
+
+def finish_swaps(service):
+    """Every page, when the service starts."""
+    if service.dry:
+        return
+    for page in PAGES:
+        try:
+            finish_swap(service, page)
+        except OSError as error:
+            print(f"the {page.name} page: {error}", file=sys.stderr, flush=True)
+
+
 def put_back(service, page, made):
     """The copy becomes the served folder again, and stays a copy as well.
 
     Moved into place whole, so a browser asking meanwhile is never given a
     half-copied page.
     """
+    finish_swap(service, page)
     dist = inside(service, page.dist)
     fresh, gone = dist + ".coming", dist + ".going"
     for left in (fresh, gone):

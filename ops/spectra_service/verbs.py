@@ -332,12 +332,13 @@ def deploy(service, context, request):
             back = health(service, context, {})
             info["healthy"] = back["healthy"]
             run["health"] = back["healthy"]
+            cleared = info["cleared"] = pages.prune(service, run)
             service.records.announce(
                 context, "END",
                 f"deploy {commit[:12]} finished; health {'good' if back['healthy'] else 'NOT good'}")
         service.records.save_run(run)
-    return {"deployed": commit, "units": units, "run": run["id"],
-            "pages": run["pages"], "snapshot": snapshot.get("snapshot"), "health": back}
+    return {"deployed": commit, "units": units, "run": run["id"], "pages": run["pages"],
+            "cleared": cleared, "snapshot": snapshot.get("snapshot"), "health": back}
 
 
 def units_for(service, before, commit):

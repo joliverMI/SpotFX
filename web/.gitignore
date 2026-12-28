@@ -1,2 +1,6 @@
 node_modules/
 dist/
+# What ops/spectra_service/pages.py makes beside a built page
+*dist.bak-*/
+*dist.coming/
+*dist.going/
