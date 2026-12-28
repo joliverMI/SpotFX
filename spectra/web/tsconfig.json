@@ -14,5 +14,5 @@
     "noEmit": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "vite.config.ts", "vite.tv.config.ts", "vite.guest.config.ts"]
+  "include": ["src", "vite.config.ts", "vite.guest.config.ts"]
 }
