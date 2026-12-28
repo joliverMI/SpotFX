@@ -540,6 +540,11 @@ visible cold:
 - **The poke** `big_fish` (the fire's intensity, floored at
   `BIG_FISH_POKE_FLOOR` so 0 still edges) is unregistered and self-resets,
   the fireworks `burst_rockets` shape; `BIG_FISH_MAX` (3) cross at once.
+- **Every draw in a test or check script comes from a seed**
+  (`tests/steady_random.py`): the effect makes its own unseeded generator
+  when it activates, so setting `eff._rng` or `np.random.seed` does not
+  reach it. One seed can still pass or fail by luck — judge a crowd measure
+  over several.
 - **A test comparing two runs must give each its own virtual id** — the
   fish store a particle-handoff snapshot under it on shutdown, and a
   second run on the same id adopts the first run's shoal (`_cross`'s
@@ -611,6 +616,12 @@ the two together: a new `"eye"` special case here needs `"sauron"` too
 - **Mutual avoidance is STEERING ONLY**, forward-arc, bounded by the same
   turn-rate clamp as everything else, and OFF during the charge's school
   and the drop's rush (authored choreography, not crowds to fix).
+  **Known fault: with the pond wall on (`wall_lookahead` > 0, the default),
+  `avoid_strength` 0.45 RAISES the overlap of 10 fish instead of cutting it**
+  (13.0% → 15.0%, mean of 4 seeds, tail drive on or off; with the wall off
+  it cuts it by about a quarter). `test_fish_tail_drive.py` holds it as a
+  strict expected failure, which turns red once the effect is repaired —
+  remove the mark then.
 - **`camera_follow` is a WINDOW, not a world remap** — at `camera_follow=0`
   the world→screen mapping is the identity. It is NO LONGER proven
   byte-identical to the pre-camera render (the wake rework changed the

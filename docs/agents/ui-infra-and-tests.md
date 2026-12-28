@@ -242,6 +242,25 @@ the browser).
 async plugin — tests drive their own loop; see `tests/conftest.py` for the
 fake-LedFX harness). No live access from tests, ever.
 
+**A test run never writes the checkout's `storage/spectra` or `storage/fx`**,
+so it is safe in a checkout that holds live state. `tests/checkout_guard.py`
+points both at a temporary folder (fresh per test for SPECTRA's) and refuses,
+and fails the run on, any write that still reaches them from the pytest
+process. A new fixed storage path that ignores `SPECTRA_STORAGE_DIR` and
+`FX_CONFIG_DIR` belongs in its `repoint_fixed_paths()`.
+
+**Same answer every time, in any order.** `tests/steady_random.py` seeds
+every `np.random.default_rng()` made during a test (an effect makes its own
+on activation; a check script wraps its run in `steady_random.pinned(seed)`)
+and empties the process-wide particle hand-off store, which a later room
+with the same virtual id would otherwise adopt from — including from an
+earlier room's effect being garbage-collected mid-test.
+
+**The automatic checks** (`.github/workflows/tests.yml`, pull requests and
+pushes to `master`) build both web apps first. `.github/test-deselect.txt`
+is the left-out list; `tests/test_left_out_list.py` fails when a name on it
+no longer exists.
+
 **A fake FastAPI server built inside a test-helper function silently 403s
 every WebSocket handshake if the file has `from __future__ import
 annotations` (every file in this repo does) and the endpoint's own
