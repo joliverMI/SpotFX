@@ -350,20 +350,63 @@ hidden field is never read as an empty one. A Hue sign-in is three values
 in a LedFX device's config — `username`, `clientkey`, `hue_application_id`
 — and all three are secret names (`redact.SECRET_NAME`).
 
+## A room take's deadline (`take.py`)
+
+`room take` names 1 to 120 minutes, and the service keeps that deadline
+itself. The attempt is written to `room-take.json` before Spectra is asked
+(a deadline that cannot be written means no take), and a thread of its own
+looks every 15 seconds and once at start:
+
+- **Whose take it is** comes from the ownership record's history: a hold is
+  named by the stamp of the `handover_commit` that began it. A room given
+  back and taken again by somebody else is therefore never released at this
+  service's deadline.
+- **A take that did not answer yes** stays this service's only when the record,
+  read right after, shows a handover that began with it, landed or still under
+  way. One that shows nothing, or a record that cannot be read, is let go and
+  said (`nothing here releases it`): the next take is somebody else's. An
+  attempt nobody settled, because the service itself died while asking, claims
+  only a handover begun within 3 minutes of it.
+- **At the deadline** the room is released, with a steps line and RELEASE,
+  under the same one-run-at-a-time lock as every live call. While another run
+  holds it, such as a deploy that restarts Spectra, the next look tries again.
+  Nobody is asked: crew access, the testing switch and the sleeping switch
+  gate a take, not its end. Global dry-run mode does hold it back.
+- **A run that is really active** adds ten minutes, as often as it has to,
+  with a NOTE each time: a night run (`GET /api/engine/status`), a capture
+  queue (`GET /api/rooms/capture-queue`), and a capture run or a preview
+  (`GET /api/test-session`, kinds `run` and `auto`). A *declared* test is not
+  a run; it outlives the work it names. What cannot be read is not counted.
+- **Anybody else's take** is reported once, as one NOTE that says who asked
+  for it out of Spectra's own caller line in the journal (Home Assistant, a
+  browser, a program), and is never touched. While a run is active it is
+  that run's take and nothing is written; it is looked at again after.
+- **A room that will not be released** (Spectra does not answer, refuses, or
+  has a handover part way through) is said once, 3 minutes past the deadline,
+  and tried again until it is.
+
+Spectra answers a release 207 when the room was given back and a device did
+not confirm it. `room release` and the deadline both count that as released,
+and name the devices in the answer (`verified: false`) and in RELEASE.
+`status` shows the take on file as `room_take`.
+
 ## What it writes down
 
 - `/var/tmp/spectra-service/requests.log` — one line per call, public.
 - `/var/tmp/spectra-service/steps.log` — one JSON line per restart, deploy,
-  rollback, room take or release, script, music action, kiosk update,
-  emergency window, stand-down and come-back.
+  rollback, room take or release (at its deadline included), script, music
+  action, kiosk update, emergency window, stand-down and come-back.
 - `/var/tmp/spectra-service/emergency-commands.log` — append-only, every
   command of an emergency window.
 - `~/.local/state/spectra-service/runs/` — a run record per change, with its
   undo.
 - `~/.local/state/spectra-service/last-stand-down.json` — the report of the
   last live stand-down, mode 600, which `switch_state` reads back.
+- `~/.local/state/spectra-service/room-take.json` — the take this service
+  holds and its deadline, and the last hold of somebody else's it reported.
 - `/home/javi/fleet-spotfx/state/parent-replies.status` — BEFORE / START /
-  END / RELEASE for anything that touches his physical room, in the same
+  END / RELEASE for anything that touches his physical room, and NOTE for
+  what the deadline found without being asked, in the same
   shape a crewmate writes, so firstmate reads a crew action the same way
   (fleet `AGENTS.md` section 9).
 

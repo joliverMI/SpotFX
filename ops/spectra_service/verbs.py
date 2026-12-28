@@ -25,6 +25,7 @@ from .core import LIVE, READ, TAP
 from .errors import Failed, Refused
 from . import pages
 from .records import new_run_id, stamp
+from . import take
 
 COMMIT = re.compile(r"\A[0-9a-f]{7,40}\Z")
 
@@ -70,6 +71,7 @@ def status(service, context, request):
         "liveness": service.clean(liveness) if liveness else None,
         "two_writers": gates.two_writers(ownership, liveness),
         "busy": busy_because(service),
+        "room_take": take.shown(service),
         "held_deploys": sorted(held_list(service)),
     }
 
@@ -468,7 +470,9 @@ def room(service, context, request):
 
     The one verb that deliberately changes his physical room, so it carries
     all four announcements: BEFORE and START around the take, END when the
-    take lands, and RELEASE the instant the room is his again.
+    take lands, and RELEASE the instant the room is his again.  The deadline
+    a take names is written down before it is asked for and kept by `take.py`,
+    whether or not anybody comes back to release it.
     """
     what = str(request.get("do") or "")
     if what not in ("take", "release"):
@@ -485,14 +489,12 @@ def room(service, context, request):
         if context.dry:
             return {"dry_run": True, "would": {"post": "/api/ownership/release"}}
         with service.only_one(), service.stepping(context, "release room") as info:
-            code, body = service.system.http(
-                "POST", service.app_url("spectra") + "/api/ownership/release", {"reason": "spectra service"},
-                timeout=service.config["restart_wait"])
-            info["code"] = code
-            if code not in (200, 202):
+            released, unconfirmed, info["code"], body = take.give_back(service, "spectra service")
+            if not released:
                 raise Failed(f"the release was refused: {service.clean(body)}")
-            service.records.announce(context, "RELEASE", "the room is back under its own owners")
-        return {"released": True, "answer": service.clean(body)}
+            service.records.announce(context, "RELEASE", "the room is back under its own owners"
+                                     + take.unconfirmed_words(unconfirmed))
+        return {"released": True, "verified": unconfirmed is None, "answer": service.clean(body)}
 
     reason = str(request.get("reason") or "").strip()
     try:
@@ -515,27 +517,39 @@ def room(service, context, request):
         return {"dry_run": True, "would": {"post": "/api/ownership/handover", "to": "spectra",
                                           "minutes": minutes, "reason": reason}}
     with service.only_one():
+        attempt = take.arm(service, context, reason, minutes)
         service.records.announce(
             context, "BEFORE",
-            f"taking the room for up to {minutes} min: {reason}. Lights change; released by "
-            f"{stamp(service.system.now() + minutes * 60)} at the latest")
+            f"taking the room for up to {minutes} min: {reason}. Lights change; released at "
+            f"{stamp(service.system.now() + minutes * 60)}, later only while a run is active")
         with service.stepping(context, f"take room {minutes}m", deadline_minutes=minutes) as info:
             service.records.announce(context, "START", "the take has begun")
-            code, body = service.system.http(
-                "POST", service.app_url("spectra") + "/api/ownership/handover",
-                {"to": "spectra", "reason": f"spectra service: {reason}", "wait": True},
-                timeout=service.config["restart_wait"])
+            with take.asking(service):
+                code, body = service.system.http(
+                    "POST", service.app_url("spectra") + "/api/ownership/handover",
+                    {"to": "spectra", "reason": f"spectra service: {reason}", "wait": True},
+                    timeout=service.config["restart_wait"])
+                until = take.settle(service, attempt, code)
             info["code"] = code
-            if code not in (200, 202):
+            if until is None and 400 <= code < 500:
                 service.records.announce(context, "END", f"the take FAILED: {service.clean(body)}")
                 raise Failed(f"the take was refused: {service.clean(body)}")
+            if until is None:
+                words = (f"the take FAILED (status {code}: {service.clean(body)}) and the ownership record "
+                         "does not show it. If the room is held after all, nothing here releases it")
+                service.records.announce(context, "END", words)
+                raise Failed(words)
+            if code not in (200, 202):
+                words = (f"the take was not confirmed (status {code}: {service.clean(body)}), and the "
+                         f"room may be held; if it is, it is released at {stamp(until)}")
+                service.records.announce(context, "END", words)
+                raise Failed(words)
             service.records.announce(
                 context, "END",
-                f"the room is held until {stamp(service.system.now() + minutes * 60)}; "
-                "`room release` gives it back")
+                f"the room is held until {stamp(until)}; `room release` gives it back sooner")
         run = {"id": new_run_id(service.system.now()), "kind": "take room", "task": context.task,
                "user": context.user, "at": stamp(service.system.now()), "minutes": minutes,
-               "reason": reason, "deadline": stamp(service.system.now() + minutes * 60),
+               "reason": reason, "deadline": stamp(until),
                "undo": {"action": "room", "do": "release"}}
         service.records.save_run(run)
     return {"taken": True, "minutes": minutes, "run": run["id"],

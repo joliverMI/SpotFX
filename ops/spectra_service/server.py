@@ -23,7 +23,7 @@ import sys
 import threading
 import time
 
-from . import emergency, verbs
+from . import emergency, take, verbs
 from .config import load_config
 from .core import Service
 from .errors import Context, Refused
@@ -202,6 +202,9 @@ def main(argv=None):
     finish_swaps(service)
     threading.Thread(target=keeper, args=(service,), daemon=True).start()
     threading.Thread(target=watchdog, args=(service,), daemon=True).start()
+    # Its own thread: a release waits for Spectra to answer, and the
+    # emergency window's closer must not wait with it.
+    threading.Thread(target=take.watch, args=(service,), daemon=True).start()
     print(f"spectra service on 127.0.0.1:{server.server_port}"
           f"{' (dry run: nothing live happens)' if service.dry else ''}", flush=True)
     server.serve_forever()

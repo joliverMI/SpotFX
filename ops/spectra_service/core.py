@@ -60,6 +60,7 @@ class Service:
             config, secrets_held=[self.token])
         self.tap = tap if tap is not None else Tap(self.ha, config, self.records, self.system.now)
         self.run_lock = threading.Lock()
+        self.asking_room = False     # true while Spectra has a take of ours to answer (take.py)
 
     # What the world says right now.
 

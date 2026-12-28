@@ -1,0 +1,394 @@
+"""A room take's deadline, against the real ownership record.
+
+Intent, from the ask: a room take is released at its deadline; only a take
+this service made is; a run that is really active adds ten minutes; and
+anybody else's take is reported once and never touched.
+
+The record is `fx/light_ownership.py`'s own, written to a file under
+tmp_path, so the history the deadline is judged by is the one Spectra
+writes.  Only the two routes' answers are typed here.
+"""
+import json
+import types
+
+import pytest
+
+from fx import light_ownership
+from ops.spectra_service import config as conf
+from ops.spectra_service import take, verbs
+from ops.spectra_service.errors import Context, Failed
+from ops.spectra_service.system import Result
+from spectra.services.caller_identity import Caller
+from tests.spectra_service_fakes import FakeHA, FakeSystem, build_service, write_testing
+
+MINUTE = 60
+
+
+class Spectra:
+    """Spectra's ownership routes on a stand-in room, `released` to begin with."""
+
+    def __init__(self, tmp_path, monkeypatch, **overrides):
+        self.system = FakeSystem(now=1_800_039_600.0)
+        monkeypatch.setattr(light_ownership, "OWNERSHIP_FILE", tmp_path / "ownership.json")
+        monkeypatch.setattr(light_ownership, "time", types.SimpleNamespace(time=self.system.now))
+        self.tmp_path, self.overrides = tmp_path, overrides
+        self.release_answer = None
+        self.service = self.start()
+        write_testing(self.service, until_in=20 * 3600, checked_ago=0)
+        light_ownership.release("the room starts out free")
+        base = self.service.config["spectra_url"] + "/api"
+        self.system.answer_with("GET", base + "/ownership", self.record)
+        self.system.answer("GET", base + "/liveness", 200, {"state": "dark"})
+        self.system.answer_with("POST", base + "/ownership/handover", self.handover)
+        self.system.answer_with("POST", base + "/ownership/release", self.release)
+        self.base = base
+
+    def start(self):
+        """The service, as a start of its unit makes it: same folders, no memory."""
+        return build_service(self.tmp_path, system=self.system,
+                             ha=FakeHA({conf.CREW_ACCESS: "on", conf.SLEEPING: "off"}),
+                             **self.overrides)
+
+    def record(self):
+        return 200, light_ownership.load().to_json()
+
+    def somebody_takes(self):
+        handover = light_ownership.begin_handover("spectra")
+        self.system.clock += 33
+        light_ownership.mark_quiesced(handover.token)
+        light_ownership.commit(handover.token)
+
+    def handover(self):
+        self.somebody_takes()
+        return 200, {"result": "committed", "to": "spectra", "record": self.record()[1]}
+
+    def release(self):
+        if self.release_answer:
+            return self.release_answer
+        light_ownership.release("owner panic release (API)")
+        return 200, {"result": "released", "owner": "released"}
+
+    def runs(self, path, body):
+        self.system.answer("GET", self.base + path, 200, body)
+
+    def take(self, minutes=20):
+        return verbs.room(self.service, Context("infinitary", "SPEC-12"),
+                          {"do": "take", "reason": "a check", "minutes": minutes})
+
+    def later(self, minutes, service=None):
+        """Let time pass, looking as often as the service's thread does."""
+        for _ in range(int(minutes * MINUTE / take.CHECK)):
+            self.system.clock += take.CHECK
+            take.check(service or self.service)
+
+    @property
+    def owner(self):
+        return light_ownership.load().owner
+
+    @property
+    def releases(self):
+        return [url for method, url, _ in self.system.requests
+                if method == "POST" and url.endswith("/release")]
+
+    def said(self, event):
+        try:
+            lines = open(self.service.config["channel_status"]).read().splitlines()
+        except FileNotFoundError:
+            return []
+        return [line for line in lines if line.startswith(event + ":")]
+
+
+@pytest.fixture
+def spectra(tmp_path, monkeypatch):
+    return Spectra(tmp_path, monkeypatch)
+
+
+def test_a_take_is_released_at_its_deadline_and_not_before(spectra):
+    spectra.take(minutes=20)
+    spectra.later(19.5)
+    assert spectra.owner == "spectra" and spectra.releases == []
+    spectra.later(1)
+    assert spectra.owner == "released" and len(spectra.releases) == 1
+    assert len(spectra.said("RELEASE")) == 1 and "SPEC-12" in spectra.said("RELEASE")[0]
+    assert take.shown(spectra.service) is None
+
+
+def test_the_deadline_asks_nobody(spectra):
+    """Crew access off and the house asleep stop a take, never its release."""
+    spectra.take(minutes=5)
+    spectra.service.ha.states = {conf.CREW_ACCESS: "off", conf.SLEEPING: "on"}
+    spectra.later(6)
+    assert spectra.owner == "released"
+    assert spectra.service.tap.asked == []
+
+
+def test_a_restart_of_the_service_keeps_the_deadline(spectra):
+    spectra.take(minutes=5)
+    spectra.later(6, service=spectra.start())
+    assert spectra.owner == "released"
+
+
+def test_status_shows_the_take_and_its_deadline(spectra):
+    spectra.take(minutes=5)
+    shown = verbs.status(spectra.service, Context("infinitary", "SPEC-12"), {})["room_take"]
+    assert (shown["task"], shown["minutes"]) == ("SPEC-12", 5)
+
+
+@pytest.mark.parametrize("path,busy,idle", [
+    ("/engine/status", {"night_run": {"active": True}}, {"night_run": {"active": False}}),
+    ("/rooms/capture-queue", {"running": True}, {"running": False}),
+    ("/test-session", {"testing": "yes", "sources": [
+        {"key": "capture_run", "label": "mapping one room", "kind": "run"}]},
+     {"testing": "no", "sources": []}),
+])
+def test_a_run_that_is_really_active_adds_ten_minutes_at_a_time(spectra, path, busy, idle):
+    spectra.take(minutes=5)
+    spectra.runs(path, busy)
+    spectra.later(20)
+    assert spectra.owner == "spectra" and spectra.releases == []
+    assert len(spectra.said("NOTE")) == 2          # at 5 and at 15 minutes
+    spectra.runs(path, idle)
+    spectra.later(4)
+    assert spectra.owner == "spectra"              # held until 25
+    spectra.later(2)
+    assert spectra.owner == "released"
+
+
+def test_a_declared_test_is_not_a_run(spectra):
+    """A declaration outlives the work it names (spectra/services/test_session.py)."""
+    spectra.take(minutes=5)
+    spectra.runs("/test-session", {"testing": "yes", "sources": [
+        {"key": "declared", "label": "an agent: live testing", "kind": "declared"}]})
+    spectra.later(6)
+    assert spectra.owner == "released"
+
+
+def test_somebody_elses_take_is_reported_once_and_never_touched(spectra):
+    spectra.somebody_takes()
+    spectra.later(180)
+    assert spectra.owner == "spectra" and spectra.releases == []
+    assert len(spectra.said("NOTE")) == 1 and "did not make" in spectra.said("NOTE")[0]
+    light_ownership.release("they gave it back")
+    spectra.later(1)
+    spectra.somebody_takes()
+    spectra.later(1, service=spectra.start())
+    assert len(spectra.said("NOTE")) == 2 and spectra.releases == []
+
+
+def test_a_runs_own_take_is_reported_only_if_it_outlives_the_run(spectra):
+    spectra.somebody_takes()
+    spectra.runs("/engine/status", {"night_run": {"active": True}})
+    spectra.later(30)
+    assert spectra.said("NOTE") == []
+    spectra.runs("/engine/status", {"night_run": {"active": False}})
+    spectra.later(1)
+    assert len(spectra.said("NOTE")) == 1
+
+
+def test_a_room_taken_again_by_somebody_else_outlives_our_deadline(spectra):
+    spectra.take(minutes=20)
+    light_ownership.release("given back early, from Spectra's own page")
+    spectra.somebody_takes()
+    spectra.later(60)
+    assert spectra.owner == "spectra" and spectra.releases == []
+
+
+def test_a_take_that_changes_hands_during_the_last_look_is_left_alone(spectra):
+    spectra.take(minutes=5)
+
+    def answer():
+        light_ownership.release("given back early, from Spectra's own page")
+        spectra.somebody_takes()
+        return 200, {"running": False}
+    spectra.system.answer_with("GET", spectra.base + "/rooms/capture-queue", answer)
+    spectra.system.clock += 6 * MINUTE
+    take.check(spectra.service)
+    assert spectra.owner == "spectra" and spectra.releases == []
+
+
+def test_a_take_whose_answer_was_lost_is_still_released(spectra):
+    """The runbook: a client that stops waiting is not a take that failed."""
+    def lost():
+        spectra.somebody_takes()
+        return 0, "TimeoutError"
+    spectra.system.answer_with("POST", spectra.base + "/ownership/handover", lost)
+    with pytest.raises(Failed, match="was not confirmed.*it is released at"):
+        spectra.take(minutes=5)
+    assert spectra.owner == "spectra"
+    spectra.later(6)
+    assert spectra.owner == "released"
+
+
+def lost_half_way(spectra):
+    """A take of ours whose answer is lost while the handover is under way."""
+    begun = []
+
+    def lost():
+        begun.append(light_ownership.begin_handover("spectra"))
+        return 0, "TimeoutError"
+    spectra.system.answer_with("POST", spectra.base + "/ownership/handover", lost)
+    with pytest.raises(Failed, match="was not confirmed"):
+        spectra.take(minutes=5)
+    spectra.later(1)
+    return begun[0].token
+
+
+def test_a_take_whose_answer_was_lost_half_way_is_still_released(spectra):
+    token = lost_half_way(spectra)
+    light_ownership.mark_quiesced(token)
+    light_ownership.commit(token)
+    spectra.later(6)
+    assert spectra.owner == "released"
+
+
+def test_a_take_that_was_given_up_half_way_never_claims_the_next_one(spectra):
+    light_ownership.abort(lost_half_way(spectra), "a strip did not come up")
+    spectra.somebody_takes()
+    spectra.later(40)
+    assert spectra.owner == "spectra" and spectra.releases == []
+
+
+@pytest.mark.parametrize("answer,readable", [
+    ((0, "ConnectionRefusedError"), True),
+    ((0, "ConnectionRefusedError"), False),
+    ((0, "TimeoutError"), False),
+    ((500, {"detail": "Internal Server Error"}), True),
+])
+def test_a_take_that_left_no_trace_never_claims_the_next_one(spectra, answer, readable):
+    """The review of the deadline: Spectra was down when the room was asked
+    for, somebody else took it two minutes later, and their take was released
+    at this one's deadline."""
+    def asked_and_gone():
+        if not readable:
+            spectra.system.answer("GET", spectra.base + "/ownership", 0, "ConnectionRefusedError")
+        return answer
+    spectra.system.answer_with("POST", spectra.base + "/ownership/handover", asked_and_gone)
+    with pytest.raises(Failed, match="nothing here releases it"):
+        spectra.take(minutes=30)
+    spectra.system.clock += 2 * MINUTE
+    spectra.system.answer_with("GET", spectra.base + "/ownership", spectra.record)
+    spectra.somebody_takes()
+    spectra.later(40)
+    assert spectra.owner == "spectra" and spectra.releases == []
+    assert len(spectra.said("NOTE")) == 1 and "did not make" in spectra.said("NOTE")[0]
+
+
+def test_a_service_that_died_while_asking_claims_only_what_began_soon_after(spectra):
+    """Nothing settled this attempt, so only the time tells whose take it is."""
+    def ask():
+        take.arm(spectra.service, Context("infinitary", "SPEC-12"), "a check", 30)
+        return spectra.start()
+    spectra.system.clock += 1
+    again = ask()
+    spectra.system.clock += 20
+    spectra.somebody_takes()
+    spectra.later(31, service=again)
+    assert spectra.owner == "released"
+    again = ask()
+    spectra.system.clock += 4 * MINUTE             # down all this time
+    spectra.somebody_takes()
+    spectra.later(40, service=again)
+    assert spectra.owner == "spectra" and len(spectra.releases) == 1
+
+
+def test_the_deadline_waits_for_another_run_to_finish(spectra):
+    """The review: it must not fall in the middle of a deploy that restarts Spectra."""
+    spectra.take(minutes=5)
+    with spectra.service.only_one():
+        spectra.later(6)
+        assert spectra.owner == "spectra" and spectra.releases == []
+    spectra.later(0.25)
+    assert spectra.owner == "released" and len(spectra.said("RELEASE")) == 1
+
+
+def test_a_refused_take_never_claims_the_take_that_was_in_its_way(spectra):
+    def refused():
+        spectra.somebody_takes()
+        take.check(spectra.service)                # the thread, while the answer is still out
+        return 409, {"detail": "a handover is already in flight"}
+    spectra.system.answer_with("POST", spectra.base + "/ownership/handover", refused)
+    with pytest.raises(Failed, match="already in flight"):
+        spectra.take(minutes=5)
+    spectra.later(30)
+    assert spectra.owner == "spectra" and spectra.releases == []
+    assert len(spectra.said("NOTE")) == 1
+
+
+def test_a_refused_take_leaves_the_deadline_of_the_one_before_it(spectra):
+    spectra.take(minutes=5)
+    spectra.system.answer("POST", spectra.base + "/ownership/handover", 409,
+                          {"detail": "spectra already owns the lights"})
+    with pytest.raises(Failed):
+        spectra.take(minutes=60)
+    spectra.later(6)
+    assert spectra.owner == "released"
+
+
+def test_no_deadline_on_file_means_no_take(spectra, monkeypatch):
+    def full(*_):
+        raise OSError("No space left on device")
+    monkeypatch.setattr(take, "write_json_whole", full)
+    with pytest.raises(Failed, match="so the room was not taken"):
+        spectra.take()
+    assert spectra.owner == "released" and spectra.said("BEFORE") == []
+
+
+def test_a_release_spectra_could_not_confirm_is_a_release_and_says_which(spectra):
+    """Spectra answers 207 when the room was given back and a device did not
+    confirm it; the room is not held any more."""
+    def unconfirmed():
+        light_ownership.release("owner panic release (API)")
+        return 207, {"result": "released-unverified", "problems": ["strip-1 is still lit"]}
+    spectra.system.answer_with("POST", spectra.base + "/ownership/release", unconfirmed)
+    spectra.take(minutes=5)
+    spectra.later(6)
+    assert len(spectra.said("RELEASE")) == 1 and "strip-1 is still lit" in spectra.said("RELEASE")[0]
+    spectra.take(minutes=5)
+    answer = verbs.room(spectra.service, Context("infinitary", "SPEC-12"), {"do": "release"})
+    assert answer["released"] is True and answer["verified"] is False
+    assert "strip-1 is still lit" in spectra.said("RELEASE")[1]
+
+
+def test_a_room_that_will_not_be_released_is_said_once_and_tried_again(spectra):
+    spectra.take(minutes=5)
+    spectra.release_answer = (0, "ConnectionRefusedError")
+    spectra.later(30)
+    assert len(spectra.said("NOTE")) == 1 and "not released yet" in spectra.said("NOTE")[0]
+    steps = [json.loads(line) for line in open(spectra.tmp_path / "public" / "steps.log")]
+    assert [step["result"] for step in steps if "deadline" in step["step"]] == ["failed: not released"]
+    spectra.release_answer = None
+    spectra.later(1)
+    assert spectra.owner == "released" and len(spectra.said("RELEASE")) == 1
+
+
+def test_the_switchs_own_come_back_is_no_strangers_take(spectra):
+    light_ownership.yield_to_engine(7)
+    handover = light_ownership.begin_handover("spectra", switch=7)
+    light_ownership.mark_quiesced(handover.token)
+    light_ownership.commit(handover.token)
+    spectra.later(30)
+    assert spectra.said("NOTE") == []
+
+
+def test_a_service_in_dry_run_releases_and_reports_nothing(spectra):
+    spectra.take(minutes=5)
+    spectra.service.config["dry_run"] = True
+    spectra.later(30)
+    assert spectra.owner == "spectra" and spectra.releases == []
+    assert spectra.said("NOTE") == []
+
+
+@pytest.mark.parametrize("agent,words", [
+    ("HomeAssistant/2026.12.1 aiohttp/3.13.2 Python/3.13", "asked for by Home Assistant"),
+    ("Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36", "asked for from a browser"),
+    ("Python-urllib/3.12", "asked for by a program"),
+])
+def test_the_report_says_who_asked(spectra, agent, words):
+    """A take from Home Assistant or a browser is the owner's own, and whoever
+    reads the note must not have to look that up."""
+    line = Caller(peer="127.0.0.1:40110", server="127.0.0.1:8010", user_agent=agent,
+                  forwarded_for=None, process=None, reason="not on this host", elapsed_ms=1.2).line()
+    spectra.system.reply(["journalctl"], Result(0, f"handover: REQUESTED to=spectra by {line}\n"))
+    spectra.somebody_takes()
+    spectra.later(1)
+    assert words in spectra.said("NOTE")[0]

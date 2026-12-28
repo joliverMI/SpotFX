@@ -66,10 +66,15 @@ class FakeSystem:
     def answer(self, method, url, status, body):
         self.http_replies[(method.upper(), url)] = (status, body)
 
+    def answer_with(self, method, url, function):
+        """For an answer that depends on what was asked before it."""
+        self.http_replies[(method.upper(), url)] = function
+
     def http(self, method, url, body=None, timeout=30, headers=None):
         self.requests.append((method.upper(), url, body))
         self.headers.append(dict(headers or {}))
-        return self.http_replies.get((method.upper(), url), (404, {"detail": "not faked"}))
+        found = self.http_replies.get((method.upper(), url), (404, {"detail": "not faked"}))
+        return found() if callable(found) else found
 
     # The clock.
 
