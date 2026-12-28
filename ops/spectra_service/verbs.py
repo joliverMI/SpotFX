@@ -246,7 +246,7 @@ def perform_restart(service, context, units, step, words):
     if context.dry:
         return {"dry_run": True, "would": plan, "announcements": ["BEFORE", "START", "END"]}
     with service.only_one():
-        service.records.announce(context, "BEFORE", f"{words}; about 5-20 s, {what_the_room_sees(units)}")
+        service.records.announce(context, "BEFORE", f"{words}; {what_the_room_sees(units)}")
         with service.stepping(context, step, units=units) as info:
             service.records.announce(context, "START", f"{step} has begun")
             done = service.system.run(service.system.systemctl + ["restart", *units],
@@ -263,6 +263,9 @@ def perform_restart(service, context, units, step, words):
 
 
 def what_the_room_sees(units):
+    """The seconds are measured ones: six restarts of spectra took 9 to 35."""
+    if "spectra" in units:
+        return "about 9-35 s, the room may go dark and come back"
     return ("the room may go dark and come back" if set(units) - set(conf.DRIVE_NOTHING)
             else "the lights are not touched")
 
