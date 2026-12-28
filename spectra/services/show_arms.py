@@ -106,6 +106,14 @@ hold the room, or while a preview / camera run / night run has it
 nothing and LEAVES THE ARM ARMED, with the reason on its card — it waits for
 the next occurrence.
 
+  A RUN THAT CHANGED NOTHING DOES NOT USE THE ARM UP. A run whose state is
+  "failed" or "refused" (show_actions._finish: no step applied), or that
+  raised, leaves the arm armed and uncounted — no fire_count, no
+  "arm_fired" record, no sequence or playlist advance — with the reason on
+  its card as a wait, and the next occurrence tries again. A "partial" run
+  did change something, so it counts as fired: re-running it would repeat
+  the steps that landed (a relative volume step twice).
+
 RESTART: arms live in light_show_state.json (show_store) and reload; an arm
 whose 12 h passed while the process was down is expired on the first tick.
 """
@@ -389,6 +397,17 @@ def _record(what: str, a: ShowArm, data: dict) -> None:
 
 # ── firing ─────────────────────────────────────────────────────────────────
 
+def _changed_nothing(run: dict) -> Optional[str]:
+    """Why a run that applied no step leaves its arm armed (state "failed"
+    or "refused", show_actions._finish), else None."""
+    state = run.get("state")
+    if state not in ("failed", "refused"):
+        return None
+    detail = next((s.get("detail") for s in run.get("steps") or []
+                   if s.get("status") == state and s.get("detail")), None)
+    return f"its run was {state}: {detail}" if detail else f"its run was {state}"
+
+
 async def _fire(a: ShowArm, trigger: dict) -> None:
     """Run one arm now. Re-checks the gate at the moment it lands (a
     finish-on-the-mark wait can straddle a release)."""
@@ -411,11 +430,21 @@ async def _fire(a: ShowArm, trigger: dict) -> None:
         else:
             run = await show_actions.fire([a.action], name=a.label or "armed action",
                                           source=f"arm:{a.id}")
-        outcome = {"at_ms": now_ms(), "status": "fired", "run": run.get("id"),
-                   "run_state": run.get("state"), **trigger}
     except Exception as exc:                             # noqa: BLE001
         logger.exception("light show: arm %s failed", a.id)
-        outcome = {"at_ms": now_ms(), "status": "failed", "reason": str(exc), **trigger}
+        a.last_outcome = {"at_ms": now_ms(), "status": "waiting",
+                          "reason": f"it failed: {exc}", **trigger}
+        _save()
+        return
+    why = _changed_nothing(run)
+    if why:
+        a.last_outcome = {"at_ms": now_ms(), "status": "waiting", "reason": why,
+                          "run": run.get("id"), "run_state": run.get("state"),
+                          **trigger}
+        _save()
+        return
+    outcome = {"at_ms": now_ms(), "status": "fired", "run": run.get("id"),
+               "run_state": run.get("state"), **trigger}
     a.last_outcome = outcome
     a.fire_count += 1
     _record("fired", a, outcome)

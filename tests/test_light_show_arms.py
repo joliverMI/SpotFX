@@ -228,6 +228,83 @@ def test_the_gate_never_consumes_an_arm(room):
     assert show_store.state().holds == {}
 
 
+def _arm_fired_records(arm_id):
+    from spectra.services import fire_history
+    return [e for e in fire_history.load_show_log()
+            if e.get("bucket") == "show" and e.get("key") == "arm_fired"
+            and (e.get("detail") or {}).get("arm") == arm_id]
+
+
+def _scene_changes(*pairs):
+    async def go():
+        for previous, scene in pairs:
+            show_arms.on_scene_change(previous, scene)
+            await asyncio.sleep(0.05)
+    asyncio.run(go())
+
+
+def test_a_cue_whose_steps_were_refused_stays_armed_and_unrecorded(room, monkeypatch):
+    """A refused cue stays armed (light-show.md: the gate never consumes an
+    arm): a preview taking the room just as a once arm's run starts refuses
+    its light step, and the arm is not used up, counted or logged as fired —
+    it says why and fires on the next scene change instead."""
+    from spectra.services import show_actions
+    s = _set()
+    arm = show_arms.arm(set_id=s.id, on="scene_change")
+    fire_set = show_actions.fire_set
+
+    async def a_preview_takes_the_room_first(*a, **kw):
+        room.gate["reason"] = "a preview is holding the room"
+        return await fire_set(*a, **kw)
+    monkeypatch.setattr(show_actions, "fire_set", a_preview_takes_the_room_first)
+    _scene_changes(("a", "b"))
+    waiting = show_arms.active_arms()
+    assert [w.id for w in waiting] == [arm.id] and waiting[0].fire_count == 0
+    assert waiting[0].last_outcome["status"] == "waiting"
+    assert waiting[0].last_outcome["reason"] == \
+        "its run was refused: a preview is holding the room"
+    assert _arm_fired_records(arm.id) == []
+    assert show_store.state().holds == {}
+
+    monkeypatch.setattr(show_actions, "fire_set", fire_set)
+    room.gate["reason"] = None
+    _scene_changes(("b", "c"))
+    done = next(a for a in show_store.state().arms if a.id == arm.id)
+    assert done.status == "fired" and done.fire_count == 1
+    assert len(_arm_fired_records(arm.id)) == 1
+    assert "tv" in show_store.state().holds
+
+
+def test_a_cue_whose_run_failed_stays_armed_and_unrecorded(room, monkeypatch):
+    """A failed cue stays armed too: a once arm whose only step is a Home
+    Assistant scene, fired while Home Assistant is not configured, is not
+    used up, counted or logged as fired; once Home Assistant answers, the
+    next scene change fires it and it is done."""
+    from spectra.services import ha_client
+    monkeypatch.delenv("SPECTRA_HA_URL", raising=False)
+    s = _set("Music Mode", [A("ha_activate_scene", scene="scene.music_mode")])
+    arm = show_arms.arm(set_id=s.id, on="scene_change")
+    _scene_changes(("a", "b"))
+    waiting = show_arms.active_arms()
+    assert [w.id for w in waiting] == [arm.id] and waiting[0].fire_count == 0
+    assert waiting[0].last_outcome["reason"].startswith(
+        "its run was failed: Home Assistant is not configured")
+    assert _arm_fired_records(arm.id) == []
+
+    calls = []
+
+    async def answers(domain, service, data=None, *, client=None):
+        calls.append((domain, service, data))
+        return ha_client.HAResult(status=ha_client.STATUS_SENT, http_status=200,
+                                  detail="ok")
+    monkeypatch.setattr(ha_client, "call_service", answers)
+    _scene_changes(("b", "c"))
+    done = next(a for a in show_store.state().arms if a.id == arm.id)
+    assert done.status == "fired" and done.fire_count == 1
+    assert calls == [("scene", "turn_on", {"entity_id": "scene.music_mode"})]
+    assert len(_arm_fired_records(arm.id)) == 1
+
+
 def test_this_song_only_is_missed_when_the_song_changes(room):
     s = _set()
     _play_uri("song-a")
