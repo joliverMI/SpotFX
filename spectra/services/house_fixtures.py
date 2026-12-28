@@ -540,14 +540,24 @@ def set_fixture(fixture: str, *, power: Any = _UNSET, lent_to: Any = _UNSET,
     """Record what was asked of one fixture. `power` "on"/"off"/None (None =
     the mode decides), `lent_to` a name or None, `color` a "#rrggbb" string
     or None (THE HELD COLOUR, HOUS-413-1 — None drops just the colour); an
-    argument left out is left alone. Returns {"status", "fixture", ...}:
+    argument left out is left alone, EXCEPT under a bare `power=None` (see
+    below). Returns {"status", "fixture", ...}:
     recorded / unchanged / unknown_fixture / invalid. Acted on by the
     supervisor when a mode drives the room (kicked here, so it lands within
     a pass).
 
     NOTHING IS WRITTEN UNTIL EVERY ARGUMENT HAS PASSED: an invalid colour
     leaves the stored override exactly as it was, including any colour it
-    already carried."""
+    already carried.
+
+    A BARE `power=None` HANDS THE FIXTURE BACK TO THE MODE WHOLE
+    (docs/HOUSE_HA_SEAM.md's "Held colour": `{"state": null}` "drops the
+    whole override"). `power=None` with no `color` and no `lent_to` of its
+    own therefore drops those too, rather than leaving a held colour — or a
+    lend — standing alone on a record whose power was just released. A
+    field sent explicitly alongside still wins: `power=None, color="#ffb070"`
+    releases the power and keeps the colour, and `color=None` alone never
+    touches the power."""
     dev, why = resolve_fixture(fixture)
     if dev is None:
         return {"status": "unknown_fixture", "fixture": fixture, "reason": why}
@@ -561,6 +571,15 @@ def set_fixture(fixture: str, *, power: Any = _UNSET, lent_to: Any = _UNSET,
                 "reason": (f"{did} is a {dev.get('type')} fixture — only a WLED "
                            f"can be switched off here; a Hue area follows the "
                            f"mode's Hue looks")}
+    if power is None:
+        # The whole-override drop: everything the caller did NOT name goes
+        # with the power. Spelled before the colour check on purpose — the
+        # None it fills in is a valid colour, so this can never turn a
+        # hand-back into a 422.
+        if color is _UNSET:
+            color = None
+        if lent_to is _UNSET:
+            lent_to = None
     if color is not _UNSET and color is not None:
         if not isinstance(color, str) or not COLOR_RE.fullmatch(color.strip()):
             return {"status": "invalid", "fixture": did,

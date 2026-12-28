@@ -271,9 +271,41 @@ def test_colour_null_drops_only_the_colour_and_keeps_the_power_override(room):
 
 
 def test_state_null_drops_the_whole_override_colour_included(room):
+    """THE REAL BODY House sends: `{"state": null}` and NOTHING else. The
+    colour goes with the power — passing `color=None` as well here would
+    have proven only the colour-null path, and did (HOUS-435-20)."""
     room.enter(room.put_mode())
     room.hf.set_fixture("dining-table", power="off", color=AMBER)
-    room.hf.set_fixture("dining-table", power=None, color=None)
+    res = room.hf.set_fixture("dining-table", power=None)
+    assert res["status"] == "recorded" and res["color"] is None
+    assert "dining-table" not in room.store.state().fixtures
+
+
+def test_state_null_drops_a_lend_on_the_same_record_too(room):
+    """"The whole override" is every field, not the colour alone."""
+    room.enter(room.put_mode())
+    room.hf.set_fixture("dining-table", power="off", lent_to="hyperion",
+                        color=AMBER)
+    room.hf.set_fixture("dining-table", power=None)
+    assert "dining-table" not in room.store.state().fixtures
+
+
+def test_a_colour_sent_WITH_state_null_is_kept(room):
+    """A field named in the same body still wins over the hand-back: only
+    what the caller left out goes with the power."""
+    room.enter(room.put_mode())
+    room.hf.set_fixture("dining-table", power="off", color="#2060ff")
+    res = room.hf.set_fixture("dining-table", power=None, color=AMBER)
+    assert res["status"] == "recorded" and res["color"] == AMBER
+    ov = room.store.state().fixtures["dining-table"]
+    assert (ov.power, ov.color) == (None, AMBER)
+
+
+def test_state_null_on_a_fixture_holding_only_a_colour_drops_it(room):
+    """No power override to release — the colour still goes."""
+    room.enter(room.put_mode())
+    room.hf.set_fixture("dining-table", color=AMBER)
+    room.hf.set_fixture("dining-table", power=None)
     assert "dining-table" not in room.store.state().fixtures
 
 
@@ -332,6 +364,30 @@ def test_the_route_tells_a_null_colour_from_a_field_left_out(client, room):
     r = client.put("/api/house/fixture/dining-table", json={"source": "ha"})
     assert r.status_code == 422, "no field at all is still a 422"
     assert "color" in r.json()["detail"], "and the 422 names the new field"
+
+
+def test_the_route_drops_the_whole_override_on_a_bare_state_null(client, room):
+    """HOUS-435-20: the body House actually sends — `{"state": null,
+    "source": "ha"}`, with no `color` key at all."""
+    room.enter(room.put_mode())
+    client.put("/api/house/fixture/dining-table", json={"state": "off",
+                                                        "color": AMBER})
+    r = client.put("/api/house/fixture/dining-table", json={"state": None,
+                                                            "source": "ha"})
+    assert r.status_code == 200 and r.json()["color"] is None
+    assert "dining-table" not in room.store.state().fixtures
+
+
+def test_the_route_leaves_the_power_alone_for_a_colour_only_body(client, room):
+    """The other direction of the same distinction: a body carrying only
+    `color` must not touch the power the panel set."""
+    room.enter(room.put_mode())
+    client.put("/api/house/fixture/dining-table", json={"state": "off"})
+    r = client.put("/api/house/fixture/dining-table", json={"color": AMBER,
+                                                            "source": "ha"})
+    assert r.status_code == 200 and r.json()["color"] == AMBER
+    ov = room.store.state().fixtures["dining-table"]
+    assert (ov.power, ov.color) == ("off", AMBER)
 
 
 # ── 2. THE BASE ───────────────────────────────────────────────────────────

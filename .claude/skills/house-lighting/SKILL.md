@@ -322,7 +322,13 @@ worth knowing cold:
     panel can never show a colour that is not on the strip. See
     `docs/HOUSE_HA_SEAM.md`'s "Held colour" section,
     `data/fixture-color-plan/report.md` §§4-8 and
-    `tests/test_house_held_colour.py`.
+    `tests/test_house_held_colour.py`. **A BARE `{"state": null}` DROPS THE
+    WHOLE OVERRIDE, COLOUR INCLUDED** (2026-12-27): `set_fixture` fills in
+    `color`/`lent_to` as None whenever `power is None` and the caller named
+    neither, because the seam document calls that body a hand-back of the
+    whole fixture, not of its power alone. A field sent in the same body
+    still wins. When you touch this, test the body the panel really sends —
+    passing `color=None` alongside only ever proves the colour-null path.
 
 ## Sonic reach
 
