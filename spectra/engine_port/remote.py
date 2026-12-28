@@ -36,8 +36,9 @@ so this side is the music show's program:
 
 What stays with Disco Lights: its ownership record (take, release and the
 record's reads go to the engine in this process, which is dark while the
-record names `engine`), and the light settings the Devices page edits
-through the direct face, which are still its own stores.
+record names `engine`), the health read (GetFreshness), which says whether
+this process's own stack draws, and the light settings the Devices page
+edits through the direct face, which are still its own stores.
 """
 from __future__ import annotations
 
