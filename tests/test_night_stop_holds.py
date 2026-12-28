@@ -57,6 +57,10 @@ from tests.test_night_calibration import (  # noqa: F401
     EVENT, MORNING, _camera, _cal, _items, _night, _no_waiting, _own_file,
     _quiet_room, _room, _run)
 
+# A stop that never lands must fail the test, not hang the run: the racing
+# stub waits for run_stop.stop, which an abort that broke would never call.
+RACE_LATCH_TIMEOUT_S = 10.0
+
 #: The three moments of a night a stop can land in, as House named them.
 PHASES = ("lever self-test", "pose check", "first reading")
 
@@ -291,7 +295,7 @@ def test_a_stop_that_beats_abort_to_the_stamp_still_reads_ended_by_morning(
 
     async def racing_wait_for_session(wait_s, **kwargs):
         asyncio.create_task(night_run.abort(MORNING, grace_s=0.0))
-        await stop_latched.wait()
+        await asyncio.wait_for(stop_latched.wait(), RACE_LATCH_TIMEOUT_S)
         return await real_wait_for_session(wait_s, **kwargs)
 
     monkeypatch.setattr(capture_queue, "wait_for_session",
@@ -366,7 +370,7 @@ def test_a_night_that_races_ahead_of_abort_still_reads_ended_by_morning(
     async def racing_wait_for_session(wait_s, **kwargs):
         abort_task_box["task"] = asyncio.create_task(
             night_run.abort(MORNING, sleep=counted_sleep))
-        await stop_latched.wait()
+        await asyncio.wait_for(stop_latched.wait(), RACE_LATCH_TIMEOUT_S)
         return await real_wait_for_session(wait_s, **kwargs)
 
     monkeypatch.setattr(capture_queue, "wait_for_session",

@@ -61,7 +61,7 @@ scripts/seed_hue_scope.py's own --apply convention.
 
 Run from repo root, after restarting spectra.service:
     .venv/bin/python scripts/fix_loft_ledge_bulb_scope.py \
-        --spectra-url http://127.0.0.1:8010 --apply
+        --spectra-url http://127.0.0.1:8010/spectra --apply
 """
 from __future__ import annotations
 
@@ -179,7 +179,7 @@ def main(argv=None) -> int:
                          "(default: this repo)")
     ap.add_argument("--spectra-url", default=None,
                     help="the running spectra.service's own base URL "
-                         "(e.g. http://127.0.0.1:8010). REQUIRED with "
+                         "(e.g. http://127.0.0.1:8010/spectra). REQUIRED with "
                          "--apply — hue_excluded_lights can only be "
                          "cleared through the live service's own PUT "
                          "/api/house/settings, never by editing "

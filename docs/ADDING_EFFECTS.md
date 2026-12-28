@@ -1,195 +1,169 @@
-# Protocol: adding a new LedFX effect + SpotFX integration
+# Protocol: adding a new light effect
 
 The repeatable checklist for taking a new visual from idea to "member of the
-scene rotation". Model code on the newest completed effect (today: `eye`,
-before it `dancer` — both cribbed from `blackhole`).
+scene rotation". Model code on an existing effect of the same kind: a Matrix
+(crystal) effect on `fish` or `blackhole`, a 1-D strip effect on `twinkle` or
+`blackhole1d`.
 
-> **Stale pending a rewrite (legacy cleanup, 2026-12-24):** this doc's
-> Workflow gate and Testing section below still describe tuning/smoke-testing
-> an effect against the separate LedFX program — its own web UI, its
-> `ledfx` systemd unit, its port-8888 API. That program is retired
-> (`data/legacy-cleanup/report.md`); its unit is inactive and disabled, and
-> nothing in this repo starts it. `fx/` effects now run only inside
-> SPECTRA, reached through the ownership-gated S3 path (AGENTS.md's safety
-> rules) — never a standalone `ledfx` process. Do not run
-> `systemctl --user restart ledfx` or point anything at port 8888; they no
-> longer do anything useful. The Offline harness step (Testing step 1) is
-> unaffected. The live-tuning mechanism that replaces Testing steps 2-4 and
-> the Workflow gate's "LedFX UI" needs documenting here — ask before
-> improvising it, since it touches live hardware in Javi's room.
+Effects run only inside SPECTRA's render process (`fx/`), reached through the
+ownership-gated write path (AGENTS.md's safety rules). The separate LedFX
+program is retired: there is no LedFX web UI, no `ledfx` unit and no port
+8888 to tune against, and nothing in this repo starts one.
 
 ## Workflow gate (IMPORTANT)
 
 The work splits around a **manual tuning gate**:
 
-1. **Phase 1 — LedFX effect.** Build, register, smoke test. Leave it running
-   on a matrix virtual, then **tell Javi it's ready to tune and STOP the
-   LedFX work**.
-2. **Phase 2 — SpotFX backend prep** (safe to do while waiting): registry
-   entry, phase wiring, aliases, seeder script *written but not run*.
-3. **Gate:** Javi tunes the defaults in the LedFX UI and says done.
-4. **Phase 3 — finish:** absorb the tuned values into defaults + setter
-   presets, run the seeder (scene + scene groups), update the Help page
-   and the effect/scene skills, verify live.
+1. **Phase 1 — the effect module.** Write it, register it by file, prove it
+   offline. Then **tell Javi it is ready to tune and stop**.
+2. **Phase 2 — backend prep** (safe to do while waiting): the registry entry,
+   phase wiring, and the scene seeder *written but not run*.
+3. **Gate:** Javi tunes the defaults live, in his room, and says done.
+4. **Phase 3 — finish:** copy the tuned values into the defaults, run the
+   seeder, update the Help page and the effect/scene skills, verify.
 
-Scenes must NOT be seeded before the gate — the setter bakes shape/reactivity
-presets, and pre-gate values would fossilize untuned guesses.
+Scenes must NOT be seeded before the gate: the seeder bakes shape and
+reactivity presets, and pre-gate values would fix untuned guesses into the
+scene.
 
-## Phase 1 — the effect module (this repo's `fx/effects/`)
+## Phase 1 — the effect module (`fx/effects/<name>.py`)
 
-New file `fx/effects/<type>.py`. For a Matrix effect (the crystal), class
-`<Name>2d(Twod, GradientEffect)` with `NAME` / `CATEGORY = "Matrix"`; for a
-1-D strip effect, `<Name>(GradientEffect)` (or `AudioReactiveEffect` as
-well, when it should hear the music) with `CATEGORY = "Atmospheric"` or
-`"Classic"`. Effects are auto-discovered by the registry's module scan
-(`fx/device_model.py`'s `importlib.import_module(f"fx.effects.{module}")`)
-— there is no registration table.
+Effects are auto-discovered: `fx/device_model.py` imports every
+`fx.effects.<module>` in turn, so there is no registration table to edit.
 
-**Write it HERE, not in `/home/javi/ledfx-src`.** That path is the upstream
-fork checkout and this doc used to point Phase 1 at it; every effect since
-`pulse` (then `fish`, `sauron`, `word_shapes`, `twinkle`, `retro_chase`)
-exists only in this repo's `fx/`, which is where the live render pipeline
-actually reads from. A 1-D effect additionally must either join the strip
-phase layer or be named in `fx.device_model.STRIP_PHASE_EXCEPTIONS` with its
-reason — `tests/test_strip_phase.py` holds that, so there is no way to add
-one without deciding whether the music show drives it.
+- A Matrix effect (the crystal) is `class <Name>2d(Twod, GradientEffect)`
+  with `NAME` and `CATEGORY = "Matrix"`. See `fx/effects/fish.py`.
+- A 1-D strip effect is `class <Name>(GradientEffect)`, with
+  `CATEGORY = "Atmospheric"` or `"Classic"`, plus `AudioReactiveEffect` when
+  it should hear the music. See `fx/effects/twinkle.py`.
+- Each effect declares a `CONFIG_SCHEMA` (a voluptuous schema). Its keys are
+  the live config the effect reads, and its defaults are the starting look.
 
-**Classify it in the skill manifest in the same change.** The moment the
-module exists in this repo as `fx/effects/<name>.py` (vendored into SPECTRA's
-`fx/` or written there directly), add that path to
-`acknowledged_effect_gaps.files` in `.claude/skills/EFFECT_SCENE_MAP.json`.
-`scripts/check_effect_scene_skills_current.py` (enforced on every pytest run)
-fails any registered effect module listed in neither `effects` nor
-`acknowledged_effect_gaps`, so skipping this turns the suite red long before
-Phase 3. The list's shared `_reason` (not bound into any live scene) is true
-of a mid-build effect; Phase 3 step 4 moves it out.
+**The strip phase layer.** A 1-D effect either joins the strip phase layer
+(`fx/device_model.py`'s `STRIP_PHASE_EFFECTS`), which hands it charge, lull and
+drop, the drop shockwave and the flare punch, or it is named in
+`STRIP_PHASE_EXCEPTIONS` with its reason. `tests/test_strip_phase.py` holds
+that partition, so an effect cannot be added without deciding whether the music
+show drives it.
 
-Conventions (see `blackhole.py`, `eye.py`):
+**Classify it in the skill manifest in the same change.** Add the module path
+to `acknowledged_effect_gaps.files` in `.claude/skills/EFFECT_SCENE_MAP.json`.
+`scripts/check_effect_scene_skills_current.py`, which runs in the test suite,
+fails any registered effect listed in neither `effects` nor
+`acknowledged_effect_gaps`. Phase 3 moves it out of the gap list.
+
+Conventions (see `fx/effects/blackhole.py` and `fx/effects/fish.py`):
 
 - **State that must survive config patches goes in `__init__`, not
-  `do_once`** — `do_once` re-runs on *every* config change; per-frame ramps
-  would reset your world mid-song. `config_updated` runs during
-  `super().__init__`, so lazily-created state there needs a `hasattr` guard.
-- Audio: `frequency_range` (`POWER_FUNCS_MAPPING`) + `impulse_decay` filter;
-  `data.bpm_beat_now()` sets a `_beat_pending` flag consumed in `draw()`.
-- `HIDDEN_KEYS`: `gradient_roll` (superseded by your own spin), `color_blend`
-  (colors must update in place — recreation kills live state).
-  `ADVANCED_KEYS`: `phase`, `phase_progress` (advanced, not hidden, so the
-  arc can be hand-scrubbed in the LedFX UI).
-- Prefer float params over `integer` (the int-tween coercion gotcha is
-  patched in `_apply_config` + SpotFX `ledfx_client`, but floats sidestep it).
+  `do_once`.** `do_once` re-runs on every config change, so a per-frame ramp
+  would reset mid-song. `config_updated` runs during `super().__init__`, so
+  lazily created state there needs a `hasattr` guard.
+- Audio: `frequency_range` (`POWER_FUNCS_MAPPING`) and an `impulse_decay`
+  filter; `data.bpm_beat_now()` sets a `_beat_pending` flag consumed in `draw()`.
+- `HIDDEN_KEYS`: `gradient_roll` (superseded by the effect's own spin) and
+  `color_blend` (colours must update in place, since recreating the effect
+  kills live state). `ADVANCED_KEYS`: `phase` and `phase_progress`, which stay
+  visible so the arc can be scrubbed by hand.
+- Prefer float params over `integer`, which sidesteps the int-tween coercion.
 - Shared shape-param names where they fit (`x_offset`, `y_offset`,
-  `blob_size`, `radius_scale`, `reverse`…) — SpotFX morphs address these as
+  `blob_size`, `radius_scale`, `reverse`), because morphs address them as
   cross-effect sub-fields (see Phase 2).
 
-**Charge/Lull/Drop** (`phase` + `phase_progress` config pair): SpotFX writes
-`{"phase": X, "phase_progress": 0.0}` instantly, then ramps `phase_progress`
-0→1 over the event's ramp. In the effect:
+**Charge/Lull/Drop** (the `phase` and `phase_progress` config pair). The
+engine writes `{"phase": X, "phase_progress": 0.0}` instantly, then ramps
+`phase_progress` from 0 to 1 over the event's ramp. In the effect:
 
-- Edge-detect the phase key in `config_updated` (pending flag consumed in
-  `draw`); a fresh instance must baseline to `"none"` so a stale persisted
-  key can't edge-fire.
-- Orphan watchdog via `particle_handoff.phase_release_due()` — a charge/lull
-  whose drop never arrives self-releases as a silent drop.
-- The drop payoff self-resets with
+- Edge-detect the phase key in `config_updated` (a pending flag consumed in
+  `draw`). A fresh instance must baseline to `"none"`, so a stale persisted
+  key cannot edge-fire.
+- Orphan watchdog: `particle_handoff.phase_release_due()`. A charge or lull
+  whose drop never arrives releases itself as a silent drop.
+- The drop payoff resets itself with
   `self._apply_config({"phase": "none", "phase_progress": 0.0},
-  validate=False, fire_event=False)` so an identical later write edges again.
+  validate=False, fire_event=False)`, so an identical later write edges again.
+- Add the type to `PHASE_EFFECTS` in `fx/device_model.py` if it implements
+  `phase`/`phase_progress`, so the events reach it.
 
-**Optional — particle handoff + phased transitions:** only if the effect
-should adopt/donate on-screen particles across effect switches
-(`_handoff_snapshot` / `_adopt_handoff` / `deactivate`, see `blackhole.py`).
-If the switch choreography has a mid-crossfade payoff, also append a
-`PhasedTransition` in SpotFX `services/transition_phases.py` with
-`anchor_frac` matching the LedFX constant. Plain effects (eye) skip both —
-LedFX crossfades handle the switch.
+**Optional — particle handoff.** Only if the effect should adopt or donate
+on-screen particles across effect switches (`_handoff_snapshot`,
+`_adopt_handoff`, `deactivate`; see `fx/effects/blackhole.py`). An effect that
+does not need it leaves these out.
 
-**Testing:**
+## Phase 2 — backend prep (while waiting for the gate)
 
-1. Offline harness (scratchpad): instantiate with a mocked core/virtual,
-   drive `draw()` through idle, beats, and the full charge→lull→drop arc;
-   assert lit-pixel expectations, phase self-reset, and no NaNs.
-2. `systemctl --user restart ledfx` → effect present in `/api/schema`
-   (port 8888).
-3. Set it live on a matrix virtual
-   (`POST /api/virtuals/<vid>/effects {"type": ...}`), scrub
-   `phase`/`phase_progress` via PUTs, then
-   `journalctl --user -u ledfx` for tracebacks.
-4. Leave it running on the matrix for the tuning gate.
-
-## Phase 2 — SpotFX backend prep (while waiting)
-
-- **`config/effect_params.json`** — the single registry driving morph
-  aspects, label resolution, UI ranges, and setter defaults:
-  - `effects.<type>.params`: every user-facing param with `label` (reuse
-    shared labels: "X Offset", "Audio Band", "Gradient"…), `type`,
-    `min`/`max`, `aspect` (`shape` / `reactivity` / `color` / `bg_color` /
-    `brightness`), plus `aspect_scale` (how hard aspect-wide morphs drive
-    it), `distribute: false` (exclude from aspect-wide distribution),
-    `flip_sign`, `scale_offset` (x/y offsets), `accent` (the effect's
-    third-color param), `note`.
-  - `effects.<type>.defaults`: mirror the LedFX schema for now — replaced by
-    tuned values in Phase 3.
-  - Add the type to `morph.supported_effects` — UNLESS the effect is
-    deliberately out of the music show (the holiday looks are: see
-    `STRIP_PHASE_EXCEPTIONS` above).
-  - **A `"motion": true` param's `min`/`max` IS the house motion scale, not
-    just a UI range.** House lighting writes a fixture's `motion` hook into
-    that param by mapping 0..1 linearly across the registered range
-    (`spectra/services/house.py::_apply_motion`: `lo + motion * (hi - lo)`),
-    so the range decides what his EXISTING house modes do to the effect the
-    moment it goes on a hooked fixture — the holiday strip's own Standard
-    hook is motion 0.8, i.e. 80% of whatever max you register. Pick the
-    range so his hook lands on the look you tuned for, and assert that
-    arithmetic in the effect's test; widening a max later silently speeds up
-    the live room.
-- **Shape sub-field aliases** — generic Shape morphs speak in shared
-  sub-fields (`edges`, `twist`, `blob_size`, `radius_scale`, `swirl`…). If
-  the effect's raw name differs, extend
-  `_SHAPE_SUBFIELD_ALIASES` in `services/morph_compiler.py`
-  (eye: `blob_size→pupil_size`, `radius_scale→iris_size`).
-- **`services/trigger_engine.py` → `PHASE_EFFECTS`**: add the type if it
-  implements `phase`/`phase_progress`, so Charge/Lull/Drop events reach it.
-- `systemctl --user restart spotfx`, then check
-  `GET :8000/api/morph/aspects` lists the effect + its params.
-- **Write `scripts/seed_<name>_scene.py`** modeled on
-  `seed_dancers_scene.py` — deterministic `uuid5` ids so re-running upserts.
-  **Do not run it yet.**
+- **`config/effect_params.json`** is the registry that drives morph aspects,
+  label resolution, UI ranges and the scene setter's defaults. Under
+  `effects.<type>`:
+  - `params`: each user-facing param with `label` (reuse the shared labels such
+    as "X Offset" or "Audio Band"), `type`, `min`/`max`, `aspect`
+    (`shape`, `reactivity`, `color`, `bg_color` or `brightness`), and where
+    needed `aspect_scale`, `distribute`, `flip_sign`, `scale_offset`, `accent`
+    and `note`.
+  - `defaults`: mirror the module's `CONFIG_SCHEMA` for now. Phase 3 replaces
+    them with the tuned values.
+  - Add the type to `morph.supported_effects`, unless the effect is
+    deliberately outside the music show (the holiday looks are; see
+    `STRIP_PHASE_EXCEPTIONS`).
+  - **A `"motion": true` param's `min`/`max` is the house motion scale.** House
+    lighting maps a fixture's `motion` hook linearly across the registered range
+    (`spectra/services/house.py`'s `_apply_motion`: `lo + motion * (hi - lo)`),
+    so the range decides what an existing house mode does to the effect as soon
+    as it lands on a hooked fixture. Pick the range so the hook lands on the look
+    you tuned, and assert that arithmetic in the effect's test. Widening a
+    `max` later silently speeds up the live room.
+- **Shape sub-field aliases.** Generic shape morphs speak in shared sub-fields
+  (`edges`, `twist`, `blob_size`, `radius_scale`, `swirl`). If the effect's raw
+  name differs, extend `_SHAPE_SUBFIELD_ALIASES` in `services/morph_compiler.py`
+  (for example `blob_size` maps to `pupil_size` for `eye`).
+- `GET /api/morph/aspects` on the SpotFX app (port 8000) should list the effect
+  and its params once SpotFX has the change. DJ restarts SpotFX; the crew does
+  not, until the takeover (see AGENTS.md's deploy recipe).
+- **Write `scripts/seed_<name>_scene.py`**, modelled on
+  `scripts/seed_dancers_scene.py`: deterministic `uuid5` ids, so re-running it
+  upserts. **Do not run it yet.**
 
 ## Phase 3 — after Javi tunes
 
-1. Read the tuned config off the live virtual
-   (`GET :8888/api/virtuals/<vid>`) and copy the values into BOTH
-   `effect_params.json` defaults and the seeder's setter presets.
-2. Run the seeder. It should create:
-   - **"<Name> Scene Setter"** (composite): parallel nodes —
-     Matrix (`morph_step`: effect switch + shape/reactivity presets, instant
-     writes coalesce with the switch), Strips (the 1D sibling or designated
-     1D effect), Singles, and a `set_color "__scene_group__"` node.
-     Intensity-adaptive presets use `trigger_intensity` map bindings.
-   - **"<Name>" scene** (`scene_update`) lanes: First = setter ref · Rest =
-     `scene_morph` advance + Color Flare · Shape = random group of
-     shape-morph options · Color = color-group cycle (preserve_effect) /
-     ambient flip. Leave lanes 5–7 (Charge/Lull/Drop) EMPTY — the canonical
-     phase events drive the effect's native choreography via
-     `PHASE_EFFECTS`.
-   - Group membership: insert into the target `scene_group` events by their
-     EXACT live names — check `GET /api/events` first (it's "Drop Group",
-     not "Drop"; a wrong name silently no-ops).
-   - "Temporary bump that reverts" morphs (flares): `ledfx_effect_param`
-     action with `fallback_s` — LedFX restores the prior config server-side.
-3. **Help page** (definition of done): add the effect + scene to
-   `web/src/help/helpContent.ts`, `cd web && npx vite build`.
-4. **Effect and scene skills** (definition of done, see AGENTS.md's
-   help-content safety rule and `docs/agents/workflow-conventions.md`'s
-   effect/scene-skill rule): write `.claude/skills/<name>-effect/SKILL.md`
-   and `.claude/skills/<scene>-scene/SKILL.md`, and register both in
-   `.claude/skills/EFFECT_SCENE_MAP.json` — the effect module and its
-   instruments under `effects`, the scene's seeder and migrations under
-   `scenes`, never one file under both, and take the effect out of
-   `acknowledged_effect_gaps`, where Phase 1 listed it. Then run
-   `.venv/bin/python scripts/check_effect_scene_skills_current.py` and
-   `python -m pytest tests/test_effect_scene_skills_current.py` — both must
-   be clean before the work is done.
-5. Verify: fire the setter (`POST /api/events/preview`), confirm the LedFX
-   live effect + params, fire Charge/Lull/Drop, watch both journals. Then
-   ask Javi for the eyeball pass.
+1. Copy the tuned values into the module's defaults, into the `defaults` in
+   `config/effect_params.json`, and into the seeder's setter presets. Javi tunes
+   in SPECTRA's own scene editor (the effect's device row on the scene) and
+   previews the result on the room, so the values to copy are the ones he
+   settled on there.
+2. Run the seeder. It creates:
+   - a "<Name> Scene Setter" composite with parallel nodes: the Matrix effect
+     (an effect switch plus its shape and reactivity presets), the Strips
+     sibling or designated 1-D effect, the Singles, and a colour-group node.
+     Intensity-adaptive presets use `trigger_intensity` bindings.
+   - a "<Name>" scene. Leave the Charge, Lull and Drop lanes empty: the phase
+     events drive the effect's own choreography through `PHASE_EFFECTS`.
+   - group membership, by the exact live names of the scene groups. A wrong
+     name silently does nothing.
+   - flares that briefly change a param: the flare reverts its own change, and
+     the param orphan watchdog (`spectra/services/param_watchdog.py`) restores
+     any change that was left behind.
+3. **Help page** (part of the definition of done). Add the effect and the scene
+   to `spectra/web/src/help/helpContent.ts` (AGENTS.md's help-content rule),
+   then build the web app.
+4. **Effect and scene skills** (part of the definition of done). Write
+   `.claude/skills/<name>-effect/SKILL.md` and `.claude/skills/<scene>-scene/SKILL.md`,
+   register both in `.claude/skills/EFFECT_SCENE_MAP.json` (the effect module
+   and its instruments under `effects`, the scene's seeder under `scenes`; never
+   one file under both), and remove the effect from `acknowledged_effect_gaps`.
+   Then `python -m pytest tests/test_effect_scene_skills_current.py` must be clean.
+5. Verify. Until the takeover, DJ restarts SPECTRA. Set the scene on the room,
+   fire Charge, Lull and Drop, and watch SPECTRA's log for errors. Then ask Javi
+   for his eye-check.
+
+## Testing
+
+1. **Offline, in the test suite.** Start a headless host with
+   `fx.headless.start_headless_host`, attach the effect with
+   `fx.headless.attach_effect`, and drive `draw()` through idle, beats and the
+   full charge, lull and drop arc. Assert lit-pixel expectations, the phase
+   self-reset, and that no value is NaN. `tests/test_fx_headless.py` and the
+   existing per-effect files (for example `tests/test_fish.py`) show the pattern.
+   Nothing in the suite touches a real light (AGENTS.md's safety rules).
+2. **Registry and skills.** `tests/test_strip_phase.py` and
+   `tests/test_effect_scene_skills_current.py` must pass.
+3. **In the room.** Only after the gate, and only through SPECTRA's own write
+   path. Phase 3, step 5 has the steps.

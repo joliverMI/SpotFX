@@ -26,10 +26,10 @@ was already written down in this repo and not read. Check that document
 before writing, measuring, or reasoning about anything time-related — it is
 also where new timing quantities get recorded, not here.
 
-## Adding a new LedFX effect
+## Adding a new effect
 
-Follow `docs/ADDING_EFFECTS.md` — the full checklist (LedFX effect →
-smoke test → **tuning gate: Javi tunes defaults before any scene is
+Follow `docs/ADDING_EFFECTS.md` — the full checklist (effect module →
+offline test → **tuning gate: Javi tunes defaults before any scene is
 seeded** → registry/phase wiring → scene seeder → scene groups → Help
 page). Don't improvise the order; the tuning gate is deliberate. **A new
 registered effect (a `NAME = "..."` class in `fx/effects/*.py`) also needs

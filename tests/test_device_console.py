@@ -83,8 +83,8 @@ def test_fields_are_grouped_base_then_type_for_the_one_tab():
     groups = [f["group"] for f in fields]
     assert groups == sorted(groups, key=lambda g: g != "base")
     base = {f["name"] for f in fields if f["group"] == "base"}
-    assert base == {"name", "icon_name", "center_offset", "refresh_rate",
-                    "ip_address"}
+    assert base == {"name", "icon_name", "center_offset", "pixel_map",
+                    "refresh_rate", "ip_address"}
     assert {f["name"] for f in fields if f["group"] == "type"} == {
         "sync_mode", "timeout", "create_segments", "hardware_id"}
 

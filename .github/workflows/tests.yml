@@ -1,0 +1,71 @@
+name: tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    name: pytest shard ${{ matrix.shard }} of 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Some tests read older commits with git show; a shallow clone lacks them.
+          fetch-depth: 0
+
+      - name: Fetch the base branch for the tests that compare against it
+        run: git fetch --no-tags origin master:refs/remotes/origin/master
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: spectra/web/package-lock.json
+
+      - name: Install PortAudio and a silent audio server
+        # sounddevice loads libportaudio at import time and PortAudio then connects to a PulseAudio
+        # server; without one, test files fail at collection. A null sink is virtual, not a device.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libportaudio2 pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1 --daemonize=yes
+          pactl load-module module-null-sink sink_name=ci_null
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Install web dependencies and build the fidelity harness
+        run: |
+          npm ci --prefix spectra/web
+          cd spectra/web && npx vite build --config vite.harness.config.ts
+
+      - name: Run this shard's test files
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: 4
+        run: |
+          FILES=$(ls tests/test_*.py | sort | awk -v k="$SHARD" -v n="$SHARDS" 'NR % n == k')
+          DESELECT=()
+          while IFS= read -r id; do
+            DESELECT+=(--deselect "$id")
+          done < <(grep -v '^#' .github/test-deselect.txt | grep -v '^$')
+          python -m pytest -p no:cacheprovider -rfE "${DESELECT[@]}" $FILES

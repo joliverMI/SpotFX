@@ -175,6 +175,7 @@ import asyncio
 import json
 import logging
 import os
+import sys
 import tempfile
 from typing import Optional
 
@@ -182,6 +183,19 @@ from spectra import config
 from spectra.services import fx_seam
 
 logger = logging.getLogger(__name__)
+
+
+def _log_failure(message: str, *args) -> None:
+    """Log the exception being handled. A seam refusal (the room released, or
+    a handover in flight) is expected while the lights are not SPECTRA's, so
+    it is logged as information, never as an ERROR with a traceback for each
+    virtual; anything else keeps its traceback."""
+    exc = sys.exc_info()[1]
+    if isinstance(exc, (fx_seam.RoomReleased, fx_seam.HandoverInProgress)):
+        logger.info(message + " — refused, the room is not SPECTRA's right now: %s",
+                    *args, exc)
+    else:
+        logger.exception(message, *args)
 
 _lock: Optional[asyncio.Lock] = None
 
@@ -282,7 +296,7 @@ async def _restore_pre_light(virtual_ids: list[str], shielded: set[str]) -> list
     try:
         live = await fx_seam.get_virtuals()
     except Exception:
-        logger.exception("dark/light: could not read live virtuals to undo Light")
+        _log_failure("dark/light: could not read live virtuals to undo Light")
         return []
     writes = []
     for vid, entry in snap.items():
@@ -305,7 +319,7 @@ async def _restore_pre_light(virtual_ids: list[str], shielded: set[str]) -> list
             await fx_seam.apply_writes(writes, transition_ms=0)
             restored = [w["virtual_id"] for w in writes]
         except Exception:
-            logger.exception("dark/light: putting back the pre-Light background failed")
+            _log_failure("dark/light: putting back the pre-Light background failed")
             return []
     _clear_light_snapshot()
     return restored
@@ -427,8 +441,8 @@ async def _reconcile_impl(mode: str, shield_categories: list[str],
         try:
             await fx_seam.set_virtual_config(vid, {"dark_lock": want})
         except Exception:
-            logger.exception("dark/light: dark_lock push failed for '%s' (want %s)",
-                             vid, want)
+            _log_failure("dark/light: dark_lock push failed for '%s' (want %s)",
+                         vid, want)
 
     restored: list[str] = []
     lit: list[str] = []
@@ -444,7 +458,7 @@ async def _reconcile_impl(mode: str, shield_categories: list[str],
         try:
             live = await fx_seam.get_virtuals()
         except Exception:
-            logger.exception("dark/light: could not read live virtuals for the light write")
+            _log_failure("dark/light: could not read live virtuals for the light write")
             live = {}
         writes = []
         pre_light = _load_light_snapshot()
@@ -481,7 +495,7 @@ async def _reconcile_impl(mode: str, shield_categories: list[str],
                 await fx_seam.apply_writes(writes, transition_ms=0)
                 lit = [w["virtual_id"] for w in writes]
             except Exception:
-                logger.exception("dark/light: forcing the light background failed")
+                _log_failure("dark/light: forcing the light background failed")
         _clear_snapshot()
     elif mode == "default":
         if snapshot:
@@ -520,8 +534,8 @@ async def _reconcile_impl(mode: str, shield_categories: list[str],
                 try:
                     live_now = await fx_seam.get_virtuals()
                 except Exception:
-                    logger.exception("dark/light: could not read live virtuals "
-                                     "before the repaint — replaying whole configs")
+                    _log_failure("dark/light: could not read live virtuals "
+                                 "before the repaint — replaying whole configs")
                     live_now = {}
                 writes = []
                 for vid, snap in snapshot.items():
@@ -542,7 +556,7 @@ async def _reconcile_impl(mode: str, shield_categories: list[str],
                         await fx_seam.apply_writes(writes, transition_ms=0)
                         restored = [w["virtual_id"] for w in writes]
                     except Exception:
-                        logger.exception("dark/light: repaint after unlock failed")
+                        _log_failure("dark/light: repaint after unlock failed")
             _clear_snapshot()
         # AFTER the pre-dark replay, which may itself carry Light's paint.
         restored_pre_light = await _restore_pre_light(virtual_ids, shielded | house_held)
@@ -553,7 +567,7 @@ async def _reconcile_impl(mode: str, shield_categories: list[str],
     try:
         live_after = await fx_seam.get_virtuals()
     except Exception:
-        logger.exception("dark/light: could not read back virtuals to confirm")
+        _log_failure("dark/light: could not read back virtuals to confirm")
         live_after = {}
     locked: list[str] = []
     unconfirmed: set[str] = set()

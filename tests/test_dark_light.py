@@ -706,3 +706,24 @@ def test_file_already_on_display_mode_is_never_touched_by_migration(tmp_path, mo
 
     loaded = rc.load_room_controls()
     assert loaded.display_mode == "light"
+
+
+def test_a_light_refused_because_the_room_is_released_is_not_logged_as_an_error(
+        tmp_path, monkeypatch, caplog):
+    """Source: the captain's row "false errors in the log while the lights are
+    released". The room is released, so the seam refuses every write; the
+    refusal is expected and is reported as a released result, never as an
+    ERROR with a traceback for each virtual."""
+    import logging
+    _own(monkeypatch, tmp_path, "released")
+    _categories(monkeypatch, tmp_path, {
+        "c1": {"id": "c1", "name": "Main", "parent_id": None,
+               "virtuals": [VID], "effects": ["concentric"]}})
+
+    with caplog.at_level(logging.INFO, logger="spectra.services.dark_light"):
+        from spectra.services import dark_light
+        result = _run(dark_light.reconcile("light", [], [], LIGHT_BG, LIGHT_BRIGHTNESS))
+
+    assert result["status"] != "failed"
+    assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
+    assert any("refused" in r.getMessage() for r in caplog.records)

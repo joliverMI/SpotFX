@@ -54,6 +54,7 @@ const build = esbuild.buildSync({
   entryPoints: [join(tmp, 'entry.mjs')], bundle: true, format: 'cjs', platform: 'node',
   jsx: 'automatic', outfile: join(tmp, 'out.cjs'),
   nodePaths: [join(repo, 'spectra/web/node_modules')], logLevel: 'silent',
+  resolveExtensions: ['.ts', '.tsx', '.js', '.jsx', '.json'],
 });
 ok(build.errors.length === 0, 'TestbedLaneBar.tsx bundles with its real imports');
 const { render } = require(join(tmp, 'out.cjs'));

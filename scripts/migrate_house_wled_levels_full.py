@@ -28,9 +28,9 @@ default; `--apply` writes. Idempotent: a second run finds nothing to do.
 
 Run from repo root, after the deploy that ships the WLED-brightness fix:
     .venv/bin/python scripts/migrate_house_wled_levels_full.py \\
-        --spectra-url http://127.0.0.1:8010            # dry run
+        --spectra-url http://127.0.0.1:8010/spectra            # dry run
     .venv/bin/python scripts/migrate_house_wled_levels_full.py \\
-        --spectra-url http://127.0.0.1:8010 --apply
+        --spectra-url http://127.0.0.1:8010/spectra --apply
 """
 from __future__ import annotations
 
@@ -113,7 +113,7 @@ def main(argv=None) -> int:
         description=__doc__.split("\n\n")[0],
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--spectra-url", required=True,
-                    help="the live SPECTRA service, e.g. http://127.0.0.1:8010")
+                    help="the live SPECTRA service, e.g. http://127.0.0.1:8010/spectra")
     ap.add_argument("--apply", action="store_true", help="write (default: dry run)")
     ap.add_argument("--root", type=Path, default=REPO,
                     help="where storage/spectra/backups/ lives")

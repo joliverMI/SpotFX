@@ -46,7 +46,7 @@ this script's edit, reproducing the bug it exists to close.
 
 So: if `spectra.service` is RUNNING, pass `--spectra-url` pointing at it
 (the direct SPECTRA process, not the spot-effects proxy — e.g.
-`--spectra-url http://127.0.0.1:8010`) and this script renames through
+`--spectra-url http://127.0.0.1:8010/spectra`) and this script renames through
 its own live device-update endpoint (`PUT {url}/api/devices/{id}`, the
 exact call `device_console.update_device`'s live branch makes) — which
 updates `host.config` in memory AND persists it in the same call, so
@@ -72,7 +72,7 @@ the pre-repair state) before issuing the live PUTs.
 
 Run from repo root:
     .venv/bin/python scripts/repair_stale_wled_device_names.py [--config PATH] --apply
-    .venv/bin/python scripts/repair_stale_wled_device_names.py --spectra-url http://127.0.0.1:8010 --apply
+    .venv/bin/python scripts/repair_stale_wled_device_names.py --spectra-url http://127.0.0.1:8010/spectra --apply
 """
 from __future__ import annotations
 
@@ -205,7 +205,7 @@ def main() -> int:
                         help="write the correction (default: dry-run report)")
     parser.add_argument("--spectra-url", default=None,
                         help="the running spectra.service's own base URL "
-                             "(e.g. http://127.0.0.1:8010) — pass this "
+                             "(e.g. http://127.0.0.1:8010/spectra) — pass this "
                              "ONLY when the service is actually running; "
                              "renames then go through its live device "
                              "endpoint instead of writing config.json "
