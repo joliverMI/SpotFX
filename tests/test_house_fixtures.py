@@ -110,6 +110,10 @@ def seam(monkeypatch):
     # The resting layer itself is test_house_lighting.py's business; here
     # set_media must only move the facts the seam reads.
     monkeypatch.setattr(house, "tick", no_house_tick)
+    # A test stamps `off_ready` with this clock and the house compares it with
+    # its own. Its real one is time since boot, which on a machine booted less
+    # than 1000 s ago is still short of the stamp.
+    monkeypatch.setattr(house.deps, "clock", w.clock)
     monkeypatch.setattr(show_output, "ownership_refusal", lambda: w.refusal[0])
     monkeypatch.setattr(show_output, "_host", lambda: w.host)
 

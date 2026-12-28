@@ -256,6 +256,10 @@ and empties the process-wide particle hand-off store, which a later room
 with the same virtual id would otherwise adopt from — including from an
 earlier room's effect being garbage-collected mid-test.
 
+**`time.monotonic` is time since boot.** A test that stamps state with a fake
+clock must install the same clock in whatever compares against the stamp, or
+it passes only on a machine that has been up longer than the stamp.
+
 **The automatic checks** (`.github/workflows/tests.yml`, pull requests and
 pushes to `master`) build both web apps first. `.github/test-deselect.txt`
 is the left-out list; `tests/test_left_out_list.py` fails when a name on it
