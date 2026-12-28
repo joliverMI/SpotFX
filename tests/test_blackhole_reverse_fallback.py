@@ -47,10 +47,21 @@ async def _flare(tmp_path, sub, *, hold_s=HOLD_S, warmup_s=4.0, settle_s=1.5):
         str(tmp_path / sub), device_id=sub, pixel_count=72 * 37, rows=37)
     virtual = host.virtuals.get(sub)
     trace = []
+    frames = 0
+
+    def census():
+        """Every captive on the ring as (age, hold clock)."""
+        n = effect.n
+        on = effect.p_cap[:n] >= 0.0
+        return list(zip(effect.p_age[:n][on].tolist(),
+                        effect.p_cap[:n][on].tolist()))
+
     with headless.fake_clock() as clock:
         effect = headless.attach_effect(host, virtual, "blackhole", dict(HIS_MATRIX))
 
         def step(n):
+            nonlocal frames
+            frames += n
             for _ in range(n):
                 clock.advance(DT)
                 frame = virtual.assemble_frame()
@@ -62,8 +73,7 @@ async def _flare(tmp_path, sub, *, hold_s=HOLD_S, warmup_s=4.0, settle_s=1.5):
         # same blob on every frame of the measurement
         effect.update_config({"spawn_rate": 0.0, "beat_burst": 0})
         step(int(0.2 / DT))
-        caps_before = int(np.count_nonzero(effect.p_cap[: effect.n] >= 0.0))
-        cap_age_before = float(np.max(effect.p_cap[: effect.n]))
+        before, frames = census(), 0
 
         effect.update_config({"reverse": True})
         step(max(int(hold_s / DT), 1))
@@ -78,6 +88,7 @@ async def _flare(tmp_path, sub, *, hold_s=HOLD_S, warmup_s=4.0, settle_s=1.5):
         release_jump = float(np.max(np.abs(effect.p_r[: len(r_all)] - r_all)))
         prev_r = float(effect.p_r[0])
         for _ in range(int(settle_s / DT)):
+            frames += 1
             clock.advance(DT)
             frame = virtual.assemble_frame()
             if frame is not None:
@@ -93,13 +104,22 @@ async def _flare(tmp_path, sub, *, hold_s=HOLD_S, warmup_s=4.0, settle_s=1.5):
                     * np.clip(1.0 - r_now, 0.0, 1.0) ** effect.accel)),
             })
             prev_r = r_now
-        caps_after = int(np.count_nonzero(effect.p_cap[: effect.n] >= 0.0))
-        cap_age_after = float(np.max(effect.p_cap[: effect.n]))
+        after = census()
+        elapsed = frames * DT
+        # A captive whose hold runs out inside the window leaves by right,
+        # and how many do depends on when each happened to arrive. The hold
+        # clock advances by `elapsed` at most (not at all while reversed), so
+        # these are the captives that cannot have run out. Age advances every
+        # frame and nothing spawns, so it names the same blob afterwards.
+        owed = [(age, cap) for age, cap in before
+                if cap + elapsed < effect.horizon_hold + bh.HORIZON_FADE_S - DT]
+        lost = [(age, cap) for age, cap in owed
+                if not any(abs(a - age - elapsed) < DT / 4 and c >= cap
+                           for a, c in after)]
     await host.shutdown()
     return {
         "trace": trace, "v_release": v_release, "release_jump": release_jump,
-        "caps_before": caps_before, "caps_after": caps_after,
-        "cap_age_before": cap_age_before, "cap_age_after": cap_age_after,
+        "owed": len(owed), "lost": lost,
     }
 
 
@@ -155,9 +175,8 @@ def test_reverse_flare_never_evicts_a_horizon_captive(tmp_path):
     their hold clock and never free-fallers) and gave them a fresh full
     hold on re-capture."""
     res = asyncio.run(_flare(tmp_path, "captive"))
-    assert res["caps_before"] > 0, "warm-up should have populated the ring"
-    assert res["caps_after"] >= res["caps_before"]
-    assert res["cap_age_after"] > res["cap_age_before"]
+    assert res["owed"] > 0, "warm-up should have populated the ring"
+    assert not res["lost"], res
 
 
 def test_a_short_blip_keeps_every_captive_on_the_ring(tmp_path):
@@ -165,8 +184,8 @@ def test_a_short_blip_keeps_every_captive_on_the_ring(tmp_path):
     an orbiter off the ring, so this is the case a release-on-edge rule
     would still have evicted. Nothing is released here at all."""
     res = asyncio.run(_flare(tmp_path, "blip", hold_s=2 * DT, settle_s=0.2))
-    assert res["caps_before"] > 0
-    assert res["caps_after"] >= res["caps_before"]
+    assert res["owed"] > 0
+    assert not res["lost"], res
 
 
 def test_the_outward_eject_is_still_instant(tmp_path):

@@ -45,10 +45,10 @@ AVOIDANCE_CHECK = "mutual avoidance still cuts the overlap"
 
 @pytest.mark.xfail(
     strict=True, raises=AvoidanceRaisesOverlap,
-    reason="fish effect fault: with tail_drive 1 and the pond wall on, "
-           "avoid_strength 0.45 raises the overlap of 10 fish from 13.0% to "
-           "15.0% (mean of 4 seeds); remove this mark when the effect is "
-           "repaired")
+    reason="fish effect fault: with the pond wall on, avoid_strength 0.45 "
+           "raises the overlap of 10 fish from 13.0% to 15.0% instead of "
+           "cutting it (mean of 4 seeds, tail_drive 1; it does the same with "
+           "tail drive off); remove this mark when the effect is repaired")
 def test_the_measured_tail_drive_proof_passes():
     proc = subprocess.run(
         [sys.executable, str(REPO / "scripts" / "check_fish_tail_drive.py")],

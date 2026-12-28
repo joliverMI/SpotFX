@@ -88,6 +88,10 @@ LINK_RTT_S = 0.08
 # His virtuals' own effect-switch crossfade (fx-live config, every active
 # virtual: transition_time 0.5, transition_mode "Add").
 CROSSFADE_S = 0.5
+# One save of his stored config, as measured (the module docstring). The red
+# control is held to at least this per save: on a disk fast enough to save
+# quicker, the code before the fix would stall too little to be seen.
+SAVE_COST_S = 0.025
 ONSET_MAX_S = 0.15
 COVERAGE_MIN = 0.5
 SETTLE_S = 2.0
@@ -336,6 +340,13 @@ async def main() -> None:
     viewer.stream = dp.stream_hub.connect(viewer, level="full", scope="favorites")
     ex = FacadeExecutor()
 
+    save = facade.save_config
+
+    def save_no_faster_than_his(**kwargs):
+        start = time.monotonic()
+        save(**kwargs)
+        time.sleep(max(0.0, SAVE_COST_S - (time.monotonic() - start)))
+
     t = time.monotonic()
     facade.PERSIST_QUIET_S = 0
     await ex.jump(VIEWED, VIRTUALS[VIEWED], {"brightness": DIM})
@@ -344,6 +355,7 @@ async def main() -> None:
     results: dict[str, dict] = {}
     for mode, quiet in (("inline", 0.0), ("coalesced", 1.0)):
         facade.PERSIST_QUIET_S = quiet
+        facade.save_config = save_no_faster_than_his if mode == "inline" else save
         for name, scenario in (("flare", scenario_flare),
                                ("transition", scenario_transition)):
             await reset(ex)

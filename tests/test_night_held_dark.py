@@ -863,6 +863,9 @@ async def main():
 
     FRAMES["north"].clear(); FRAMES["south"].clear()
     darkened = await night_held_dark.darken("driver-test", scope=scope)
+    # north must be black once darken() has returned. The render thread can
+    # still be handing over a lit frame while darken() is running.
+    FRAMES["north"].clear()
     await asyncio.sleep(0.3)
     north_during = list(FRAMES["north"])
     south_during = list(FRAMES["south"])
