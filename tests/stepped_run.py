@@ -217,6 +217,21 @@ def record_path(scene: str) -> Path:
     return RECORDS / f"{scene}.bin"
 
 
+def version_path() -> Path:
+    return RECORDS / "numpy.txt"
+
+
+def numpy_note() -> str:
+    """Empty when this numpy is the one the records were made with. Another
+    may round differently, so a difference under it need not be the code's."""
+    import numpy
+    made = version_path().read_text(encoding="utf-8").strip()
+    if made == numpy.__version__:
+        return ""
+    return (f"the records were made with numpy {made}, "
+            f"this run used {numpy.__version__}")
+
+
 def check(scenes, *, update: bool = False, workers: Optional[int] = None) -> list[str]:
     """Run every energy and frame rate of `scenes` side by side; returns what
     differs from the records, or writes them."""
@@ -228,7 +243,9 @@ def check(scenes, *, update: bool = False, workers: Optional[int] = None) -> lis
     for scene in scenes:
         mine = {(e, f): results[s, e, f] for s, e, f in keys if s == scene}
         if update:
+            import numpy
             RECORDS.mkdir(parents=True, exist_ok=True)
+            version_path().write_text(numpy.__version__ + "\n", encoding="utf-8")
             record_path(scene).write_bytes(pack(
                 {run_name(e, f): streams for (e, f), streams in mine.items()}))
             continue
@@ -240,6 +257,8 @@ def check(scenes, *, update: bool = False, workers: Optional[int] = None) -> lis
             found = difference(scene, energy, fps, streams, record)
             if found:
                 problems.append(found)
+    if problems and numpy_note():
+        problems.append(numpy_note())
     return problems
 
 

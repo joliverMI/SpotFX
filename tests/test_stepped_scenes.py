@@ -56,7 +56,7 @@ def test_the_scene_is_drawn_as_recorded(runs, scene):
     differences = [stepped_run.difference(scene, energy, fps,
                                           runs[scene, energy, fps], record)
                    for energy in stepped_run.ENERGIES for fps in stepped_run.FPS]
-    assert [d for d in differences if d] == []
+    assert [d for d in differences if d] == [], stepped_run.numpy_note()
 
 
 def test_two_runs_are_identical(runs):
@@ -91,3 +91,10 @@ def test_a_run_opens_no_light_or_sound_device(reach_out, refusal, tmp_path):
     with pytest.raises(AssertionError, match=refusal):
         stepped_run.run("fish", 0.9, 60, seconds=1, reach_out=reach_out,
                         frames=tmp_path)
+
+
+def test_a_difference_under_another_numpy_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(stepped_run, "RECORDS", tmp_path)
+    (tmp_path / "numpy.txt").write_text("1.0.0\n", encoding="utf-8")
+    assert stepped_run.numpy_note() == (
+        f"the records were made with numpy 1.0.0, this run used {np.__version__}")
