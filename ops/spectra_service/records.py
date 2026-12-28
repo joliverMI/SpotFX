@@ -147,7 +147,8 @@ class Records:
         the room action is not held up by a file that will not open, but the
         failure is said in the answer the crew gets back.
         """
-        line = f"{event}: [spectra service] {context.task} {self.clean(words)}"
+        words = " ".join(str(self.clean(words)).splitlines())
+        line = f"{event}: [spectra service] {context.task} {words}"
         try:
             fd = os.open(self.config["channel_status"],
                          os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o664)
