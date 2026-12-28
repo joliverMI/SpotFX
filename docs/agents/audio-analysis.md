@@ -316,7 +316,12 @@ fixed cap — nothing in the pipeline caps capture length).
 first live frame, it re-snapshots the still-continuously-running PCM ring
 buffer from exactly where the pre-roll splice ended through exactly where
 the live sample begins, and synthesizes the hole the same way pre-roll
-itself is synthesized (`synthesize_frames_from_pcm`). One-shot per capture
+itself is synthesized (`synthesize_frames_from_pcm`). "Exactly" means to
+the live frame's whole millisecond: the capture callback truncates its clock
+reading into `timestamp_ms`, so the backfill can end up to 1 ms (44 samples)
+before the true first live sample, and flooring the float sample count can
+drop one more sample. The spec therefore builds its frame on a whole
+millisecond and allows that one sample. One-shot per capture
 (`_preroll_end_monotonic`, cleared regardless of outcome the moment it's
 consulted); a no-op when there was no pre-roll to begin with (mid-song
 start). Spec: `tests/test_audio_capture_seam.py`.
