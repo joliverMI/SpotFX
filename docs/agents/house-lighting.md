@@ -501,11 +501,17 @@ them all. A put-off sequencer roll or `fire_scene` trigger (both
 through `scene_sequencer.fire_scene_by_id`) and the analysed colour event
 are named in fire_history's `"deferred"` bucket with reason `house_mode`
 — the analysed colour event under key `analysed_colour`, the same key its
-Absorb hold uses. The others are not in the show log: a stored
-`select_color_set` trigger's put-off reaches only the server log
-(`trigger_engine`), the drop colour, lyric colour and lyric shape moments
-(`engine.py`) return `held` with no fire_history entry, and a drop-led
-switch's planner names `house_mode` as its no-switch sentence.
+Absorb hold uses. So are the other colour changes a mode puts off (DJ's
+rule 1.46): a stored `select_color_set` trigger under
+`select_color_set:<set id>` (`trigger_engine._default_select_color_set`),
+the drop colour under `drop_colour` with its `moment`, and the lyric
+colour under `lyric_word` with its `phrase` (`engine.py`), each with the
+mode's sentence as `detail`. Two have no entry by design: the lyric shape
+moment returns `held` with none (a shape is neither a scene nor a colour
+change, so 1.46 asks nothing of it), and a drop-led switch's planner names
+`house_mode` as its no-switch sentence. The review page's wording for a
+`house_mode` deferral still reads as minimum dwell
+(`spectra/web/src/review/describeEvent.ts`); that is a follow-up.
 Two real gaps remained, both because the underlying mechanism reacts to
 "a track is playing" with no device awareness of its own:
 

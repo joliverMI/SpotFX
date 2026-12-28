@@ -260,6 +260,8 @@ async def fire_drop_colour_event(selection_intensity: float,
         return {"result": "held", "held_for": gate, "moment": moment}
     house_reason = house.scene_deferral()
     if house_reason is not None:
+        fire_history.record_fire("deferred", "drop_colour", {
+            "moment": moment, "reason": "house_mode", "detail": house_reason})
         return {"result": "held", "held_for": "house_mode",
                 "reason": house_reason, "moment": moment}
     pool_scene = (scene_store.get_by_id(pool_scene_id)
@@ -302,6 +304,8 @@ async def fire_lyric_colour_event(action: Any, ramp_ms: int) -> dict:
         return {"result": "held", "held_for": gate}
     house_reason = house.scene_deferral()
     if house_reason is not None:
+        fire_history.record_fire("deferred", "lyric_word", {
+            "phrase": hit.phrase, "reason": "house_mode", "detail": house_reason})
         return {"result": "held", "held_for": "house_mode", "reason": house_reason}
     energy = float(action.energy)
     record = await responses.lyric_color_change(

@@ -3580,11 +3580,14 @@ class TriggerEngine:
             return
         # HOUSE LIGHTING (spectra/services/house.py): a mode that keeps its
         # look through music ("calm"/"ignore") owns the colours too — a
-        # stored colour trigger waits, the same way its scene triggers do.
+        # stored colour trigger waits, the same way its scene triggers do,
+        # and the show log names it as it names theirs (DJ's rule 1.46).
         from spectra.services import house
         house_reason = house.scene_deferral()
         if house_reason is not None:
-            logger.info("select_color_set trigger: deferred — %s", house_reason)
+            from spectra.services import fire_history
+            fire_history.record_fire("deferred", f"select_color_set:{set_id}", {
+                "set_id": set_id, "reason": "house_mode", "detail": house_reason})
             return
         # §10 — a Group reference resolves to its picked member. Fetched
         # RAW (not via resolve_ref) so mode availability (owner ask
