@@ -178,14 +178,23 @@ Notable refusals, each one a test:
   checkout and every page built so far are put back to where they were.
 - **A page whose built folder cannot be copied is not built over**, so the
   deploy stops there, before any restart.
-- **A deploy restarts only the unit whose code moved**; a frontend-only
-  change restarts nothing. `capture_lane/` restarts `spotfx-capture-lane` and
-  `jukebox_guest/` restarts `spotfx-jukebox-guest`, not spotfx, so neither
-  drops the proxy, the music bridge or a light, and both pass while Spectra
-  owns the room. Their `key.py` files are the exception: spotfx reads both
-  keys with that code, so it restarts as well. The lane also borrows code from
-  `api/`, `services/` and `fx/`; a change there restarts spotfx or spectra as
-  it always did, and the lane only on `restart spotfx-capture-lane`.
+- **A deploy restarts every unit that runs code that moved, and no other**
+  (`verbs.RUNS`, read from the real imports); a frontend-only change restarts
+  nothing.
+  - `spectra/` restarts spectra.
+  - `fx/` restarts spectra, spotfx and `spotfx-capture-lane`: all three import
+    it, `fx/light_ownership.py` included.
+  - `main.py`, `config.py`, `api/`, `routers/`, `services/`, `models/`,
+    `bench/` and `scripts/tune_triggers.py` and `score_triggers.py` restart
+    spotfx and `spotfx-capture-lane`.
+  - `capture_lane/` restarts `spotfx-capture-lane` and `jukebox_guest/`
+    restarts `spotfx-jukebox-guest`. Neither drops the proxy, the music bridge
+    or a light, and both pass while Spectra owns the room. Spotfx reads both
+    keys with their `key.py` files, so those restart it as well.
+  - `requirements.txt` restarts all four, which share one environment.
+
+  So a deploy that moves `fx/` or `requirements.txt` is refused while Spectra
+  owns the room, as every spotfx restart is: release the room first.
 - **A rollback restarts the run's units and every other unit whose code goes
   back with the checkout**, such as one a later deploy moved.
 

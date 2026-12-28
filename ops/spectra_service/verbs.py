@@ -348,33 +348,36 @@ def deploy(service, context, request):
             "pages": run["pages"], "snapshot": snapshot.get("snapshot"), "health": back}
 
 
-def units_for(service, before, commit):
-    """Which units a deploy restarts: only the ones whose code actually changed.
+#: Which units run which code, taken from what each one's entry point imports,
+#: imports inside functions too.  SpotFX imports two of the scripts, and both
+#: `key.py` files.  All four units run from one environment, and a deploy
+#: installs `requirements.txt` into it and no other list.
+#: Left out: `config.py` for spectra, which `fx/facade.py` reads only when no
+#: host was handed to it, and spectra hands it one when it takes the room.
+RUNS = (
+    (r"spectra/", ("spectra",)),
+    (r"fx/", ("spectra", "spotfx", "spotfx-capture-lane")),
+    (r"(main|config)\.py$|(api|routers|services|models|bench)/|scripts/(tune|score)_triggers\.py$",
+     ("spotfx", "spotfx-capture-lane")),
+    (r"capture_lane/", ("spotfx-capture-lane",)),
+    (r"capture_lane/key\.py$", ("spotfx",)),
+    (r"jukebox_guest/", ("spotfx-jukebox-guest",)),
+    (r"jukebox_guest/key\.py$", ("spotfx", "spotfx-capture-lane")),
+    (r"requirements\.txt$", conf.RESTARTABLE),
+)
 
+
+def units_for(service, before, commit):
+    """Which units a deploy restarts: every one that runs code that changed.
     A frontend-only change restarts nothing — it is a rebuild and a refresh.
-    The capture lane and the guest page are programs of their own, so their
-    folders restart them and not SpotFX.  Their `key.py` files are the
-    exception: SpotFX reads both keys with that same code, and the lane's is
-    built on the guest page's.
     """
     done = service.system.run(service.system.git + ["diff", "--name-only", f"{before}..{commit}"],
                               cwd=service.config["repo"], timeout=120)
     if not done.ok:
         raise Failed(f"git did not say what changed, so nothing was: {service.clean(done.err)[:200]}")
-    changed = [name for name in done.out.splitlines() if name]
-    units = []
-    if any(name.startswith("spectra/") and not name.startswith("spectra/web/") for name in changed):
-        units.append("spectra")
-    if any(re.match(r"(main\.py|config\.py|api/|routers/|services/|models/|(jukebox_guest|capture_lane)/key\.py$)",
-                    name) for name in changed):
-        units.append("spotfx")
-    if any(name.startswith("fx/") for name in changed) and "spectra" not in units:
-        units.append("spectra")
-    if any(name.startswith("capture_lane/") or name == "jukebox_guest/key.py" for name in changed):
-        units.append("spotfx-capture-lane")
-    if any(name.startswith("jukebox_guest/") for name in changed):
-        units.append("spotfx-jukebox-guest")
-    return units
+    changed = [name for name in done.out.splitlines() if name and not name.startswith("spectra/web/")]
+    moved = {unit for path, units in RUNS if any(re.match(path, name) for name in changed) for unit in units}
+    return [unit for unit in conf.RESTARTABLE if unit in moved]
 
 
 def build(service, context, before, commit):

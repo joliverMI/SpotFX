@@ -382,6 +382,38 @@ def test_a_change_to_the_shared_key_code_restarts_everything_that_reads_it(tmp_p
         "spotfx", "spotfx-capture-lane", "spotfx-jukebox-guest"}
 
 
+BOTH = {"spotfx", "spotfx-capture-lane"}
+
+
+@pytest.mark.parametrize("changed,units", [
+    # `main.py`, `spectra/app.py` and `capture_lane/lane.py` each import it.
+    ("fx/light_ownership.py", {"spectra", *BOTH}),
+    # `capture_lane/lane.py` imports these beside SpotFX.
+    ("services/audio_analyzer.py", BOTH),
+    ("api/spotify_capture.py", BOTH),
+    ("config.py", BOTH),
+    # `services/librosa_service.py` and `services/tune_scheduler.py` import these.
+    ("bench/simulate.py", BOTH),
+    ("scripts/tune_triggers.py", BOTH),
+    ("scripts/seed_seasons.py", set()),
+    # `services/jukebox/lane_client.py` reads the lane's key with it.
+    ("capture_lane/key.py", BOTH),
+    # All four run from the one environment a deploy installs this file into.
+    ("requirements.txt", {"spectra", "spotfx-jukebox-guest", *BOTH}),
+    ("requirements-dev.txt", set()),
+])
+def test_a_deploy_restarts_every_unit_that_runs_the_changed_code(tmp_path, changed, units):
+    """The review of the unit choice: shared code restarts every unit that
+    imports it, or two programs disagree, such as about who owns the lights."""
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    room_is(system, service, owner="released")
+    _deploy_ready(system, service)
+    system.reply(["git", "diff", "--name-only"], Result(0, changed + "\n"))
+    write_testing(service)
+    assert set(verbs.deploy(service, ctx(), {"commit": "abc1234"})["units"]) == units
+
+
 def test_the_capture_lane_can_be_restarted_by_itself_while_spectra_owns_the_room(tmp_path):
     system = FakeSystem()
     service = build_service(tmp_path, system=system)
@@ -487,7 +519,7 @@ def test_a_rollback_touching_spotfx_is_refused_while_spectra_owns_the_room(tmp_p
     system.reply(["git", "diff", "--name-only"], Result(0, "services/settings_agent.py\n"))
     write_testing(service)
     done = verbs.deploy(service, ctx(), {"commit": "abc1234"})
-    assert done["units"] == ["spotfx"]
+    assert "spotfx" in done["units"]
     room_is(system, service, owner="spectra")     # now she holds it, for the rollback
     with pytest.raises(Refused, match="reverse proxy"):
         verbs.rollback(service, ctx(), {"run": done["run"]})
