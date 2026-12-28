@@ -222,6 +222,20 @@ before the recreate. One of the two is enough to go by; when neither can be
 read the call refuses. A save made by hand, this call's own included, is not a
 recreate of the watchdog's.
 
+**`music snapserver-restart`** (`speakers.py`) reads every speaker's volume,
+mute and group first, and refuses when it cannot: with nothing to put back, a
+restart can leave the whole house at full volume. The settings go into the run
+record before the restart. Afterwards each speaker is set again as soon as the
+server answers for it, for up to a minute, and the answer counts as `restored`
+only what was read back as right. A speaker that is still away or different
+then ends the call as a failure that names it and the run holding the
+settings. Volume and mute are put right once and then left alone, so somebody
+who turns a speaker during that minute keeps their volume. A group's stream
+and mute go back with it. Names and latencies are neither saved nor compared.
+A speaker that was off before, and that the restarted server does not know,
+cannot be set: it is not counted as restored, and `warning` names it, because
+it comes back at the server's own volume.
+
 Every live verb takes `dry_run: true`, and `config["dry_run"]` (or
 `--dry-run` on the unit's command line) forces it on for the whole service.
 The tests use the global mode to walk the whole menu with the fakes

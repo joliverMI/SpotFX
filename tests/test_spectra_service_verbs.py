@@ -14,7 +14,8 @@ from ops.spectra_service import config as conf
 from ops.spectra_service import verbs
 from ops.spectra_service.errors import Context, Failed, Off, Refused, Waiting
 from ops.spectra_service.system import Result
-from tests.spectra_service_fakes import CheckoutSystem, FakeHA, FakeSystem, FakeTap, build_service, write_testing
+from tests.spectra_service_fakes import (CheckoutSystem, FakeHA, FakeSystem, FakeTap, SpeakerSystem, build_service,
+                                         write_testing)
 
 
 def ctx(task="SPEC-12", user="infinitary", dry=False):
@@ -666,16 +667,15 @@ def test_music_is_his_tap_every_time_and_never_while_he_sleeps(tmp_path):
 
 
 def test_snapserver_restart_saves_and_puts_back_the_volumes(tmp_path):
-    system, tap = FakeSystem(), FakeTap()
-    service = build_service(tmp_path, system=system, tap=tap)
+    """The verb end to end; `test_spectra_service_speakers.py` has the rest."""
+    system = SpeakerSystem([{"stream": "Spotify", "muted": False, "speakers": {
+        "c1": {"name": "Shelf", "percent": 42, "muted": False}}}])
+    service = build_service(tmp_path, system=system, tap=FakeTap())
     write_testing(service)
-    rpc = service.config.get("snapserver_rpc", "http://127.0.0.1:1780/jsonrpc")
-    system.answer("POST", rpc, 200, {"result": {"server": {"groups": [
-        {"id": "g1", "clients": [{"id": "c1", "config": {"volume": {"percent": 42, "muted": False}}}]}]}}})
     answer = verbs.music(service, ctx(), {"do": "snapserver-restart"})
-    assert answer["clients"] == 1
+    assert answer["clients"] == answer["restored"] == 1
     assert system.ran("docker", "restart", "snapserver")
-    assert any(body and body.get("method") == "Client.SetVolume" for _, _, body in system.requests)
+    assert system.speakers["c1"]["percent"] == 42
 
 
 def test_the_held_deploy_list_is_his_tap_only(tmp_path):
