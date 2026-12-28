@@ -4146,3 +4146,8 @@ against that commit.
      body of `thread_function`'s loop; `TemporalEffect.step_once()` runs
      `effect_loop` once and returns the seconds until the next. Both threads
      call them, so live behaviour is unchanged.
+115. `devices/hue.py` (vendored): no entertainment session is scheduled or
+     started while the light-ownership record names `engine`
+     (`_trigger_reconnect`, `_activation_unwanted`). Starting a session
+     switches on every bulb in the area, and the driver's own frame-driven
+     retry would otherwise do that under the other engine.

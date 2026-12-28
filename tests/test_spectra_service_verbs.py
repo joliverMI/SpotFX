@@ -135,6 +135,32 @@ def test_restart_spotfx_is_refused_while_spectra_owns_the_room(tmp_path):
     assert not system.ran("restart", "spotfx")
 
 
+def test_restart_spotfx_is_refused_while_the_new_engine_holds_the_room(tmp_path):
+    """The ask: the restart-safety check also covers `owner: engine`."""
+    system = FakeSystem()
+    service = build_service(tmp_path, system=system)
+    room_is(system, service, owner="engine", state="dark")
+    write_testing(service)
+    with pytest.raises(Refused, match="reverse proxy"):
+        verbs.restart(service, ctx(), {"target": "spotfx"})
+    assert not system.ran("restart", "spotfx")
+
+
+@pytest.mark.parametrize("request_", [
+    {"do": "release"}, {"do": "take", "reason": "a check", "minutes": 5}])
+def test_the_room_verb_announces_nothing_while_the_new_engine_holds(tmp_path, request_):
+    """The ask: under `owner: engine` nobody is told of a take or a release."""
+    system, tap = FakeSystem(), FakeTap()
+    service = build_service(tmp_path, system=system, tap=tap)
+    room_is(system, service, owner="engine", state="dark")
+    write_testing(service)
+    with pytest.raises(Refused, match="new engine"):
+        verbs.room(service, ctx(), request_)
+    assert not [r for r in system.requests if r[0] == "POST"]
+    assert tap.asked == []
+    assert not os.path.exists(service.config["channel_status"])
+
+
 def test_restart_is_refused_while_a_night_run_is_going(tmp_path):
     system = FakeSystem()
     service = build_service(tmp_path, system=system)

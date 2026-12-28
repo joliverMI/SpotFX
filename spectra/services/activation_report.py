@@ -360,6 +360,7 @@ async def recheck(probe_timeout_s: float = RECHECK_PROBE_TIMEOUT_S,
     not own — so a device already resolved keeps being asked every pass;
     only a device that would need relocating or re-initializing waits for
     the hold to clear, same as the sconce-mains recheck's own deferral."""
+    from spectra.engine_port import light_engine, messages
     from spectra.services import device_relocation
     from spectra.services.live_host import live
     async with _recheck_lock:
@@ -381,6 +382,8 @@ async def recheck(probe_timeout_s: float = RECHECK_PROBE_TIMEOUT_S,
         if retry_init and live.host is not None:
             from spectra.services import show_output
             hold = show_output.standdown_reason()
+            if light_engine().owner() == messages.OWNER_ENGINE:
+                hold = "the new engine holds the lights"
             if hold is not None:
                 logger.debug("activation report: relocate/re-init deferred "
                             "for %d still-dark device(s) — %s",

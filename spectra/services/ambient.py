@@ -479,7 +479,9 @@ def room_available() -> bool:
     # flight does. (A record naming spot-effects never coexists with
     # SPECTRA's stack: a handover away tears the stack down BEFORE it
     # commits, inside the handover window refused above.)
-    return rec.handover is None and rec.owner != light_ownership.RELEASED
+    return (rec.handover is None
+            and rec.owner not in (light_ownership.RELEASED,
+                                  light_ownership.ENGINE))
 
 
 _lock: Optional[asyncio.Lock] = None

@@ -1265,6 +1265,13 @@ writes nothing. The route function keeps a defaulted `request` parameter so it
 stays callable as a plain coroutine (several tests drive it that way); an
 in-process call has no peer and is logged as exactly that.
 
+The `engine` owner state (`fx/light_ownership.ENGINE`, see
+`docs/SPECTRA_HANDOVER.md`) has no activation grant and no write grant, so
+most senders already refuse it. The ones that are not behind a grant must
+ask: `fx/devices/hue.py` session starts, `ambient.room_available()`,
+`night_window.close_for_run`, the activation report's driver retry. A new
+sender that does not go through `fx_seam` or a grant needs the same check.
+
 A third owner state, `released` (`fx/light_ownership.RELEASED`), is the
 owner's panic handle — `spectra/services/release.py`, `POST
 /spectra/api/ownership/release`, the SPECTRA UI's red button

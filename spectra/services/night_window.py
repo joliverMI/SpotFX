@@ -134,6 +134,7 @@ import time
 from typing import Any, Optional
 
 from spectra import config as scfg
+from spectra.engine_port import light_engine, messages
 from spectra.services import pretake_ping
 
 logger = logging.getLogger(__name__)
@@ -293,6 +294,13 @@ async def close_for_run(*, why: str, run_id: str = "",
     pointed the other way."""
     if not holding():
         return {}
+    # A close has River put his bedtime lights back, which moves lights the
+    # other engine holds. The marker stays, so the close is sent by a later
+    # call once the record has left `engine`.
+    if light_engine().owner() == messages.OWNER_ENGINE:
+        logger.warning("night window: close held back (%s) — the new engine "
+                       "holds the lights", why)
+        return {}
     marker = load_marker() or {}
     room_id = str(marker.get("room_id") or pretake_ping.ROOM_ALL)
     close_window = close_window or pretake_ping.close_window
@@ -341,6 +349,8 @@ async def recover_orphaned_window(*, close_window=None) -> dict:
     record = await close_for_run(why=WHY_CRASH,
                                  run_id=str(marker.get("run_id") or ""),
                                  close_window=close_window)
+    if not record:
+        return {}
     record["recovered"] = True
     record["held_for_s"] = round(held_for, 1)
     return record

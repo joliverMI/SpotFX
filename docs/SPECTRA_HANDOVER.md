@@ -18,9 +18,18 @@ deliberately armed.
 The binding rule (Admiral's architecture decision): exactly one process owns
 the lights — never two writers, by construction. The durable record is
 `storage/spectra/ownership.json`; its settled states are now **`spectra`**,
-**`released`** (the panic handle) and the transient **`handing-over`**, and a
-missing or unreadable record means the shipped default: **`released`** —
-nobody drives the room until something takes it.
+**`released`** (the panic handle), **`engine`** and the transient
+**`handing-over`**, and a missing or unreadable record means the shipped
+default: **`released`** — nobody drives the room until something takes it.
+
+`engine` means an engine outside Disco Lights holds the lights. The record's
+`switch` counter goes up with each change of engine. While it names `engine`,
+Disco Lights writes to no light and sends no take or release message, the
+release handle and the Spectra service's room verbs are refused, and the only
+way back is a handover whose body carries the current counter
+(`{"to": "spectra", "switch": N}`). A stack already running when the record
+changes keeps streaming until it is stopped. Deleting the record leaves
+`released`, from which an ordinary take works again.
 
 ## STANDING DESIGN (Admiral, 2026-09-07): the latch stays ARMED
 

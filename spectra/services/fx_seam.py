@@ -184,6 +184,10 @@ def _require_owner() -> str:
         raise RoomReleased(
             "room released to Home Assistant — fires are refused until the "
             "way-back handover lands")
+    if owner == light_ownership.ENGINE:
+        raise HandoverInProgress(
+            "the new engine holds the lights — fires are refused until they "
+            "are switched back")
     raise HandoverInProgress(
         "light handover in progress — fires are refused until it lands")
 

@@ -137,6 +137,8 @@ the engine vendored inside Spectra (`fx/`).
 
 Notable refusals, each one a test:
 
+- **While the ownership record names `engine`**, `room take`, `room release`
+  and restarting spotfx are all refused, before any announcement or approval.
 - **Restarting spotfx is refused while Spectra owns the room** — whether
   that restart comes from `restart spotfx`, a `deploy` whose units include
   `spotfx`, or a `rollback` of a run that restarted it. spot-effects runs

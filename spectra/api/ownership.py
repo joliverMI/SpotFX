@@ -212,6 +212,9 @@ class HandoverRequest(BaseModel):
     #: `/house/recheck` pattern applied here. Never changes ownership
     #: semantics — `run_handover` itself is untouched either way.
     wait: bool = True
+    #: The ownership record's counter, carried by the switch between engines.
+    #: Needed only while the record names `engine`.
+    switch: Optional[int] = None
 
 
 def _record_json() -> dict:
@@ -344,7 +347,8 @@ async def _name_the_caller(request: Optional[Request], to_world: str) -> None:
                          "itself is unaffected)")
 
 
-async def _run_handover_background(to_world: str, sides, quiet: bool) -> None:
+async def _run_handover_background(to_world: str, sides, quiet: bool,
+                                   switch: Optional[int] = None) -> None:
     """The `wait: false` half of `POST /ownership/handover`: the caller
     already got its 202, so every outcome here can only be LOGGED, never
     returned — `GET /ownership` is where a poller finds out what actually
@@ -354,7 +358,8 @@ async def _run_handover_background(to_world: str, sides, quiet: bool) -> None:
     clauses exist only so a genuinely unexpected exception is seen and
     named instead of vanishing into an unawaited task."""
     try:
-        await handover_svc.run_handover(to_world, sides, quiet=quiet)
+        await handover_svc.run_handover(to_world, sides, quiet=quiet,
+                                        switch=switch)
     except light_ownership.OwnershipError as exc:
         logger.warning("handover (background): %s refused — %s",
                        to_world, exc)
@@ -414,7 +419,7 @@ async def post_handover(body: HandoverRequest, request: Request = None):
         # immediate, honest refusal; only the slow part — pretake ping,
         # quiesce, activate, verify, commit — moves to the background.
         sides = handover_svc.production_sides(**kwargs)
-        in_the_way = light_engine().begin_refusal(body.to)
+        in_the_way = light_engine().begin_refusal(body.to, body.switch)
         if in_the_way is not None:
             raise HTTPException(409, in_the_way)
         refusal = await handover_svc.readiness_refusal(body.to, sides)
@@ -423,7 +428,7 @@ async def post_handover(body: HandoverRequest, request: Request = None):
                 {"result": "refused-preparation-missing", "error": refusal,
                  "record": _record_json()}, status_code=412)
         task = asyncio.get_running_loop().create_task(
-            _run_handover_background(body.to, sides, quiet),
+            _run_handover_background(body.to, sides, quiet, body.switch),
             name=f"handover-background-{body.to}")
         _BACKGROUND_HANDOVERS.add(task)
         task.add_done_callback(_BACKGROUND_HANDOVERS.discard)
@@ -436,7 +441,8 @@ async def post_handover(body: HandoverRequest, request: Request = None):
             status_code=202)
     try:
         sides = handover_svc.production_sides(**kwargs)
-        record = await handover_svc.run_handover(body.to, sides, quiet=quiet)
+        record = await handover_svc.run_handover(body.to, sides, quiet=quiet,
+                                                 switch=body.switch)
     except light_ownership.OwnershipError as exc:
         raise HTTPException(409, str(exc))
     except handover_svc.HandoverRefused as exc:

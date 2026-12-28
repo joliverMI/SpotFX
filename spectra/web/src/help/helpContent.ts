@@ -1082,14 +1082,14 @@ export const HELP_SECTIONS: HelpSection[] = [
     keywords:
       'handover switchover owner spectra liveness two writers quiesce armed released',
     intro:
-      'Disco Lights is the only thing that drives your lights. The durable record (storage/spectra/ownership.json) says whether it owns them right now, and it is enforced in every write path: while it does not own them it touches no device and no audio input; during a handover NEITHER side writes. The record used to arbitrate between Disco Lights and a second world — the separate LedFX program spot-effects drove — and that program is retired, so the states that remain are: Disco Lights owns (the record\'s owner `spectra`) · handing-over · released (the panic handle, below). There is no UI switch for taking the room by design: it changes hands only on your word, via the armed API (tell the agent; procedure in docs/SPECTRA_HANDOVER.md).',
+      'Disco Lights is the only thing that drives your lights. The durable record (storage/spectra/ownership.json) says whether it owns them right now, and it is enforced in every write path: while it does not own them it touches no device and no audio input; during a handover NEITHER side writes. The record used to arbitrate between Disco Lights and a second world — the separate LedFX program spot-effects drove — and that program is retired, so the states that remain are: Disco Lights owns (the record\'s owner `spectra`) · handing-over · released (the panic handle, below) · engine (a newer engine outside Disco Lights holds the lights: Disco Lights writes to no light, refuses the release button, and takes them back only when the switch between engines asks). There is no UI switch for taking the room by design: it changes hands only on your word, via the armed API (tell the agent; procedure in docs/SPECTRA_HANDOVER.md).',
     entries: [
       {
         id: 'ownership-record',
         title: 'Reading the state',
         keywords: 'inspect status api record json',
         body: [
-          'GET /spectra/api/ownership shows the owner, any in-flight handover step, and the history trail; the Status page surfaces the same record. States: Disco Lights owns (owner `spectra` in the record) · handing-over · released (the panic handle — see below). A fresh record with nothing in it reads as released — nobody is driving the room until something takes it.',
+          'GET /spectra/api/ownership shows the owner, any in-flight handover step, and the history trail; the Status page surfaces the same record. States: Disco Lights owns (owner `spectra` in the record) · handing-over · released (the panic handle — see below) · engine (a newer engine holds the lights; taking them back needs the switch\'s current counter). A fresh record with nothing in it reads as released — nobody is driving the room until something takes it.',
         ],
       },
       {

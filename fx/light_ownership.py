@@ -15,6 +15,12 @@ The record (storage/spectra/ownership.json) has ONE `owner` field — it
 cannot express two owners. Its values:
 
     spectra        SPECTRA's in-process fx/ pipeline drives the devices.
+    engine         another engine, outside this process, holds the lights:
+                   no write path is granted here, the release handle is
+                   refused (releasing would let a take back in without the
+                   counter), and the way back is a handover carrying the
+                   record's current `switch` counter. Not in WORLDS: nothing
+                   in this process can be handed TO it or write for it.
     handing-over   the two-step switch is in flight: NO write path is
                    granted. The `handover` block carries from/to, the
                    current step, and a token only the orchestrator holds.
@@ -33,6 +39,10 @@ cannot express two owners. Its values:
                    skipped, and a failed activation lands back at released
                    (nothing to "restore" — released was already the safe
                    state).
+
+`switch` counts the changes of engine. Whoever records `engine` raises it, so
+a way back asked for on an older change is refused. A record that never
+changed engine has no `switch` key.
 
 Exactly-one-owner is enforced by construction, not convention:
   - writes_allowed(world) is consulted by the write choke point
@@ -76,6 +86,7 @@ OWNERSHIP_FILE = _REPO_ROOT / "storage" / "spectra" / "ownership.json"
 SPECTRA = "spectra"
 HANDING_OVER = "handing-over"
 RELEASED = "released"
+ENGINE = "engine"
 #: Every world that can own the room. SPECTRA is the only one left: the
 #: second world this record once arbitrated is retired (module docstring).
 #: The STATE MACHINE below stays generic over this tuple rather than hard-
@@ -89,7 +100,7 @@ def _settled_owners() -> tuple[str, ...]:
     """Valid values of OwnershipRecord.owner besides HANDING_OVER (which
     carries its own `handover` block and is validated separately in
     load()). Read through WORLDS at call time, never snapshotted."""
-    return WORLDS + (RELEASED,)
+    return WORLDS + (RELEASED, ENGINE)
 
 STEP_QUIESCING = "quiescing"
 STEP_ACTIVATING = "activating"
@@ -133,12 +144,16 @@ class OwnershipRecord:
     handover: Optional[Handover] = None
     updated_at: float = 0.0
     history: list[dict] = field(default_factory=list)
+    switch: int = 0
 
     def to_json(self) -> dict:
-        return {"owner": self.owner,
+        data = {"owner": self.owner,
                 "handover": self.handover.to_json() if self.handover else None,
                 "updated_at": self.updated_at,
                 "history": self.history}
+        if self.switch:
+            data["switch"] = self.switch
+        return data
 
 
 def _default_record() -> OwnershipRecord:
@@ -160,13 +175,15 @@ def load() -> OwnershipRecord:
             return OwnershipRecord(
                 owner=owner, handover=Handover.from_json(handover),
                 updated_at=float(data.get("updated_at", 0.0)),
-                history=list(data.get("history", [])))
+                history=list(data.get("history", [])),
+                switch=int(data.get("switch", 0)))
         if owner not in _settled_owners():
             raise ValueError(f"unknown owner {owner!r}")
         return OwnershipRecord(
             owner=owner, handover=None,
             updated_at=float(data.get("updated_at", 0.0)),
-            history=list(data.get("history", [])))
+            history=list(data.get("history", [])),
+            switch=int(data.get("switch", 0)))
     except FileNotFoundError:
         return _default_record()
     except Exception as exc:
@@ -212,6 +229,12 @@ def _transition(mutate: Callable[[OwnershipRecord], None]) -> OwnershipRecord:
         mutate(record)          # raises OwnershipError to refuse; nothing saved
         _save(record)
         return record
+
+
+def engine_holds() -> bool:
+    """Does the record name the other engine? For the senders that are not
+    already behind writes_allowed() or an activation grant."""
+    return load().owner == ENGINE
 
 
 # ── Write grants (the never-two-writers predicates) ──────────────────────────
@@ -286,7 +309,14 @@ def require_grant(grant: Optional[ActivationGrant], world: str,
 
 # ── The handover state machine ───────────────────────────────────────────────
 
-def check_can_begin(to_world: str) -> None:
+def _require_counter(record: OwnershipRecord, switch: Optional[int]) -> None:
+    if record.owner == ENGINE and switch != record.switch:
+        raise OwnershipError(
+            "the new engine holds the lights — only a handover carrying the "
+            "switch's current counter takes them back")
+
+
+def check_can_begin(to_world: str, switch: Optional[int] = None) -> None:
     """Pure read-only preflight of begin_handover's refusal conditions, so
     orchestrator gates that must run BEFORE the record moves (the readiness
     gate) don't shadow an already-owner / in-flight refusal with their own.
@@ -298,9 +328,10 @@ def check_can_begin(to_world: str) -> None:
         raise OwnershipError("a handover is already in flight")
     if record.owner == to_world:
         raise OwnershipError(f"{to_world} already owns the lights")
+    _require_counter(record, switch)
 
 
-def begin_handover(to_world: str) -> Handover:
+def begin_handover(to_world: str, switch: Optional[int] = None) -> Handover:
     """owner=<from> → handing-over(step=quiescing). Refuses if `to_world`
     already owns or a handover is in flight — the two-step always starts
     from a settled single owner."""
@@ -313,6 +344,7 @@ def begin_handover(to_world: str) -> Handover:
             raise OwnershipError("a handover is already in flight")
         if record.owner == to_world:
             raise OwnershipError(f"{to_world} already owns the lights")
+        _require_counter(record, switch)
         handover = Handover(from_world=record.owner, to_world=to_world,
                             step=STEP_QUIESCING, started_at=time.time(),
                             token=secrets.token_hex(8))
@@ -401,7 +433,8 @@ def release(reason: str) -> OwnershipRecord:
     HANDOVER_STALE_S and the press can be repeated once it lands. Idempotent:
     pressing it again while already released just notes the repeat press —
     the owner's press is his consent and a panic handle must never error on
-    a second press.
+    a second press. Refused while the record names `engine`: the lights are
+    not this process's to let go of.
 
     The record lands at `released` the instant this returns — the
     writes_allowed() gate is shed before any device-class cleanup runs (see
@@ -413,6 +446,10 @@ def release(reason: str) -> OwnershipRecord:
             raise OwnershipError(
                 "cannot release mid-handover — wait for it to settle "
                 "(or recover a stale one) and press again")
+        if record.owner == ENGINE:
+            raise OwnershipError(
+                "cannot release: the new engine holds the lights — switch "
+                "back to Disco Lights first")
         if record.owner == RELEASED:
             _note(record, "release_repeat", f"already released: {reason}")
             return

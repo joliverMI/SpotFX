@@ -63,6 +63,7 @@ PROTOCOL_VERSION = 1
 OWNER_SPECTRA = "spectra"
 OWNER_HANDING_OVER = "handing-over"
 OWNER_RELEASED = "released"
+OWNER_ENGINE = "engine"
 
 #: fx.device_output.STATES, spelled out because a message module must not
 #: import fx; tests/test_engine_port_messages.py holds the two equal.
