@@ -33,6 +33,27 @@ const KIND_BATCH_SKIP_REASON: Record<string, string> = {
   scene_change_mode: 'scene-change mode closed',
 };
 
+const SELECT_COLOR_SET_KEY = 'select_color_set:';
+
+/** What a house mode kept from changing, by the key each writer of a
+ * house_mode put-off uses: the scene's id (scene_sequencer.fire_scene_by_id),
+ * analysed_colour, drop_colour and lyric_word (engine.py) and
+ * select_color_set:<set id> (trigger_engine). An unknown key is shown
+ * verbatim rather than guessed at. */
+function housePutOffWhat(key: string, d: Record<string, unknown>): string {
+  if (key === 'analysed_colour') return 'the analysed moment\'s colour change';
+  if (key === 'drop_colour') {
+    return d.moment === 'pre_drop' ? 'the drop colour change at its pre-drop' : 'the drop colour change';
+  }
+  if (key === 'lyric_word') return `the colour of the word "${(d.phrase as string | undefined) ?? '?'}"`;
+  if (key.startsWith(SELECT_COLOR_SET_KEY)) {
+    const set = (d.set_id as string | undefined) ?? key.slice(SELECT_COLOR_SET_KEY.length);
+    return `a colour trigger (set ${set})`;
+  }
+  const scene = d.scene_name as string | undefined;
+  return scene ? `the scene change to ${scene}` : key;
+}
+
 /** THE DROP COLOUR CHANGE (spectra/services/drop_colour.py): why a drop's
  * colour did not change — the hold the record names, as a reader says it.
  * An unlisted word is shown verbatim rather than guessed at. */
@@ -331,6 +352,12 @@ export function describeEvent(item: ReviewEventItem): string {
         const what = (d.scene_name as string | undefined)
           ?? (d.event_class as string | undefined) ?? item.key;
         return `Held for Absorb Music (the house is silent): ${what}`;
+      }
+      if (d.reason === 'house_mode') {
+        // Matched on the reason, not the key: a scene change a house mode
+        // puts off is keyed by the scene's id, as a dwell hold is.
+        const why = d.detail as string | undefined;
+        return `Held by the house mode: ${housePutOffWhat(item.key, d)}${why ? ` — ${why}` : ''}`;
       }
       const name = (d.scene_name as string | undefined) ?? item.key;
       const remaining = d.remaining_dwell_s as number | undefined;
