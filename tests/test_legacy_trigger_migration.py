@@ -445,9 +445,13 @@ def test_migrate_real_corpus_lands_whole_in_one_pass():
     scene-change/update bucket accounted for); the exact total is read
     fresh and asserted internally consistent instead."""
     import pathlib
+
+    from tests.live_files import why_unreadable
     real_profiles = pathlib.Path("/home/javi/SpotFX/storage/profiles")
-    if not real_profiles.is_dir():
-        pytest.skip("live checkout not present in this environment")
+    unreadable = why_unreadable(real_profiles, "*.json",
+                                what="his live trigger corpus")
+    if unreadable:
+        pytest.skip(unreadable)
     summary = migrate(str(real_profiles / "*.json"), apply=False)
     assert summary.unclassified == 0
     assert summary.retired == 5

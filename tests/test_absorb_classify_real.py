@@ -10,11 +10,14 @@ from pathlib import Path
 
 import pytest
 
+from tests.live_files import why_unreadable
+
 ROOT = Path(__file__).resolve().parent.parent
 SHAPES = Path("/home/javi/SpotFX/storage/audio_shapes")
+UNREADABLE = why_unreadable(SHAPES, "*", what="his shapes library")
 
 
-@pytest.mark.skipif(not SHAPES.is_dir(), reason="his shapes library is not on this machine")
+@pytest.mark.skipif(UNREADABLE is not None, reason=UNREADABLE or "")
 def test_the_bar_agrees_with_an_independent_reading_of_his_real_shapes():
     proc = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "check_absorb_classify.py"),
