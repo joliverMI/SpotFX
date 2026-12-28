@@ -514,10 +514,9 @@ def _set_level(device_id: str, level: float, *, fade_s: float = 0.0) -> None:
         [device_id], max(0.0, float(level)), fade_s=max(0.0, float(fade_s))))
 
 
-def _clear_output(*, lights: Optional[list] = None, settled_only: bool = False,
-                  withheld: bool = False) -> None:
-    light_engine().apply_now(port.ClearOutput(
-        lights=lights, settled_only=settled_only, withheld=withheld))
+def _clear_output(*, settled_only: bool = False, withheld: bool = False) -> None:
+    light_engine().apply_now(port.ClearOutput(settled_only=settled_only,
+                                              withheld=withheld))
 
 
 def _push_hold(h: DeviceHold) -> None:

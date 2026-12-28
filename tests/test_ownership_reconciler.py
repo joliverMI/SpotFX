@@ -1099,12 +1099,9 @@ def _liveness(stack, tmp_path, monkeypatch):
 
     from spectra.app import create_app
     from spectra.services import live_host
-    import spectra.api.ownership as ownership_api
-
     monkeypatch.setattr(lo, "OWNERSHIP_FILE", tmp_path / "ownership.json")
     lo._save(lo.OwnershipRecord(owner=lo.SPECTRA))
     monkeypatch.setattr(live_host, "live", stack)
-    monkeypatch.setattr(ownership_api, "live", stack)
     return TestClient(create_app()).get("/api/liveness")
 
 
@@ -1163,13 +1160,10 @@ def test_a_named_warning_leaves_the_ownership_payload_readable(tmp_path,
 
     from spectra.app import create_app
     from spectra.services import live_host
-    import spectra.api.ownership as ownership_api
-
     stack = _healthy_stack()
     monkeypatch.setattr(lo, "OWNERSHIP_FILE", tmp_path / "ownership.json")
     lo._save(lo.OwnershipRecord(owner=lo.SPECTRA))
     monkeypatch.setattr(live_host, "live", stack)
-    monkeypatch.setattr(ownership_api, "live", stack)
 
     response = TestClient(create_app()).get("/api/ownership")
     body = response.json()

@@ -1,16 +1,19 @@
 """The evolution engine's ONE execution seam — every glide and jump the S2
 engine emits (drift legs, surge patches, colour jumps) passes through an
-Executor. Two implementations, same surface:
+Executor. Three implementations, same surface:
 
   RecordingExecutor — the S2 PRODUCTION default. The engine is DARK against
       real lights until the S3 handover: calls are recorded (bounded log +
       modeled current values for the status surface) and go nowhere. No
       LedFX I/O of any kind lives behind this class.
 
-  FacadeExecutor — the real path, driving the shared library's tween engine
-      through fx.facade.handle() (in-process, zero HTTP). Headless tests
-      prove the engine on it today; S3 points production at it when SPECTRA
-      owns the lights. A glide is ONE PUT per virtual per leg
+  PortExecutor — what production runs when SPECTRA owns the lights: every
+      glide, jump and told value goes to the engine through the engine port,
+      and this side records what was written.
+
+  FacadeExecutor — what the port lands those writes on, driving the shared
+      library's tween engine through fx.facade.handle() (in-process, zero
+      HTTP). A glide is ONE PUT per virtual per leg
       (transition_ms tween — numeric lerp, colour/gradient hue-arc at LUT
       level, mid-tween retarget without snap); a jump is a 1 ms tween,
       which the tween engine lands on the next render frame — the design's
@@ -108,12 +111,6 @@ class RecordingExecutor:
         params = self._room_scaled(params)
         self._record("jump", virtual_id, effect_type, params, JUMP_MS)
         return params
-
-    async def tell(self, virtual_id: str, effect_type: str,
-                   values: dict[str, Any]) -> None:
-        """The values an effect is told each tick. They land like a jump."""
-        await self.jump(virtual_id, effect_type, values)
-
 
 class FacadeExecutor(RecordingExecutor):
     """Real executor: same record/model discipline, plus the actual tween

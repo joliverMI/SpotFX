@@ -161,8 +161,8 @@ from spectra.services import fx_seam
 from spectra.services import handover as handover_svc
 from spectra.services import ownership_reconciler
 from spectra.services import param_watchdog
-from spectra.services.live_host import (NEVER_STAMPED_GRACE_S,
-                                        STALE_AFTER_S, live)
+from spectra.services import live_host
+from spectra.services.live_host import NEVER_STAMPED_GRACE_S, STALE_AFTER_S
 
 logger = logging.getLogger(__name__)
 
@@ -230,7 +230,7 @@ def _record_json() -> dict:
         "handover": record["handover"],
         "updated_at": record["updated_at"],
         "armed": config.handover_armed(),
-        "live_stack_active": live.active,
+        "live_stack_active": live_host.live.active,
         "history": record["history"],
         # The activation report (spectra/services/activation_report.py):
         # None unless the live stack is up and an activation was recorded;
@@ -260,7 +260,7 @@ def _record_json() -> dict:
         # holds a bulb Spectra may not light (fx/hue_scope.py — a generic
         # safety net; empty in the ordinary case, since every bulb in his
         # Music Group area is allow-listed): {device_id: the sentence}.
-        "hue_stream_refusals": live.hue_stream_refusals(),
+        "hue_stream_refusals": live_host.live.hue_stream_refusals(),
     }
     if record["handover"]:
         out["handover"]["age_s"] = round(
@@ -536,7 +536,7 @@ async def get_liveness():
     # a reachability signal for a WLED and must never be read as one.
     devices = engine.running_lights() or {}
 
-    activation_gaps = live.activation_gaps() if freshness.live else {}
+    activation_gaps = live_host.live.activation_gaps() if freshness.live else {}
     # THE DEAD-MAN'S OWN VIEW (2026-12-25 watchdog kill, report §8 items 1-2).
     # `render_stall` is the SAME computation the systemd dead-man withholds
     # pings over (`live_host.render_stall()`), named: which ACTIVE virtuals
@@ -660,7 +660,7 @@ async def get_liveness():
             # holds a bulb off the allow-list — starting its session would
             # switch that bulb on (fx/devices/hue.py, deviation #52).
             # Informational only; never part of `healthy`.
-            "hue_stream_refusals": live.hue_stream_refusals(),
+            "hue_stream_refusals": live_host.live.hue_stream_refusals(),
         },
         status_code=200 if healthy else 503,
     )

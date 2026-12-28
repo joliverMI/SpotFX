@@ -130,23 +130,23 @@ asks for it. A dash means the engine keeps it for a later part.
 
 | Message | Lands on (today's call) | Callers |
 |---|---|---|
-| `SetEffects` | `fx_seam.apply_writes`, inside `background_fade.fading()` when `background_fade_s` is set | `engine_port.apply_writes`, called by `scene_compiler.py:500, 503`; `flare_preview_hold.py:353, 361, 457, 699, 701, 932`; `room_preview.py:146, 195, 225`; `av_sync_pattern.py:144, 374`; `dark_light.py:331, 510, 572` |
+| `SetEffects` | `fx_seam.apply_writes`, inside `background_fade.fading()` when `background_fade_s` is set | `engine_port.apply_writes`, called by `scene_compiler.py:500, 503`; `flare_preview_hold.py:354, 362, 458, 700, 702, 933`; `room_preview.py:147, 196, 226`; `av_sync_pattern.py:143, 372`; `dark_light.py:329, 508, 570` |
 | `MoveSettings` | `FacadeExecutor.glide` when `glide_ms` > 0 or `untweened`, else `jump` | `fx_executor.PortExecutor`, the executor `drift_conductor.py`, `scene_response.py`, `param_watchdog.py` and `house.py`'s drift glides write through |
 | `TellValues` | `FacadeExecutor.jump`: the values effects are told each tick | `fx_executor.tell`, from `pulse_feed.py:333` and `scene_response.py:1877` (the flare punch) |
-| `SetGroupConfig` | `fx_seam.set_virtual_config` | `dark_light.py:298` |
+| `SetGroupConfig` | `fx_seam.set_virtual_config` | `dark_light.py:296` |
 | `SetGroupActive` | `fx_seam.set_virtual_active` (`persist` false: on live, stored off) | - (room effects and room mapping call `fx_seam` and stay on today's engine) |
 | `CreateEffect` | `fx_seam.set_virtual_effect` | - |
-| `SetOutputState`, `SetLevel`, `Flash` | `device_output.set_state`, `set_level`, `flash` | `show_output.py:506, 513, 768` |
-| `ClearOutput` | `device_output.clear`, `prune` (`settled_only`), `clear_all`; `clear_withheld` (`withheld`) | `show_output.py:519` |
-| `SetSuspension` | `device_output.suspend` (`outputs`) and `pulse_modulation.suspend` (`pulses`) | `show_output.py:920`; `show_mods.py:302, 377` |
-| `SetSteadyScale` | `device_output.set_scale_provider` with a lookup over the sent map | - (`show_output.py:988, 1013` use `follow_steady_scale`) |
+| `SetOutputState`, `SetLevel`, `Flash` | `device_output.set_state`, `set_level`, `flash` | `show_output.py:506, 513, 767` |
+| `ClearOutput` | `device_output.clear`, `prune` (`settled_only`), `clear_all`; `clear_withheld` (`withheld`) | `show_output.py:518` |
+| `SetSuspension` | `device_output.suspend` (`outputs`) and `pulse_modulation.suspend` (`pulses`) | `show_output.py:919`; `show_mods.py:302, 377` |
+| `SetSteadyScale` | `device_output.set_scale_provider` with a lookup over the sent map | - (`show_output.py:987, 1012` use `follow_steady_scale`) |
 | `SetPulseMod`, `ClearPulseMods` | `pulse_modulation.set_mod`, `clear`, `prune` | `show_mods.py:83, 89` |
 | `SetBackgroundFade` | `background_fade.set_default_s` | `room_controls.py:1616` |
 | `SetGainMasks` | `virtual_gain_mask.apply_masks` with fresh arrays | - (`room_effects.py:274, 924` call it and stay on today's engine) |
 | `NowPlaying` | kept by the engine for the planned-write checks | - |
-| `Take` | `handover.run_handover(to_owner, production_sides(...))`, refused `not-armed` unless the handover latch is armed | `api/ownership.py:420, 442` (`prepare_take`) |
-| `Release` | `release.release_room` | `api/ownership.py:500` |
-| `RecoverHandover` | `light_ownership.recover_stale_handover` | `engine.py:1158`; `api/ownership.py:515` |
+| `Take` | `handover.run_handover(to_owner, production_sides(...))`, refused `not-armed` unless the handover latch is armed | `api/ownership.py:423, 445` (`prepare_take`) |
+| `Release` | `release.release_room` | `api/ownership.py:503` |
+| `RecoverHandover` | `light_ownership.recover_stale_handover` | `engine.py:1158`; `api/ownership.py:518` |
 | `GetLights` | `device_console.list_devices`, which also carries the light types and their fields (`device_schema`) and the applied delays | `api/devices.py`, `api/av_sync.py`, `api/rooms.py`, `av_sync_pattern.py` (the `lights` read) |
 | `SaveLight` | `device_console.create_device` (`light_type`) or `update_device` (`light`) | `api/devices.py:76, 103`; `device_console.py:601, 609, 615` (Sonic's operations) |
 | `SetLightOffset` | `device_console.set_timing_offset_ms` | `api/devices.py:94`; `device_console.py:621` |
@@ -205,8 +205,8 @@ sharing found, is written as a message. None is unsolved.
 | Particle hand-off | `spectra/services/phase_partner.py:69, 77` (reads `particle_handoff.PHASE_HOLD_MAX_S`); `scene_response.py` (the lull hand-off answer); `scene_compiler.py:500` (the cut) | Nothing crosses each frame. The outgoing effect leaves its particle snapshot in `fx/effects/particle_handoff.py`'s registry and the incoming effect adopts it on its first draw, both inside the engine. SPECTRA decides only the switch and the lull hand-off answer. | The switch is `SetEffects` with `cut` and `program`; the lull hand-off answer is told values (`TellValues`). The snapshot stays inside the engine. `PHASE_HOLD_MAX_S` is a constant and moves with the contract code (below). | Solved |
 | Pulse changes | `spectra/services/show_mods.py:83-103` (`_set_pulse`, `_clear_pulses`) and `302, 377` (`SetSuspension`) | `fx/pulse_modulation.py`'s map, which effects read every frame; SPECTRA writes plain numbers into it. | `SetPulseMod`, `ClearPulseMods` (`settled_only` prunes), `SetSuspension.groups`, `EngineStatus.pulse_mods`. | Solved, routed |
 | Gain masks | `spectra/services/room_effects.py:274, 924` (`apply_masks`), `989` (`stats`) | `virtual_gain_mask.apply_masks` keeps the numpy arrays it is handed (`np.asarray` copies nothing) and the renderer multiplies them into every frame. The room effect hands a fresh set each tick at `TICK_HZ` 15 (`room_effects.py:114`). | `SetGainMasks`: the whole set as plain floats, replacing the last set as today; the in-process engine builds fresh arrays nobody else holds. Room effects do not send it yet. `EngineStatus.gain_masks` gives `stats()`. A remote engine receives every mask 15 times a second while a room effect runs. | Solved, built |
-| Background fade | `spectra/services/dark_light.py:298, 331` (the writes); `room_controls.py:1616` (the default) | `fading()` sets a context variable that the effects' background change reads on the same call stack, so it works only while the write and the render share a process. | `SetEffects.background_fade_s` and `SetGroupConfig.background_fade_s`: the engine applies the write inside its own `fading()`. `SetBackgroundFade` sets the default. | Solved, routed |
-| Steady scale | `spectra/services/show_output.py:480` (`steady_scale`), `988, 1013` (`follow_steady_scale`) | A SPECTRA function the renderer calls per light per frame: the room dimmer times the room effect's gain. | `SetSteadyScale`: the whole map of light to scale, sent whenever it changes; an empty map at default 1.0 removes it. In this process `follow_steady_scale` hands over the function itself, as today; a remote engine receives the map 15 times a second while a room effect runs. | Solved, built |
+| Background fade | `spectra/services/dark_light.py:296, 329` (the writes); `room_controls.py:1616` (the default) | `fading()` sets a context variable that the effects' background change reads on the same call stack, so it works only while the write and the render share a process. | `SetEffects.background_fade_s` and `SetGroupConfig.background_fade_s`: the engine applies the write inside its own `fading()`. `SetBackgroundFade` sets the default. | Solved, routed |
+| Steady scale | `spectra/services/show_output.py:480` (`steady_scale`), `987, 1012` (`follow_steady_scale`) | A SPECTRA function the renderer calls per light per frame: the room dimmer times the room effect's gain. | `SetSteadyScale`: the whole map of light to scale, sent whenever it changes; an empty map at default 1.0 removes it. In this process `follow_steady_scale` hands over the function itself, as today; a remote engine receives the map 15 times a second while a room effect runs. | Solved, built |
 | Preview frames | `spectra/services/device_preview.py:563` (the `VIRTUAL_UPDATE` listener, its handler just above) | The listener receives each frame's numpy pixel array from the render thread. | `WatchPreview` → `PreviewFrame`: base64 RGB bytes, newest frame per group. | Solved, built |
 | AV Sync's sound reference | `spectra/services/av_sync_audio_ref.py:132` (`hub.subscribe`), `71` (`live.hub`) | A subscription on the live audio hub, drained in the SPECTRA process. | `WatchSound` → `SoundFrame`: the block's centre moment, its energy in dB and its sample count. | Solved, built |
 | The running effect | `spectra/services/param_watchdog.py:272, 280-281`; `show_actions.py:1053` | Each reads `virtual.active_effect` off the live host on demand. | `GetGroups`: each group's effect and config, as data. | Solved, built |
@@ -334,23 +334,23 @@ until these are gone too. Line numbers are as of this change.
 
 | File | Lines | Program | What it reads or does |
 |---|---|---|---|
-| `spectra/services/show_output.py` | 352, 392, 423, 430, 437, 467 | Light Show | target resolution, light labels, which lights ambient holds, the target list: `host.devices` and `host.virtuals` |
+| `spectra/services/show_output.py` | 352, 392, 423, 430, 439, 471 | Light Show | target resolution, light labels, which lights ambient holds, the target list: `host.devices` and `host.virtuals` |
 | `spectra/services/show_mods.py` | 65, 96, 123 | Light Show | which groups and lights a Light Show target names: `host.virtuals` and `host.devices` |
 | `spectra/services/param_watchdog.py` | 274 | music | each group's `active_effect` |
 | `spectra/services/device_preview.py` | 540, 570 | music | the listener above, and which host it is attached to |
-| `spectra/services/device_console.py` | 106-116, 367 | music | the running host for device reads and writes |
+| `spectra/services/device_console.py` | 106-124, 367 | music | the running host for device reads and writes |
 | `spectra/services/preview_layout.py` | 337 | music | whether each stored group is active on the running host |
 | `spectra/services/av_sync_audio_ref.py` | 71 | music | the audio hub |
-| `spectra/services/activation_report.py` | 223, 381, 391, 407 | music | a device's config and activation, for the report |
+| `spectra/services/activation_report.py` | 223, 389, 399, 415 | music | a device's config and activation, for the report |
 | `spectra/services/dark_fixture_watch.py` | 512 | music | a device, for the dark-fixture watch |
-| `spectra/services/release.py` | 159, 161 | music | the host handed to the Hue release fade |
-| `spectra/services/handover.py` | 530 | music | engine-side: the host handed to the facade |
+| `spectra/services/release.py` | 160, 162 | music | the host handed to the Hue release fade |
+| `spectra/services/handover.py` | 536 | music | engine-side: the host handed to the facade |
 | `spectra/services/ownership_reconciler.py` | 505, 511 | music | engine-side: the running devices |
 | `spectra/services/house.py` | 2063, 2149, 2170, 2803, 2859 | house | the house's own devices and host |
 | `spectra/services/house_restart.py` | 73, 131, 291, 334 | house | the house's own devices and host |
 | `spectra/services/house_energy.py` | 199, 259, 284, 310 | house | the house's own devices and host |
-| `spectra/services/house_fixtures.py` | 265 | house | the house's own devices and host |
-| `spectra/services/ambient.py` | 452, 654, 657, 941, 943, 1029, 1031, 1098, 1115, 1118, 1281, 1288, 1519, 1523, 1581, 1583 | house | the house's own devices and host |
+| `spectra/services/house_fixtures.py` | 267 | house | the house's own devices and host |
+| `spectra/services/ambient.py` | 452, 656, 659, 943, 945, 1031, 1033, 1100, 1117, 1120, 1283, 1290, 1521, 1525, 1583, 1585 | house | the house's own devices and host |
 | `spectra/api/house.py` | 168 | house | the house's own devices and host |
 | `spectra/services/night_held_dark.py` | 342, 380, 452-456, 550, 679, 802 | camera and night | held dark's devices and running effects |
 
@@ -393,7 +393,7 @@ the music program, the Light Show or the pages that goes round the port.
 | `services/device_console.py` | The calls the port's light-settings messages land on; its Sonic operations send those messages (`601-653`). |
 | `services/device_settings.py` | Hands the stored per-light offsets to the engine at its start (`live_host.py:459`) and after a port save (`160`). |
 | `services/live_host.py`, `services/engine.py` | Start, stop and run the engine stack. `engine.py:1158` sends `RecoverHandover`. |
-| `services/handover.py`, `services/release.py`, `services/release_fade.py` | The steps `Take` and `Release` land on. `handover.py:542` starts the engine with a `PortExecutor`. |
+| `services/handover.py`, `services/release.py`, `services/release_fade.py` | The steps `Take` and `Release` land on. `handover.py:548` starts the engine with a `PortExecutor`. |
 | `services/frame_watchdog.py`, `services/ownership_reconciler.py`, `services/param_watchdog.py` | The engine watching itself; `param_watchdog.py:476, 479` repairs through the engine's executor, which sends `MoveSettings`. |
 | `services/device_relocation.py` | Follows a light to its new address and saves the engine's own config (`156`). |
 | `services/device_preview.py` | Listens to rendered frames; writes no light. |

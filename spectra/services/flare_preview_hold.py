@@ -64,7 +64,8 @@ fx_seam.get_virtuals() before the first write, exactly like room_preview.py's
 own snapshot/revert contract ("what we take, we give back").
 
 Writes reach fx_seam (not a bespoke live executor) via _SeamExecutor below —
-the scratch pair's Executor is swapped for one that adapts fx_seam.apply_writes
+the scratch pair's Executor is swapped for one that adapts
+engine_port.apply_writes (which lands on fx_seam.apply_writes)
 onto the glide/jump protocol ResponseEngine/DriftConductor already speak, so
 a preview's writes get the SAME ownership-routing/handover-refusal/
 brightness-carry-forward every other explicit owner write (room_preview,
@@ -337,7 +338,7 @@ def _revert_writes(snapshot: dict[str, dict]) -> list[dict]:
 
 
 class _SeamExecutor:
-    """Adapts fx_seam.apply_writes onto the glide/jump Executor protocol
+    """Adapts engine_port.apply_writes onto the glide/jump Executor protocol
     ResponseEngine/DriftConductor speak. Every write this scratch pair
     issues therefore reaches fx_seam's own ownership routing (HTTP vs.
     in-process facade), handover refusal, and brightness carry-forward —
