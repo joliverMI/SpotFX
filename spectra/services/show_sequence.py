@@ -30,8 +30,11 @@ item k-1 has COMPLETED, and nothing about item k+1 exists until then:
     counted (show_arms reports a trigger to `on_trigger` synchronously,
     before the arm it fires has run). A trigger crossing while the Light
     Show is standing down (`show_output.refusal()`, the ONE gate every show
-    step asks) is not counted either — the show could not act on it, so a
-    Wait counting it would run ahead of the sets it gates.
+    step asks) counts only when the set the Wait gates — the next Set item —
+    would fire through that gate anyway, as a set with a Home Assistant step
+    does (`_uncounted`). Toward a set of light steps alone it is not counted:
+    the show could not act on it, so a Wait counting it would run ahead of
+    the set it gates.
   * Songs are counted on a song START after the Wait became current
     (`on_track_change`, from engine._on_track_uri). A song-list Wait is
     satisfied by a listed song starting — or by a listed song ALREADY
@@ -59,7 +62,13 @@ and is retried on the next supervisor tick. The gate holds an instant item
 or a Fire now only when its set has nothing but light steps
 (show_actions.held_by_gate): a set with a Home Assistant step fires, the
 step runs and the run refuses each light step itself — except an instant
-item while a night run has the room, which waits whole.
+item while the house counts as asleep (a night run, or the house's sleep
+signal reading asleep or unreadable: show_output.night_holds_the_room),
+which waits whole, the gate open or shut, and fires once the house reads
+awake — so not when a night run ends and hands the room back while the
+house still sleeps. An instant run that changed nothing is not a fire
+(DJ's rule 1.46, `_ran_nothing`): refused, the item stays current and is
+retried like a gate refusal; failed, the run pauses, named.
 
 RESTART. The run lives in light_show_state.json (show_store), and so does
 its arm. On the first supervisor tick of a new process a running sequence
@@ -397,6 +406,33 @@ def _held(item: SequenceItem, *, automatic: bool) -> Optional[str]:
                                          automatic=automatic)
 
 
+def _next_set(r: SequenceRun) -> Optional[SequenceItem]:
+    """The first Set item after the current one — the set the current Wait
+    gates — wrapping to the top when the run loops; None when no set
+    follows."""
+    after = r.items[r.index + 1:]
+    if r.loop and _has_a_wait(r.items):
+        after = after + r.items[:r.index]
+    return next((it for it in after if it.kind == "set"), None)
+
+
+def _uncounted(r: SequenceRun) -> Optional[str]:
+    """Why a trigger crossing while the show stands down does not count
+    toward the current Wait, or None when it counts. It counts only when the
+    set this Wait gates would fire through the gate anyway (a Home Assistant
+    step, `_held(..., automatic=True)`): counting toward a set the gate holds
+    would run the sequence ahead of it, and not counting toward one it lets
+    through would stall the sequence for nothing."""
+    reason = _refusal()
+    if not reason:
+        return None
+    nxt = _next_set(r)
+    if nxt is None:
+        return reason
+    from spectra.services import show_actions
+    return show_actions.set_held_by_gate(reason, nxt.set_id, automatic=True)
+
+
 def _fire_instant(r: SequenceRun) -> None:
     item = _current(r)
     reason = _held(item, automatic=True)
@@ -414,17 +450,22 @@ def _fire_instant(r: SequenceRun) -> None:
 
     async def go():
         from spectra.services import show_actions
-        outcome: dict = {}
         try:
             res = await show_actions.fire_set(item.set_id, source=f"sequence:{run_id}")
-            outcome = {"run": res.get("id"), "run_state": res.get("state")}
         except Exception as exc:                         # noqa: BLE001
             logger.exception("show sequence: instant fire failed")
-            outcome = {"error": str(exc)}
+            res, why = None, f"its set could not run: {exc}"
+        else:
+            why = show_actions.changed_nothing(res)
         cur = _active()
         if cur is None or cur.id != run_id or cur.index != index:
             return
         cur.firing = False
+        if why:
+            _ran_nothing(cur, why, res)
+            _save()
+            return
+        outcome = {"run": res.get("id"), "run_state": res.get("state")}
         cur.fired = True
         if cur.state != RUNNING:
             _save()
@@ -432,6 +473,22 @@ def _fire_instant(r: SequenceRun) -> None:
         _complete(cur, "fired", **outcome)
         _save()
     _spawn(loop, go())
+
+
+def _ran_nothing(r: SequenceRun, why: str, run: Optional[dict]) -> None:
+    """DJ's rule 1.46 for an instant item: a fire that changed nothing is
+    not recorded as fired, so the item stays current. A refused run (the
+    gate shut as it ran) waits for the gate and fires on the tick that finds
+    it open, as a fire the gate held does. A failed one would fail the same
+    way on the next tick, four times a second, so the run pauses, named,
+    and Resume tries it again."""
+    data = {"run": run.get("id"), "run_state": run.get("state")} if run else {}
+    _log(r, "not_fired", why, **data)
+    if run is not None and run.get("state") == "refused":
+        r.waiting_reason = why
+        return
+    if r.state == RUNNING:
+        _pause(r, f"item {r.index + 1} did not run — {why}")
 
 
 def _complete(r: SequenceRun, detail: str, **data: Any) -> None:
@@ -639,7 +696,7 @@ def on_trigger(kind: str) -> None:
     if item is None or item.kind != "wait" or item.wait.kind != "trigger_count" \
             or item.wait.trigger != kind:
         return
-    if _refusal():
+    if _uncounted(r):
         return
     r.wait_count += 1
     if r.wait_count >= item.wait.count:

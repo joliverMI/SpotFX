@@ -117,8 +117,11 @@ the next occurrence.
   show_actions.held_by_gate, which every other way of firing a set asks
   too (the page's Fire, Sonic, a sequence's instant item and Fire now, a
   playlist's song-start step and its fire by hand). An arm is an automatic
-  fire, so while a night run has the room it waits whole, Home Assistant
-  steps too: the house is asleep (show_output.night_holds_the_room).
+  fire, so while the house counts as asleep — a night run has the room, or
+  the house's sleep signal reads asleep or cannot be read — an arm with a
+  Home Assistant step waits whole, light steps too, whoever holds the room
+  (show_output.night_holds_the_room). A plain arm held so, with no music,
+  expires on the 30-minute idle clock like any.
 
   A run that counts as fired with steps refused or failed says so in the
   arm's end reason (`_short_of`), which is what the Recent list prints.
@@ -428,18 +431,6 @@ def held_by_gate(arm: ShowArm, reason: Optional[str]) -> Optional[str]:
     return show_actions.set_held_by_gate(reason, arm.set_id, automatic=True)
 
 
-def _changed_nothing(run: dict) -> Optional[str]:
-    """Why a run that applied no step leaves its arm armed (state "failed"
-    or "refused", show_actions._finish), else None."""
-    state = run.get("state")
-    if state not in ("failed", "refused"):
-        return None
-    detail = next((s.get("detail") for s in run.get("steps") or []
-                   if s.get("status") == state and s.get("detail")), None)
-    said = "its run was refused" if state == "refused" else "its run failed"
-    return f"{said}: {detail}" if detail else said
-
-
 def _short_of(run: dict) -> str:
     """What a run that counts as fired still did not do, for the end reason
     the Armed board's Recent list prints: its refused and failed steps,
@@ -491,7 +482,7 @@ async def _fire(a: ShowArm, trigger: dict) -> None:
                           "reason": f"it failed: {exc}", **trigger}
         _save()
         return
-    why = _changed_nothing(run)
+    why = show_actions.changed_nothing(run)
     if why:
         a.last_outcome = {"at_ms": now_ms(), "status": "waiting", "reason": why,
                           "run": run.get("id"), "run_state": run.get("state"),

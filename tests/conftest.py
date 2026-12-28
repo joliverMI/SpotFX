@@ -480,8 +480,9 @@ def _isolated_light_show(tmp_path, monkeypatch):
     show_playlists.reset()
     song_library.reset()
     spotify_context.reset()
-    from spectra.services import ha_volume_ease
+    from spectra.services import ha_volume_ease, house_sleep
     ha_volume_ease.reset()
+    house_sleep.reset()
     yield
     show_store.reset_memory()
     show_output.reset()
@@ -494,8 +495,25 @@ def _isolated_light_show(tmp_path, monkeypatch):
     song_library.reset()
     spotify_context.reset()
     ha_volume_ease.reset()
+    house_sleep.reset()
     device_output.reset_clock()
     device_output.halt(False)
+
+
+@pytest.fixture
+def house_awake():
+    """The house's sleep signal read once as awake (spectra/services/
+    house_sleep.py), through its own refresh, with Home Assistant's answer
+    for input_boolean.sleeping as ha_client returns it. Without this the
+    signal is unread, which the Light Show treats as asleep."""
+    import asyncio
+    from spectra.services import ha_client, house_sleep
+
+    async def read(entity_id):
+        assert entity_id == house_sleep.SLEEPING_ENTITY
+        return ha_client.HAEntityState(status=ha_client.STATUS_SENT,
+                                       http_status=200, state="off")
+    asyncio.run(house_sleep.refresh(read=read))
 
 
 @pytest.fixture(autouse=True)

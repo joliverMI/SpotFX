@@ -10,7 +10,8 @@ control:
   * scene_compiler.fire_scene(transition_ms=...) replaces the entry-ramp
     chain for that one fire; without it, the chain is unchanged
   * a calm/ignore mode defers the trigger engine's colour-set action and
-    the analysed colour event
+    the analysed colour event, and the show log names each colour change it
+    puts off (the stored colour trigger, the analysed, drop and word colours)
 """
 from __future__ import annotations
 
@@ -179,6 +180,56 @@ def test_a_colour_change_a_house_mode_puts_off_is_named_in_the_show_log(monkeypa
         ("analysed_colour", {"scene_id": "scene-7", "reason": "house_mode",
                              "detail": "house mode 'Night' keeps its look"})]
     assert fire_history.load_all()["deferred"]["analysed_colour"]["count"] == 1
+
+
+def _put_off_entries():
+    from spectra.services import fire_history
+    return [(e["key"], e["detail"]) for e in fire_history.load_show_log()
+            if e.get("bucket") == "deferred"]
+
+
+def test_a_stored_colour_trigger_a_house_mode_puts_off_is_named_in_the_show_log(monkeypatch):
+    """DJ's rule 1.46, the put-off clause, on a stored select_color_set
+    trigger: an authored cue, so its put-off is named in the show log, as its
+    fire_scene sibling's is, under the key its Absorb hold uses."""
+    from spectra.services import fire_history, force_color, house
+    from spectra.services.trigger_engine import trigger_engine
+    monkeypatch.setattr(force_color, "pinned_card", lambda *a, **k: None)
+    monkeypatch.setattr(house, "scene_deferral", lambda: "house mode 'Night' keeps its look")
+    _run(trigger_engine._default_select_color_set("cs-sunset"))
+    assert _put_off_entries() == [
+        ("select_color_set:cs-sunset", {"set_id": "cs-sunset", "reason": "house_mode",
+                                        "detail": "house mode 'Night' keeps its look"})]
+    assert fire_history.load_all()["deferred"]["select_color_set:cs-sunset"]["count"] == 1
+
+
+def test_a_drop_colour_change_a_house_mode_puts_off_is_named_in_the_show_log(monkeypatch):
+    """The drop colour change, put off by the same predicate as the
+    analysed colour event, is named the same way (DJ, 2026-12-28)."""
+    from spectra.services import engine, house
+    monkeypatch.setattr(house, "scene_deferral", lambda: "house mode 'Night' keeps its look")
+    res = _run(engine.fire_drop_colour_event(0.8, None, moment="pre_drop"))
+    assert res["held_for"] == "house_mode"
+    assert _put_off_entries() == [
+        ("drop_colour", {"moment": "pre_drop", "reason": "house_mode",
+                         "detail": "house mode 'Night' keeps its look"})]
+
+
+def test_a_word_colour_a_house_mode_puts_off_is_named_in_the_show_log(monkeypatch):
+    """A sung word's colour change, put off by a house mode, is named too
+    (DJ, 2026-12-28); a word's shape is not a scene or colour change and
+    owes none."""
+    from spectra.services import engine, house
+    from spectra.services import lyric_events as le
+    monkeypatch.setattr(house, "scene_deferral", lambda: "house mode 'Night' keeps its look")
+    hit = le.WordHit(key="12-12", first_word=12, last_word=12, phrase="red", label="red",
+                     line=3, ms=45_000.0, end_ms=45_400.0, emphasis=1.0, strength=1.0,
+                     his=False, set_ids=("cs-red",))
+    res = _run(engine.fire_lyric_colour_event(le.WordAction(hit, le.VERDICT_FIRE), 600))
+    assert res["held_for"] == "house_mode"
+    assert _put_off_entries() == [
+        ("lyric_word", {"phrase": "red", "reason": "house_mode",
+                        "detail": "house mode 'Night' keeps its look"})]
 
 
 # ── the music-device gate reaches the Light Show's High/Low cue arms too ──

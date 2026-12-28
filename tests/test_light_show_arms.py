@@ -275,7 +275,7 @@ def test_a_cue_whose_steps_were_refused_stays_armed_and_unrecorded(room, monkeyp
     assert "tv" in show_store.state().holds
 
 
-def test_a_cue_whose_run_failed_stays_armed_and_unrecorded(room, monkeypatch):
+def test_a_cue_whose_run_failed_stays_armed_and_unrecorded(room, monkeypatch, house_awake):
     """A failed cue stays armed too: a once arm whose only step is a Home
     Assistant scene, fired while Home Assistant is not configured, is not
     used up, counted or logged as fired; once Home Assistant answers, the
@@ -305,7 +305,7 @@ def test_a_cue_whose_run_failed_stays_armed_and_unrecorded(room, monkeypatch):
     assert len(_arm_fired_records(arm.id)) == 1
 
 
-def test_a_home_assistant_step_runs_whoever_holds_the_lights(room, monkeypatch):
+def test_a_home_assistant_step_runs_whoever_holds_the_lights(room, monkeypatch, house_awake):
     """Never hold back a show's Home Assistant step because of who holds the
     lights (light-show.md's Home Assistant actions, his ruling 2026-10-11):
     with the room released, an armed set's Home Assistant step runs on its
@@ -335,7 +335,7 @@ def test_a_home_assistant_step_runs_whoever_holds_the_lights(room, monkeypatch):
     assert done.status == "fired" and done.last_outcome["run_state"] == "partial"
 
 
-def test_the_recent_list_says_when_a_fired_arm_had_light_steps_refused(room, monkeypatch):
+def test_the_recent_list_says_when_a_fired_arm_had_light_steps_refused(room, monkeypatch, house_awake):
     """DJ's review of the arm fix: a once arm that fired through a shut gate
     ends with a reason naming its refused light steps, since the Armed
     board's Recent list prints only the status and that reason."""
@@ -399,7 +399,7 @@ def test_an_arm_whose_set_was_emptied_expires_with_the_reason(room):
     assert _arm_fired_records(arm.id) == []
 
 
-def test_arming_tells_a_home_assistant_set_it_will_not_wait(room):
+def test_arming_tells_a_home_assistant_set_it_will_not_wait(room, house_awake):
     """The same rule as the page shows it: arming with the room released
     answers the reason it will wait only for a set of light steps — a set
     with a Home Assistant step fires on its trigger, so it is told none."""

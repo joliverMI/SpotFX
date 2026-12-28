@@ -240,14 +240,19 @@ def _night_run_under_way() -> bool:
         return False
 
 
-def night_holds_the_room() -> bool:
-    """Is a night run under way, its redarken window included? A night run
-    starts on the house's own sleep signal (night_run.py), so this is that
-    signal as the show can read it. An automatic fire (an
-    arm, a sequence's instant item, a playlist's song-start step) holds
-    even a Home Assistant step while it is True: no automated sound or
-    light action while the house is asleep (show_actions.held_by_gate)."""
-    return night_redarken_active() or _night_run_under_way()
+def night_holds_the_room() -> Optional[str]:
+    """Why the house counts as asleep for the Light Show, or None: a night
+    run under way (its redarken window included), or the house's own sleep
+    signal reading asleep or unreadable (house_sleep) — a night run can end
+    at 3 AM with the house still asleep. While this answers, an automatic
+    fire (an arm, a sequence's instant item, a playlist's song-start step) of
+    a set with a Home Assistant step is held whole, the gate open or shut: no
+    automated sound or light action while the house is asleep
+    (show_actions.held_by_gate)."""
+    if night_redarken_active() or _night_run_under_way():
+        return NIGHT_STANDDOWN
+    from spectra.services import house_sleep
+    return house_sleep.asleep()
 
 
 def standdown_reason() -> Optional[str]:

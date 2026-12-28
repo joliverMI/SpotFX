@@ -87,6 +87,7 @@ const LOG_WORDS: Record<string, string> = {
   started: 'Started', entered: 'Now on', completed: 'Done', counted: 'Counted',
   paused: 'Paused', resumed: 'Resumed', stopped: 'Stopped', skipped: 'Skipped',
   stepped_back: 'Stepped back', looped: 'Looped', finished: 'Finished',
+  not_fired: 'Did not fire',
 };
 
 export function logLine(e: { what: string; item: string; detail: string }): string {

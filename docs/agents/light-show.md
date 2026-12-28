@@ -111,7 +111,7 @@ first. Five things:
   moves early — stated on the arm card.
 - **THE GATE HOLDS ONLY LIGHT STEPS, AND A RUN THAT CHANGED NOTHING NEVER
   USES AN ARM UP** (`show_actions.held_by_gate` / `set_held_by_gate` /
-  `needs_no_room`, `show_arms._changed_nothing`). A set with a
+  `needs_no_room`, `show_actions.changed_nothing`). A set with a
   `needs_room=False` step (the Home Assistant kinds, counted through
   called sets by `show_refs.expand`) fires through a shut gate: that step
   runs, and the run's own per-step gate refuses each light step with the
@@ -123,14 +123,31 @@ first. Five things:
   instant item and Fire now (`show_sequence._held`), a playlist's
   song-start step and fire by hand (`show_playlists._held`). The one
   exception: an automatic fire (`automatic=True`: an arm, a sequence's
-  instant item, a playlist's song-start step) is held whole while
-  `show_output.night_holds_the_room()` — a night run starts only after the
-  house has slept, and AGENTS.md rules out automated sound or light while
-  it sleeps; a press (Fire, Sonic, Fire now, fire by hand) still runs the
-  Home Assistant step. A run whose
+  instant item, a playlist's song-start step) of a set with a Home
+  Assistant step is held whole, light steps too, while
+  `show_output.night_holds_the_room()` answers — a night run or its
+  redarken window, or the house's sleep signal (`input_boolean.sleeping`,
+  read every minute by `spectra/services/house_sleep.py`) reading on, not
+  read yet, unreadable or stale, as the Absorb lane counts it — with the
+  gate OPEN as well as shut, because AGENTS.md rules out automated sound or
+  light while the house sleeps and a night run can end at 3 AM and hand the
+  room back with the house still asleep. A light-only set is never held by
+  the sleep signal (an unreadable one cannot take the Light Show out), and
+  a press (Fire, Sonic, Fire now, fire by hand) still runs the Home
+  Assistant step. So on a host where Home Assistant cannot be read, an
+  automatic fire of a set with a Home Assistant step waits — a plain arm
+  included. The three automatic kinds then differ and the help says so: a
+  plain arm stays armed (and expires on the 30-minute idle clock without
+  music), a sequence instant item stays current and fires once the house
+  reads awake, a playlist song-start step is refused for that song. A
+  trigger-count Wait asks the sleep signal only while standing down
+  (`_uncounted` returns early on an open gate), so with the gate open it
+  can count toward a set the sleep hold then keeps waiting. A run whose
   state is `failed` or `refused`, or that raised, leaves the arm ACTIVE:
   no `fire_count`, no `arm_fired` record, no sequence/playlist advance,
-  `last_outcome` `waiting` with the run's reason — except
+  `last_outcome` `waiting` with the run's reason (the words come from
+  `show_actions.changed_nothing`, which the sequence and playlist paths
+  share) — except
   `show_actions.ActionError` from `fire_set` (the set was emptied after
   arming), which expires the arm with `its set could not run: …`, as a
   deleted set does. `partial` counts as fired (re-running would repeat
@@ -140,10 +157,21 @@ first. Five things:
   summary counts refused light steps the same way. Everything that says
   an arm "waits" asks `held_by_gate` per arm — `POST
   /api/light-show/arms`'s `refusal`, the playlist step line
-  (`show_playlists._arm_status`). Still open: a sequence's
-  `trigger_count` Wait does not count crossings while standing down
-  (`show_sequence.on_trigger`), and a sequence instant item / playlist
-  song-start step records a `failed` or `refused` run as fired.
+  (`show_playlists._arm_status`). A sequence's `trigger_count` Wait counts
+  a crossing while standing down only when the next Set item after it
+  (wrapping on a loop) would fire through the gate — `set_held_by_gate(...,
+  automatic=True)` is None, i.e. a set with a Home Assistant step and the
+  house awake (`show_sequence._uncounted`); toward a light-only set, or
+  with no Set item after it, it does not count. A sequence instant item
+  whose run changed nothing is not fired (`show_sequence._ran_nothing`,
+  log kind `not_fired`): refused, it stays current with `waiting_reason`
+  and the tick retries it (and `_held` waits for the gate); failed or
+  raised, the run PAUSES, named (`item N did not run — …`) rather than
+  retry every 0.25 s tick. A playlist step whose run changed nothing
+  (song-start or ⚡) is `refused`/`failed` with the run's reason, logged
+  `step_refused`/`step_failed`, and the song's `songs_seen` counts it
+  missed. Fire now on a sequence still records any run state as fired by
+  hand.
 - Phase 1 shipped two defects the room proof found, both fixed here: the
   supervisor crashed every tick on the real `Virtuals` registry (no
   `.items()` — the test fakes now have the real registry shape), and

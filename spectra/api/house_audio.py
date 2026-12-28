@@ -37,10 +37,11 @@ from typing import Optional
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from spectra.services.house_sleep import SLEEPING_ENTITY
+
 router = APIRouter(prefix="/api/house-audio", tags=["house-audio"])
 
 SNAP_VOLUME_ENTITY = "input_number.snap_volume"
-SLEEPING_ENTITY = "input_boolean.sleeping"
 
 
 def _reading(st, parse) -> dict:
