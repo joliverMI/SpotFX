@@ -21,6 +21,8 @@
       SPECTRA_HANDOVER_ARMED latch is set on the process; 409 when the
       record refuses (already
       owner / already in flight / `engine` without its current `switch`);
+      409 `refused-other-engine-writing` while the record names `engine` and
+      a Hue area is still streaming (only logged with "wait": false);
       412 when the to-side's go-day preparation
       is missing (the readiness gate — refused BEFORE quiesce, room
       untouched, the error names the preparation and its command); on a
@@ -72,6 +74,13 @@
       proven otherwise, not as success).
   POST /api/ownership/recover  — land a crash-orphaned handover (age-gated;
       also runs automatically at engine start).
+  POST /api/ownership/stand-down — {"switch": N}: record `engine`, hold the
+      last picture and stop the drawing stack (spectra/services/
+      stand_down.py). 200 with a report read from real state, 207 when
+      something is left open, 409 for an old counter, a handover in flight or
+      a stack still coming up, 403 when not armed.
+  POST /api/ownership/come-back — {"switch": N, "other_side_stopped": true}:
+      the ordinary take, from `engine` at exactly N.
 
   GET  /api/liveness — THE BINDING CONTRACT (data/spectra-design-decisions
       .md): a stable address whose handler traverses the real render/write
@@ -492,8 +501,8 @@ class StandDownRequest(BaseModel):
 
 class ComeBackRequest(BaseModel):
     switch: int
-    #: The switch's word that the other engine has stopped writing. Nothing
-    #: in this process can see that for itself.
+    #: The switch's word that the other engine has stopped writing. For strips
+    #: it is the only evidence; the take also asks the Hue bridges.
     other_side_stopped: bool = False
     wait: bool = True
 

@@ -498,11 +498,11 @@ class LiveLights:
         releases its DTLS session, DDP senders stop). Safe on partial
         assembly; idempotent.
 
-        `hold_last_frame` is ONLY for a planned restart while house lighting
-        drives the room (spectra/app.py's shutdown, house_restart.py): the
-        WLEDs are not told to let go, so they keep their last frame for
-        their own realtime timeout instead of blinking to their underlying
-        preset while the process restarts (fx/VENDOR.md #45). A release, a
+        `hold_last_frame` is for a planned restart while house lighting drives
+        the room (spectra/app.py's shutdown, house_restart.py) and for a
+        stand-down (stand_down.py): the WLEDs are not told to let go, so they
+        keep their last frame for their own realtime timeout instead of
+        blinking to their underlying preset (fx/VENDOR.md #45). A release, a
         rollback and every other caller keep the default."""
         if self._pump_task is not None:
             self._pump_task.cancel()

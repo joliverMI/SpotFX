@@ -104,9 +104,9 @@ class Device(BaseRegistry):
     _ever_activated = False
     # SpotFX deviation #45: HOLD THE LAST PICTURE. Set by FxHost.shutdown(
     # release_realtime=False) — a planned restart while house lighting
-    # drives the room — so a driver's teardown does not tell the fixture to
-    # let go (WLED's {"live": false}). The fixture keeps its last frame for
-    # its own realtime timeout, and the restarted stack picks it back up.
+    # drives the room, or a stand-down — so a driver's teardown does not tell
+    # the fixture to let go (WLED's {"live": false}). The fixture keeps its
+    # last frame for its own realtime timeout, or until its next writer.
     _hold_last_frame = False
 
     def __init__(self, ledfx, config):

@@ -189,9 +189,9 @@ class FxHost:
 
         `release_realtime=False` HOLDS THE LAST PICTURE (SpotFX #45): every
         device is marked `_hold_last_frame` first, so a WLED is not sent
-        {"live": false} and keeps its last frame until the restarted stack's
-        own first frame reaches it — a planned restart while house lighting
-        drives the room must not blink the house. A Hue bridge is always
+        {"live": false} and keeps its last frame until its next writer's first
+        frame reaches it — a planned restart while house lighting drives the
+        room, or a stand-down, must not blink the house. A Hue bridge is always
         sent {"action": "stop"} regardless of this flag (HueDevice.
         deactivate() never reads it — see its own comment): skipping the
         stop would leave the bridge believing the session is still live

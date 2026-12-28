@@ -1,5 +1,5 @@
 """Stand-down: hand the lights to the other engine and say what is left open;
-and, on the way back, check that the other engine has let go of them.
+and, on the way back, check that no Hue area is still being streamed to.
 
 The order is the design. The record names `engine` first, in one step with
 freezing the output (handover.yield_to_engine), so every write gate sheds
@@ -16,10 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import time
 from pathlib import Path
-
-import httpx
 
 from spectra import config
 from spectra.services import ambient
@@ -31,12 +28,6 @@ logger = logging.getLogger(__name__)
 #: A bridge reports a stopped area as inactive a moment after the stop.
 HUE_STATUS_READS = 4
 HUE_STATUS_GAP_S = 0.5
-
-#: Longer than any strip holds its last frame (the longest realtime timeout in
-#: the house is 50 s), so one nobody writes to reads idle by the end.
-OTHER_ENGINE_SETTLE_S = 75.0
-OTHER_ENGINE_GAP_S = 2.0
-STRIP_READ_TIMEOUT_S = 2.0
 
 #: The drivers' open transports, by the attribute that holds each.
 _SENDER_HANDLES = ("_sock", "_sacn", "serial")
@@ -169,51 +160,16 @@ async def _retry_open(report: dict) -> None:
                 logger.exception("stand-down: %s still streaming", did)
 
 
-def _strip_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=STRIP_READ_TIMEOUT_S)
-
-
-async def _strip_is_live(client: httpx.AsyncClient, address: str) -> bool:
-    """Is a WLED receiving realtime data? One that does not answer is not
-    counted: one unreachable strip must not keep the house from coming back."""
-    try:
-        return bool((await client.get(f"http://{address}/json/info"))
-                    .json().get("live"))
-    except Exception as exc:                                # noqa: BLE001
-        logger.warning("come-back: could not read %s: %r", address, exc)
-        return False
-
-
-async def _still_written(config_dir) -> list[str]:
-    # A lent strip has its own writer by design, and would refuse every
-    # come-back while the TV is on.
-    from spectra.services.ownership_reconciler import lent_fixtures
-    lent = lent_fixtures()
-    strips = {did: cfg.get("ip_address")
-              for did, cfg in _configured("wled", config_dir).items()
-              if did not in lent}
-    areas = _configured("hue", config_dir)
-    async with _strip_client() as client:
-        live_strips = await asyncio.gather(
-            *(_strip_is_live(client, ip) for ip in strips.values()))
-    hue = await asyncio.gather(*(_hue_status(cfg) for cfg in areas.values()))
-    return sorted(
-        [did for did, is_live in zip(strips, live_strips) if is_live]
-        + [did for did, a in zip(areas, hue) if a["status"] == "active"])
-
-
 async def other_engine_writing(config_dir) -> list[str]:
-    """The lights someone is still writing to, asked of the lights and the Hue
-    bridges themselves; [] once all read idle. Only for a moment when this
-    process drives nothing, so whatever is streaming is not ours. A strip
-    still shows as live for its own timeout after its last frame, so a busy
-    answer is asked again until OTHER_ENGINE_SETTLE_S has passed."""
-    deadline = time.monotonic() + OTHER_ENGINE_SETTLE_S
-    while True:
-        busy = await _still_written(config_dir)
-        if not busy or time.monotonic() >= deadline:
-            return busy
-        await asyncio.sleep(OTHER_ENGINE_GAP_S)
+    """The Hue areas someone is still streaming to, asked of the bridges. Only
+    for a moment when this process drives nothing, so whatever streams is not
+    ours. Strips are not read: one holding its last picture reads live whoever
+    sent it, and waiting for that to lapse would take the lights dark."""
+    areas = _configured("hue", config_dir)
+    answers = await asyncio.gather(*(_settled_hue_status(cfg)
+                                     for cfg in areas.values()))
+    return sorted(did for did, a in zip(areas, answers)
+                  if a["status"] == "active")
 
 
 async def stand_down(switch: int) -> dict:

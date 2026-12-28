@@ -1213,7 +1213,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         body: [
           'WHAT YOU SEE: a banner under the top bar says "The new engine holds your lights", on every page, and the small release button at the right end of the bar is greyed out.',
           'WHAT IT MEANS: Disco Lights was told to stand down so that the new engine could drive the lights. It froze the last picture, stopped its own drawing and closed its connections. While this lasts it starts nothing on any light, changes no light\'s power, sends no take or release message, and refuses a release: the lights are not its to let go of. What you see in the room is the new engine\'s doing, or, just after the switch, the last picture Disco Lights sent.',
-          'GETTING BACK: the switch between the two engines brings Disco Lights back, after it has stopped the new engine. There is no button for it on this page. Disco Lights checks for itself that no strip is still being written and no Hue area is still streaming before it takes the lights, and refuses while one is. A light that was off before Disco Lights last took it is still switched back off at the next release.',
+          'GETTING BACK: the switch between the two engines brings Disco Lights back, after it has stopped the new engine. There is no button for it on this page. Disco Lights checks for itself that no Hue area is still streaming before it takes the lights, and refuses while one is; for the strips it relies on the other engine\'s own report that it has stopped. A light that was off before Disco Lights last took it is still switched back off at the next release.',
         ],
       },
       {

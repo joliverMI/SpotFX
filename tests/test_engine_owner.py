@@ -509,6 +509,31 @@ def test_a_light_off_before_the_take_is_off_after_a_round_trip(house_room):
     assert house_room.ip_posts == [("porch-rail", {"on": False})]
 
 
+@pytest.mark.parametrize("passed_between", [False, True])
+def test_a_repeated_stand_down_at_a_later_counter_keeps_the_off_state(
+        house_room, passed_between):
+    """Intent (the same ask): off before the take, off after the round trip,
+    also when the switch stands down again at a later counter."""
+    house_room.state["porch-rail"].update({"on": False})
+    _run(_settle(house_room.hf))
+    _engine(switch=3)
+    _run(_settle(house_room.hf))
+    _engine(switch=4)
+    if passed_between:
+        _run(_settle(house_room.hf))
+    lo._save(lo.OwnershipRecord(owner=lo.SPECTRA, switch=4))
+    _run(_settle(house_room.hf))
+    lo._save(lo.OwnershipRecord(owner=lo.RELEASED, switch=4))
+
+    async def released_pass():
+        await house_room.hf.tick()
+        if house_room.hf._rt.handback_task is not None:
+            await house_room.hf._rt.handback_task
+
+    _run(released_pass())
+    assert house_room.ip_posts == [("porch-rail", {"on": False})]
+
+
 def test_a_power_write_is_not_retried_once_engine_holds_the_lights(house_room):
     async def refuse_and_flip(dev, payload):
         house_room.posts.append((dev.id, dict(payload)))

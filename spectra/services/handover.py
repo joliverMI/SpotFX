@@ -304,7 +304,7 @@ async def run_handover(
     if refusal is not None:
         raise HandoverRefused(refusal)
     # The counter only says the order is current. Before anything moves, the
-    # lights themselves have to show the other engine has let go of them.
+    # Hue bridges have to show the other engine has let go of their areas.
     ask = getattr(sides[to_world], "other_engine_writing", None)
     if from_engine and ask is not None:
         writing = await ask()
@@ -314,7 +314,7 @@ async def run_handover(
                 "a stand-down is still closing the drawing stack")
         if writing:
             raise OtherEngineWriting(
-                "refused — something is still writing to "
+                "refused — something is still streaming to "
                 f"{', '.join(writing)}; the record still names engine")
     # ── THE PRE-TAKE PING (spectra/services/pretake_ping.py) ───────────────
     # THE FIRST LIGHT-AFFECTING ACT OF EVERY TAKE, and its placement IS the
@@ -343,7 +343,7 @@ async def run_handover(
     # is one of this process's worlds — there is no side to look up, nothing
     # here was writing, and (on activation failure) nothing to restore, so
     # abort() just lands back where it was. For `engine` the switch counter
-    # is the caller's word that the other side has already stopped.
+    # says the order is current, and the Hue areas were asked above.
     nothing_was_writing = handover.from_world in (light_ownership.RELEASED,
                                             light_ownership.ENGINE)
     from_side = None if nothing_was_writing else sides[handover.from_world]

@@ -112,7 +112,7 @@ write left it different, so a fixture Spectra never switched is never
 touched. A TV strip is never recorded and never handed back (its power is
 Home Assistant's); a stale entry for one is dropped unwritten. While the
 ownership record names `engine` every stored power is set aside, and taken up
-again only at the same switch counter, so a light off before the take is
+again unless the record has lost its switch counter, so a light off before the take is
 still handed back off after a round trip. Found
 2026-10-05: a take left his dining table under-glow ON — it had been off.
 The rule: a fixture that was off before a take is off after.
@@ -1127,14 +1127,16 @@ def _set_aside_what_to_hand_back() -> None:
 
 
 def _take_up_what_was_set_aside() -> None:
-    """Once `engine` is gone. Only by the counter it was set aside at: a
-    deleted or unreadable record has lost it, and hands nothing back."""
+    """Once `engine` is gone. The counter only rises, so a record below the
+    one it was set aside at was deleted or unreadable, and hands nothing
+    back. A later counter is a stand-down repeated, perhaps with no pass
+    since."""
     st = house_store.state()
     held = st.engine_held
     if held is None:
         return
     st.engine_held = None
-    if held.get("switch") == _switch_counter():
+    if _switch_counter() >= held["switch"]:
         # The older reading of "before" wins. No mode on a power record makes
         # the next pass write it again: the other engine may have switched it.
         st.pre_take = {**st.pre_take, **held.get("pre_take", {})}

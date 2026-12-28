@@ -571,7 +571,7 @@ class HouseState(BaseModel):
     power_applied: dict[str, dict] = Field(default_factory=dict)
     #: The two above, kept where no release reads them while the record names
     #: `engine`: {"switch": N, "pre_take": {...}, "power_applied": {...}}.
-    #: Taken up again once the record at counter N names another owner.
+    #: Taken up again once the record, at counter N or later, names another owner.
     engine_held: Optional[dict] = None
 
     @field_validator("pre_take")
