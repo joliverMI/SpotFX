@@ -496,7 +496,8 @@ lives in that engine's repository.
   `tests/engine_run.py`): the five songs of the stored write logs run three
   more ways. The records the stand-in takes through `RemoteEngine` equal the
   writes today's engine is asked for through its port, in order, value and
-  time; with the mirror on, today's engine is told the stored logs byte for
+  time, and this process's own light layers see only the let-go at the first
+  reach; with the mirror on, today's engine is told the stored logs byte for
   byte and the copies equal the same records.
 - **The stored logs fix more than the writes.** Where two engine tasks are
   due at one instant their order is the layout of asyncio's timer heap, and

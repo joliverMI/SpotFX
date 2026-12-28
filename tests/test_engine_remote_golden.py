@@ -102,8 +102,12 @@ def test_the_other_engine_takes_the_same_records_in_the_same_order(logs, scenari
     stored = (engine_run.EXPECTED / f"{scenario}.log").read_text(
         encoding="utf-8").splitlines()
     assert _executor_writes(rest) == _executor_writes(stored)
-    # The engine in this process stays dark: nothing reaches its lights.
-    assert {line.split(" ", 2)[1] for line in rest} == {"exec"}
+    # The engine in this process stays dark. Its own per-light and Pulse
+    # layers are told to let go once, at the first reach that finds the other
+    # engine holding the lights; nothing reaches them after that.
+    assert rest[:2] == ["0 device_output.clear_all []",
+                        "0 pulse_modulation.clear [[null],{}]"]
+    assert {line.split(" ", 2)[1] for line in rest[2:]} == {"exec"}
     print(f"{scenario}: {len(taken)} records through RemoteEngine match in order")
 
 
