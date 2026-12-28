@@ -8,6 +8,7 @@ order it is built since the last `reseed`.
 """
 from __future__ import annotations
 
+import contextlib
 import random
 
 import numpy as np
@@ -27,3 +28,20 @@ def default_rng(seed=None):
         _state["built"] += 1
         seed = [_state["seed"], _state["built"]]
     return _unpatched(seed)
+
+
+@contextlib.contextmanager
+def pinned(seed: int = 0):
+    """The same for a measurement outside pytest, which also starts with no
+    particles left behind by an earlier room (see `_no_carried_particles` in
+    conftest.py)."""
+    from fx.effects import particle_handoff
+
+    particle_handoff._store.clear()
+    reseed(seed)
+    before = np.random.default_rng
+    np.random.default_rng = default_rng
+    try:
+        yield
+    finally:
+        np.random.default_rng = before

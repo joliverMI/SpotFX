@@ -61,6 +61,9 @@ import numpy as np
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
+sys.path.insert(0, str(REPO / "tests"))
+
+import steady_random  # noqa: E402
 
 import check_fish_wake_blend as WB  # noqa: E402
 import check_fish_wall as W  # noqa: E402
@@ -500,8 +503,10 @@ def section_guards():
     saved = AV.HIS
     try:
         AV.HIS = dict(saved, **ON)
-        none = asyncio.run(AV._measure(0.0, 10))[1]
-        his = asyncio.run(AV._measure(0.45, 10))[1]
+        # the mean of several draws, each strength on the same ones: one
+        # draw of either is noisy enough to hide which way avoidance goes
+        none, his = (np.mean([asyncio.run(AV._measure(s, 10, seed=seed))[1]
+                              for seed in range(4)]) for s in (0.0, 0.45))
     finally:
         AV.HIS = saved
     print(f"   mutual avoidance, 10 fish: overlap {none:.2%} at strength 0, "
@@ -563,12 +568,13 @@ def main():
                         "--shapes-dir", args.shapes_dir], cwd=REPO,
                        check=True)
     print("FISH TAIL DRIVE — the tail's own stroke pushes the fish")
-    section_identity()
-    section_speed()
-    section_beats()
-    section_glide()
-    section_burst()
-    section_guards()
+    with steady_random.pinned():
+        section_identity()
+        section_speed()
+        section_beats()
+        section_glide()
+        section_burst()
+        section_guards()
     if FAILURES:
         print("\nFAILED:")
         for f in FAILURES:

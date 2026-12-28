@@ -248,6 +248,16 @@ def _steady_random(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_carried_particles():
+    """A matrix effect leaves its particles behind for the next effect on the
+    same virtual to adopt, in a process-wide store that judges age by the
+    clock. Fake clocks restart at the same instant, so without this a test
+    adopts an earlier test's particles from any room that shared its id."""
+    from fx.effects import particle_handoff
+    particle_handoff._store.clear()
+
+
+@pytest.fixture(autouse=True)
 def _no_real_anthropic_key(tmp_path, monkeypatch):
     """HIS REAL API KEY IS OFF LIMITS TO THE TEST SUITE. Every Claude-calling
     feature now reads the key through config.settings_agent_api_key(), which
