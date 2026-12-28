@@ -300,9 +300,16 @@ looks every 15 seconds and once at start:
 - **Whose take it is** comes from the ownership record's history: a hold is
   named by the stamp of the `handover_commit` that began it. A room given
   back and taken again by somebody else is therefore never released at this
-  service's deadline. A take whose answer was lost and that landed anyway is
-  this service's, and is released.
-- **At the deadline** the room is released, with a steps line and RELEASE.
+  service's deadline.
+- **A take that did not answer yes** stays this service's only when the record,
+  read right after, shows a handover that began with it, landed or still under
+  way. One that shows nothing, or a record that cannot be read, is let go and
+  said (`nothing here releases it`): the next take is somebody else's. An
+  attempt nobody settled, because the service itself died while asking, claims
+  only a handover begun within 3 minutes of it.
+- **At the deadline** the room is released, with a steps line and RELEASE,
+  under the same one-run-at-a-time lock as every live call. While another run
+  holds it, such as a deploy that restarts Spectra, the next look tries again.
   Nobody is asked: crew access, the testing switch and the sleeping switch
   gate a take, not its end. Global dry-run mode does hold it back.
 - **A run that is really active** adds ten minutes, as often as it has to,

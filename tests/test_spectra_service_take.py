@@ -219,6 +219,88 @@ def test_a_take_whose_answer_was_lost_is_still_released(spectra):
     assert spectra.owner == "released"
 
 
+def lost_half_way(spectra):
+    """A take of ours whose answer is lost while the handover is under way."""
+    begun = []
+
+    def lost():
+        begun.append(light_ownership.begin_handover("spectra"))
+        return 0, "TimeoutError"
+    spectra.system.answer_with("POST", spectra.base + "/ownership/handover", lost)
+    with pytest.raises(Failed, match="was not confirmed"):
+        spectra.take(minutes=5)
+    spectra.later(1)
+    return begun[0].token
+
+
+def test_a_take_whose_answer_was_lost_half_way_is_still_released(spectra):
+    token = lost_half_way(spectra)
+    light_ownership.mark_quiesced(token)
+    light_ownership.commit(token)
+    spectra.later(6)
+    assert spectra.owner == "released"
+
+
+def test_a_take_that_was_given_up_half_way_never_claims_the_next_one(spectra):
+    light_ownership.abort(lost_half_way(spectra), "a strip did not come up")
+    spectra.somebody_takes()
+    spectra.later(40)
+    assert spectra.owner == "spectra" and spectra.releases == []
+
+
+@pytest.mark.parametrize("answer,readable", [
+    ((0, "ConnectionRefusedError"), True),
+    ((0, "ConnectionRefusedError"), False),
+    ((0, "TimeoutError"), False),
+    ((500, {"detail": "Internal Server Error"}), True),
+])
+def test_a_take_that_left_no_trace_never_claims_the_next_one(spectra, answer, readable):
+    """The review of the deadline: Spectra was down when the room was asked
+    for, somebody else took it two minutes later, and their take was released
+    at this one's deadline."""
+    def asked_and_gone():
+        if not readable:
+            spectra.system.answer("GET", spectra.base + "/ownership", 0, "ConnectionRefusedError")
+        return answer
+    spectra.system.answer_with("POST", spectra.base + "/ownership/handover", asked_and_gone)
+    with pytest.raises(Failed, match="nothing here releases it"):
+        spectra.take(minutes=30)
+    spectra.system.clock += 2 * MINUTE
+    spectra.system.answer_with("GET", spectra.base + "/ownership", spectra.record)
+    spectra.somebody_takes()
+    spectra.later(40)
+    assert spectra.owner == "spectra" and spectra.releases == []
+    assert len(spectra.said("NOTE")) == 1 and "did not make" in spectra.said("NOTE")[0]
+
+
+def test_a_service_that_died_while_asking_claims_only_what_began_soon_after(spectra):
+    """Nothing settled this attempt, so only the time tells whose take it is."""
+    def ask():
+        take.arm(spectra.service, Context("infinitary", "SPEC-12"), "a check", 30)
+        return spectra.start()
+    spectra.system.clock += 1
+    again = ask()
+    spectra.system.clock += 20
+    spectra.somebody_takes()
+    spectra.later(31, service=again)
+    assert spectra.owner == "released"
+    again = ask()
+    spectra.system.clock += 4 * MINUTE             # down all this time
+    spectra.somebody_takes()
+    spectra.later(40, service=again)
+    assert spectra.owner == "spectra" and len(spectra.releases) == 1
+
+
+def test_the_deadline_waits_for_another_run_to_finish(spectra):
+    """The review: it must not fall in the middle of a deploy that restarts Spectra."""
+    spectra.take(minutes=5)
+    with spectra.service.only_one():
+        spectra.later(6)
+        assert spectra.owner == "spectra" and spectra.releases == []
+    spectra.later(0.25)
+    assert spectra.owner == "released" and len(spectra.said("RELEASE")) == 1
+
+
 def test_a_refused_take_never_claims_the_take_that_was_in_its_way(spectra):
     def refused():
         spectra.somebody_takes()

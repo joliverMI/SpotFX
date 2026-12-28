@@ -27,12 +27,13 @@ import sys
 import threading
 
 from . import gates
-from .errors import Context, Failed
+from .errors import Context, Failed, Refused
 from .records import stamp, write_json_whole
 
 #: Seconds.  How often a deadline is looked at, what a run that is really
 #: active past one adds, and how long past one a room may stay held before
-#: that is said: long enough for a restart or a handover to finish.
+#: that is said: long enough for a restart or a handover to finish, and so
+#: also for the handover that was asked for to begin.
 CHECK = 15
 LONGER = 600
 LATE = 180
@@ -91,20 +92,26 @@ def still_ours(take, ownership):
 
 
 def began(ownership, asked):
-    """The stamp of the hold that came of a take asked for at `asked`, or None.
+    """What came of a take asked for at `asked`: the row it was committed in,
+    the row it began in while it is still under way, or None.
 
     One handover runs at a time, so the first one begun after the asking is
-    the asker's own, unless its answer said it was refused.
+    the asker's own, unless the asking never arrived.  `LATE` is all the time
+    a begin can need: one that comes later answers somebody else.
     """
-    begun = False
+    begin = None
     for row in history(ownership):
-        if not begun:
-            begun = row.get("event") == "handover_begin" and row["at"] >= asked
-        elif row.get("event") == "handover_commit":
-            return row["at"]
-        elif row.get("event") in ("handover_abort", "handover_recovered"):
+        event = row.get("event")
+        if begin is None:
+            if event == "handover_begin" and row["at"] >= asked:
+                if row["at"] > asked + LATE:
+                    return None
+                begin = row
+        elif event == "handover_commit":
+            return row
+        elif event in ("handover_abort", "handover_recovered"):
             return None
-    return None
+    return begin
 
 
 # Around `room take`.
@@ -141,9 +148,11 @@ def settle(service, attempt, code):
     """After the take's answer: the deadline it is held to, or None when the
     room was not taken.
 
-    A refusal is Spectra's word that nothing began.  Any other answer, none
-    at all included, is settled by the record: a take whose answer was lost
-    may still land, and then its deadline stands.
+    A refusal is Spectra's word that nothing began.  Any other answer that is
+    not a yes, none at all included, is settled by the record as it reads
+    now: a take that shows there may still land, and its deadline stands.
+    One that does not show, or a record that cannot be read, is let go,
+    because the next take could be anybody's and would be released as ours.
     """
     ownership = service.ownership()
     with LOCK:
@@ -151,8 +160,9 @@ def settle(service, attempt, code):
         if code in (200, 202):
             attempt["until"] = service.system.now() + attempt["minutes"] * 60
         state["attempt"] = attempt
-        landed = not 400 <= code < 500 and promote(state, ownership)
-        if code >= 400 and not landed:
+        if code in (200, 202) or (not 400 <= code < 500 and began(ownership, attempt["asked"])):
+            promote(state, ownership)
+        else:
             state.pop("attempt")
             attempt = None
         keep(service, state)
@@ -162,7 +172,7 @@ def settle(service, attempt, code):
 def promote(state, ownership):
     """Turn a settled attempt into the take it became.  True when it did."""
     attempt, now_held = state.get("attempt"), hold(ownership)
-    if not attempt or not now_held or began(ownership, attempt["asked"]) != now_held["at"]:
+    if not attempt or not now_held or began(ownership, attempt["asked"]) != now_held:
         return False
     state["take"] = {**attempt, "hold": now_held["at"]}
     state.pop("attempt")
@@ -257,8 +267,6 @@ def check(service):
         promote(state, ownership)
         if state.get("take") and not still_ours(state["take"], ownership):
             state.pop("take")
-        if state.get("attempt") and now > state["attempt"]["until"]:
-            state.pop("attempt")
         if json.dumps(state, sort_keys=True) != before:
             keep(service, state)
     if state.get("take"):
@@ -286,11 +294,17 @@ def at_deadline(service, take):
             context, "NOTE", f"the take's deadline passed while {'; '.join(reasons)}, so the room "
             f"is held until {stamp(until)}")
         return
-    # Read again: the reads above took a while, and a hold that has changed
-    # hands since is not this service's to end.
-    if not still_ours(take, service.ownership()):
+    try:
+        with service.only_one():
+            # Read again: the reads above took a while, and a hold that has
+            # changed hands since is not this service's to end.
+            if not still_ours(take, service.ownership()):
+                return
+            released, unconfirmed, code, body = give_back(service, "spectra service: deadline")
+    except Refused:
+        # Not in the middle of a deploy that is restarting Spectra.
+        overdue(service, take, "another run of this service is under way")
         return
-    released, unconfirmed, code, body = give_back(service, "spectra service: deadline")
     if not released:
         overdue(service, take, f"Disco Lights did not release it (status {code}: {service.clean(body)})")
         return

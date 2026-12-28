@@ -516,9 +516,14 @@ def room(service, context, request):
                     timeout=service.config["restart_wait"])
                 until = take.settle(service, attempt, code)
             info["code"] = code
-            if until is None:
+            if until is None and 400 <= code < 500:
                 service.records.announce(context, "END", f"the take FAILED: {service.clean(body)}")
                 raise Failed(f"the take was refused: {service.clean(body)}")
+            if until is None:
+                words = (f"the take FAILED (status {code}: {service.clean(body)}) and the ownership record "
+                         "does not show it. If the room is held after all, nothing here releases it")
+                service.records.announce(context, "END", words)
+                raise Failed(words)
             if code not in (200, 202):
                 words = (f"the take was not confirmed (status {code}: {service.clean(body)}), and the "
                          f"room may be held; if it is, it is released at {stamp(until)}")
