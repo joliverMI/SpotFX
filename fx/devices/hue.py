@@ -18,7 +18,7 @@ try:
 except ImportError:
     MBEDTLS_AVAILABLE = False
 
-from fx import hue_freeze, hue_scope
+from fx import hue_freeze, hue_scope, light_ownership
 from fx.devices import NetworkedDevice
 from fx.utils import async_fire_and_forget
 
@@ -278,6 +278,9 @@ class HueDevice(NetworkedDevice):
         spawn a storm of activations."""
         if self._frozen:
             return                          # ambient hold — never re-engage the stream
+        # SpotFX deviation #115: a session start switches on the area's bulbs.
+        if light_ownership.engine_holds():
+            return
         with self._reconnect_lock:
             if self._reconnecting:
                 return
@@ -413,8 +416,12 @@ class HueDevice(NetworkedDevice):
             self._sock = sock
 
     def _activation_unwanted(self) -> bool:
-        """Has a freeze or a deactivate made this activation unwanted?"""
-        return self._frozen or not self._active
+        """Has a freeze, a deactivate or a change of engine made this
+        activation unwanted?"""
+        return (self._frozen or not self._active
+                # SpotFX deviation #115: covers an activation already queued
+                # when the record changed.
+                or light_ownership.engine_holds())
 
     def _open_dtls(self):
         """The DTLS session to the bridge's entertainment port (blocking)."""

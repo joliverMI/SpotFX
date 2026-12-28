@@ -1265,11 +1265,22 @@ writes nothing. The route function keeps a defaulted `request` parameter so it
 stays callable as a plain coroutine (several tests drive it that way); an
 in-process call has no peer and is logged as exactly that.
 
+The `engine` owner state (`fx/light_ownership.ENGINE`, see
+`docs/SPECTRA_HANDOVER.md`) has no activation grant and no write grant, so
+most senders already refuse it. The ones that are not behind a grant must
+ask: `fx/devices/hue.py` session starts, `ambient.room_available()`,
+`night_window.close_for_run`, the driver retry shared by the activation
+report and the house recheck (`activation_report._retry_driver_init`), and
+`house_fixtures`, before each power post, and
+`WLEDDevice.reconcile_address`, before it adopts a new address. A new
+sender that does not go through `fx_seam` or a grant needs the same check.
+
 A third owner state, `released` (`fx/light_ownership.RELEASED`), is the
 owner's panic handle — `spectra/services/release.py`, `POST
 /spectra/api/ownership/release`, the SPECTRA UI's red button
 (`RoomOwnershipBar.tsx`). Unlike the handover above it is NOT armed-gated
-(going to no-writer is always safe): one atomic step sheds both worlds'
+(going to no-writer is always safe; it is refused only mid-handover or while
+the record names `engine`): one atomic step sheds both worlds'
 write grants, then each device is told to let go explicitly rather than
 left to time out — WLED gets the JSON API's `{"live": false}`
 (`fx/utils.py WLED.release_realtime`, wired in `fx/devices/wled.py`; WLED's
@@ -1316,7 +1327,7 @@ mDNS name would not resolve (and two sconces the morning before that
 merely answered too slowly), each abort tearing down the twenty lights
 that HAD come up. `handover.run_handover` step 2 now commits a PARTIAL
 activation (stack up, ≥1 expected virtual driving, some devices/virtuals
-unconfirmed) when `from_world == RELEASED` — aborting there lands on
+unconfirmed) when `from_world` is `RELEASED` or `ENGINE` — aborting there lands on
 darkness, not safety, and never saves the unreachable light. **Scope is
 bounded and must stay bounded**: a handover FROM a running world keeps
 its strict all-or-nothing rollback; a HARD failure from released (stack

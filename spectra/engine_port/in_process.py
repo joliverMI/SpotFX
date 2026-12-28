@@ -135,10 +135,11 @@ class InProcessEngine:
         from fx import light_ownership
         return light_ownership.load().to_json()
 
-    def begin_refusal(self, to_owner: str) -> Optional[str]:
+    def begin_refusal(self, to_owner: str,
+                      switch: Optional[int] = None) -> Optional[str]:
         from fx import light_ownership
         try:
-            light_ownership.check_can_begin(to_owner)
+            light_ownership.check_can_begin(to_owner, switch)
         except light_ownership.OwnershipError as exc:
             return str(exc)
         return None

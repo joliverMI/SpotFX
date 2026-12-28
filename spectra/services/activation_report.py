@@ -323,16 +323,24 @@ async def _retry_driver_init(device) -> bool:
     it only while it is inactive). Returns True when the driver now has a
     destination. Every exception is the driver's normal "still not there"
     and is logged at debug — this runs every recheck for a still-dark
-    light and must be quiet about it."""
+    light and must be quiet about it.
+
+    Nothing is rebuilt or started while `engine` holds the lights: a started
+    driver joins a running stack's frames."""
+    from spectra.engine_port import light_engine, messages
+
+    def engine_holds() -> bool:
+        return light_engine().owner() == messages.OWNER_ENGINE
+
     init = getattr(device, "async_initialize", None)
-    if init is None:
+    if init is None or engine_holds():
         return False
     try:
         await init()
     except Exception as exc:
         logger.debug("activation report: %s re-init failed: %r",
                      getattr(device, "id", "?"), exc)
-    if getattr(device, "_destination", None) is None:
+    if getattr(device, "_destination", None) is None or engine_holds():
         return False
     try:
         device.activate()

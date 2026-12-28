@@ -4,7 +4,10 @@
       owner, in-flight handover (step/from/to/age), armed latch, whether the
       live stack is up, history trail.
   POST /api/ownership/handover — the owner's switch: {"to": "spectra" |
-      "spot-effects", "quiet": false}. `quiet: true` (spectra only — see
+      "spot-effects", "quiet": false, "switch": N}. `switch` is needed only
+      while the record names `engine`: it must be the record's current
+      counter, and `"to": "spectra"` then runs the way back described below
+      for `released`. `quiet: true` (spectra only — see
       `handover.run_handover`'s own `quiet` parameter and `night_take.py`'s
       module docstring for the full mechanism) brings the stack up BLACK
       and never calls `engine.go_live()`, so nothing is animating the room
@@ -17,7 +20,8 @@
       restriction that lever carries. REFUSED (403) unless the
       SPECTRA_HANDOVER_ARMED latch is set on the process; 409 when the
       record refuses (already
-      owner / already in flight); 412 when the to-side's go-day preparation
+      owner / already in flight / `engine` without its current `switch`);
+      412 when the to-side's go-day preparation
       is missing (the readiness gate — refused BEFORE quiesce, room
       untouched, the error names the preparation and its command); on a
       step failure returns 502 with the landing — always a settled single
@@ -53,10 +57,11 @@
   POST /api/ownership/release  — THE PANIC HANDLE (spectra/services/
       release.py): one press, no body, no confirmation — the press is the
       consent. NOT gated by SPECTRA_HANDOVER_ARMED (going to no-writer is
-      always safe to allow). Idempotent — pressing it again while already
+      safe to allow unless `engine` holds the lights). Idempotent — pressing it again while already
       released just repeats the note in history. 409 only if a handover is
       genuinely mid-flight (settle it, or wait for the stale-handover
-      recovery, then press again). The record always lands `released`;
+      recovery, then press again), or while the record names `engine`. A
+      press that is not refused always lands `released`;
       cleanup runs against BOTH worlds regardless of which the record said
       owned, announces itself to River the moment the Hue fade has let his
       bulbs go (`release_ping`, additive — see the handler), and a
@@ -212,12 +217,18 @@ class HandoverRequest(BaseModel):
     #: `/house/recheck` pattern applied here. Never changes ownership
     #: semantics — `run_handover` itself is untouched either way.
     wait: bool = True
+    #: The ownership record's counter, carried by the switch between engines.
+    #: Needed only while the record names `engine`.
+    switch: Optional[int] = None
 
 
 def _record_json() -> dict:
     record = light_engine().ownership_record()
     out = {
         "owner": record["owner"],
+        # What a way back from `engine` must carry. The record omits the key
+        # until the engine first changes.
+        "switch": record.get("switch", 0),
         "handover": record["handover"],
         "updated_at": record["updated_at"],
         "armed": config.handover_armed(),
@@ -344,7 +355,8 @@ async def _name_the_caller(request: Optional[Request], to_world: str) -> None:
                          "itself is unaffected)")
 
 
-async def _run_handover_background(to_world: str, sides, quiet: bool) -> None:
+async def _run_handover_background(to_world: str, sides, quiet: bool,
+                                   counter: dict) -> None:
     """The `wait: false` half of `POST /ownership/handover`: the caller
     already got its 202, so every outcome here can only be LOGGED, never
     returned — `GET /ownership` is where a poller finds out what actually
@@ -354,7 +366,8 @@ async def _run_handover_background(to_world: str, sides, quiet: bool) -> None:
     clauses exist only so a genuinely unexpected exception is seen and
     named instead of vanishing into an unawaited task."""
     try:
-        await handover_svc.run_handover(to_world, sides, quiet=quiet)
+        await handover_svc.run_handover(to_world, sides, quiet=quiet,
+                                        **counter)
     except light_ownership.OwnershipError as exc:
         logger.warning("handover (background): %s refused — %s",
                        to_world, exc)
@@ -404,6 +417,9 @@ async def post_handover(body: HandoverRequest, request: Request = None):
     kwargs: dict = {"quiet": True} if quiet else {}
     if scope is not None:
         kwargs["scope"] = scope.scope.virtual_ids
+    # Named only when the caller sent one, so a request without it makes the
+    # same calls as before the counter existed.
+    counter: dict = {} if body.switch is None else {"switch": body.switch}
     if not body.wait:
         # THE 500 THIS EXISTS FOR: a slow activation (two unreachable
         # sconces' own retries, ~50 s in the field) outran Home Assistant's
@@ -414,7 +430,7 @@ async def post_handover(body: HandoverRequest, request: Request = None):
         # immediate, honest refusal; only the slow part — pretake ping,
         # quiesce, activate, verify, commit — moves to the background.
         sides = handover_svc.production_sides(**kwargs)
-        in_the_way = light_engine().begin_refusal(body.to)
+        in_the_way = light_engine().begin_refusal(body.to, body.switch)
         if in_the_way is not None:
             raise HTTPException(409, in_the_way)
         refusal = await handover_svc.readiness_refusal(body.to, sides)
@@ -423,7 +439,7 @@ async def post_handover(body: HandoverRequest, request: Request = None):
                 {"result": "refused-preparation-missing", "error": refusal,
                  "record": _record_json()}, status_code=412)
         task = asyncio.get_running_loop().create_task(
-            _run_handover_background(body.to, sides, quiet),
+            _run_handover_background(body.to, sides, quiet, counter),
             name=f"handover-background-{body.to}")
         _BACKGROUND_HANDOVERS.add(task)
         task.add_done_callback(_BACKGROUND_HANDOVERS.discard)
@@ -436,7 +452,8 @@ async def post_handover(body: HandoverRequest, request: Request = None):
             status_code=202)
     try:
         sides = handover_svc.production_sides(**kwargs)
-        record = await handover_svc.run_handover(body.to, sides, quiet=quiet)
+        record = await handover_svc.run_handover(body.to, sides, quiet=quiet,
+                                                 **counter)
     except light_ownership.OwnershipError as exc:
         raise HTTPException(409, str(exc))
     except handover_svc.HandoverRefused as exc:
@@ -478,8 +495,9 @@ async def post_handover(body: HandoverRequest, request: Request = None):
 @router.post("/ownership/release")
 async def post_release():
     """THE PANIC HANDLE. No body, no confirmation, not armed-gated — the
-    press is the consent. 409 only if a handover is genuinely mid-flight.
-    The record always lands `released`; when post-release verification
+    press is the consent. 409 if a handover is genuinely mid-flight, or
+    while the record names `engine`. Otherwise the record lands `released`;
+    when post-release verification
     can't confirm reality matches (a device still lit), this reports
     result="released-unverified" with the specific `problems` instead of a
     clean "released", at HTTP 207 — loud, not silent, per the merge-scout

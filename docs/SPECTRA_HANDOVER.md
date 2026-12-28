@@ -18,9 +18,23 @@ deliberately armed.
 The binding rule (Admiral's architecture decision): exactly one process owns
 the lights — never two writers, by construction. The durable record is
 `storage/spectra/ownership.json`; its settled states are now **`spectra`**,
-**`released`** (the panic handle) and the transient **`handing-over`**, and a
-missing or unreadable record means the shipped default: **`released`** —
-nobody drives the room until something takes it.
+**`released`** (the panic handle), **`engine`** and the transient
+**`handing-over`**, and a missing or unreadable record means the shipped
+default: **`released`** — nobody drives the room until something takes it.
+
+`engine` means an engine outside Disco Lights holds the lights. The record's
+`switch` counter goes up with each change of engine. While it names `engine`,
+Disco Lights starts nothing on a light and sends no take or release message, the
+release handle and the Spectra service's room verbs are refused, and the only
+way back is a handover whose body carries the current counter
+(`{"to": "spectra", "switch": N}`). `N` is the `switch` field of
+`GET /spectra/api/ownership` (0 before the engine first changes). A stack
+already running when the record changes keeps streaming until it is stopped, and only for a short time:
+`frame_watchdog` reads `engine` with a live stack as split-brain and withholds
+its pings at once, so within `WatchdogSec` (90 s) systemd kills and restarts
+Spectra, which then stays dark. A stand-down has to finish inside that time;
+the same rule is the backstop when it fails. Deleting the record leaves
+`released`, from which an ordinary take works again.
 
 ## STANDING DESIGN (Admiral, 2026-09-07): the latch stays ARMED
 
@@ -43,7 +57,7 @@ What this does NOT change:
 - **The panic RELEASE stays un-gated, exactly as before.**
   `POST /spectra/api/ownership/release` was never behind this latch (see
   "Panic release" above and `spectra/services/release.py`) — going to
-  no-writer is always safe.
+  no-writer is always safe. It is refused while the record names `engine`.
 - **The readiness gate, the staged switch and the rollback are untouched.**
   Armed only means the route is reachable; every refusal below (412 readiness,
   409 in-flight, 502 failed-and-landed-single-owner) is unchanged.
@@ -100,8 +114,8 @@ first (every write gate sheds immediately), then each device is told to let
 go explicitly — WLED gets the JSON API's `{"live": false}`, Hue's
 entertainment session is stopped. Home Assistant then has ordinary
 direct control of every device. Idempotent (press it again, nothing errors);
-refuses (409) only if a handover happens to be mid-flight at that exact
-instant — wait a beat and press again.
+refuses (409) if a handover happens to be mid-flight at that exact instant
+(wait a beat and press again), or while the record names `engine`.
 
 The way back is the SAME guarded handover as below (`{"to": "spectra"}`),
 still armed- and readiness-gated — released is just another `from_world` to
@@ -132,8 +146,8 @@ own driver re-initialized, so a light fixed afterwards joins the running
 show by itself — no second release/take-back cycle to collect one fixture.
 A HARD failure — the stack never comes up, or not one expected virtual is
 driving — still aborts back to released exactly as before (502). **Scope
-is bounded**: only the way back from `released` is tolerant; a handover
-FROM a running world keeps its strict all-or-nothing rollback below.
+is bounded**: only the way back from `released` or `engine` is tolerant; a
+handover FROM a running world keeps its strict all-or-nothing rollback below.
 Proofs: `tests/test_take_back_partial.py` (real FxHost + real WLED driver
 against a genuinely unresolvable `.invalid` name, through the real armed
 route), `scripts/check_ownership.py` §12b.
@@ -236,9 +250,9 @@ switch or stated here as why it stays an operator note:
        curl -s localhost:8000/api/debug/ledfx-health | jq .light_ownership   # "spectra"
 
    A `502` response instead means a step failed and the handover **landed
-   back at the from-world** (today: `released`, record settled) — read
+   back at the from-world** (`released` or `engine`, record settled) — read
    `.error` and the record's `history`; the room never splits. (From
-   `released` only: a `200` with `result: "committed-partial"` means the
+   `released` or `engine` only: a `200` with `result: "committed-partial"` means the
    room came up minus the lights named in `.activation` — see "Panic
    release" above.)
 

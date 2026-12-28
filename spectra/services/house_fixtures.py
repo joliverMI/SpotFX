@@ -110,7 +110,9 @@ picture); when the room is RELEASED it writes `{"on": <before>}` back
 (read back) to the address it had — and only when Spectra's own last power
 write left it different, so a fixture Spectra never switched is never
 touched. A TV strip is never recorded and never handed back (its power is
-Home Assistant's); a stale entry for one is dropped unwritten. Found
+Home Assistant's); a stale entry for one is dropped unwritten. Once the
+ownership record names `engine` every stored power is forgotten, so a later
+release hands nothing back. Found
 2026-10-05: a take left his dining table under-glow ON — it had been off.
 The rule: a fixture that was off before a take is off after.
 Only a release hands back: a handover to the older SpotFX process needs
@@ -1092,8 +1094,27 @@ async def tick() -> None:
         logger.exception("house fixtures: tick failed")
 
 
+def _engine_holds() -> bool:
+    """Asked again before every post: the record can change under a write
+    that is already retrying."""
+    from spectra.engine_port import light_engine, messages
+    return light_engine().owner() == messages.OWNER_ENGINE
+
+
+def _forget_what_to_hand_back() -> None:
+    """A record deleted after naming `engine` reads released, and released is
+    what hands stored power back: so nothing stays stored under `engine`."""
+    st = house_store.state()
+    if st.pre_take or st.power_applied:
+        st.pre_take.clear()
+        st.power_applied.clear()
+        house_store.save_state()
+
+
 async def _tick() -> None:
     from spectra.services import house, show_output
+    if _engine_holds():
+        _forget_what_to_hand_back()
     kind, _reason = house.gate()
     if kind == "standby":
         # Nothing moves while a preview / camera run / night run holds the
@@ -1228,6 +1249,8 @@ async def _write_confirmed(dev, payload: dict, check: Callable[[dict], bool]
     last: Optional[dict] = None
     error = ""
     for attempt in range(WRITE_ATTEMPTS):
+        if _engine_holds():
+            return "failed", "the new engine holds the lights", last
         try:
             await deps.post(dev, payload)
             accepted = True
@@ -1269,6 +1292,12 @@ async def _transition(did: str, dev, target: str, why: str, *, owned: bool,
         return
     if owned and target in (TARGET_ON, TARGET_OFF):
         await _remember_before(did, dev)
+    if _engine_holds():
+        cur = _rt.inflight.get(did)
+        if cur is not None and cur[1] is asyncio.current_task():
+            _rt.inflight.pop(did, None)
+        _rt.pending_on.discard(did)
+        return
     try:
         if target == TARGET_UNPOWERED:
             # Its mains are off: there is nothing to write to and nothing to

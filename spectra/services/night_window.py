@@ -88,6 +88,11 @@ ONLY when a `window_open` was actually SENT, so the unconfigured path above
 writes nothing at all and `holding()` means exactly "River was asked to open
 a window and has not been told to close it".
 
+ONE EXIT HOLDS THE CLOSE BACK: while the ownership record names `engine`,
+nothing is sent and the marker stays, because a close moves lights the other
+engine holds. It is then sent only by the next cold start or night run exit
+after the record has left `engine`; leaving `engine` sends nothing by itself.
+
 A CLOSE THAT DOES NOT LAND STILL DROPS THE MARKER, and says so loudly.
 `night_take.give_back`'s own rule: a release that cannot be verified is
 REPORTED and the snapshot is still dropped, because a marker left behind
@@ -134,6 +139,7 @@ import time
 from typing import Any, Optional
 
 from spectra import config as scfg
+from spectra.engine_port import light_engine, messages
 from spectra.services import pretake_ping
 
 logger = logging.getLogger(__name__)
@@ -293,6 +299,12 @@ async def close_for_run(*, why: str, run_id: str = "",
     pointed the other way."""
     if not holding():
         return {}
+    # A close has River put his bedtime lights back, which moves lights the
+    # other engine holds.
+    if light_engine().owner() == messages.OWNER_ENGINE:
+        logger.warning("night window: close held back (%s) — the new engine "
+                       "holds the lights", why)
+        return {}
     marker = load_marker() or {}
     room_id = str(marker.get("room_id") or pretake_ping.ROOM_ALL)
     close_window = close_window or pretake_ping.close_window
@@ -341,6 +353,8 @@ async def recover_orphaned_window(*, close_window=None) -> dict:
     record = await close_for_run(why=WHY_CRASH,
                                  run_id=str(marker.get("run_id") or ""),
                                  close_window=close_window)
+    if not record:
+        return {}
     record["recovered"] = True
     record["held_for_s"] = round(held_for, 1)
     return record

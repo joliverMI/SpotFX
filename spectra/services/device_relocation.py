@@ -72,8 +72,8 @@ async def reconcile(device: Any, *, host: Any = None,
     """Find `device` by its stored identity and adopt wherever it is.
 
     Returns the `fx.device_identity.Location` (`.moved` False when the pin
-    was right) or None — None meaning "no identity stored" or "not found",
-    never "dead". A healthy device costs one `json/info` and changes
+    was right) or None — None meaning "no identity stored", "not found" or
+    "found elsewhere while `engine` holds the lights", never "dead". A healthy device costs one `json/info` and changes
     nothing, which is what keeps this safe to call from a poll.
     """
     if not _is_wled(device):

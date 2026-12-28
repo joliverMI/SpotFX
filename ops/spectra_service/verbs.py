@@ -126,7 +126,13 @@ def require_restart_safe(service, units, verb="restarted"):
     busy = busy_because(service)
     if busy:
         raise Refused(f"{busy}, so nothing is {verb} until it finishes")
-    if "spotfx" in units and gates.room_owner(service.ownership()) == "spectra":
+    owner = gates.room_owner(service.ownership()) if "spotfx" in units else None
+    if owner == "engine":
+        raise Refused(
+            "refused: the new engine holds the room, and spot-effects runs the only reverse proxy "
+            "onto /spectra/* — restarting it makes every port-8000 address unreachable. Ask him to "
+            "do it, or switch back to Disco Lights and release the room first.")
+    if owner == "spectra":
         raise Refused(
             "refused: Disco Lights owns the room, and spot-effects runs the only reverse proxy onto "
             "/spectra/* — restarting it makes every port-8000 address unreachable and drops the "
@@ -428,6 +434,11 @@ def room(service, context, request):
         raise Refused("room takes take or release")
     ownership, liveness = service.ownership(), service.liveness()
     gates.require_room_safe(ownership, liveness)
+    # Refused here, before anything is announced or anyone is asked: the app
+    # would refuse the request anyway.
+    if gates.room_owner(ownership) == "engine":
+        raise Refused(f"the new engine holds the room, so there is nothing to {what} here until "
+                      "it is switched back to Disco Lights")
     if what == "release":
         service.authorize(context, LIVE, "release room", "give the room back")
         if context.dry:

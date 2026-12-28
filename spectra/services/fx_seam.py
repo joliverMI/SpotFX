@@ -12,6 +12,7 @@ convention:
                       2026-12-24, "only spectra"), so the HTTP PUTs this
                       module once made to a separate LedFX program while
                       `spot-effects` owned are gone with that program.
+  engine owns         REFUSED. The new engine holds the lights.
   handing-over        REFUSED. During the switch nobody writes; the API
                       surfaces the error to the owner instead of racing the
                       handover.
@@ -184,6 +185,10 @@ def _require_owner() -> str:
         raise RoomReleased(
             "room released to Home Assistant — fires are refused until the "
             "way-back handover lands")
+    if owner == light_ownership.ENGINE:
+        raise HandoverInProgress(
+            "the new engine holds the lights — fires are refused until they "
+            "are switched back")
     raise HandoverInProgress(
         "light handover in progress — fires are refused until it lands")
 

@@ -5,7 +5,7 @@ import socket
 import requests
 import voluptuous as vol
 
-from fx import device_identity
+from fx import device_identity, light_ownership
 from fx.devices import NetworkedDevice
 from fx.devices.ddp import DDPDevice
 from fx.devices.e131 import E131Device
@@ -336,8 +336,9 @@ class WLEDDevice(NetworkedDevice):
     async def reconcile_address(self, peer_addresses=(), sweep=True):
         """Find this device by its identity and adopt wherever it actually
         is. Returns the `Location` (whose `.moved` is False when the pin was
-        right all along) or None — None being "no identity stored" or "could
-        not find it", never "it is dead". Safe to call on a healthy device:
+        right all along) or None — None being "no identity stored", "could
+        not find it" or "found elsewhere while `engine` holds the lights",
+        never "it is dead". Safe to call on a healthy device:
         the pinned address is checked first and confirming it changes
         nothing."""
         mac = self.hardware_id
@@ -352,6 +353,9 @@ class WLEDDevice(NetworkedDevice):
             sweep=sweep,
         )
         if location is not None and location.moved:
+            # Asked here, after the search: adopting repoints a live sender.
+            if light_ownership.engine_holds():
+                return None
             self.adopt_address(location.address)
         return location
 

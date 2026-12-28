@@ -40,8 +40,10 @@ single owner, never a split one.
 SPECTRA IS THE ONLY WORLD (the Admiral, 2026-12-24: "we don't ever use the
 old spotfx world or old ledfx, only spectra"). The `spot-effects` side that
 used to stop and start an external LedFX program to hand the room BACK to
-the old stack is gone, with the old program itself; the only handover this
-orchestrator still runs is the way back from `released` (below), so every
+the old stack is gone, with the old program itself; the only handovers this
+orchestrator still runs are the way back from `released` (below) and from
+`engine`, which follows the same path and needs the record's current
+`switch` counter, so every
 "from-world" passage here now describes that path or a hypothetical future
 second world, not a shipped one.
 
@@ -66,7 +68,7 @@ on the owner's ruling ("one unreachable device must not be able to keep his
 entire room dark"): step 2's verify/rollback. A fresh handover FROM A
 RUNNING SHOW keeps its strict all-or-nothing rollback — there a working
 show is genuinely at risk and there is a real from-world to land back on.
-But the way back from `released` has no such fallback: abort() there lands
+But the way back from `released` (or `engine`) has no such fallback: abort() there lands
 on DARKNESS, not safety, and aborting never saves the light that could not
 be reached (it is unreachable either way) — it only darkens the ones that
 DID come up. He hit exactly this six times in one night on one WLED whose
@@ -229,6 +231,7 @@ async def run_handover(
     grace_s: float = HUE_RELEASE_GRACE_S,
     quiet: bool = False,
     pretake: bool = True,
+    switch: Optional[int] = None,
 ) -> light_ownership.OwnershipRecord:
     """The two-step switch. Raises HandoverRefused when the to-side's go-day
     preparation is missing — BEFORE the record moves and before any quiesce,
@@ -243,7 +246,7 @@ async def run_handover(
     so the announcement precedes its snapshot file too. It exists to make a
     double ping structurally impossible, never to skip the announcement:
     nothing in this app calls it with the default flipped."""
-    light_ownership.check_can_begin(to_world)
+    light_ownership.check_can_begin(to_world, switch)
     refusal = await readiness_refusal(to_world, sides)
     if refusal is not None:
         raise HandoverRefused(refusal)
@@ -269,21 +272,23 @@ async def run_handover(
     # (the armed API route reads `pretake_ping.last()`), never enforced.
     if pretake and to_world == light_ownership.SPECTRA:
         await pretake_ping.before_take()
-    handover = light_ownership.begin_handover(to_world)
-    # The way back from the panic release: from_world is "released", not one
-    # of the two worlds — there is no side to look up, nothing was writing,
-    # and (on activation failure) nothing to restore. released was already
-    # the safe landing, so abort() just lands back there.
-    from_released = handover.from_world == light_ownership.RELEASED
-    from_side = None if from_released else sides[handover.from_world]
+    handover = light_ownership.begin_handover(to_world, switch)
+    # The way back from the panic release, or from the other engine: neither
+    # is one of this process's worlds — there is no side to look up, nothing
+    # here was writing, and (on activation failure) nothing to restore, so
+    # abort() just lands back where it was. For `engine` the switch counter
+    # is the caller's word that the other side has already stopped.
+    nothing_was_writing = handover.from_world in (light_ownership.RELEASED,
+                                            light_ownership.ENGINE)
+    from_side = None if nothing_was_writing else sides[handover.from_world]
     to_side = sides[handover.to_world]
-    from_name = light_ownership.RELEASED if from_released else from_side.name
+    from_name = handover.from_world if nothing_was_writing else from_side.name
     logger.warning("handover: %s → %s BEGUN (token=%s)",
                    from_name, to_side.name, handover.token)
 
     # Step 1 — quiesce the current writer and VERIFY it stopped. Vacuously
     # satisfied coming from released: nothing was writing.
-    if from_released:
+    if nothing_was_writing:
         await asyncio.sleep(grace_s)
     else:
         try:
@@ -317,9 +322,9 @@ async def run_handover(
             if detail:
                 message += f" — {detail}"
             outcome = getattr(to_side, "activation_outcome", lambda: None)()
-            if from_released and outcome is not None and outcome.partial:
+            if nothing_was_writing and outcome is not None and outcome.partial:
                 # THE OWNER'S RULING (2026-08-21, module docstring): coming
-                # back from released, a PARTIAL activation commits. There
+                # back from released (and so from `engine`), a PARTIAL activation commits. There
                 # is no working show to protect and no from-world but
                 # darkness to land on; aborting here would tear down every
                 # light that DID come up for the sake of one that is
@@ -329,10 +334,11 @@ async def run_handover(
                 # reaches this branch — its strict rollback is unchanged.
                 partial = outcome
                 logger.critical(
-                    "handover: PARTIAL TAKE-BACK from released — committing "
+                    "handover: PARTIAL TAKE-BACK from %s — committing "
                     "anyway (%d/%d expected virtual(s) driving); every "
                     "other light stays up: %s",
-                    len(outcome.up_ids), len(outcome.expected_ids), message)
+                    from_name, len(outcome.up_ids), len(outcome.expected_ids),
+                    message)
             else:
                 raise HandoverFailed(message)
         # Race-window close (two-writers incident, 2026-08-13 — report gate
@@ -344,7 +350,7 @@ async def run_handover(
         # land in the verify→commit gap. Catching it here means aborting
         # instead of committing a record that claims single ownership over
         # an outside world that quietly came back.
-        if not from_released and not await from_side.verify_quiesced():
+        if not nothing_was_writing and not await from_side.verify_quiesced():
             logger.critical(
                 "handover: %s resurrected during handover (post-activate, "
                 "pre-commit) — aborting instead of committing over a "
@@ -355,7 +361,7 @@ async def run_handover(
     except Exception as exc:
         await _best_effort(to_side.deactivate,
                            f"release partial {to_side.name}")
-        if not from_released:
+        if not nothing_was_writing:
             await _best_effort(from_side.activate, f"restore {from_side.name}")
         light_ownership.abort(handover.token, f"activation failed: {exc}")
         raise HandoverFailed(
@@ -646,8 +652,8 @@ class SpectraSide:
 def production_sides(*, quiet: bool = False,
                      scope: Optional[set] = None) -> dict[str, WriterSide]:
     """The real writer sides — SPECTRA is the only one left (the Admiral,
-    2026-12-24: "only spectra"), so the only handover this still runs is
-    the way back from `released`. `quiet` builds the SPECTRA side in its
+    2026-12-24: "only spectra"), so the only handovers this still runs are
+    the ways back from `released` and `engine`. `quiet` builds the SPECTRA side in its
     quiet mode — the self-taking night's take, and, since 2026-09-23, the
     same quiet take exposed on `POST /ownership/handover` with
     `{"quiet": true}` (`spectra/api/ownership.py`); every other caller gets
