@@ -164,6 +164,9 @@ def test_the_token_and_the_link():
     st = GuestLinkState(token="abc")
     assert gl.token_matches("abc", st) and not gl.token_matches("abd", st)
     assert not gl.token_matches(None, st) and not gl.token_matches("", GuestLinkState())
+    # A phone's token can hold any character: one outside ASCII is a
+    # mismatch, never a raise that tells the phone "isn't answering".
+    assert not gl.token_matches("ab\u00e9", st)
     assert gl.link_for(HOST, 8443, "abc") == f"https://{HOST}:8443/?t=abc"
     assert gl.link_for(HOST, 443, "abc") == f"https://{HOST}/?t=abc"
     assert gl.link_for("", 8443, "abc") is None
