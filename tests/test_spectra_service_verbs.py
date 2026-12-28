@@ -182,15 +182,20 @@ def test_restart_spectra_stays_open_while_a_handover_is_in_flight(tmp_path):
     """A follow-up to the review of #637: a crash can leave the record at
     `handing-over`, which refuses every room verb and both switch calls.
     Restarting spectra is the way out (Disco Lights lands a stale handover
-    back at its from-owner when it starts), so the handover check must not
-    reach it."""
+    back at its from-owner when it starts, which
+    tests/test_spectra_start_lands_an_orphaned_handover.py holds), so the
+    handover check must not reach it.  The block is the one a come-back
+    that crashed leaves, as `GET /api/ownership` answers it."""
     system = FakeSystem(now=_at(14, 0))
     service = build_service(tmp_path, system=system)
     room_is(system, service, owner=light_ownership.HANDING_OVER, state="dark")
     system.answer("GET", service.config["spectra_url"] + "/api/ownership", 200,
                   {"owner": light_ownership.HANDING_OVER, "switch": 4,
-                   "handover": {"from_world": "spectra", "to_world": "engine",
-                                "step": "stopping", "started_at": 1_799_990_000.0}})
+                   "handover": {"from": light_ownership.ENGINE,
+                                "to": light_ownership.SPECTRA,
+                                "step": light_ownership.STEP_QUIESCING,
+                                "started_at": 1_799_990_000.0,
+                                "token": "0f3a9c27b1d84e65"}})
     write_testing(service)
     with pytest.raises(Refused, match="handover is part way through"):
         verbs.room(service, ctx(), {"do": "take", "reason": "a check", "minutes": 5})

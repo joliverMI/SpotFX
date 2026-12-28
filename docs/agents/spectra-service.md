@@ -164,12 +164,20 @@ Notable refusals, each one a test:
 - **While a handover is in flight** (`handing-over`, or a `handover`
   block), every room verb, `stand_down` and `come_back` are refused, before
   any announcement or approval. `restart spectra` is not, and it is the way
-  out when a crash leaves the record at `handing-over`: Disco Lights lands a
-  handing-over record older than two minutes
-  (`fx.light_ownership.HANDOVER_STALE_S`) back at the owner it came from
-  when it starts (`recover_stale_handover`, from the engine's start), so
-  restarting spectra clears the orphan and the refusals with it. A younger
-  record may be a handover still running; wait out the two minutes first.
+  out when a crash leaves the record at `handing-over`: Disco Lights' own
+  start-up (`spectra/app.py`'s `_standalone_lifespan` calls `engine.start()`,
+  whose first step sends `RecoverHandover`, which runs
+  `fx.light_ownership.recover_stale_handover`) lands a handing-over record
+  older than two minutes (`HANDOVER_STALE_S`) back at the owner it came
+  from, before the resume that follows looks at the record. So restarting
+  spectra clears the orphan and the refusals with it, and lights nothing:
+  a handover only ever starts from `released` or `engine`, and the resume
+  re-lights only a room Spectra owns. spot-effects' own start runs the same
+  landing (`main.py`), so `restart spotfx`, which is not refused in that
+  state either, clears it too. A younger record may be a handover still
+  running; wait out the two minutes first.
+  `tests/test_spectra_start_lands_an_orphaned_handover.py` holds this to
+  the real start-up.
 - **Restarting spotfx is refused while Spectra owns the room** — whether
   that restart comes from `restart spotfx`, a `deploy` whose units include
   `spotfx`, or a `rollback` of a run that restarted it. spot-effects runs
