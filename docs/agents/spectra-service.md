@@ -399,7 +399,7 @@ and back. These are the calls it makes here, beside `status`, which answers
 |---|---|---|
 | `switch_state` | read | Owner, switch counter, whether a handover is in flight (and its block), `armed`, and the last stand-down report this service stored. Answers with the master switch off. |
 | `stand_down --switch N` | live | `POST /api/ownership/stand-down {"switch": N}`: the record names `engine` at N and Disco Lights stops drawing; the lights hold their last picture. Disco Lights' report is returned and kept as the last stand-down report. A 207 (something left open) is `done` with `verified: false`. |
-| `come_back_ask --switch N` | live | The yes for the switch back at N, asked while the new engine still draws. Sends Disco Lights nothing. Answers `asked: "come_back"`, `switch`, `how` (`tapped`, `testing open`, or `kept yes (tapped)` when a yes asked earlier still stood) and `kept_for_s`: 300 after a tap, 0 when the testing switch let it through and nothing is kept. |
+| `come_back_ask --switch N` | live | The yes for the switch back at N, asked while the new engine still draws. Sends Disco Lights nothing. Answers `asked: "come_back"`, `switch`, `how` (`tapped`, `testing open`, or `kept yes (tapped)` when a yes asked earlier still stood) and `kept_for_s`: 300 after a tap, 0 when the testing switch let it through and nothing is kept. A `dry_run` ask keeps a standing yes as it is. |
 | `come_back --switch N --other-side-stopped` | live | `POST /api/ownership/come-back {"switch": N, "other_side_stopped": true, "wait": true}`: Disco Lights takes the lights back from `engine` at exactly N. Its report on the strips, read just before the take (`live`, `lm`, `lip` and `fps` per strip, and a warning naming any strip that still looks written), is lifted to `strips` and `strip_warning` and ends the END line; its whole answer comes back in `answer`, redacted and otherwise as given. A refused take passes the strip warning on in its refusal. |
 | `switch_export` | read | Light settings, delays, roles, house modes, seasons and the allowed Hue bulbs for the copy step (below). |
 
@@ -431,11 +431,14 @@ memory only (`core.KeptYes`):
 - It is for the task and account that asked. A call that found another run
   under way has spent nothing. An order Disco Lights refused or did not answer
   has spent its time.
-- A later `come_back_ask` drops the whole yes when it is put, not when the phone answers it, so two asks at once can leave a yes standing after he refuses the later one; that yes still covers only the earlier Allow's words and orders. So does a
-  `stand_down` that goes through, but for the one repeat of the undo after a
-  207. A third try, and a `stand_down` at any other counter, ask the phone. So
-  does a second try after an undo Disco Lights refused or did not answer: no
-  report says a sender stayed open.
+- A later `come_back_ask` drops the whole yes when it is put, not when the
+  phone answers it, so two asks at once can leave a yes standing after he
+  refuses the later one; that yes still covers only the earlier Allow's words
+  and orders. A dry-run ask drops nothing: a rehearsal leaves a standing yes
+  as it is. A `stand_down` that goes through also drops the whole yes, but for
+  the one repeat of the undo after a 207. A third try, and a `stand_down` at
+  any other counter, ask the phone. So does a second try after an undo Disco
+  Lights refused or did not answer: no report says a sender stayed open.
 - At each covered call the master switch, the record, the busy check, the
   night rule and the secret are all read again, and a house that sleeps or
   cannot be read answers `waiting`, kept yes or not. A tapped yes holds

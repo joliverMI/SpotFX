@@ -34,6 +34,9 @@ import json
 import pytest
 
 from fx import device_model, facade, headless
+# conftest's conductor_left_as_found restores only an engine already imported at
+# setup; this import makes a scene fired here restorable.
+from spectra.services import engine  # noqa: F401
 
 VID = headless.DEFAULT_VIRTUAL_ID
 PARAM = "spin"

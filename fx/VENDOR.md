@@ -4164,5 +4164,6 @@ against that commit.
      last flight again when an answer is over 1 s late, but python-mbedtls
      sends from its buffer on a WantWrite error and never on the WantRead path
      where that flight lands, so one lost datagram failed the open. A send the
-     socket refuses there (OSError) is left for the next attempt. Pinned by
-     `tests/test_hue_dtls_handshake.py`.
+     socket refuses there (any OSError, not only a full buffer) is left for the
+     next attempt, so a refusal of another kind ends as the timeout unnamed.
+     Pinned by `tests/test_hue_dtls_handshake.py`.
