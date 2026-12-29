@@ -977,7 +977,7 @@ def test_an_open_testing_switch_keeps_no_yes_for_after_it_closes(tmp_path):
     assert posts(system) == []
 
 
-def test_a_yes_ends_after_300_seconds_that_the_host_slept_through(monkeypatch):
+def test_the_yes_clock_is_boot_time_so_a_suspend_counts(monkeypatch):
     """time.monotonic() leaves out a suspend; the boot clock counts it."""
     monkeypatch.setattr(time, "clock_gettime", {time.CLOCK_BOOTTIME: 900.0}.__getitem__)
     assert System().monotonic() == 900.0
@@ -1256,6 +1256,15 @@ def test_a_dry_run_of_the_ask_asks_and_keeps_nothing(tmp_path):
     plan = verbs.handle(service, ctx(dry=True), "come_back_ask", {**ASK, "dry_run": True})
     assert plan["dry_run"] is True and "asked" not in plan
     assert tap.asked == [] and posts(system) == [] and service.kept.held is None
+
+
+def test_a_dry_run_of_the_ask_leaves_a_standing_yes_as_it_is(tmp_path):
+    system, service, tap = engine_holds(tmp_path)
+    verbs.handle(service, ctx(), "come_back_ask", ASK)
+    held = service.kept.held
+    assert held is not None
+    verbs.handle(service, ctx(dry=True), "come_back_ask", {**ASK, "dry_run": True})
+    assert service.kept.held is held
 
 
 def test_a_service_in_dry_run_mode_gives_the_switch_no_yes(tmp_path):

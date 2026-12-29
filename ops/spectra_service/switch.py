@@ -332,7 +332,8 @@ def come_back_ask(service, context, request):
     switch = counter(request)
     # A new question that gets no yes must not leave an older one standing.  Any caller's
     # question clears it, which can only take authority away.
-    service.kept.drop()
+    if not context.dry:
+        service.kept.drop()
     ownership, _token, live_refused = ready(service, context, switch, coming_back=True)
     step = come_back_step(switch)
     # A dry service would answer the caller "done", and the switch stops the engine on that word.
