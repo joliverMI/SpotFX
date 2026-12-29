@@ -1,14 +1,36 @@
 /** /status — app status + the S2 engine surface. Real liveness (per-virtual
  * frame-flush freshness, the named contract) arrives with S3 ownership;
  * this page states what exists now rather than pretending. */
+import { HousePageLink } from '../components/TwoSystems';
 import HelpLink from '../help/HelpLink';
 import { fmtAgo, fmtDuration } from '../lib/time';
-import { useAppStatus, useEngineStatus, useOwnership, useSequencerStatus } from '../queries';
+import {
+  useAppStatus, useEngineStatus, useHouseProgram, useLightSystem, useOwnership, useSequencerStatus,
+} from '../queries';
 
 /** The ownership record keeps the code name `spectra` as its owner value,
  * which programs compare; the badge shows the product's name instead. */
 function ownerLabel(owner: string): string {
   return owner === 'spectra' ? 'Disco Lights' : owner;
+}
+
+/** Which system holds the lights, and the way to the switch between them
+ * (the house program's page). */
+function SystemRow() {
+  const system = useLightSystem();
+  const { data: program } = useHouseProgram();
+  return (
+    <div data-light-system={system}>
+      <div className="k">Which system holds the lights <HelpLink topic="two-systems" /></div>
+      {system === undefined ? '…'
+        : system === 'new' ? 'The new system — its engine, with the house program'
+          : "Today's system — Disco Lights"}
+      {' · '}<HousePageLink tab="switch">switch on the house page</HousePageLink>
+      {program && !program.reachable && (
+        <span style={{ opacity: 0.7 }}> (the house program is not answering)</span>
+      )}
+    </div>
+  );
 }
 
 export default function StatusPage() {
@@ -41,6 +63,7 @@ export default function StatusPage() {
               <HelpLink topic="ownership-handover" title="How the switch works" />
               <HelpLink topic="ownership-resume" title="Restarts while Disco Lights owns" />
             </div>
+            <SystemRow />
             <div><div className="k">Lights at {act?.source === 'resume' ? 'restart' : 'take-back'} <HelpLink topic="take-back-skipped-light" title="A light the take-back had to skip" /></div>
               {!act ? (
                 <span style={{ opacity: 0.7 }}>— (no activation recorded — Disco Lights is not driving the lights)</span>

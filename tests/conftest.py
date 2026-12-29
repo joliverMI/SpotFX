@@ -350,24 +350,24 @@ def _no_real_engine_socket(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_real_house_program(monkeypatch):
-    """NO TEST REACHES A REAL HOUSE PROGRAM. While the ownership record
-    names the other engine, spectra/services/house_program.py asks the house
-    program beside it for its mode, at a loopback port where an installed
-    one may be listening on the machine that runs the tests. The one
-    function that asks refuses every address but a stand-in's own
-    (tests/house_program_stand_in.py), which listens on a port the system
-    picked."""
+    """NO TEST REACHES A REAL HOUSE PROGRAM. spectra/services/house_program.py
+    asks a loopback port where an installed house program may be listening
+    on the machine that runs the tests: its mode follower while the
+    ownership record names the other engine, and the pages and Sonic when
+    someone asks. The one function that opens that connection refuses
+    every address but a stand-in's own (tests/house_program_stand_in.py),
+    which listens on a port the system picked."""
     import house_program_stand_in
     from spectra.services import house_program
-    real = house_program.fetch
+    real = house_program._client
 
-    async def only_a_stand_in(host, port):
+    def only_a_stand_in(host, port, timeout_s):
         if (host, port) not in house_program_stand_in.SERVING:
             raise ConnectionRefusedError(
-                f"a test may not ask {host}:{port}: only a stand-in house program")
-        return await real(host, port)
+                f"a test may not reach {host}:{port}: only a stand-in house program")
+        return real(host, port, timeout_s)
 
-    monkeypatch.setattr(house_program, "fetch", only_a_stand_in)
+    monkeypatch.setattr(house_program, "_client", only_a_stand_in)
 
 
 @pytest.fixture(autouse=True)

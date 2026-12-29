@@ -1775,6 +1775,9 @@ export interface DeviceRecord {
 }
 
 export interface DeviceListing {
+  /** Whose lights these are: 'new' while the new system holds the lights
+   * (the list and every save are its engine's), else 'today'. */
+  system?: 'today' | 'new';
   /** 'live' = the room is running and an edit reaches the fixtures now;
    * 'stored' = it is not, and an edit lands at the next activation. */
   source: 'live' | 'stored';
@@ -1795,6 +1798,7 @@ export interface DeviceListing {
 
 export interface DeviceWriteResult {
   status: string;
+  system?: 'today' | 'new';
   applied?: 'live' | 'stored';
   summary: string;
   device_id?: string;

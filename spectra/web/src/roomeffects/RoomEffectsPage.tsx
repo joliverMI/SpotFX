@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import HelpLink from '../help/HelpLink';
 import { apiDel, apiGet, apiPost } from '../api/client';
+import { NeedsTodaysSystem } from '../components/TwoSystems';
 import { useToast } from '../components/Toast';
 
 type Room = {
@@ -168,6 +169,10 @@ export default function RoomEffectsPage() {
         brightness is the wave AVERAGED over everything that fixture actually lights — so a wide
         wall sconce swells softly and a narrow one snaps, without a smoothing knob.
       </p>
+      <NeedsTodaysSystem
+        what="A room effect"
+        why="it dims each light through Disco Lights' own engine, which drives the lights only on today's system."
+      />
 
       <div className="rooms-layout">
         <section className="rooms-list card">

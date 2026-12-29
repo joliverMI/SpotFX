@@ -39,6 +39,39 @@ music show streams every light it is given for "join". "Follow the Hue Hold
 switch" ("room") acts as "join" on this engine until the house program
 learns the switch (docs/agents/house-lighting.md names that work); `notes()`
 says so.
+
+THE PAGES AND SONIC reach the house program through here too, at the same
+address, when someone asks: the House chip, the Status page and Sonic's
+house commands while the new system holds the lights
+(spectra/services/light_system.py, spectra/api/house_program.py,
+spectra/services/house_program_console.py). `_client` is the one place a
+connection to the house program is opened, for them and for the mode
+follower above. What they use of it, under the paths Home Assistant calls:
+
+  GET  mode       its status, the same answer the follower reads: the mode,
+                  whether it is switched on, its phase and reason, the
+                  season, the music state. The same shape as today's house
+                  status, so the chip's words
+                  (spectra/web/src/house/houseSummary.ts) read it as it is.
+  GET  modes      {modes, current_mode_id}; the modes are Disco Lights' own
+                  HouseMode records, copied over with each copy.
+  GET  seasons    {seasons, auto_enabled, active_season_id, summary}
+  GET  settings   {settings}
+  GET  targets    the lights, categories, Hue areas, scenes and colour sets
+                  a mode can name.
+  POST mode       {mode | clear, source}; 404 for a mode it does not know.
+  POST season     {season | clear | auto, source}
+  POST modes      a mode's changed fields under its id, or a new mode with
+                  no id; the program checks it and answers 4xx with
+                  `detail` and `problems` when it does not take it.
+  POST seasons    the same for a season.
+  POST settings   {"enabled": bool} only: the program's own on/off switch.
+                  Its other settings come from Disco Lights with each copy,
+                  so it refuses any other key.
+
+A write must be sent as JSON (the program refuses anything else with 415:
+another site's page cannot send JSON without asking first). A 503 is the
+program saying its engine does not answer.
 """
 from __future__ import annotations
 
@@ -48,6 +81,8 @@ import logging
 import math
 import time
 from typing import Any, Optional
+
+import httpx
 
 from spectra.engine_port import settings
 from spectra.models.house_mode import HouseTransitions
@@ -357,11 +392,17 @@ def response_deferral() -> Optional[str]:
 
 # ── reading the house program ──────────────────────────────────────────────
 
+def _client(host: str, port: int, timeout_s: float) -> httpx.AsyncClient:
+    """The one place a connection to the house program is opened, for the
+    mode follower and for the pages' and Sonic's requests (tests/conftest.py
+    lets a test open it only to a stand-in)."""
+    return httpx.AsyncClient(base_url=f"http://{host}:{port}", timeout=timeout_s)
+
+
 async def fetch(host: str, port: int) -> Any:
     """The house program's status as JSON. Tests replace it."""
-    import httpx
-    async with httpx.AsyncClient(timeout=READ_TIMEOUT_S) as client:
-        reply = await client.get(f"http://{host}:{port}{STATUS_PATH}")
+    async with _client(host, port, READ_TIMEOUT_S) as client:
+        reply = await client.get(STATUS_PATH)
         reply.raise_for_status()
         return reply.json()
 
@@ -538,3 +579,81 @@ def status() -> dict:
                         "levels": dict(word.levels),
                         "has_lights": (_follow.playing_seen if charge else None)}
     return out
+
+
+# ── the pages' and Sonic's requests ────────────────────────────────────────
+
+PREFIX = "/api/house/"
+#: The house program answers from memory; a slower answer means it is stuck.
+REQUEST_TIMEOUT_S = 4.0
+
+
+class Unreachable(Exception):
+    """The house program did not answer, or answered that its engine does
+    not."""
+
+
+class Refused(Exception):
+    """The house program answered and did not do it; `detail` is its own
+    words."""
+
+    def __init__(self, status: int, detail: str, problems: Optional[list] = None,
+                 body: Optional[dict] = None) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+        self.problems = list(problems or [])
+        self.body = dict(body or {})
+
+
+async def _request(method: str, path: str, body: Optional[dict] = None) -> dict:
+    link = settings.load()
+    try:
+        async with _client(link.house_host, link.house_port, REQUEST_TIMEOUT_S) as client:
+            if body is None:
+                resp = await client.request(method, PREFIX + path)
+            else:
+                resp = await client.request(method, PREFIX + path, json=body)
+    except (httpx.HTTPError, OSError) as exc:
+        raise Unreachable(f"the house program at {link.house_address} did not answer "
+                          f"({type(exc).__name__}: {exc})") from None
+    try:
+        out = resp.json()
+    except ValueError:
+        out = {}
+    if not isinstance(out, dict):
+        out = {}
+    detail = str(out.get("detail") or out.get("reason") or f"HTTP {resp.status_code}")
+    if resp.status_code == 503:
+        raise Unreachable(f"the house program answered that its engine does not: {detail}")
+    if resp.status_code >= 400:
+        raise Refused(resp.status_code, detail, out.get("problems"), out)
+    return out
+
+
+async def get(path: str) -> dict:
+    return await _request("GET", path)
+
+
+async def post(path: str, body: dict) -> dict:
+    return await _request("POST", path, body)
+
+
+async def read_status() -> dict:
+    """The house program's status now, asked when someone asks; `status()`
+    is instead what the mode follower last heard."""
+    return await get("mode")
+
+
+async def set_enabled(on: bool) -> dict:
+    """The house program's own switch, as its `on` and `off` commands set
+    it. Answers {"lighting": status}."""
+    return await post("settings", {"enabled": bool(on)})
+
+
+def summary_for_page(found: Optional[dict], error: Optional[str]) -> dict[str, Any]:
+    link = settings.load()
+    problems = [p for p in (error, link.house_problem, link.house_page_problem) if p]
+    return {"address": link.house_address, "port": link.house_port,
+            "page_url": link.house_page, "reachable": found is not None, "status": found,
+            "error": "; ".join(problems) or None}

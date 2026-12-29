@@ -182,7 +182,7 @@ export default function RoomOwnershipBar() {
           ⚠ Room released to Home Assistant — SpotFX and Disco Lights have let go
         </span>
         <button className="primary" onClick={doTakeBack} disabled={takeBack.isPending}>
-          {takeBack.isPending ? 'Taking back…' : '← Take back (Disco Lights)'}
+          {takeBack.isPending ? 'Taking back…' : '← Take back'}
         </button>
         <HelpLink topic="panic-release" />
       </div>

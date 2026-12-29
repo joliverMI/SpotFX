@@ -392,6 +392,15 @@ bulbs outside the room) and the seam-wiring fields (`tv_strips`,
 no Spectra setting at all (Home Assistant's, 2026-10-12). See the
 `house-lighting` skill.
 
+**ON THE NEW SYSTEM the house program runs house lighting, not this
+engine.** While the ownership record's owner is `engine`, the House chip
+shows and switches the house program, the House page points to the house
+program's own page, and Sonic's `house` operations go to the house
+program (`house_program_console.py`). The House page itself still edits
+this store; the house program takes those edits only at its next copy.
+`docs/agents/engine-port.md`'s "The pages on the two systems" owns the
+detail.
+
 **THE MEDIA LIGHTING FLAG (the Admiral, 2026-11-30, routed through River):
 "i want a button on my media dashboard that toggles 'media lighting'. When
 it's on, the automatic lighting changes with media, including when music

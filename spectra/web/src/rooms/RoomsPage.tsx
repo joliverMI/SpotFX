@@ -47,6 +47,7 @@ import HelpLink from '../help/HelpLink';
 import { apiDel, apiGet, apiPost } from '../api/client';
 import { useToast } from '../components/Toast';
 import HeatThumbnail from './HeatThumbnail';
+import { NeedsTodaysSystem } from '../components/TwoSystems';
 import UnattendedCard from './UnattendedCard';
 import { MappingCapture, MappingClient, type LockState, secureContextProblem } from './mappingCapture';
 
@@ -556,6 +557,10 @@ export default function RoomsPage() {
         one&apos;s light lands. Mapping takes the room dark, lights one at a time for about
         two seconds, and photographs the result — the show comes back between every one.
       </p>
+      <NeedsTodaysSystem
+        what="Mapping a room"
+        why="a map lights each light alone through Disco Lights' own engine, which drives the lights only on today's system."
+      />
 
       <div className="rooms-layout">
         {/* ── rooms list ── */}

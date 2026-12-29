@@ -51,15 +51,25 @@
  * toggled AND navigated. Clearing on the next gesture's own start instead
  * self-heals the one case a timer was guarding (a pointer dragged off the
  * chip after a hold completes, so no click ever follows) without ever
- * expiring while the current gesture is still live. */
+ * expiring while the current gesture is still live.
+ *
+ * ON THE NEW SYSTEM (the ownership record names the other engine) the
+ * house program runs house lighting, so the chip is the program's: it shows
+ * the program's mode (GET /api/house-program), a tap opens the program's
+ * own page, and the hold and double tap switch the program on or off
+ * (useToggleHouseProgram). The gestures are the same; only what they reach
+ * changes, and today's house lighting is never switched from there. */
 import { useCallback, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Icon from './Icon';
 import InfoTip from './InfoTip';
-import { chipLine } from '../house/houseSummary';
+import { housePageUrl } from '../house/houseProgramPage';
+import { chipLine, programChipLine } from '../house/houseSummary';
 import type { LightingStatus } from '../house/types';
 import { useHoldToConfirm } from '../lib/useHoldToConfirm';
-import { useEngineStatus, useToggleHouseEnabled } from '../queries';
+import {
+  useEngineStatus, useHouseProgram, useLightSystem, useToggleHouseEnabled, useToggleHouseProgram,
+} from '../queries';
 import {
   classifyTap, DOUBLE_TAP_MS, holdTooltip, isBrowserOwnedClick,
   resolveEnabledFromResponse, shouldNavigateOnClick, shouldNavigateOnKeyUp,
@@ -82,10 +92,20 @@ const HOLD_MS = 1000;
 export default function ModeChip() {
   const { data } = useEngineStatus();
   const lighting = (data as { lighting?: LightingStatus } | undefined)?.lighting;
-  const { text, tone, title } = chipLine(lighting);
+  const onNew = useLightSystem() === 'new';
+  const { data: program } = useHouseProgram(onNew);
+  const pageUrl = onNew ? housePageUrl(program) : null;
+  const { text, tone, title } = onNew ? programChipLine(program) : chipLine(lighting);
   const navigate = useNavigate();
   const toast = useToast();
-  const toggleEnabled = useToggleHouseEnabled();
+  const toggleToday = useToggleHouseEnabled();
+  const toggleProgram = useToggleHouseProgram();
+  const toggleEnabled = onNew ? toggleProgram : toggleToday;
+  const openHouse = useCallback(() => {
+    if (pageUrl) window.location.assign(pageUrl);
+    else navigate('/house');
+  }, [navigate, pageUrl]);
+  const what = onNew ? 'the house program' : 'house lighting';
   const firedRef = useRef(false);
   // THE DOUBLE TAP: when the last tap landed, and the deferred navigation
   // it armed. Both are cleared the moment either gesture resolves.
@@ -105,10 +125,10 @@ export default function ModeChip() {
 
   const runToggle = useCallback(() => {
     toggleEnabled.mutate(undefined, {
-      onSuccess: (res) => toast(toggleResultMessage(resolveEnabledFromResponse(res)), 'success'),
-      onError: (e) => toast(toggleErrorMessage((e as Error).message), 'error'),
+      onSuccess: (res) => toast(toggleResultMessage(resolveEnabledFromResponse(res), onNew), 'success'),
+      onError: (e) => toast(toggleErrorMessage((e as Error).message, onNew), 'error'),
     });
-  }, [toast, toggleEnabled]);
+  }, [onNew, toast, toggleEnabled]);
 
   const doToggle = () => {
     // The HOLD path only: `firedRef` tells the trailing click to be
@@ -123,99 +143,114 @@ export default function ModeChip() {
 
   const musicHasTheRoom = tone === 'music';
 
+  // One set of handlers for either element: today's chip is an in-app
+  // Link to /house, the new system's an anchor to the program's own page,
+  // so a middle or modifier click opens the page the tap would.
+  const handlers = {
+    className: 'mode-chip-link',
+    title: holdTooltip(title, what),
+    'aria-label': `House: ${text}. ${holdTooltip(
+      onNew ? 'Tap to open the house page, double tap or hold to turn the house program on/off'
+        : 'Tap to open House, double tap or hold to turn house lighting on/off', what)}`,
+    ...bind,
+    onPointerDown: (e: React.PointerEvent) => {
+      firedRef.current = false;
+      bind.onPointerDown(e);
+    },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (!e.repeat && (e.key === 'Enter' || e.key === ' ')) firedRef.current = false;
+      bind.onKeyDown(e);
+    },
+    onKeyUp: (e: React.KeyboardEvent) => {
+      bind.onKeyUp(e);
+      // The keyboard navigates straight away (see the header comment):
+      // no deferral, no double-Enter gesture.
+      if (shouldNavigateOnKeyUp(e.key, firedRef.current)) {
+        clearPendingTap();
+        openHouse();
+      }
+      firedRef.current = false;
+    },
+    onClickCapture: (e: React.MouseEvent) => {
+      const holdJustFired = firedRef.current;
+      firedRef.current = false;
+      if (!shouldNavigateOnClick(holdJustFired)) {
+        // A completed hold already toggled: swallow its trailing click
+        // and let no tap stay armed from before it.
+        e.preventDefault();
+        e.stopPropagation();
+        clearPendingTap();
+        return;
+      }
+      if (isBrowserOwnedClick(e)) {
+        // Open in a new tab/window — the browser's, not ours.
+        clearPendingTap();
+        return;
+      }
+      // Every ordinary tap is ours: the link never navigates by itself,
+      // because the FIRST tap of a double tap must not navigate.
+      e.preventDefault();
+      e.stopPropagation();
+      const now = Date.now();
+      if (classifyTap(lastTapRef.current, now) === 'second') {
+        clearPendingTap();
+        runToggle();
+        return;
+      }
+      clearPendingTap();
+      lastTapRef.current = now;
+      navTimerRef.current = setTimeout(() => {
+        navTimerRef.current = null;
+        lastTapRef.current = null;
+        openHouse();
+      }, DOUBLE_TAP_MS);
+    },
+  };
+
+  const face = (
+    <>
+      <Icon name="home" size={18} />
+      {/* The ♪ BADGE the mockup draws on the corner while music has the
+        * room (audit B1) — drawn, never the Unicode character. */}
+      {musicHasTheRoom && (
+        <span className="mode-chip-music-badge" aria-hidden>
+          <Icon name="note" size={9} />
+        </span>
+      )}
+      {pressing && (
+        <svg
+          className="mode-chip-hold-ring"
+          viewBox={`0 0 ${RING_BOX} ${RING_BOX}`}
+          aria-hidden="true"
+        >
+          <rect
+            x={1.5} y={1.5} width={RING_BOX - 3} height={RING_BOX - 3} rx={11}
+            fill="none" stroke="currentColor" strokeWidth={3}
+            pathLength={100} strokeDasharray={100}
+            strokeDashoffset={100 - progress * 100}
+          />
+        </svg>
+      )}
+    </>
+  );
+
   return (
     <InfoTip
       className={`mode-chip mode-chip-${tone}`}
       topic="house-chip"
-      text="Lit while a house mode drives the room, with a ♪ badge while music has it, dim when house lighting is off. Tap to open House; double tap, or hold ~1s, to turn house lighting on/off."
+      text={onNew
+        ? "Shows the house program's mode while the new system holds the lights. Tap to open the house page; double tap, or hold ~1s, to turn the house program on/off."
+        : 'Lit while a house mode drives the room, with a ♪ badge while music has it, dim when house lighting is off. Tap to open House; double tap, or hold ~1s, to turn house lighting on/off.'}
     >
-      <Link
-        to="/house"
-        className="mode-chip-link"
-        title={holdTooltip(title)}
-        aria-label={`House: ${text}. ${holdTooltip('Tap to open House, double tap or hold to turn house lighting on/off')}`}
-        {...bind}
-        onPointerDown={(e) => {
-          firedRef.current = false;
-          bind.onPointerDown(e);
-        }}
-        onKeyDown={(e) => {
-          if (!e.repeat && (e.key === 'Enter' || e.key === ' ')) firedRef.current = false;
-          bind.onKeyDown(e);
-        }}
-        onKeyUp={(e) => {
-          bind.onKeyUp(e);
-          // The keyboard navigates straight away (see the header comment):
-          // no deferral, no double-Enter gesture.
-          if (shouldNavigateOnKeyUp(e.key, firedRef.current)) {
-            clearPendingTap();
-            navigate('/house');
-          }
-          firedRef.current = false;
-        }}
-        onClickCapture={(e) => {
-          const holdJustFired = firedRef.current;
-          firedRef.current = false;
-          if (!shouldNavigateOnClick(holdJustFired)) {
-            // A completed hold already toggled: swallow its trailing click
-            // and let no tap stay armed from before it.
-            e.preventDefault();
-            e.stopPropagation();
-            clearPendingTap();
-            return;
-          }
-          if (isBrowserOwnedClick(e)) {
-            // Open in a new tab/window — the browser's, not ours.
-            clearPendingTap();
-            return;
-          }
-          // Every ordinary tap is ours: the Link never navigates by itself,
-          // because the FIRST tap of a double tap must not navigate.
-          e.preventDefault();
-          e.stopPropagation();
-          const now = Date.now();
-          if (classifyTap(lastTapRef.current, now) === 'second') {
-            clearPendingTap();
-            runToggle();
-            return;
-          }
-          clearPendingTap();
-          lastTapRef.current = now;
-          navTimerRef.current = setTimeout(() => {
-            navTimerRef.current = null;
-            lastTapRef.current = null;
-            navigate('/house');
-          }, DOUBLE_TAP_MS);
-        }}
-      >
-        <Icon name="home" size={18} />
-        {/* The ♪ BADGE the mockup draws on the corner while music has the
-          * room (audit B1) — drawn, never the Unicode character. */}
-        {musicHasTheRoom && (
-          <span className="mode-chip-music-badge" aria-hidden>
-            <Icon name="note" size={9} />
-          </span>
-        )}
-        {pressing && (
-          <svg
-            className="mode-chip-hold-ring"
-            viewBox={`0 0 ${RING_BOX} ${RING_BOX}`}
-            aria-hidden="true"
-          >
-            <rect
-              x={1.5} y={1.5} width={RING_BOX - 3} height={RING_BOX - 3} rx={11}
-              fill="none" stroke="currentColor" strokeWidth={3}
-              pathLength={100} strokeDasharray={100}
-              strokeDashoffset={100 - progress * 100}
-            />
-          </svg>
-        )}
-      </Link>
+      {pageUrl
+        ? <a href={pageUrl} {...handlers}>{face}</a>
+        : <Link to="/house" {...handlers}>{face}</Link>}
       {/* `justReleasedEarly` is still read so a short tap's own feedback
         * stays in the accessible name rather than popping a text hint
         * under the bar (the mockup has no such hint — audit B1). */}
       <span className="sr-only" role="status">
-        {pressing ? 'Keep holding to switch house lighting' : justReleasedEarly ? 'Double tap or hold to turn house lighting on/off' : ''}
+        {pressing ? `Keep holding to switch ${what}`
+          : justReleasedEarly ? `Double tap or hold to turn ${what} on/off` : ''}
       </span>
     </InfoTip>
   );

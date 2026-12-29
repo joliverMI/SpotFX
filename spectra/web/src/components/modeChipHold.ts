@@ -82,19 +82,20 @@ export function shouldNavigateOnKeyUp(key: string, holdJustFired: boolean): bool
 /** The tooltip text — the base chip title (house/houseSummary.ts's own
  * `chipLine().title`) plus the gesture instructions, in one place so the
  * wording can't drift between the component and this module's own tests. */
-export function holdTooltip(baseTitle: string): string {
-  return `${baseTitle} — double tap or hold to turn house lighting on/off`;
+export function holdTooltip(baseTitle: string, what = 'house lighting'): string {
+  return `${baseTitle} — double tap or hold to turn ${what} on/off`;
 }
 
 /** The toast line for a successful toggle. */
-export function toggleResultMessage(enabled: boolean): string {
-  return enabled ? 'House lighting turned on' : 'House lighting turned off';
+export function toggleResultMessage(enabled: boolean, program = false): string {
+  const what = program ? 'The house program' : 'House lighting';
+  return `${what} turned ${enabled ? 'on' : 'off'}`;
 }
 
 /** The toast line for a refused/failed write — never a silent or a faked
  * state; the API's own error message is what's shown. */
-export function toggleErrorMessage(detail: string): string {
-  return `Could not change house lighting: ${detail}`;
+export function toggleErrorMessage(detail: string, program = false): string {
+  return `Could not change ${program ? 'the house program' : 'house lighting'}: ${detail}`;
 }
 
 export interface HouseSettingsPutResult {

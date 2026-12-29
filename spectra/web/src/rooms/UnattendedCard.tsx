@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import HelpLink from '../help/HelpLink';
 import { apiGet, apiPost } from '../api/client';
+import { NeedsTodaysSystem } from '../components/TwoSystems';
 
 type Attempt = {
   attempt: number; status: string; refusal: string; detail: string;
@@ -120,6 +121,10 @@ export default function UnattendedCard() {
         <code>python -m spectra.capture_client --url … --queue yours.json</code>.
         Every run goes through exactly the same gates as the buttons above.
       </p>
+      <NeedsTodaysSystem
+        what="A night run"
+        why="it takes the lights only from today's system (driving them or released), never from the new system's engine."
+      />
 
       <p className={session?.locked ? 'ok small' : 'muted small'}>
         {session?.present

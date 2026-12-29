@@ -94,5 +94,19 @@ console.log('§6 a middle/modifier click stays the browser\'s own (open in a new
   ok(m.isBrowserOwnedClick({ button: 0, altKey: true }) === true, 'alt-click is the browser\'s');
 }
 
+console.log('§7 on the new system the words name the house program, not house lighting');
+{
+  // The goal for the two systems: on the new system the chip's hold and
+  // double tap switch the house program, so its tooltip and toasts say so.
+  ok(m.holdTooltip('House program: Evening.', 'the house program')
+    === 'House program: Evening. — double tap or hold to turn the house program on/off',
+    'the tooltip names the house program');
+  ok(m.toggleResultMessage(false, true) === 'The house program turned off', 'turned off');
+  ok(m.toggleResultMessage(true, true) === 'The house program turned on', 'turned on');
+  ok(m.toggleErrorMessage('the house program did not answer', true)
+    === 'Could not change the house program: the house program did not answer',
+    'a refusal names the house program and its own reason');
+}
+
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) FAILED.`);
 process.exit(failures === 0 ? 0 : 1);

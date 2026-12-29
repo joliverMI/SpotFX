@@ -129,19 +129,34 @@ async def get_device_proposal():
     introduces is absorbed by the existing room re-measure + apply loop.
 
     Devices are named as well as identified: a proposal a human reads
-    should say "Hue Lounge", not an opaque id."""
-    from spectra.engine_port import light_engine
-    from spectra.services import device_equalization, device_settings
+    should say "Hue Lounge", not an opaque id.
 
-    offsets = {did: rec.timing_offset_ms
-               for did, rec in device_settings.load_all().items()}
+    `system` names whose offsets these are (spectra/services/light_system.py):
+    while the new system holds the lights, its engine keeps them, and Apply
+    saves there through the same PUT."""
+    from spectra.engine_port import light_engine
+    from spectra.services import (device_console, device_equalization, device_settings,
+                                  light_system)
+
+    system = light_system.holder()
+    if system == light_system.NEW:
+        try:
+            listing = await device_console.engine_listing(light_engine())
+        except device_console.DeviceOpError as exc:
+            return JSONResponse(status_code=503, content={"detail": exc.reason})
+        offsets = {d["id"]: d["timing_offset_ms"] for d in listing["devices"]}
+        names = {d["id"]: d["name"] for d in listing["devices"]}
+    else:
+        offsets = {did: rec.timing_offset_ms
+                   for did, rec in device_settings.load_all().items()}
+        try:
+            listing = await light_engine().lights()
+            names = {d["id"]: d["name"] for d in listing.get("devices") or []}
+        except Exception:
+            names = {}
     prop = device_equalization.proposal(sessions.load_measurements(), offsets)
     body = prop.as_dict()
-    try:
-        listing = await light_engine().lights()
-        names = {d["id"]: d["name"] for d in listing.get("devices") or []}
-    except Exception:
-        names = {}
+    body["system"] = system
     for row in body["proposals"]:
         row["device_name"] = names.get(row["device_id"], row["device_id"])
     for row in body["measured"]:

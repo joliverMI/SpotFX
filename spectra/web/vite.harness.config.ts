@@ -15,7 +15,9 @@ import { resolve } from 'node:path';
 // the test bed's Sung words lane (scripts/render_testbed_lyrics_lane.py), and
 // sunglabels.html the Sung labels page (scripts/render_sung_labels.py), and
 // wordstab.html the Scenes page's Words response editor and its flare
-// preview overlay (scripts/render_words_tab.py).
+// preview overlay (scripts/render_words_tab.py), and twosystems.html the
+// pages that change with which system holds the lights
+// (scripts/render_two_systems.py).
 export default defineConfig({
   plugins: [react()], root: 'harness', base: '/spectra/',
   build: {
@@ -33,6 +35,7 @@ export default defineConfig({
       testbedlyrics: resolve(__dirname, 'harness/testbedlyrics.html'),
       sunglabels: resolve(__dirname, 'harness/sunglabels.html'),
       wordstab: resolve(__dirname, 'harness/wordstab.html'),
+      twosystems: resolve(__dirname, 'harness/twosystems.html'),
     } },
   },
 });

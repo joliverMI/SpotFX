@@ -8,7 +8,7 @@ import type { HousePlanData, Spot } from './live/housePlan';
 import type { LiveLayout } from './live/positions';
 import type { RoomPlacement, RoomPose, RoomView } from './live/roomMap';
 import type { CurvePoint } from './components/CurveEditor';
-import type { LightingStatus } from './house/types';
+import type { HouseProgram, LightingStatus } from './house/types';
 import type { HaScenesResult } from './lightshow/types';
 import type { PreviewProgram } from './scenes/tabs/programStages';
 import type { DropTimingInfo } from './scenes/tabs/dropMarkDrag';
@@ -1251,6 +1251,53 @@ export function useToggleHouseEnabled() {
           prev ? { ...prev, lighting: res.lighting } as EngineStatus : prev));
       } else {
         void qc.invalidateQueries({ queryKey: ['spectra-engine-status'] });
+      }
+    },
+  });
+}
+
+/* ── the two systems (spectra/services/light_system.py) ── */
+
+/** Which system holds the lights, from the ownership record the app
+ * already polls: 'new' while it names the other engine, else 'today'.
+ * Undefined until the first read, so no page says either before it knows. */
+export function useLightSystem(): 'today' | 'new' | undefined {
+  const { data } = useOwnership();
+  if (!data) return undefined;
+  return data.owner === 'engine' ? 'new' : 'today';
+}
+
+/** The house program and its page (GET /api/house-program): the House
+ * chip's status on the new system and the Status page's link to the
+ * switch. Polled like the engine status, and only where it is shown. */
+export function useHouseProgram(enabled = true) {
+  return useQuery({
+    queryKey: ['spectra-house-program'],
+    queryFn: () => apiGet<HouseProgram>('/house-program'),
+    refetchInterval: 3000,
+    enabled,
+  });
+}
+
+/** The House chip's hold and double tap on the new system: the house
+ * program's own on/off switch, read fresh right before it is flipped (as
+ * useToggleHouseEnabled reads today's), with the program's answer folded
+ * into the house-program cache so the chip shows the confirmed state. */
+export function useToggleHouseProgram() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const before = await apiGet<HouseProgram>('/house-program');
+      if (!before.status) throw new Error(before.error ?? 'the house program did not answer');
+      return apiPut<{ settings: { enabled: boolean }; lighting?: LightingStatus }>(
+        '/house-program/settings', { enabled: before.status.enabled === false });
+    },
+    onSuccess: (res) => {
+      if (res.lighting) {
+        qc.setQueryData<HouseProgram>(['spectra-house-program'], (prev) => (
+          prev ? { ...prev, reachable: true, status: res.lighting ?? null, error: null } : prev));
+      } else {
+        void qc.invalidateQueries({ queryKey: ['spectra-house-program'] });
       }
     },
   });

@@ -148,6 +148,11 @@ class StandIn:
         self.audio: dict = {"source": "stand-in"}
         #: {message kind: Refusal} the stand-in answers that kind with
         self.refusing: dict[str, m.Refusal] = {}
+        #: {light id: entry} the lights' settings, each entry shaped as the
+        #: engine's GetLights lists it. The light-settings messages read and
+        #: change these as the engine does: a change merges its config, an
+        #: offset is held to +-1000 ms, an unknown light is refused.
+        self.lights: dict[str, dict] = {}
         #: seconds it takes over each line
         self.delay_s = 0.0
         #: {message kind: seconds} it takes over a message of that kind
@@ -488,9 +493,53 @@ class StandIn:
             return m.Freshness(live=True, fresh=True,
                                stale_after_s=message.stale_after_s or 2.0, groups={})
         if isinstance(message, _SETTINGS):
-            return m.SettingsResult(ok=True, result={"source": "stand-in",
-                                                     "asked": message.KIND})
+            return self._settings(message)
         return _refused("invalid", f"the engine does not answer {message.KIND} messages")
+
+    def _settings(self, message: m.Message) -> m.SettingsResult:
+        refusal = self.refusing.get(message.KIND)
+        if refusal is not None:
+            return m.SettingsResult(ok=False, refusal=refusal)
+        try:
+            result = self._light_settings(message)
+        except LookupError as exc:
+            return m.SettingsResult(ok=False, refusal=m.Refusal("invalid", str(exc.args[0])))
+        return m.SettingsResult(ok=True, result=m.plain_copy(result))
+
+    def _light_settings(self, message: m.Message) -> dict:
+        if isinstance(message, m.GetLights):
+            return {"source": "live", "devices": [self.lights[i] for i in sorted(self.lights)]}
+        if isinstance(message, m.SaveLight):
+            if message.light is None:
+                name = str(message.config.get("name") or "").strip()
+                light = name.lower().replace(" ", "-")
+                self.lights[light] = {
+                    "id": light, "type": message.light_type, "config": dict(message.config),
+                    "name": name, "timing_offset_ms": 0, "online": None, "active": None,
+                    "virtuals": [light], "categories": {light: []}, "places": [], "grid": None}
+            else:
+                light = message.light
+                entry = self._light(light)
+                entry["config"] = {**entry["config"], **message.config}
+                entry["name"] = entry["config"].get("name") or entry["name"]
+            return {"status": "applied", "light": self.lights[light]}
+        if isinstance(message, m.SetLightOffset):
+            entry = self._light(message.light)
+            entry["timing_offset_ms"] = max(-1000, min(1000, message.timing_offset_ms))
+            return {"status": "applied", "light": message.light,
+                    "timing_offset_ms": entry["timing_offset_ms"]}
+        if isinstance(message, m.SetGroupCategories):
+            for entry in self.lights.values():
+                if message.group in entry["virtuals"]:
+                    entry["categories"][message.group] = list(message.categories)
+            return {"status": "applied", "group": message.group,
+                    "categories": list(message.categories)}
+        return {"source": "stand-in", "asked": message.KIND}
+
+    def _light(self, light: str) -> dict:
+        if light not in self.lights:
+            raise LookupError(f"the engine has no light named {light!r}")
+        return self.lights[light]
 
     def _write_refusal(self, writer: Any, message: m.Message) -> Optional[m.Refusal]:
         self._settle()

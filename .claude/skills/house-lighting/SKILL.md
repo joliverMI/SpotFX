@@ -369,6 +369,19 @@ flag (2026-11-30) is one of those
 Home Assistant facts: it has no Sonic op, since his own control for it is
 the media dashboard's button. `house_status` reports it.
 
+ON THE NEW SYSTEM (the ownership record's owner is `engine`) every one of
+these operations goes to the house program instead of `house_store`:
+`house_console._by_system` wraps each `OPERATIONS` handler and calls the
+same-named handler in `spectra/services/house_program_console.py`, which
+reads and writes the house program over its HTTP API
+(`spectra/services/house_program.py`, the one client). Same names, same
+input schemas, so Sonic's tool list does not change with the system.
+`set_house_energy` and `set_house_voice_look` are refused there, with the
+reason: the house program takes those only with each copy from Disco
+Lights. `tests/test_house_program.py` holds the routing.
+`docs/agents/engine-port.md`'s "The pages on the two systems" has the
+rest.
+
 Build item C13's own discipline: every `HouseSettings` field must be
 either reachable through a write op or on a named read-only list —
 `tests/test_house_console.py::
@@ -379,7 +392,8 @@ walking the real model.
 
 `tests/test_house_engine_hooks.py`, `tests/test_house_fixtures.py`,
 `tests/test_house_energy.py`, `tests/test_house_voice.py`,
-`tests/test_house_console.py`, `tests/test_house_seam_api.py`,
+`tests/test_house_console.py`, `tests/test_house_program.py`,
+`tests/test_house_seam_api.py`,
 `tests/test_house_media_lighting.py`, `tests/test_house_lighting.py`,
 `tests/test_house_program.py`,
 `tests/test_enable_house_colour_reroll.py`,
