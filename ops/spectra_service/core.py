@@ -8,8 +8,8 @@ Three levels of permission, and every verb declares exactly one:
 
 * ``READ`` — nothing is changed.  The caller's account is the only gate.
 * ``LIVE`` — crew access on, plus either the House testing switch open or
-  his tap on this exact step (given at the call, or kept from one asked
-  just ahead of it: `KeptYes`), plus whatever the verb's own gates add.
+  his tap on this exact step (given at the call, or kept from a question
+  asked just ahead that listed it: `KeptYes`), plus whatever the verb's own gates add.
 * ``TAP`` — crew access on and HIS TAP, always, whatever the testing switch
   says.  The held-deploy list, the emergency window, `emergency run`, the
   music actions, the kiosk and `script --apply` are all this level,
@@ -67,41 +67,51 @@ def read_token(path):
 
 
 class KeptYes:
-    """The one yes asked ahead of its step (`switch.come_back_ask`).
+    """The one yes asked ahead of its steps (`switch.come_back_ask`).
 
-    It names one step, one task and one account, lasts a stated time and is
-    used once.  It lives in memory only: a service that restarts has lost it,
-    and the step asks again.  The time is the monotonic clock's, so a clock
-    that is set back cannot make a yes last longer.
+    It names each step it covers and how many times, and one task and one
+    account, and lasts a stated time from the moment it was given.  It lives in
+    memory only: a service that restarts has lost it, and each step asks again.
+    The time is the monotonic clock's, so a clock that is set back cannot make
+    a yes last longer.
     """
 
     def __init__(self, clock):
         self.clock = clock
         self.lock = threading.Lock()
-        self.held = None        # ((step, task, account), until, how it was given)
+        self.held = None        # ((task, account), until, how it was given, {step: times left})
 
-    @staticmethod
-    def _names(context, step):
-        return step, context.task, context.user
-
-    def keep(self, context, step, seconds):
+    def keep(self, context, steps, seconds):
         with self.lock:
-            self.held = self._names(context, step), self.clock() + seconds, context.how
+            self.held = (context.task, context.user), self.clock() + seconds, context.how, dict(steps)
+
+    def _covering(self, context, step):
+        """The live yes that still covers this step for this caller, or None.  Under the lock."""
+        if self.held is None:
+            return None
+        caller, until, _how, steps = self.held
+        covers = caller == (context.task, context.user) and steps.get(step, 0) > 0
+        return self.held if covers and self.clock() < until else None
 
     def holds(self, context, step):
-        """How the kept yes for exactly this step was given, or None."""
+        """How the yes that covers this step was given, or None."""
         with self.lock:
-            if self.held and self.held[0] == self._names(context, step) and self.clock() < self.held[1]:
-                return self.held[2]
-            return None
+            held = self._covering(context, step)
+            return held[2] if held else None
 
     def use(self, context, step):
-        """Spend the yes kept for this step.  False when there was none to spend."""
+        """Spend one of this step's times.  False when the yes did not cover it."""
         with self.lock:
-            if not self.held or self.held[0] != self._names(context, step):
-                return False
-            until, self.held = self.held[1], None
-            return self.clock() < until
+            held = self._covering(context, step)
+            if held:
+                held[3][step] -= 1
+            return held is not None
+
+    def end(self, step):
+        """This step needs no further yes, whatever times it had left."""
+        with self.lock:
+            if self.held:
+                self.held[3].pop(step, None)
 
     def drop(self):
         with self.lock:

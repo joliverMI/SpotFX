@@ -873,7 +873,10 @@ def test_a_source_too_large_to_read_whole_is_unreadable_not_cut(tmp_path, monkey
 #
 # Javi's answer on the switch back: "Ask your phone first; the new engine keeps
 # drawing until you tap".  The calls and their answers are the switch's own page,
-# docs/switch-service-calls.md in the repository that holds the switch.
+# docs/switch-service-calls.md in the repository that holds the switch.  What one
+# Allow covers is his ruling on phone questions, "Once per change: one Allow covers
+# everything the question lists": the switch back, that order once more if it
+# fails, and the one stand-down that undoes it.
 
 ASK = {"switch": 7}
 ORDER = {"switch": 7, "other_side_stopped": True}
@@ -891,6 +894,35 @@ def engine_holds(tmp_path, testing="closed", tap=None, hour=14):
     return system, service, tap
 
 
+def fail_come_back(system, service, code=500):
+    system.answer("POST", service.config["spectra_url"] + COME_BACK, code, {"detail": "it broke"})
+
+
+def order(service, call, switch):
+    body = {"switch": switch, "other_side_stopped": True} if call == "come_back" else {"switch": switch}
+    return verbs.handle(service, ctx(), call, body)
+
+
+def sent(system):
+    return [url.rsplit("/", 1)[-1] for url, _body, _head in posts(system)]
+
+
+def asked_again(service, system, tap, call, switch):
+    """The call reaches his phone, and with no answer there sends nothing."""
+    before, asked, tap.allow = sent(system), len(tap.asked), False
+    with pytest.raises(Waiting, match="nobody answered"):
+        order(service, call, switch)
+    assert sent(system) == before and len(tap.asked) == asked + 1
+
+
+def said_yes(tmp_path):
+    """The yes given at the phone, which then gives no other."""
+    system, service, tap = engine_holds(tmp_path)
+    verbs.handle(service, ctx(), "come_back_ask", ASK)
+    tap.allow = False
+    return system, service, tap
+
+
 def test_status_says_the_yes_can_be_asked_first(tmp_path):
     service = build_service(tmp_path)
     assert verbs.handle(service, ctx(), "status", {})["come_back_ask"] is True
@@ -902,6 +934,10 @@ def test_the_ask_puts_the_come_back_to_his_phone_and_sends_nothing(tmp_path):
     assert given == {"asked": "come_back", "switch": 7, "how": "tapped", "kept_for_s": 300}
     (_step, words), = tap.asked
     assert "switch 7" in words and "goes on drawing until you answer" in words
+    for listed in ("For 5 minutes, Allow covers three things", "(1) the switch back",
+                   "(2) the same order once more, if it fails",
+                   "(3) the one order that undoes it and gives the lights back to the new engine"):
+        assert listed in words
     assert posts(system) == []
     assert not os.path.exists(service.config["channel_status"])
 
@@ -953,19 +989,89 @@ def test_a_wall_clock_set_back_does_not_lengthen_a_yes(tmp_path):
     assert posts(system) == []
 
 
+@pytest.mark.parametrize("code", [500, 0])
+def test_a_failed_switch_back_is_sent_once_more_and_no_more(tmp_path, code):
+    """Refused by Disco Lights, or not answered at all."""
+    system, service, tap = said_yes(tmp_path)
+    fail_come_back(system, service, code)
+    for _ in range(2):
+        with pytest.raises(Failed):
+            order(service, "come_back", 7)
+    assert sent(system) == ["come-back", "come-back"] and len(tap.asked) == 1
+    asked_again(service, system, tap, "come_back", 7)
+
+
 @pytest.mark.parametrize("testing", ["closed", "open"])
-def test_a_yes_is_used_once(tmp_path, testing):
-    """The second come-back finds the record still naming the engine, as after
-    an order that never arrived."""
+def test_a_switch_back_that_landed_is_not_sent_again_on_the_same_yes(tmp_path, testing):
+    """The second come-back finds the record naming the engine again, as when
+    Disco Lights answered and the record did not keep it."""
     system, service, tap = engine_holds(tmp_path, testing=testing)
     verbs.handle(service, ctx(), "come_back_ask", ASK)
-    verbs.handle(service, ctx(), "come_back", ORDER)
+    order(service, "come_back", 7)
     write_testing(service, state="closed")
-    tap.allow = False
-    asked = len(tap.asked)
-    with pytest.raises(Waiting, match="nobody answered"):
-        verbs.handle(service, ctx(), "come_back", ORDER)
-    assert len(posts(system)) == 1 and len(tap.asked) == asked + 1
+    asked_again(service, system, tap, "come_back", 7)
+
+
+def test_the_undo_goes_after_a_failed_switch_back_and_only_once(tmp_path):
+    system, service, tap = said_yes(tmp_path)
+    fail_come_back(system, service)
+    with pytest.raises(Failed):
+        order(service, "come_back", 7)
+    assert order(service, "stand_down", 8)["stood_down"] is True
+    assert sent(system) == ["come-back", "stand-down"] and len(tap.asked) == 1
+    disco(system, service, owner=light_ownership.ENGINE, switch=8)
+    asked_again(service, system, tap, "stand_down", 8)
+
+
+def test_the_undo_goes_after_a_switch_back_that_landed(tmp_path):
+    system, service, tap = said_yes(tmp_path)
+    order(service, "come_back", 7)
+    disco(system, service, owner="spectra", switch=7)
+    order(service, "stand_down", 8)
+    assert sent(system) == ["come-back", "stand-down"] and len(tap.asked) == 1
+
+
+def test_the_undo_goes_when_the_switch_back_was_never_sent(tmp_path):
+    """The switch sends it when it cannot prove the engine stopped."""
+    system, service, tap = said_yes(tmp_path)
+    order(service, "stand_down", 8)
+    assert sent(system) == ["stand-down"] and len(tap.asked) == 1
+
+
+def test_an_undo_disco_lights_refused_is_not_sent_again_on_the_same_yes(tmp_path):
+    system, service, tap = said_yes(tmp_path)
+    system.answer("POST", service.config["spectra_url"] + STAND_DOWN, 500, {"detail": "it broke"})
+    with pytest.raises(Failed):
+        order(service, "stand_down", 8)
+    asked_again(service, system, tap, "stand_down", 8)
+
+
+@pytest.mark.parametrize("switch", [7, 9])
+def test_an_undo_at_another_counter_is_not_covered(tmp_path, switch):
+    system, service, tap = said_yes(tmp_path)
+    asked_again(service, system, tap, "stand_down", switch)
+
+
+@pytest.mark.parametrize("call,switch", [("come_back", 7), ("stand_down", 8)])
+def test_no_part_outlasts_the_300_seconds_of_the_yes(tmp_path, call, switch):
+    """Counted from the yes: a failed first order does not start them again."""
+    system, service, tap = said_yes(tmp_path)
+    fail_come_back(system, service)
+    system.sleep(200)
+    with pytest.raises(Failed):
+        order(service, "come_back", 7)
+    system.sleep(100)
+    asked_again(service, system, tap, call, switch)
+
+
+def test_a_yes_tapped_at_the_order_itself_covers_that_order_only(tmp_path):
+    """Its question lists nothing else."""
+    system, service, tap = engine_holds(tmp_path)
+    fail_come_back(system, service)
+    with pytest.raises(Failed):
+        order(service, "come_back", 7)
+    asked_again(service, system, tap, "come_back", 7)
+    asked_again(service, system, tap, "stand_down", 8)
 
 
 def test_a_changed_counter_is_a_step_nobody_said_yes_to(tmp_path):
@@ -976,18 +1082,6 @@ def test_a_changed_counter_is_a_step_nobody_said_yes_to(tmp_path):
     with pytest.raises(Waiting, match="nobody answered"):
         verbs.handle(service, ctx(), "come_back", {"switch": 8, "other_side_stopped": True})
     refused(service, "come_back", ORDER, "counter 8, not 7")
-    assert posts(system) == [] and len(tap.asked) == 2
-
-
-@pytest.mark.parametrize("call,body", [("stand_down", {"switch": 8}),
-                                       ("stand_down", {"switch": 7})])
-def test_a_yes_for_the_come_back_is_no_yes_for_another_step(tmp_path, call, body):
-    """The order that would undo it, and the stand-down at the same counter."""
-    system, service, tap = engine_holds(tmp_path)
-    verbs.handle(service, ctx(), "come_back_ask", ASK)
-    tap.allow = False
-    with pytest.raises(Waiting, match="nobody answered"):
-        verbs.handle(service, ctx(), call, body)
     assert posts(system) == [] and len(tap.asked) == 2
 
 
@@ -1042,24 +1136,36 @@ def test_a_come_back_that_found_another_run_under_way_keeps_its_yes(tmp_path):
     assert len(tap.asked) == 1
 
 
+PARTS = [("come_back", 7, 0), ("come_back", 7, 1), ("stand_down", 8, 0)]
+
+
+def one_part_left_to_send(tmp_path, call, failed):
+    system, service, tap = said_yes(tmp_path)
+    fail_come_back(system, service)
+    for _ in range(failed):
+        with pytest.raises(Failed):
+            order(service, "come_back", 7)
+    return system, service, tap
+
+
 @pytest.mark.parametrize("sleeping", ["on", None])
-def test_a_kept_yes_moves_no_light_once_the_house_sleeps(tmp_path, sleeping):
+@pytest.mark.parametrize("call,switch,failed", PARTS)
+def test_a_kept_yes_moves_no_light_once_the_house_sleeps(tmp_path, call, switch, failed, sleeping):
     """The standing rule: no switch runs while the house sleeps."""
-    system, service, _tap = engine_holds(tmp_path)
-    verbs.handle(service, ctx(), "come_back_ask", ASK)
+    system, service, _tap = one_part_left_to_send(tmp_path, call, failed)
     service.ha.states[conf.SLEEPING] = sleeping
     with pytest.raises(Waiting, match="phone is not asked"):
-        verbs.handle(service, ctx(), "come_back", ORDER)
-    assert posts(system) == []
+        order(service, call, switch)
+    assert len(posts(system)) == failed
 
 
-def test_a_kept_yes_does_not_outlast_the_master_switch(tmp_path):
-    system, service, _tap = engine_holds(tmp_path)
-    verbs.handle(service, ctx(), "come_back_ask", ASK)
+@pytest.mark.parametrize("call,switch,failed", PARTS)
+def test_a_kept_yes_does_not_outlast_the_master_switch(tmp_path, call, switch, failed):
+    system, service, _tap = one_part_left_to_send(tmp_path, call, failed)
     service.ha.states[conf.CREW_ACCESS] = "off"
     with pytest.raises(Off):
-        verbs.handle(service, ctx(), "come_back", ORDER)
-    assert posts(system) == []
+        order(service, call, switch)
+    assert len(posts(system)) == failed
 
 
 @pytest.mark.parametrize("change,match", [
