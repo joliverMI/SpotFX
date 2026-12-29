@@ -490,3 +490,41 @@ def test_the_other_engine_is_kept_the_looks_todays_engine_keeps():
     writing = room.engine.of(m.OfferBase)[0].connection
     assert writing not in {r.connection for r in room.engine.of(m.KeepLooks)}
     assert max(len(r.message.looks) for r in room.engine.of(m.KeepLooks)) == 16
+
+
+def test_a_message_the_mirror_ignores_adds_no_cost_sample():
+    """Intent: the review of pull request 661, finding 8. The cost the status
+    reports is the cost of the writes the mirror copied, not of every message
+    it was offered."""
+    sender = Sender(state=ShowState())
+    sender.copy(m.GetStatus())
+    assert sender.writes == 1 and sender.copies == 0
+    assert len(sender.costs) == 0 and sender.status()["cost_us"] is None
+    sender.copy(PORCH)
+    assert sender.copies == 1 and len(sender.costs) == 1
+
+
+def test_the_mirrors_facts_show_the_link_at_the_top_for_the_looks_to_watch(monkeypatch):
+    """Intent: the review of pull request 661, finding 4. The looks watch an
+    engine's lives at the top of its facts (house_looks._engine_life), so the
+    mirror's link must be there, and a reconnect must be a new life."""
+    from spectra.services import house_looks
+
+    async def main():
+        engine = await StandIn().serve()
+        sender = Sender(connect=engine.connect)
+        port = MirroringEngine(TodaysEngine(), sender)
+        monkeypatch.setattr(engine_port, "light_engine", lambda: port)
+        try:
+            before = house_looks._engine_life()
+            sender.start()
+            assert await until(lambda: sender.status()["connected"])
+            return before, house_looks._engine_life(), port.facts()["connects"]
+        finally:
+            sender.close()
+            await engine.close()
+
+    before, life, connects = asyncio.run(main())
+    assert before is None
+    assert life == ("mirror", 1) and connects == 1
+

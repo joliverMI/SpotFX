@@ -317,14 +317,14 @@ def _production_gate() -> Optional[str]:
     remote = _remote()
     if remote is not None:
         if engine.executor.mode != "remote":
-            return "engine dark (recording executor)"
+            return f"engine dark ({engine.executor.mode} executor)"
         if not remote.has_turn:
             return "the music show does not have the lights"
         age = remote.groups_age_s()
         if age is None or age > REMOTE_READ_STALE_S:
             return "the engine's settings have not been read"
     elif engine.executor.mode != "facade":
-        return "engine dark (recording executor)"
+        return f"engine dark ({engine.executor.mode} executor)"
     elif not live.active:
         return "live stack down"
     if preview_pause.active():

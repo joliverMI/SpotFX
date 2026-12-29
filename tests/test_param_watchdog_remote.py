@@ -31,6 +31,7 @@ from spectra.engine_port import settings
 from spectra.services import engine as music
 from spectra.services import engine_link, house, room_controls
 from spectra.services import param_watchdog as pw
+from spectra.services.fx_executor import FacadeExecutor
 from spectra.services.drift_conductor import VirtualState
 
 GROUP = "crystal-mapper"
@@ -177,6 +178,24 @@ def test_the_watchdog_stands_down_until_the_music_program_is_on_the_other_engine
             await engine.close()
 
     assert asyncio.run(main()) == ("engine dark (recording executor)",) * 2
+
+
+def test_the_watchdog_names_the_executor_it_is_on_in_the_handover_window(monkeypatch):
+    """Intent: the review of pull request 661, finding 5. The record names the
+    other engine before the music program's executor is moved, so the reason
+    names the executor the engine is on, not always the recording one."""
+    async def main():
+        engine = await StandIn().serve()
+        settings.save(address=f"{HOST}:{engine.port}")
+        lo._save(lo.OwnershipRecord(owner=lo.ENGINE))
+        monkeypatch.setattr(music, "executor", FacadeExecutor())
+        try:
+            return pw._production_gate()
+        finally:
+            engine_port.close_links()
+            await engine.close()
+
+    assert asyncio.run(main()) == "engine dark (facade executor)"
 
 
 def test_the_watchdog_stands_down_when_the_engines_word_is_old(monkeypatch):

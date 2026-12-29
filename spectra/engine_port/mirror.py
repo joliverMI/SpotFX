@@ -161,10 +161,12 @@ class Sender:
         """Queue a copy of a write today's engine has taken. `written` is
         what the direct face returned for it."""
         began = time.perf_counter_ns()
+        copied = False
         try:
             msg = copy_of(msg, written, direct=direct)
             if msg is None:
                 return
+            copied = True
             self.copies += 1
             if len(self._queue) >= self._queue_size:
                 # The oldest, so the state takes the copies in the order
@@ -177,11 +179,14 @@ class Sender:
             if self._wake is not None:
                 self._wake.set()
         finally:
-            cost = time.perf_counter_ns() - began
-            self.costs.append(cost)
             self.writes += 1
-            if cost > COST_BAR_NS:
-                self.over_bar += 1
+            if copied:
+                # Only what was copied: a message the mirror ignores does no
+                # copying, so it would dilute the figure the bar is read from.
+                cost = time.perf_counter_ns() - began
+                self.costs.append(cost)
+                if cost > COST_BAR_NS:
+                    self.over_bar += 1
 
     def keep_looks(self, msg: m.KeepLooks) -> None:
         """Today's engine has kept `msg`: keep the same set here for the
@@ -417,7 +422,11 @@ class MirroringEngine:
         return reply
 
     def facts(self) -> dict:
-        return {**self._local.facts(), "kind": "mirror", "mirror": self.sender.status()}
+        # The sender's link state and count of connects sit at the top too:
+        # house lighting's looks watch the engine's lives there (_engine_life).
+        status = self.sender.status()
+        return {**self._local.facts(), "kind": "mirror", "connected": status["connected"],
+                "connects": status["connects"], "mirror": status}
 
 
 def _mirrored(name: str):

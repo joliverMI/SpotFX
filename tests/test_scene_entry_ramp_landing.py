@@ -49,7 +49,7 @@ TOLERANCE_MS = TICK_MS + FRAME_MS   # one tick (the engine can only fire on
 
 
 @pytest.fixture(autouse=True)
-def _isolated(tmp_path, monkeypatch, conductor_left_as_found):
+def _isolated(tmp_path, monkeypatch):
     from fx import light_ownership as lo
     from spectra import config as scfg
     from spectra.services import dwell

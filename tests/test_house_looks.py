@@ -409,15 +409,20 @@ def test_turning_the_mirror_on_sends_the_other_engine_every_look(world):
             off = list(engine.records)
             engine_settings.save(mirror=True)
             on = await watcher.step()
+            # The mirror's link is not up yet, so the watch waits for it: its
+            # first connection is a new life of the engine, and the next step
+            # sends the whole set.
+            assert await until(lambda: light_engine().facts()["connected"])
+            connected = await watcher.step()
             assert await until(lambda: len(engine.looks) == len(_versions()))
             todays = (await light_engine().get_looks(m.GetLooks())).looks
-            return (first, idle, on), off, _engine_holds(engine), {
+            return (first, idle, on, connected), off, _engine_holds(engine), {
                 lk.key: lk.version for lk in todays}, _versions()
         finally:
             await engine.close()
 
     steps, off, theirs, todays, ours = asyncio.run(main())
-    assert steps == (True, False, True) and off == []
+    assert steps == (True, False, False, True) and off == []
     assert theirs == ours == todays and len(ours) > 1
 
 
