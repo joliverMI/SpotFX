@@ -91,6 +91,14 @@ class Browser:
                 self.waiting.pop(data["id"]).set_result(data)
             elif data.get("method") == "Fetch.requestPaused":
                 p = data["params"]
+                # Full Chrome then asks the opened page's origin for
+                # /favicon.ico (the headless shell does not). It is answered
+                # here too, so it never leaves the browser, but only a
+                # document is a page the press opened.
+                if p.get("resourceType") != "Document":
+                    asyncio.create_task(self.send("Fetch.fulfillRequest", {
+                        "requestId": p["requestId"], "responseCode": 404}))
+                    continue
                 self.opened.append(p["request"]["url"])
                 asyncio.create_task(self.send("Fetch.fulfillRequest", {
                     "requestId": p["requestId"], "responseCode": 200,
