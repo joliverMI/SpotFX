@@ -5970,9 +5970,9 @@ class Fish2d(Twod, GradientEffect):
                 # the school off-centre, and the lag is capped.
                 seen = live[
                     (np.abs(self.p_x[live] * self.sx - self.cam_px)
-                     <= (self.r_width - 1) / 2.0)
+                     <= self.sx / self.radius_scale)
                     & (np.abs(self.p_y[live] * self.sy - self.cam_py)
-                       <= (self.r_height - 1) / 2.0)
+                       <= self.sy / self.radius_scale)
                 ]
                 if seen.size:
                     live = seen
@@ -6010,7 +6010,7 @@ class Fish2d(Twod, GradientEffect):
             # radial, against the panel's SHORT half-axis, so the bound
             # means the same thing whichever way the school travels
             leash = CAM_LEASH * min(
-                (self.r_width - 1) / 2.0, (self.r_height - 1) / 2.0
+                self.sx / self.radius_scale, self.sy / self.radius_scale
             )
             ox, oy = tx - cam_x, ty - cam_y
             off = float(np.hypot(ox, oy))

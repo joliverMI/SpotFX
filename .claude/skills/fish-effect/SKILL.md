@@ -632,6 +632,15 @@ whole arc at 1x72, 37x1 and 1x1 under `np.errstate(divide="raise",
 invalid="raise")`. If you add a new `/ self.sx` anywhere, it is already
 safe; do not instead re-floor `sx`/`sy` at the call site.
 
+`_step_camera`'s own school-visibility filter ("seen") and its leash both
+bound a flat axis the SAME way: with `self.sx / self.radius_scale` (or
+`self.sy / ...`), never the raw `(self.r_width - 1) / 2.0` — which is
+still exactly 0 on a flat axis even after the `do_once` fix above, and
+silently (no NaN, no crash) made "seen" always come back empty and the
+leash tolerance always collapse to zero on exactly the TV-strip shape
+this fix added support for.
+`test_camera_sees_and_leashes_the_school_on_a_flat_axis` pins both.
+
 ## Everything else worth knowing before a change
 
 - **Body follows the RECORDED PATH, not a bend model**: the front half of
