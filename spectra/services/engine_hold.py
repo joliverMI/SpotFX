@@ -126,8 +126,13 @@ async def house_levels(engine: RemoteEngine, lights: dict[str, int]) -> dict[str
         level = float(state.get("level", 1.0) if state.get("level") is not None else 1.0)
         return 0.0 if state.get("state") == "dark" or level <= 0.0 else min(1.0, level)
 
-    places = (await _places(engine)
-              if any(name not in lights for name in [*held, *lent]) else {})
+    others = [name for name in [*held, *lent] if name not in lights]
+    places, known = await _places(engine) if others else ({}, set())
+    unplaced = sorted(name for name in others if name not in known)
+    if unplaced:
+        logger.warning("engine hold: the engine's status names %s, which its light settings "
+                       "neither list nor place, so no preview keeps its level",
+                       ", ".join(unplaced))
     levels: dict[str, Any] = {}
     for light, count in lights.items():
         if light in lent:
@@ -145,10 +150,11 @@ async def house_levels(engine: RemoteEngine, lights: dict[str, int]) -> dict[str
     return levels
 
 
-async def _places(engine: RemoteEngine) -> dict[str, list[tuple[str, int, int]]]:
+async def _places(
+        engine: RemoteEngine) -> tuple[dict[str, list[tuple[str, int, int]]], set[str]]:
     """{light: [(place, first pixel, last pixel)]} from the engine's own
-    light settings: the house holds a place, such as one bulb of a Hue area,
-    under its own name."""
+    light settings, and every light and place name they hold: the house
+    holds a place, such as one bulb of a Hue area, under its own name."""
     answer = await engine.get_lights(m.GetLights())
     if not answer.ok:
         detail = answer.refusal.detail if answer.refusal is not None else "no reason given"
@@ -156,14 +162,17 @@ async def _places(engine: RemoteEngine) -> dict[str, list[tuple[str, int, int]]]
             f"the engine did not list its lights, so the preview cannot keep the house "
             f"levels: {detail}"))
     places: dict[str, list[tuple[str, int, int]]] = {}
+    known: set[str] = set()
     for device in (answer.result or {}).get("devices") or []:
+        known.add(device.get("id"))
         for place in device.get("places") or []:
             name, light = place.get("spectra_id"), place.get("device") or device.get("id")
             where = place.get("pixels")
             first, last = where if where else (place.get("channel"),) * 2
             if name and light and isinstance(first, int) and isinstance(last, int):
                 places.setdefault(light, []).append((name, first, last))
-    return places
+                known.add(name)
+    return places, known
 
 
 def pixel_levels(level: Any, count: int) -> list[float]:

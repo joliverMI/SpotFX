@@ -701,7 +701,9 @@ scale a held picture by the house levels; the holder does.
   its own state on its own pixels, so that light's level is a list, one a
   pixel; the place's pixels come from the engine's own light settings
   (`GetLights`, each light's `places`), asked only when the status names
-  something that is not one of the preview's lights. It asks `GetStatus`
+  something that is not one of the preview's lights; a name those settings
+  neither list nor place is logged as a warning, since no preview can keep
+  its level. It asks `GetStatus`
   for each preview and never reads `RemoteEngine`'s copy of the status:
   before the first copy there is none, and every light would read as fully
   on. An engine that does not answer refuses the preview before any hold

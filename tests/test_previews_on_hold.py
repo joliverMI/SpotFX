@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 
 import pytest
 from engine_stand_in import HOST, StandIn, until
@@ -388,6 +389,27 @@ def test_a_preview_keeps_a_bulb_the_house_has_off_dark():
     white = [217, 217, 217]
     assert flashed == {"hue-area": [white, [0, 0, 0], white]}
     assert not run.aborted
+
+
+def test_a_status_name_the_light_settings_do_not_place_is_logged(caplog):
+    """The second review of this change, finding N2: a bulb the status
+    names but the engine's light settings do not place cannot keep its
+    level in a preview; the log names it rather than drop it in silence."""
+    async def main():
+        engine = _a_hue_area_with_its_middle_bulb_off()
+        engine.output = {"hue-area/bulb-4": {"state": "dark", "level": 1.0}}
+        await engine.serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine, hue_area=True)
+            with caplog.at_level(logging.WARNING, logger=engine_hold.__name__):
+                return await engine_hold.house_levels(remote, {"hue-area": 3})
+        finally:
+            await _close(engine)
+
+    assert asyncio.run(main()) == {"hue-area": 1.0}
+    assert [r.getMessage() for r in caplog.records if r.name == engine_hold.__name__] == [
+        "engine hold: the engine's status names hue-area/bulb-4, which its light settings "
+        "neither list nor place, so no preview keeps its level"]
 
 
 # ── the flare, transition and drop previews ─────────────────────────────────
