@@ -3243,13 +3243,25 @@ class Fish2d(Twod, GradientEffect):
         self.cy = (self.r_height - 1) * self.y_offset
         # Positions live in Orbits' normalized space; this projection
         # stretches it into a panel-filling ellipse.
-        self.sx = self.radius_scale * (self.r_width - 1) / 2.0
-        self.sy = self.radius_scale * (self.r_height - 1) / 2.0
+        # A one-row (or one-column) group — the TV strip bound as a matrix —
+        # has NO span on that axis, so its half-span is 0 and every
+        # `px / self.sy` below is a divide by zero: the NaNs it seeds reach
+        # an index cast and the drawing thread dies (HOUS-435-111). Treat a
+        # degenerate axis as FLAT: give it the half-span of a 2-cell axis so
+        # positions stay finite and bounded around the single row/column,
+        # and keep the screen-space scale on the axis that is really there.
+        # A 2D group has both half-spans >= 0.5, so nothing here changes it.
+        span_x = (self.r_width - 1) / 2.0
+        span_y = (self.r_height - 1) / 2.0
+        flat_x, flat_y = span_x <= 0.0, span_y <= 0.0
+        self.sx = self.radius_scale * (0.5 if flat_x else span_x)
+        self.sy = self.radius_scale * (0.5 if flat_y else span_y)
         # ... but body geometry and speed are SCREEN-space, isotropic, so a
         # fish is the same shape and the same speed whichever way it points.
+        live = [s for s, flat in ((span_x, flat_x), (span_y, flat_y))
+                if not flat]
         self.s_min = max(
-            self.radius_scale
-            * min((self.r_width - 1) / 2.0, (self.r_height - 1) / 2.0),
+            self.radius_scale * (min(live) if live else 0.5),
             1e-3,
         )
         if self.trail is None or self.trail.shape[:2] != (
@@ -5958,9 +5970,9 @@ class Fish2d(Twod, GradientEffect):
                 # the school off-centre, and the lag is capped.
                 seen = live[
                     (np.abs(self.p_x[live] * self.sx - self.cam_px)
-                     <= (self.r_width - 1) / 2.0)
+                     <= self.sx / self.radius_scale)
                     & (np.abs(self.p_y[live] * self.sy - self.cam_py)
-                       <= (self.r_height - 1) / 2.0)
+                       <= self.sy / self.radius_scale)
                 ]
                 if seen.size:
                     live = seen
@@ -5998,7 +6010,7 @@ class Fish2d(Twod, GradientEffect):
             # radial, against the panel's SHORT half-axis, so the bound
             # means the same thing whichever way the school travels
             leash = CAM_LEASH * min(
-                (self.r_width - 1) / 2.0, (self.r_height - 1) / 2.0
+                self.sx / self.radius_scale, self.sy / self.radius_scale
             )
             ox, oy = tx - cam_x, ty - cam_y
             off = float(np.hypot(ox, oy))

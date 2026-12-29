@@ -2147,3 +2147,149 @@ def test_rear_body_rides_the_water_while_the_school_is_clamped(tmp_path):
             "length behind the centre"
         )
     _run(main())
+
+
+# ── a one-row or one-column group is FLAT, never a divide by zero ───────
+async def _shaped_room(tmp_path, name, rows, cols, config=None, seed=5):
+    """A room at any panel shape, including the degenerate ones a strip
+    bound as a matrix has (`_room` above is his crystal-mapper's 72x37)."""
+    steady_random.reseed(seed)
+    host = await headless.start_headless_host(
+        str(tmp_path / name), pixel_count=rows * cols, rows=rows,
+        device_id=name,
+    )
+    virtual = host.virtuals.get(name)
+    cm = headless.fake_clock()
+    clock = cm.__enter__()
+    effect = headless.attach_effect(
+        host, virtual, "fish", dict(config or HIS_MATRIX)
+    )
+    return _Room(host, virtual, clock, effect, cm)
+
+
+@pytest.mark.parametrize("rows,cols", [(1, 72), (37, 1), (1, 1)])
+def test_a_flat_group_renders_instead_of_ending_the_drawing_thread(
+    tmp_path, rows, cols
+):
+    """HOUS-435-111. A one-row group — the TV strip bound as a matrix —
+    has no span on that axis, so its half-span was 0 and every `px /
+    self.sy` was a divide by zero: the NaNs it seeded reached an index
+    cast, the drawing thread ended, and the service restarted up to 90s
+    later. The whole arc must run with no zero division and no NaN, and
+    the one row (or column) there is must actually light."""
+    async def main():
+        room = await _shaped_room(tmp_path, f"flat-{rows}x{cols}", rows, cols)
+        eff = room.effect
+        lit = 0
+        with np.errstate(divide="raise", invalid="raise"):
+            room.step(4)
+            assert eff.sx > 0.0 and eff.sy > 0.0 and eff.s_min > 0.0, (
+                f"a {rows}x{cols} group left a zero scale: sx={eff.sx} "
+                f"sy={eff.sy} s_min={eff.s_min}"
+            )
+            for phase, secs, beats in (
+                (None, 2.0, None), ("charge", 3.0, 12), ("lull", 3.0, None),
+                ("drop", 4.0, None), ("none", 2.0, None),
+            ):
+                if phase is None:
+                    room.step(int(secs / DT))
+                else:
+                    room.ramp(phase, secs, beats)
+                assert np.all(np.isfinite(eff.p_x[: eff.n])), (
+                    f"a fish's x went non-finite in {phase or 'rest'}"
+                )
+                assert np.all(np.isfinite(eff.p_y[: eff.n])), (
+                    f"a fish's y went non-finite in {phase or 'rest'}"
+                )
+                assert np.all(np.isfinite(room.frame)), (
+                    f"the rendered frame went non-finite in "
+                    f"{phase or 'rest'}"
+                )
+                lit = max(lit, int(np.count_nonzero(
+                    room.frame.astype(float).max(axis=1) > 6.0
+                )))
+        assert lit > 0, (
+            f"nothing was ever drawn on a {rows}x{cols} group"
+        )
+        await _close(room)
+    _run(main())
+
+
+@pytest.mark.parametrize("rows,cols", [(2, 2), (8, 16), (37, 2), (ROWS, COLS)])
+def test_a_two_dimensional_group_keeps_its_original_projection(
+    tmp_path, rows, cols
+):
+    """The flat-axis guard above may not move a panel that has both axes:
+    every 2D shape must still get exactly the projection and the
+    screen-space scale the original formulas gave it."""
+    async def main():
+        room = await _shaped_room(tmp_path, f"2d-{rows}x{cols}", rows, cols)
+        eff = room.effect
+        room.step(4)
+        rs = eff.radius_scale
+        assert eff.sx == pytest.approx(rs * (cols - 1) / 2.0)
+        assert eff.sy == pytest.approx(rs * (rows - 1) / 2.0)
+        assert eff.s_min == pytest.approx(max(
+            rs * min((cols - 1) / 2.0, (rows - 1) / 2.0), 1e-3
+        ))
+        await _close(room)
+    _run(main())
+
+
+def test_camera_sees_and_leashes_the_school_on_a_flat_axis(tmp_path):
+    """review-1 follow-up to HOUS-435-111. `_step_camera`'s "seen" filter
+    and its leash tolerance must bound a flat axis with the SAME adjusted
+    half-span `do_once` already gives it (`self.sy / self.radius_scale`),
+    not the raw `(self.r_height - 1) / 2.0`, which stays exactly 0 on a
+    one-row group (the TV strip). A raw-zero y-bound makes "seen" always
+    empty, so the window silently follows the WHOLE arrived school
+    (including fish off the window) instead of only what it can see; a
+    raw-zero leash makes every frame snap the window straight onto the
+    target instead of tolerating the intended lag. Both are reproduced
+    directly against `_step_camera` on a 1x72 group, holding fish still so
+    only the camera math is in play."""
+    async def main():
+        room = await _shaped_room(
+            tmp_path, "flat-camera", 1, 72, dict(HIS_MATRIX, camera_follow=0.8)
+        )
+        eff = room.effect
+        room.step(4)
+        rs = eff.radius_scale
+        half_x = eff.sx / rs
+        half_y = eff.sy / rs
+        assert 0.0 < half_y < half_x, (
+            "fixture assumption: the height axis must be the flat one"
+        )
+
+        # ── the "seen" filter must not always come back empty ──────────
+        eff.n = 2
+        eff.p_mode[:2] = 0
+        eff.p_x[:2] = [0.0, 2.0]   # fish 1 sits far off the window in x
+        eff.p_y[:2] = 0.3          # both sit off the exact centre row
+        eff._phase = "charge"
+        eff.cam_px = eff.cam_py = 0.0
+        eff.cam_vx = eff.cam_vy = 0.0
+        eff._step_camera(DT, 1000.0)
+        assert eff.cam_vx == 0.0 and eff.cam_px == pytest.approx(0.0, abs=1e-9), (
+            "the window moved toward fish 1, off the window: 'seen' must "
+            "have come back empty and fallen back to the whole arrived "
+            f"school (cam_vx={eff.cam_vx}, cam_px={eff.cam_px})"
+        )
+
+        # ── the leash must not collapse to zero tolerance ───────────────
+        real_leash = FX.CAM_LEASH * min(half_x, half_y)
+        target = 0.6 * real_leash
+        eff.n = 1
+        eff.p_mode[:1] = 0
+        eff.p_x[0] = target / eff.sx
+        eff.p_y[0] = 0.0
+        eff.cam_px = eff.cam_py = 0.0
+        eff.cam_vx = eff.cam_vy = 0.0
+        eff._step_camera(DT, 1000.0)
+        assert 0.0 < eff.cam_px < target * 0.1, (
+            "a real, nonzero leash must let the window only EASE toward "
+            f"a target still inside it, not snap straight onto it in one "
+            f"frame (target={target}, cam_px={eff.cam_px})"
+        )
+        await _close(room)
+    _run(main())
