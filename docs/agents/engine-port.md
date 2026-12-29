@@ -187,10 +187,10 @@ asks for it. A dash means the engine keeps it for a later part.
 
 | Message | Lands on (today's call) | Callers |
 |---|---|---|
-| `SetEffects` | `fx_seam.apply_writes`, inside `background_fade.fading()` when `background_fade_s` is set | `engine_port.apply_writes`, called by `scene_compiler.py:500, 503`; `flare_preview_hold.py:398` (`_apply`, every write of a preview session on today's engine), `513, 1032`; `room_preview.py:186, 250, 280`; `av_sync_pattern.py:173, 533`; `dark_light.py:329, 508, 570` |
+| `SetEffects` | `fx_seam.apply_writes`, inside `background_fade.fading()` when `background_fade_s` is set | `engine_port.apply_writes`, called by `scene_compiler.py:500, 503`; `flare_preview_hold.py:398` (`_apply`, every write of a preview session on today's engine), `513, 1032`; `room_preview.py:186, 250, 280`; `av_sync_pattern.py:173, 533`; `dark_light.py:333, 518, 580`. The reply face's `set_effects` from `dark_light.py:820` while the new engine holds the lights |
 | `MoveSettings` | `FacadeExecutor.glide` when `glide_ms` > 0 or `untweened`, else `jump` | `fx_executor.PortExecutor`, the executor `drift_conductor.py`, `scene_response.py`, `param_watchdog.py` and `house.py`'s drift glides write through |
 | `TellValues` | `FacadeExecutor.jump`: the values effects are told each tick | `fx_executor.tell`, from `pulse_feed.py:333` and `scene_response.py:1877` (the flare punch) |
-| `SetGroupConfig` | `fx_seam.set_virtual_config` | `dark_light.py:296` |
+| `SetGroupConfig` | `fx_seam.set_virtual_config` | `dark_light.py:300`; the reply face's `set_group_config` from `dark_light.py:819` while the new engine holds the lights |
 | `SetGroupActive` | `fx_seam.set_virtual_active` (`persist` false: on live, stored off) | - (room effects and room mapping call `fx_seam` and stay on today's engine) |
 | `CreateEffect` | `fx_seam.set_virtual_effect` | - |
 | `SetOutputState`, `SetLevel`, `Flash` | `device_output.set_state`, `set_level`, `flash` | `show_output.py:556, 563, 817` |
@@ -279,7 +279,7 @@ sharing found, is written as a message. None is unsolved.
 | Particle hand-off | `spectra/services/phase_partner.py:69, 77` (reads `particle_handoff.PHASE_HOLD_MAX_S`); `scene_response.py` (the lull hand-off answer); `scene_compiler.py:500` (the cut) | Nothing crosses each frame. The outgoing effect leaves its particle snapshot in `fx/effects/particle_handoff.py`'s registry and the incoming effect adopts it on its first draw, both inside the engine. SPECTRA decides only the switch and the lull hand-off answer. | The switch is `SetEffects` with `cut` and `program`; the lull hand-off answer is told values (`TellValues`). The snapshot stays inside the engine. `PHASE_HOLD_MAX_S` is a constant and moves with the contract code (below). | Solved |
 | Pulse changes | `spectra/services/show_mods.py:83-103` (`_set_pulse`, `_clear_pulses`) and `302, 377` (`SetSuspension`) | `fx/pulse_modulation.py`'s map, which effects read every frame; SPECTRA writes plain numbers into it. | `SetPulseMod`, `ClearPulseMods` (`settled_only` prunes), `SetSuspension.groups`, `EngineStatus.pulse_mods`. | Solved, routed |
 | Gain masks | `spectra/services/room_effects.py:274, 924` (`apply_masks`), `989` (`stats`) | `virtual_gain_mask.apply_masks` keeps the numpy arrays it is handed (`np.asarray` copies nothing) and the renderer multiplies them into every frame. The room effect hands a fresh set each tick at `TICK_HZ` 15 (`room_effects.py:114`). | `SetGainMasks`: the whole set as plain floats, replacing the last set as today; the in-process engine builds fresh arrays nobody else holds. Room effects do not send it yet. `EngineStatus.gain_masks` gives `stats()`. A remote engine receives every mask 15 times a second while a room effect runs. | Solved, built |
-| Background fade | `spectra/services/dark_light.py:296, 329` (the writes); `room_controls.py:1616` (the default) | `fading()` sets a context variable that the effects' background change reads on the same call stack, so it works only while the write and the render share a process. | `SetEffects.background_fade_s` and `SetGroupConfig.background_fade_s`: the engine applies the write inside its own `fading()`. `SetBackgroundFade` sets the default. | Solved, routed |
+| Background fade | `spectra/services/dark_light.py:300, 333, 819, 820` (the writes); `room_controls.py:1616` (the default) | `fading()` sets a context variable that the effects' background change reads on the same call stack, so it works only while the write and the render share a process. | `SetEffects.background_fade_s` and `SetGroupConfig.background_fade_s`: the engine applies the write inside its own `fading()`. `SetBackgroundFade` sets the default. | Solved, routed |
 | Steady scale | `spectra/services/show_output.py:507` (`steady_scale`), `1037, 1063` (`follow_steady_scale`), `522, 535` (`steady_scales`, `send_steady_scale`) | A SPECTRA function the renderer calls per light per frame: the room dimmer times the room effect's gain. | `SetSteadyScale`: the whole map of light to scale; an empty map at default 1.0 removes it. In this process `follow_steady_scale` hands over the function itself, as today. On each pass (`SUPERVISOR_TICK_S` 0.25 s, also while this process's stack is down) the Light Show's supervisor builds the same scale as one picture, the dimmer as the default and each light a room effect's gain moves apart from it, and sends it when it changed (`EnginePort.send_steady_scale`): `RemoteEngine` sends it, or keeps it until the music show's turn; the mirror copies it; today's engine only keeps it for a switch. It is in the kept state, so a turn start and a switch send it again. | Solved, sent |
 | Preview frames | `spectra/services/device_preview.py:563` (the `VIRTUAL_UPDATE` listener, its handler just above) | The listener receives each frame's numpy pixel array from the render thread. | `WatchPreview` → `PreviewFrame`: base64 RGB bytes, newest frame per group. | Solved, built |
 | AV Sync's sound reference | `spectra/services/av_sync_audio_ref.py:170` (`hub.subscribe`), `81` (`live.hub`) | A subscription on the live audio hub, drained in the SPECTRA process. | `WatchSound` → `SoundFrame`: the block's centre moment, its energy in dB and its sample count. | Solved, built |
@@ -447,6 +447,21 @@ browser reaches it, is read the same way (`house_page_problem`).
   moment, and one still waiting when the turn is over is dropped ("Writes
   as they are made, and planned writes"); a planned write or a flash that
   is not shown is answered so, and not kept.
+- **The room's standing settings join the turn start.** Just before the
+  state goes out, `RemoteEngine`'s `standing` (by default
+  `dark_light.turn_start_writes`) notes in it what the stored display mode
+  wants where the state does not name it already: in Dark and Light every
+  group's `dark_lock` (unlocked ones too, so a lock that outlived this
+  process cannot stay on) and Light's two background keys; nothing in
+  Hybrid. So a mode chosen before
+  the switch, or before this process started, shows from the turn's first
+  frame, as `house.py`'s resync applies it again when music takes the room
+  on today's engine. A `standing` that raises is logged and the state goes
+  out without it. The display mode's own writes go through the reply face
+  and are kept like any other (docs/agents/spectra-engine-core.md, "WHILE
+  THE NEW ENGINE HOLDS THE LIGHTS"). The other engine has to let go of a
+  group's `dark_lock` when another show takes the lights; while it keeps
+  it, a Dark music show leaves the house show's backgrounds black.
 - **One kept state, whichever engine was last told.** `RemoteEngine`, the
   mirror's sender and today's engine with neither in use all keep the same
   `ShowState` (`engine_port._state()`): `light_engine()` points

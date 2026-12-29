@@ -1628,6 +1628,34 @@ line above it. UI: a gray dot + a panel note on the Mode button, and
 Light-write exclusion against a real headless host, the hook wiring) +
 `tests/test_light_mode_bg_clear.py`'s override-specific tests.
 
+**WHILE THE NEW ENGINE HOLDS THE LIGHTS (the Mode control's second path).**
+Everything above is today's engine. While the ownership record names
+`engine`, `fx_seam` reads nothing (every Mode choice used to answer
+`handover-in-progress`) and the engine shows a base write only in the music
+show's turn, so `dark_light.reconcile()` takes `_reconcile_on_engine`
+(`light_engine()` is a `RemoteEngine`): it plans from the music program's
+kept state (`ShowState.effect`/`group_config`), never from a read of the
+lights, and writes through the reply face — the same vendored `dark_lock`
+and the same two background keys, now on that engine. A write outside the
+turn is kept and named in the result's `waits_for_music` (a grey badge in the
+Mode panel): in a quiet house nothing changes until music plays (his choice),
+and at the turn start the locks go out before the effects they clamp, so the
+show starts in the chosen mode. `turn_start_writes()` (the remote engine's
+`standing`, run just before each turn start's state goes out) puts the
+STORED mode into that state where it does not name it already (in Dark and
+Light every group's `dark_lock`, unlocked ones too, so a lock left from
+before a restart cannot stay on) — the turn start is this path's equivalent of `_resync_dark_light_override()` when music
+takes the room, and it is what makes a mode chosen before the switch, or
+before a restart, still show. Dark takes no pre-dark snapshot there (the
+state keeps each effect's own background; the engine's clamp never reaches
+it), Light's pre-Light record is the same file, and a house mode needs no
+check (the house show's turn is the override). `unconfirmed` is the engine's
+own refusal, not a read-back. One dependency outside this repository: the
+other engine must let go of a group's `dark_lock` when another show takes
+the lights — while it keeps it, a Dark music show leaves the house show's
+backgrounds black. Spec: `tests/test_dark_light_new_engine.py`; the engine
+side: docs/agents/engine-port.md's RemoteEngine section.
+
 **An authored black `bg_color` on a colour set is LOAD-BEARING in Hybrid
 mode — do not remove it as "redundant" next to a black effect colour.**
 `storage/color_sets.json` has 30 such entries across 22 colour sets (Black

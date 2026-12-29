@@ -23,6 +23,12 @@ so this side is the music show's program:
   * a planned write sent in the turn joins that state at its moment. One
     still waiting when this side hears that the turn is over, or that a
     new one has started, is let go, as the engine lets it go.
+  * just before the state goes out at a turn start, the room's standing
+    settings put what they want into it (`standing`: the display mode's
+    dark_lock and Light background, dark_light.turn_start_writes), as
+    today's engine has the display mode applied again when music takes
+    the room. So a mode chosen before the switch, or before this process
+    started, shows from the turn's first frame.
   * the direct face writes the line and returns without waiting for the
     engine's answer, so a burst of music writes leaves in the order and at
     the moment it was made, as it does in this process. An answer that
@@ -62,7 +68,7 @@ import dataclasses
 import functools
 import logging
 import time
-from typing import Any, AsyncIterator, Callable, Optional
+from typing import Any, AsyncIterator, Callable, Iterable, Optional
 
 from spectra.engine_port import dimmer, link, settings
 from spectra.engine_port import messages as m
@@ -130,6 +136,11 @@ def _song_plays() -> Optional[bool]:
     return house_program.music_show_wanted()
 
 
+def _standing_writes(engine: "RemoteEngine") -> list[m.Message]:
+    from spectra.services import dark_light
+    return dark_light.turn_start_writes(engine)
+
+
 async def _settings_connect() -> tuple:
     link_settings = settings.load()
     return await link.open_tcp(link_settings.host, link_settings.port)
@@ -145,10 +156,13 @@ class RemoteEngine:
                  playing: Optional[Callable[[], Optional[bool]]] = None,
                  state: Optional[ShowState] = None,
                  clock: Callable[[], float] = time.monotonic,
-                 multiplier: Callable[[], float] = dimmer.room_multiplier) -> None:
+                 multiplier: Callable[[], float] = dimmer.room_multiplier,
+                 standing: Optional[Callable[["RemoteEngine"],
+                                             Iterable[m.Message]]] = None) -> None:
         self._local = local
         self._connect = connect or _settings_connect
         self._playing = playing or _song_plays
+        self._standing = standing or _standing_writes
         if state is not None and state.clock is not clock:
             raise ValueError("the show state must read the engine's own clock, "
                              "or its planned writes land at other moments")
@@ -347,6 +361,7 @@ class RemoteEngine:
 
     def _send_state(self, turn: Optional[int]) -> None:
         self._resend_at = self._clock() + RETRY_S
+        self._take_standing()
         try:
             for msg in self.state.messages():
                 self._writes.post(msg).add_done_callback(
@@ -359,6 +374,18 @@ class RemoteEngine:
         if turn is not None:
             self._state_turn = turn
         self.state_sends += 1
+
+    def _take_standing(self) -> None:
+        try:
+            wanted = list(self._standing(self))
+        except Exception:
+            # The state still goes out: a turn without the display mode is
+            # better than a turn that shows nothing.
+            logger.exception("engine remote: the room's standing settings could "
+                             "not be read; the state goes out without them")
+            return
+        for msg in wanted:
+            self.state.note(msg, sent=False)
 
     async def _watch(self) -> None:
         try:
