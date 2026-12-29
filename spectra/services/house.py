@@ -2655,9 +2655,8 @@ def status_dict() -> dict:
         out["manual_until"] = (f"Home Assistant's value changes from {st.ha_value!r}")
     # While the other engine holds the lights the house program's mode is
     # the one the music follows (house_program.py): what it last said, a
-    # problem when the music is not following a current answer, and notes
-    # where the music does what it was built to do there but not what the
-    # same mode does here.
+    # problem when the music is not following a current answer, and notes on
+    # what a choice does there.
     out["notes"] = []
     try:
         program = house_program.status()

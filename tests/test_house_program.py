@@ -7,8 +7,9 @@ layer today. While the other engine holds the lights that mode lives in the
 house program beside it, so the music engine reads them from the house
 program's status then, and from house.py as before otherwise. Under "keep
 this look (flares only)" the house keeps its look and the music sends
-nothing under it on the other engine; "follow the Hue Hold switch" acts as
-"join the show" there. A house program that cannot be reached leaves the
+nothing under it on the other engine; under "follow the Hue Hold switch"
+the house program holds the switch's Hue areas itself, and the status says
+so. A house program that cannot be reached leaves the
 last mode it gave in force, and the status says so. Its checks:
 
   * on today's system nothing changes: the house program is never asked
@@ -209,9 +210,10 @@ def test_the_status_says_plainly_what_calm_and_room_do_on_the_other_engine(world
         "house mode 'Evening' (keep this look, flares only) keeps its look; on the "
         "engine that holds the lights now the music sends nothing under it, flares "
         "included",
-        'Hue during music "follow the Hue Hold switch" acts as "join the show" while '
-        'the other engine holds the lights: the house program does not follow the '
-        'switch yet']
+        'Hue during music "follow the Hue Hold switch": while the other engine holds '
+        'the lights, the house program holds the Hue areas the switch names at its '
+        'colour as long as music plays and Hue Hold is on, and they join the show '
+        'while it is off (an older house program lets them join either way)']
     assert status["problems"] == []
 
 

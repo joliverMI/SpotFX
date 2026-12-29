@@ -36,11 +36,11 @@ changes nothing: the music show here follows the music with no mode whether
 or not the house sleeps, and so does it there.
 
 "Hue during music" needs nothing from the music show here: the house
-program holds the Hue areas itself for "hold" (set-house-hold), and the
-music show streams every light it is given for "join". "Follow the Hue Hold
-switch" ("room") acts as "join" on this engine until the house program
-learns the switch (docs/agents/house-lighting.md names that work); `notes()`
-says so.
+program holds the Hue areas itself (set-house-hold), for "hold" at the
+mode's looks and for "follow the Hue Hold switch" ("room") at the switch's
+colour while the switch is on, and the music show streams every light it is
+given. `notes()` says what "room" does, and that a house program from before
+it learned the switch lets those areas join.
 
 THE PAGES AND SONIC reach the house program through here too, at the same
 address, when someone asks: the House chip, the Status page and Sonic's
@@ -199,9 +199,11 @@ def music_part(policy: str) -> str:
 
 CALM_SAYS = ("keeps its look; on the engine that holds the lights now the "
              "music sends nothing under it, flares included")
-ROOM_SAYS = ("Hue during music \"follow the Hue Hold switch\" acts as \"join "
-             "the show\" while the other engine holds the lights: the house "
-             "program does not follow the switch yet")
+ROOM_SAYS = ("Hue during music \"follow the Hue Hold switch\": while the other "
+             "engine holds the lights, the house program holds the Hue areas the "
+             "switch names at its colour as long as music plays and Hue Hold is "
+             "on, and they join the show while it is off (an older house program "
+             "lets them join either way)")
 
 
 # ── what was heard ─────────────────────────────────────────────────────────
@@ -552,8 +554,8 @@ def problem() -> Optional[str]:
 
 
 def notes() -> list[str]:
-    """What the music does differently under the house program's mode on
-    the other engine than under the same mode today."""
+    """What to know about the music under the house program's mode on the
+    other engine, beside its mode's own words."""
     word = acting_word()
     if word is None:
         return []
