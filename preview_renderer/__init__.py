@@ -209,8 +209,14 @@ class Renderer:
 
 
 def _say(message: dict) -> None:
-    sys.stdout.write(json.dumps(message) + "\n")
-    sys.stdout.flush()
+    try:
+        sys.stdout.write(json.dumps(message) + "\n")
+        sys.stdout.flush()
+    except OSError:
+        # Disco Lights closed the pipe; raising here would replace the
+        # failure being reported.
+        logger.warning("preview renderer: nothing is reading, so this was not said: %s",
+                       message)
 
 
 async def main() -> int:
