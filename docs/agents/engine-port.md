@@ -160,7 +160,8 @@ moment its song was no longer playing or its scene no longer showing, which
 the engine refuses then. Today's engine hands it to that state when it
 lands; `RemoteEngine` and the mirror keep one they sent beside the state
 until its moment. The other engine keeps a planned write only within the
-turn it was sent in, so the state does too: one still waiting when
+turn it was sent in, so the state does too (that engine's own repository
+holds the rule; `tests/engine_stand_in.py` does not model it): one still waiting when
 `RemoteEngine` or the mirror hears that the turn is over, or that a new
 one has started, is dropped (`ShowState.drop_planned`), and a planned
 write the other engine was not sent is not kept at all (`RemoteEngine`
@@ -168,6 +169,11 @@ answers it so). A planned write the other engine refuses at its moment
 for a reason the state does not check, such as a repeated mark or a
 failed apply, still joins the state, as an untimed write noted before its
 answer does. A flash is of its moment and is never kept.
+
+This side can only drop what it hears about. While the link is down it does
+not hear the turn end, so a planned write whose moment passes then still
+lands in the state, and goes out at the reconnect's turn start unless the
+song changed in between (`ShowState._still_showing`).
 
 ## Message map
 
@@ -392,7 +398,8 @@ The address and the mirror switch are `storage/spectra/engine_link.json`
 optional, no file meaning that default address and the mirror off.
 `settings.save(mirror=True)` turns the mirror on and keeps the file's other
 keys; a file that cannot be read as these settings leaves the mirror off
-and logs why. Its `house` key, default `127.0.0.1:8738`, is where the house
+and the address at its default, and logs why. So one bad key also drops a
+non-default address. Its `house` key, default `127.0.0.1:8738`, is where the house
 program answers (docs/agents/house-lighting.md); a `house` value that cannot
 be read leaves the default house address and the file's other settings, and
 `house_problem` says why. Its `house_page` key, the house program's page as a
@@ -509,17 +516,19 @@ engine fills the queue, never a write.
   Effects are not touched by the steady scale ("Room brightness" above).
 - The looks today's engine is given to keep go to the other engine too, on
   a connection of their own, 16 a message.
-- The time the mirror adds to each write is recorded (`Sender.costs`), and
+- The time the mirror adds to each write it copies is recorded
+  (`Sender.costs`; a message it does not copy adds no sample), and
   `facts()["mirror"]` gives its middle, its 99th of 100 and its longest
   beside the sent, dropped and queued counts. Engine status shows it.
 
 ### The feeds
 
 Engine status (`engine.status()["engine"]`) and the live socket fill their
-engine part from `light_engine().facts()`: which engine holds the lights
-and, for the other engine, its address and connection, the music show's
-offer and turn, the counts of writes sent, not shown and refused, and its
-own last status. The live socket says `{"type": "engine", ...}` when what a
+engine part from `engine_port.engine_facts()`, which reads without the reach
+`light_engine()` makes, so a status read lets go of nothing: which engine
+holds the lights and, for the other engine, its address and connection, the
+music show's offer and turn, the counts of writes sent, not shown and
+refused, and its own last status. The live socket says `{"type": "engine", ...}` when what a
 page shows of it changes (`engine_link.SHOWN`); the counters are not
 announced. A room controls save reaches the engine that holds the lights
 through the port: the background fade as `SetBackgroundFade`, the brightness

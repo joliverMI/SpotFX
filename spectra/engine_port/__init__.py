@@ -27,8 +27,8 @@ from spectra.engine_port.show_state import ShowState
 
 __all__ = ["messages", "EnginePort", "EngineReads", "InProcessEngine", "MirroringEngine",
            "RemoteEngine", "REQUESTS", "FEEDS", "apply_writes", "close_links",
-           "engine_holds", "engine_switch", "light_engine", "reset_light_engine",
-           "send", "watch"]
+           "engine_facts", "engine_holds", "engine_switch", "light_engine", "owner",
+           "reset_light_engine", "send", "watch"]
 
 _engine: Optional[InProcessEngine] = None
 _remote: Optional[RemoteEngine] = None
@@ -37,16 +37,36 @@ _mirror: Optional[MirroringEngine] = None
 _let_go = False
 
 
+def _in_process() -> InProcessEngine:
+    global _engine
+    if _engine is None:
+        _engine = InProcessEngine()
+    return _engine
+
+
+def _remote_port() -> RemoteEngine:
+    global _remote
+    if _remote is None:
+        _remote = RemoteEngine(_in_process(), state=_state())
+    return _remote
+
+
+def _mirror_port() -> MirroringEngine:
+    global _mirror
+    if _mirror is None:
+        _mirror = MirroringEngine(_in_process(), Sender(state=_state()))
+    return _mirror
+
+
 def light_engine() -> EnginePort:
     """The engine this process reaches its lights through. One of each kind
     per process, because an engine holds its planned writes and its
     connections. Asked on every write, so it reads the ownership record and
     the settings only when their files have changed."""
-    global _engine, _remote, _mirror, _let_go
-    if _engine is None:
-        _engine = InProcessEngine()
-    if _engine.engine_holds():
-        _engine.taken = None
+    global _let_go
+    local = _in_process()
+    if local.engine_holds():
+        local.taken = None
         if not _let_go:
             # From here every write goes to the other engine, the orders to
             # let a light go among them, so today's own per-light and Pulse
@@ -57,29 +77,27 @@ def light_engine() -> EnginePort:
             # (show_output.repush). The listener is off, so the state the
             # other engine starts from keeps the look that was showing.
             _let_go = True
-            _engine.apply_now(messages.ClearOutput())
-            _engine.apply_now(messages.ClearPulseMods())
+            local.apply_now(messages.ClearOutput())
+            local.apply_now(messages.ClearPulseMods())
         if _mirror is not None:
             # Two connections cannot both offer the music show.
             _mirror.sender.close()
-        if _remote is None:
-            _remote = RemoteEngine(_engine, state=_state())
-        _remote.start()
-        return _remote
+        remote = _remote_port()
+        remote.start()
+        return remote
     _let_go = False
     if _remote is not None:
         _remote.close()
     if settings.load().mirror:
         # The sender keeps the state from the copies it is given.
-        _engine.taken = None
-        if _mirror is None:
-            _mirror = MirroringEngine(_engine, Sender(state=_state()))
-        _mirror.sender.start()
-        return _mirror
+        local.taken = None
+        mirror = _mirror_port()
+        mirror.sender.start()
+        return mirror
     if _mirror is not None:
         _mirror.sender.close()
-    _engine.taken = _follow
-    return _engine
+    local.taken = _follow
+    return local
 
 
 def engine_holds() -> bool:
@@ -118,6 +136,22 @@ def _follow(msg: messages.Message, written: Any = None, *, direct: bool = False)
     copy = copy_of(msg, written, direct=direct)
     if copy is not None:
         _state().note(copy)
+
+
+def owner() -> str:
+    """The owner the ownership record names, read without the reach
+    light_engine() makes: a status read must change nothing."""
+    return _in_process().owner()
+
+
+def engine_facts() -> dict:
+    """light_engine().facts(), read without the reach: a status read must not
+    let go of a light, open a connection or start a mirror's sender."""
+    if _in_process().engine_holds():
+        return _remote_port().facts()
+    if settings.load().mirror:
+        return _mirror_port().facts()
+    return _in_process().facts()
 
 
 def close_links() -> None:

@@ -813,7 +813,8 @@ async def run(out_dir: Path) -> int:
         shutil.rmtree(profile, ignore_errors=True)
         server.should_exit = True
         shutil.rmtree(tmp, ignore_errors=True)
-    print(f"\nwrote {out_dir}/")
+    shown = out_dir.relative_to(REPO) if out_dir.is_relative_to(REPO) else out_dir
+    print(f"\nwrote {shown}/")
     if failures:
         print("\nFAIL")
         for f in failures:

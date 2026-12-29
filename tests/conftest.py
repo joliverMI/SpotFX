@@ -1352,35 +1352,43 @@ def owned_room():
     return lo.SPECTRA
 
 
-@pytest.fixture()
+@pytest.fixture(autouse=True)
 def conductor_left_as_found(monkeypatch):
-    """The engine's shared drift conductor goes back to how the test found it.
+    """The engine's shared drift conductor goes back to how each test found it.
 
     A live scene fire (`scene_compiler.fire_scene`) hands its scene to
     `spectra.services.engine.conductor`, a module global the whole run
     shares. Left there, it is the scene showing for whatever test runs
     next: a later dwell hold plays its update on it, so the show log names
     an update that test never caused (tests/test_review_show_log_rows.py).
-    A test that fires a real scene asks for this. The test still fires on
+    Every test is held to this, so none has to ask. The test still fires on
     the conductor production wires to the response engine and the trigger
     engine; setting each attribute to its own value is what makes
     monkeypatch's undo put it back.
+
+    The snapshot is total because the conductor sets every attribute in its
+    __init__; an attribute first set in a method would not be restored.
+    Only a conductor already built is snapshotted, so an ordinary test does
+    not import the engine. A test that imports it for the first time, and
+    fires a scene, is not restored: import the engine at module level there.
     """
-    from spectra.services import engine
-    for name, value in list(vars(engine.conductor).items()):
-        monkeypatch.setattr(engine.conductor, name, value)
+    engine = sys.modules.get("spectra.services.engine")
+    if engine is not None:
+        for name, value in list(vars(engine.conductor).items()):
+            monkeypatch.setattr(engine.conductor, name, value)
+    yield
 
 
 @pytest.fixture()
-def facade_writes_nowhere(monkeypatch, owned_room, conductor_left_as_found):
+def facade_writes_nowhere(monkeypatch, owned_room):
     """SPECTRA's write seam, routed to a facade that accepts and discards.
 
     For a test that fires a scene and cares about the DECISION (did the gate
     skip it, did the arm release, which set did it fall back to) rather than
     the pixels. `fx_seam` refuses unless the room is owned AND a facade host
     is installed, so this fixture brings both: `owned_room` for the record,
-    and the facade below. It brings `conductor_left_as_found` too, so the
-    next test does not find the scene this one fired still showing.
+    and the facade below. The conductor is restored for every test, so the
+    next one does not find the scene this one fired still showing.
 
     Before SPECTRA was the only world these tests got this for free and
     wrongly: the shipped default named the other world, so `_require_owner`

@@ -43,7 +43,7 @@ def test_guest_page_rules():
 
 
 def _digests(folder: pathlib.Path) -> dict[str, str]:
-    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.iterdir()}
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.glob("*.png")}
 
 
 @TOOLCHAIN

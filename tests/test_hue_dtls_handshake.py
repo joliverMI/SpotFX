@@ -135,3 +135,49 @@ def test_the_stream_opens_although_one_handshake_datagram_is_lost(lost):
             assert bridge.datagrams == HANDSHAKE_DATAGRAMS
     finally:
         bridge.close()
+
+
+class _FullSocket(socket.socket):
+    """A UDP socket whose send buffer is full: every send is refused."""
+
+    def send(self, data, flags=0):
+        raise BlockingIOError(11, "Resource temporarily unavailable")
+
+
+class _LateFlight:
+    """A wrapper whose last flight sits in its buffer, and whose recv finds
+    nothing, as the library's wrapper does on the WantRead path."""
+
+    CHUNK_SIZE = 4096
+
+    def __init__(self, raw):
+        self._socket = raw
+        self._buffer = self
+        self.handshakes = 0
+
+    def peek_outgoing(self, size):
+        return b"the last flight"
+
+    def consume_outgoing(self, size):
+        raise AssertionError("a refused send must leave the flight in the buffer")
+
+    def do_handshake(self):
+        self.handshakes += 1
+        raise BlockingIOError(11, "Resource temporarily unavailable")
+
+
+def test_a_flush_the_socket_refuses_does_not_end_the_open(monkeypatch):
+    """Intent: the review of pull request 663, finding L1. A flush whose send
+    is refused must not leave the handshake loop: the loop goes on to its
+    next attempt and then ends in the driver's own timeout."""
+    device = _hue_device(0)
+    monkeypatch.setattr(device, "HANDSHAKE_SELECT_TIMEOUT", 0.001)
+    raw = _FullSocket(socket.AF_INET, socket.SOCK_DGRAM)
+    raw.bind(("127.0.0.1", 0))
+    wrapped = _LateFlight(raw)
+    try:
+        with pytest.raises(RuntimeError, match="timed out"):
+            device._do_handshake_with_timeout(wrapped)
+    finally:
+        raw.close()
+    assert wrapped.handshakes == device.HANDSHAKE_MAX_ATTEMPTS

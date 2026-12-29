@@ -497,11 +497,16 @@ class HueDevice(NetworkedDevice):
                 select.select([], [raw], [], self.HANDSHAKE_SELECT_TIMEOUT)
             except BlockingIOError:    # inner raw recv/send would block ([Errno 11])
                 # SpotFX deviation #117: when an answer is late, mbedtls writes
-                # the last flight into its buffer again, but the wrapper sends
-                # from there only after a step that succeeds.
+                # the last flight into its buffer again. The wrapper sends from
+                # its buffer on WantWrite, never on the WantRead path where that
+                # flight lands, so send it here. A send refused now stays in the
+                # buffer and the next attempt sends it again.
                 held = wrapped._buffer.peek_outgoing(wrapped.CHUNK_SIZE)
                 if held:
-                    wrapped._buffer.consume_outgoing(raw.send(held))
+                    try:
+                        wrapped._buffer.consume_outgoing(raw.send(held))
+                    except OSError:
+                        pass
                 select.select([raw], [], [], self.HANDSHAKE_SELECT_TIMEOUT)
         raise RuntimeError(
             "DTLS handshake to Hue bridge timed out — if this persists, "

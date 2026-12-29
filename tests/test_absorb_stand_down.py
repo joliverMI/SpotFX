@@ -432,8 +432,7 @@ def test_ambient_reads_absorb_playback_as_unknown(bridge):
     asyncio.run(main())
 
 
-def test_the_house_layers_own_fire_still_lands(monkeypatch, seam, bridge,
-                                              conductor_left_as_found):
+def test_the_house_layers_own_fire_still_lands(monkeypatch, seam, bridge):
     """origin="house" is the house's own look, not the music's — a mode
     change at 23:00 is not Absorb's to hold."""
     from spectra.services import scene_sequencer

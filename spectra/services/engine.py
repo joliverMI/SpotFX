@@ -63,7 +63,8 @@ import time
 from typing import Any, Callable, Optional
 
 from fx import light_ownership
-from spectra.engine_port import light_engine
+from spectra.engine_port import engine_facts, light_engine
+from spectra.engine_port import owner as port_owner
 from spectra.engine_port import messages as port_messages
 from spectra.models.scene import SceneV2
 from spectra.services import av_sync_lead
@@ -1236,12 +1237,12 @@ def status() -> dict:
     return {
         "increment": "S3",
         "dark": executor.mode == "recording",
-        "light_ownership": light_engine().owner(),
+        "light_ownership": port_owner(),
         # THE ENGINE THAT HOLDS THE LIGHTS (spectra/engine_port): which one
         # this process reaches them through and, when that is another
         # engine, its connection, the music show's offer and turn, and its
         # own last status.
-        "engine": light_engine().facts(),
+        "engine": engine_facts(),
         "executor": {"mode": executor.mode,
                      "recent_writes": list(executor.writes)[-20:]},
         "conductor": conductor.status(),

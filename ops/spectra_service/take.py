@@ -51,8 +51,12 @@ LOCK = threading.Lock()
 #: writes the beginning down, Spectra looks the caller up, waits for Home
 #: Assistant's answer and then as long as `SPECTRA_PRETAKE_SETTLE_MS` says:
 #: about 50 seconds together at the worst (`pretake_ping`'s timeouts and
-#: `config.pretake_settle_ms`).  The id tells whose a handover is, so this has
-#: room to spare: too short a time would leave a take of ours held.
+#: `config.pretake_settle_ms`). That leaves out the two checks a take makes
+#: before it begins, `readiness_refusal` and, when the record names the other
+#: engine, `other_engine_writing` (up to four bridge reads half a second
+#: apart), so the true worst case is a few seconds more. The id tells whose a
+#: handover is, so this has room to spare: too short a time would leave a take
+#: of ours held.
 BEGAN_WITHIN = 180
 
 ASKED = re.compile(r'handover: REQUESTED to=\S+ by (?P<who>.*)')

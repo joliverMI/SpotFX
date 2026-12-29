@@ -148,6 +148,32 @@ def test_the_other_engine_is_used_while_the_record_names_it(tmp_path, song_playi
     assert back is ours and still_connected is False
 
 
+def test_a_status_read_while_the_record_names_the_other_engine_reaches_nothing(tmp_path, song_playing):
+    """Intent: the review of pull request 661, finding 3. The status read must
+    not let go of a light, open a connection or start a mirror: only a write
+    reaches the other engine."""
+    async def main():
+        engine = await StandIn().serve()
+        settings.save(address=f"{HOST}:{engine.port}")
+        host = await _headless_host(tmp_path)
+        _record_names(lo.ENGINE)
+        try:
+            owner = engine_port.owner()
+            facts = engine_port.engine_facts()
+            await asyncio.sleep(0.2)
+            return owner, facts, engine_port._let_go, engine_port._mirror, engine.writes()
+        finally:
+            engine_port.close_links()
+            facade.set_host(None)
+            await host.shutdown()
+            await engine.close()
+
+    owner, facts, let_go, mirror_port, written = asyncio.run(main())
+    assert owner == lo.ENGINE
+    assert facts["kind"] == "remote" and facts["connected"] is False
+    assert let_go is False and mirror_port is None and written == []
+
+
 def test_the_other_engine_starts_from_what_todays_engine_was_told_in_between(
         tmp_path, song_playing):
     """The other engine, today's engine, the other engine again: the state

@@ -69,6 +69,7 @@ jobs:
           test -f spectra/web/dist/index.html
 
       - name: Run this shard's test files
+        id: tests
         env:
           SHARD: ${{ matrix.shard }}
           SHARDS: 4
@@ -92,10 +93,10 @@ jobs:
           test ! -e storage/fx
 
       - name: The run left the checkout's files as it found them
-        if: always()
+        if: always() && steps.tests.outcome != 'skipped'
         run: |
-          # no listing means the test step never started
-          test -f "$RUNNER_TEMP/status-before.txt" || exit 0
+          # the test step writes this listing before pytest; none means it was lost
+          test -f "$RUNNER_TEMP/status-before.txt" || { echo "The test step left no listing of the checkout."; exit 1; }
           if ! git status --porcelain | diff "$RUNNER_TEMP/status-before.txt" -; then
             echo "The test run changed the files above in the checkout."
             exit 1
@@ -141,4 +142,16 @@ jobs:
           pip install -r requirements.txt -r requirements-dev.txt 'aubio-ledfx==1.1.0'
 
       - name: Compare the recorded scenes
-        run: python -m pytest -p no:cacheprovider -rfE tests/test_stepped_scenes.py
+        id: pictures
+        run: |
+          git status --porcelain > "$RUNNER_TEMP/status-before.txt"
+          python -m pytest -p no:cacheprovider -rfE tests/test_stepped_scenes.py
+
+      - name: The run left the checkout's files as it found them
+        if: always() && steps.pictures.outcome != 'skipped'
+        run: |
+          test -f "$RUNNER_TEMP/status-before.txt" || { echo "The test step left no listing of the checkout."; exit 1; }
+          if ! git status --porcelain | diff "$RUNNER_TEMP/status-before.txt" -; then
+            echo "The test run changed the files above in the checkout."
+            exit 1
+          fi

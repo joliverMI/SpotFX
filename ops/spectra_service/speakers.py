@@ -171,7 +171,8 @@ def close_run(service, run):
     except FileNotFoundError:
         pass
     except OSError as error:
-        return (f"every speaker is back, but `{open_run(service)}` could not be removed ({type(error).__name__}), "
+        return (f"every speaker this run restored is back, but `{open_run(service)}` could not be removed "
+                f"({type(error).__name__}), "
                 f"so the next restart is refused until it names this run (`--run {run}`) or the file is deleted")
     return None
 
