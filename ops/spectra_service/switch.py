@@ -22,12 +22,12 @@ and the new engine and back.  On this side it needs five things:
 `come_back` is the switch's last order on the way back, sent after the new
 engine has stopped, so a phone asked at that moment leaves the lights still
 or dark until the tap.  `come_back_ask` moves the question before the stop,
-and its one Allow covers what the question lists and nothing else, for that
-task and account: the come-back at that counter, that same order once more if
-it failed, the one stand-down that undoes it (at the next counter), and
-that stand-down once more if its report leaves a sender open.  A later ask
+and an Allow tapped on the phone covers what the question lists and nothing
+else, for that task and account: the come-back at that counter, that same order once more if
+it failed, one stand-down at the next counter (whether or not the come-back
+went), and that stand-down once more if its report leaves a sender open.  A later ask
 drops the whole yes, and so does a stand-down that goes through, but for that
-one repeat.
+one repeat.  With the testing switch open nobody is asked, so nothing is kept.
 
 The three live calls sit under the gates every live verb has: the master
 switch, then the House testing switch or his tap on this exact step, and
@@ -200,15 +200,15 @@ def covered_by_one_yes(switch):
     """What the question of `come_back_ask` lists, as the steps it covers and
     how many times each.  Its words and this table change together."""
     return {come_back_step(switch): 2,           # the switch back, and once more if it failed
-            stand_down_step(switch + 1): 2}      # the order that undoes it, and once more for an open sender
+            stand_down_step(switch + 1): 2}      # the lights back to the new engine, and once more for an open sender
 
 
 def covered_words(switch):
     return (f"switch back from the new engine to Disco Lights (switch {switch}). For "
             f"{KEPT_S // 60} minutes, Allow covers four things: (1) the switch back; (2) the same "
-            "order once more, if it fails; (3) the one order that undoes it and gives the lights "
-            "back to the new engine; (4) that undoing order once more, if a sender stays open. The "
-            "new engine goes on drawing until you answer.")
+            "order once more, if it fails; (3) one order giving the lights back to the new engine, "
+            "whether or not the switch back went through; (4) that order once more, if a sender "
+            "stays open. The new engine goes on drawing until you answer.")
 
 
 def spend(service, context, step):
@@ -216,7 +216,7 @@ def spend(service, context, step):
     refuse a call that only a kept yes let through and finds none left.  True
     when the yes covered this call."""
     spent = service.kept.use(context, step)
-    if context.how.startswith("kept yes") and not spent:
+    if (context.how or "").startswith("kept yes") and not spent:
         raise Waiting("the yes asked ahead has run out or was used; send this again")
     return spent
 
@@ -330,7 +330,9 @@ def stand_down(service, context, request):
 
 def come_back_ask(service, context, request):
     switch = counter(request)
-    service.kept.drop()      # a new question that gets no yes must not leave an older one standing
+    # A new question that gets no yes must not leave an older one standing.  Any caller's
+    # question clears it, which can only take authority away.
+    service.kept.drop()
     ownership, _token, live_refused = ready(service, context, switch, coming_back=True)
     step = come_back_step(switch)
     # A dry service would answer the caller "done", and the switch stops the engine on that word.
@@ -345,8 +347,13 @@ def come_back_ask(service, context, request):
             "needs": NEEDS,
             "testing": gates.switch_word(*service.testing()),
             "live_would_be_refused": live_refused}}
-    service.kept.keep(context, covered_by_one_yes(switch), KEPT_S)
-    return {"asked": "come_back", "switch": switch, "how": context.how, "kept_for_s": KEPT_S}
+    # Only an Allow tapped on the phone is kept.  An open testing switch can close, or its
+    # panel go quiet, before the order, and each order is then judged as it stands.
+    kept_for = 0
+    if context.how == "tapped":
+        service.kept.keep(context, covered_by_one_yes(switch), KEPT_S)
+        kept_for = KEPT_S
+    return {"asked": "come_back", "switch": switch, "how": context.how, "kept_for_s": kept_for}
 
 
 def come_back(service, context, request):

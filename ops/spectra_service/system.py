@@ -124,7 +124,8 @@ class System:
         return time.time()
 
     def monotonic(self):
-        return time.monotonic()
+        # Not time.monotonic(): on Linux that one stands still while the host is suspended.
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
 
     def sleep(self, seconds):
         time.sleep(seconds)

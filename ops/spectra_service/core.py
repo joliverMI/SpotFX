@@ -72,8 +72,8 @@ class KeptYes:
     It names each step it covers and how many times, and one task and one
     account, and lasts a stated time from the moment it was given.  It lives in
     memory only: a service that restarts has lost it, and each step asks again.
-    The time is the monotonic clock's, so a clock that is set back cannot make
-    a yes last longer.
+    The time is `System.monotonic`'s, so neither a clock that is set back nor
+    a suspended host can make a yes last longer.
     """
 
     def __init__(self, clock):

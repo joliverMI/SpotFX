@@ -27,6 +27,7 @@ from models.device_category import DeviceCategory
 from ops.spectra_service import config as conf
 from ops.spectra_service import peer, server, verbs
 from ops.spectra_service.errors import Context, Failed, Off, Refused, Waiting
+from ops.spectra_service.system import System
 from spectra.models.device_settings import DeviceSettings
 from spectra.models.house_mode import (ColorPick, FixtureHook, HouseLibrary, HouseMode,
                                        HouseSettings, HouseTarget, HueLook, ScenePick)
@@ -876,8 +877,9 @@ def test_a_source_too_large_to_read_whole_is_unreadable_not_cut(tmp_path, monkey
 # docs/switch-service-calls.md in the repository that holds the switch.  What one
 # Allow covers is his ruling on phone questions, "Once per change: one Allow covers
 # everything the question lists": the switch back, that order once more if it
-# fails, the one stand-down that undoes it, and that stand-down once more if a
-# sender stays open.
+# fails, one stand-down giving the lights back to the new engine, and that
+# stand-down once more if a sender stays open.  Only an Allow tapped on the phone
+# is a yes to keep.
 
 ASK = {"switch": 7}
 ORDER = {"switch": 7, "other_side_stopped": True}
@@ -937,8 +939,9 @@ def test_the_ask_puts_the_come_back_to_his_phone_and_sends_nothing(tmp_path):
     assert "switch 7" in words and "goes on drawing until you answer" in words
     for listed in ("For 5 minutes, Allow covers four things", "(1) the switch back",
                    "(2) the same order once more, if it fails",
-                   "(3) the one order that undoes it and gives the lights back to the new engine",
-                   "(4) that undoing order once more, if a sender stays open"):
+                   "(3) one order giving the lights back to the new engine, whether or not the "
+                   "switch back went through",
+                   "(4) that order once more, if a sender stays open"):
         assert listed in words
     assert posts(system) == []
     assert not os.path.exists(service.config["channel_status"])
@@ -962,12 +965,22 @@ def test_the_yes_asked_first_is_the_step_the_come_back_would_ask_for(tmp_path):
     assert tap.asked[0][0] == tap.asked[1][0]
 
 
-def test_an_open_testing_switch_gives_the_yes_and_it_holds_when_the_switch_closes(tmp_path):
+def test_an_open_testing_switch_keeps_no_yes_for_after_it_closes(tmp_path):
+    """Nobody was asked, so once it has closed every order the question lists asks."""
     system, service, tap = engine_holds(tmp_path, testing="open", tap=FakeTap(allow=False))
-    assert verbs.handle(service, ctx(), "come_back_ask", ASK)["how"] == "testing open"
+    given = verbs.handle(service, ctx(), "come_back_ask", ASK)
+    assert given == {"asked": "come_back", "switch": 7, "how": "testing open", "kept_for_s": 0}
+    assert tap.asked == []
     write_testing(service, state="closed")
-    verbs.handle(service, ctx(), "come_back", ORDER)
-    assert tap.asked == [] and len(posts(system)) == 1
+    asked_again(service, system, tap, "come_back", 7)
+    asked_again(service, system, tap, "stand_down", 8)
+    assert posts(system) == []
+
+
+def test_a_yes_ends_after_300_seconds_that_the_host_slept_through(monkeypatch):
+    """time.monotonic() leaves out a suspend; the boot clock counts it."""
+    monkeypatch.setattr(time, "clock_gettime", {time.CLOCK_BOOTTIME: 900.0}.__getitem__)
+    assert System().monotonic() == 900.0
 
 
 def test_an_expired_yes_sends_no_order(tmp_path):
@@ -1007,8 +1020,8 @@ def test_a_failed_switch_back_is_sent_once_more_and_no_more(tmp_path, code):
 def test_a_switch_back_that_landed_is_not_sent_again_on_the_same_yes(tmp_path, testing):
     """The second come-back finds the record naming the engine again, as when
     Disco Lights answered and the record did not keep it."""
-    system, service, tap = engine_holds(tmp_path, testing=testing)
-    verbs.handle(service, ctx(), "come_back_ask", ASK)
+    system, service, tap = said_yes(tmp_path)
+    write_testing(service, state=testing)      # as it stands at the order
     order(service, "come_back", 7)
     write_testing(service, state="closed")
     asked_again(service, system, tap, "come_back", 7)
@@ -1149,11 +1162,10 @@ def test_a_new_question_that_gets_no_yes_drops_the_older_one(tmp_path):
 
 
 def test_a_stand_down_that_goes_through_drops_the_yes(tmp_path):
-    system, service, tap = engine_holds(tmp_path, testing="open")
-    verbs.handle(service, ctx(), "come_back_ask", ASK)
+    system, service, tap = said_yes(tmp_path)
+    write_testing(service, state="open")       # lets through a stand-down the yes does not list
     verbs.handle(service, ctx(), "stand_down", {"switch": 7})
     write_testing(service, state="closed")
-    tap.allow = False
     with pytest.raises(Waiting):
         verbs.handle(service, ctx(), "come_back", ORDER)
     assert [url.rsplit("/", 1)[-1] for url, _body, _head in posts(system)] == ["stand-down"]
