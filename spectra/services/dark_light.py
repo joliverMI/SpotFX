@@ -14,8 +14,12 @@ SPECTRA already writes through (spectra/services/fx_seam.py) — Dark mode
 here is exactly that flag, toggled the same way legacy's own
 services/display_mode.sync_dark_locks does, over fx_seam's ownership-routed
 set_virtual_config (HTTP to the external LedFX pre-handover, in-process
-facade once SPECTRA owns the lights — the same routing apply_writes uses,
-so this module needs no ownership awareness of its own).
+facade once SPECTRA owns the lights — the same routing apply_writes uses).
+The one exception is the new engine: while it holds the lights, fx_seam
+reads nothing and a write shows only in the music show's turn, so
+`reconcile()` takes the path in "WHILE THE NEW ENGINE HOLDS THE LIGHTS" at
+the bottom of this file, which runs the same vendored flag on that engine.
+Everything else here describes today's engine.
 
 THREE-STATE REBUILD (2026-08-16, replacing the original bool): a scout
 investigation (data/spectra-display-mode-three-state/report.md) found the
@@ -336,11 +340,14 @@ async def _restore_pre_light(virtual_ids: list[str], shielded: set[str],
     return restored
 
 
-def _shielded_set(shield_categories: list[str], shield_virtuals: list[str]) -> set[str]:
-    from spectra.engine_port import light_engine
+def _shielded_set(shield_categories: list[str], shield_virtuals: list[str],
+                  engine=None) -> set[str]:
+    if engine is None:
+        from spectra.engine_port import light_engine
+        engine = light_engine()
     out = {str(v) for v in shield_virtuals}
     for name in shield_categories:
-        out.update(light_engine().category_groups(str(name)))
+        out.update(engine.category_groups(str(name)))
     return out
 
 
@@ -392,7 +399,10 @@ async def reconcile(mode: str, shield_categories: list[str], shield_virtuals: li
     from spectra.engine_port import light_engine
     async with _get_lock():
         try:
-            result = await _reconcile_impl(
+            engine = light_engine()
+            impl = (_reconcile_on_engine if _on_other_engine(engine)
+                    else _reconcile_impl)
+            result = await impl(
                 mode, shield_categories, shield_virtuals, light_bg_color,
                 light_bg_brightness,
                 background_fade_s=(None if fade_s is None
@@ -623,4 +633,233 @@ async def _reconcile_impl(mode: str, shield_categories: list[str],
         result["unconfirmed"] = sorted(unconfirmed)
         logger.error("dark/light: %d virtual(s) not confirmed for mode=%s: %s",
                      len(unconfirmed), mode, sorted(unconfirmed))
+    return result
+
+
+# ── WHILE THE NEW ENGINE HOLDS THE LIGHTS ──────────────────────────────────
+#
+# While the ownership record names `engine`, light_engine() is the music
+# show's program on the new engine (spectra/engine_port/remote.py). fx_seam
+# refuses every read of the lights then, and the engine shows a base write
+# only in the music show's turn, so this path never reads the lights. It
+# plans from what the music program last told them (RemoteEngine.state, a
+# ShowState) and writes through the port's reply face:
+#
+#   * a write made outside the music show's turn is kept in that state and
+#     answered not-your-turn or not-ready: it shows when the turn starts. In
+#     a quiet house nothing changes until music plays (his choice), and the
+#     result names those groups in `waits_for_music`.
+#   * the engine starts each turn from nothing the last holder left, and the
+#     state goes out whole at each turn start, dark_lock with it.
+#     turn_start_writes() runs just before (RemoteEngine's `standing`): it
+#     puts the stored mode into the state, as house.py's resync applies it
+#     again when music takes the room on today's engine, so a mode chosen
+#     before the switch or before this process started shows too.
+#   * Dark takes no pre-dark snapshot. The state keeps each effect's own
+#     background (the engine's clamp never reaches it), so it is that
+#     background that comes back at the next turn start, never a still
+#     frame. Within the turn a background stays clamped black until the
+#     show's next fire, as today's engine leaves it while music plays.
+#   * a house mode's look is the house show's turn on that engine, so the
+#     house override needs no check here: the music show has no turn then,
+#     and what this path writes waits for it.
+#   * the result is the engine's own answer to each write, in place of
+#     today's read-back: `unconfirmed` names the groups whose write it
+#     refused for any other reason.
+
+
+def _on_other_engine(engine) -> bool:
+    from spectra.engine_port.remote import RemoteEngine
+    return isinstance(engine, RemoteEngine)
+
+
+def _lock_writes(engine, groups: list[str], want_locked: set[str],
+                 background_fade_s: Optional[float],
+                 only_changes: bool) -> tuple[list, list[str]]:
+    """dark_lock for each group: every group when a mode is chosen, as
+    today's path pushes it; at a turn start, only where the state does not
+    already name the wanted value. A group the state names nothing for gets
+    it too: the engine should start the turn unlocked, but a lock can
+    outlive this process, as when it starts again in the middle of the
+    music show's turn. Also returns the groups whose lock this lifts."""
+    from spectra.engine_port import messages as port
+    writes, lifted = [], []
+    for group in groups:
+        want = group in want_locked
+        told = engine.state.group_config(group).get("dark_lock")
+        if only_changes and told is not None and bool(told) == want:
+            continue
+        held = bool(told)
+        writes.append(port.SetGroupConfig(port.plain_copy(group), {"dark_lock": want},
+                                          background_fade_s=background_fade_s))
+        if held and not want:
+            lifted.append(group)
+    return writes, lifted
+
+
+def _light_paint(engine, groups: list[str], shielded: set[str], light_bg_color: str,
+                 light_bg_brightness: float, only_changes: bool) -> list[dict]:
+    """Light's background onto each unshielded group's effect in the state,
+    the two background keys only (the same reason as today's path). The
+    pre-Light background is remembered before the first paint, from the
+    state, which Dark's clamp never reaches."""
+    painted = {"background_color": light_bg_color,
+               "background_brightness": light_bg_brightness}
+    pre_light = _load_light_snapshot()
+    writes = []
+    for group in groups:
+        if group in shielded:
+            continue
+        held = engine.state.effect(group)
+        if held is None:
+            continue
+        effect_type, cfg = held
+        if only_changes and all(cfg.get(k) == painted[k] for k in _BG_KEYS):
+            continue
+        entry = pre_light.get(group)
+        before = (entry or {}).get("before") if entry else \
+            {k: cfg[k] for k in _BG_KEYS if k in cfg}
+        pre_light[group] = {"before": before, "painted": dict(painted)}
+        writes.append({"virtual_id": group, "effect_type": effect_type,
+                       "config": dict(painted)})
+    if writes:
+        _save_light_snapshot(pre_light)
+    return writes
+
+
+def _light_undo(engine, groups: list[str], shielded: set[str]) -> list[dict]:
+    """The pre-Light background back onto each group whose effect in the
+    state still wears Light's paint (a fire since then authored its own,
+    and that one wins); the pre-Light record is let go."""
+    snap = _load_light_snapshot()
+    writes = []
+    for group, entry in snap.items():
+        if group not in groups or group in shielded:
+            continue
+        held = engine.state.effect(group)
+        if held is None:
+            continue
+        effect_type, cfg = held
+        painted = entry.get("painted") or {}
+        if any(cfg.get(k) != painted.get(k) for k in _BG_KEYS):
+            continue
+        before = entry.get("before") or {}
+        writes.append({"virtual_id": group, "effect_type": effect_type,
+                       "config": {k: before.get(k, _BG_FALLBACK[k]) for k in _BG_KEYS}})
+    _clear_light_snapshot()
+    return writes
+
+
+def turn_start_writes(engine) -> list:
+    """What the stored display mode wants in the music show's state as its
+    turn starts (RemoteEngine's `standing`): Dark's dark_lock and Light's
+    background where the state does not hold them already. Nothing in Hybrid,
+    as house.py's resync does nothing there. Synchronous, and never sent
+    from here: the remote engine notes these in the state it is about to
+    send."""
+    from spectra.engine_port import messages as port
+    from spectra.services.room_controls import load_room_controls
+    controls = load_room_controls()
+    mode = controls.display_mode
+    if mode not in ("dark", "light"):
+        return []
+    groups = list(engine.all_groups())
+    shielded = _shielded_set(controls.dark_light_shield_categories,
+                             controls.dark_light_shield_virtuals, engine)
+    want_locked = {g for g in groups if g not in shielded} if mode == "dark" else set()
+    out: list = []
+    locks, _lifted = _lock_writes(engine, groups, want_locked, None, only_changes=True)
+    out += locks
+    if mode == "light":
+        paint = _light_paint(engine, groups, shielded, controls.display_light_bg_color,
+                             controls.display_light_bg_brightness, only_changes=True)
+        if paint:
+            out.append(port.SetEffects(port.group_writes(paint)))
+    if out:
+        logger.info("dark/light: the music show's turn starts; %s goes out with it "
+                    "on %d write(s)", mode, len(out))
+    return out
+
+
+async def _reconcile_on_engine(mode: str, shield_categories: list[str],
+                               shield_virtuals: list[str], light_bg_color: str,
+                               light_bg_brightness: float,
+                               background_fade_s: Optional[float] = None) -> dict:
+    from spectra.engine_port import light_engine
+    from spectra.engine_port import messages as port
+    from spectra.engine_port.remote import KEPT_CODES
+    engine = light_engine()
+    groups = list(engine.all_groups())
+    if not groups:
+        return {"status": "no-devices"}
+    shielded = _shielded_set(shield_categories, shield_virtuals, engine)
+    want_locked = {g for g in groups if g not in shielded} if mode == "dark" else set()
+
+    # Planned whole before anything is sent: a turn start between two
+    # writes reads the same state.
+    sends: list[tuple[str, object, list[str]]] = []
+    locks, lifted = _lock_writes(engine, groups, want_locked, background_fade_s,
+                                 only_changes=False)
+    sends += [("lock", msg, [msg.group]) for msg in locks]
+    paint: list[dict] = []
+    if mode == "light":
+        paint = _light_paint(engine, groups, shielded, light_bg_color,
+                             light_bg_brightness, only_changes=False)
+    elif mode == "default":
+        paint = _light_undo(engine, groups, shielded)
+    if paint:
+        sends.append(("paint", port.SetEffects(port.group_writes(paint),
+                                               background_fade_s=background_fade_s),
+                      [w["virtual_id"] for w in paint]))
+    if mode != "dark":
+        # Leaving Dark: nothing on this engine replays a pre-dark snapshot,
+        # and one left from today's engine would be a still frame later.
+        _clear_snapshot()
+
+    async def send(msg):
+        if isinstance(msg, port.SetGroupConfig):
+            return await engine.set_group_config(msg)
+        return await engine.set_effects(msg)
+
+    answers = await asyncio.gather(*(send(msg) for _what, msg, _g in sends),
+                                   return_exceptions=True)
+    shown: dict[str, set[str]] = {"lock": set(), "paint": set()}
+    waiting: set[str] = set()
+    refused: set[str] = set()
+    for (what, _msg, names), answer in zip(sends, answers):
+        if isinstance(answer, BaseException):
+            logger.error("dark/light: the engine's answer to a %s write could not be "
+                         "read: %s", what, answer)
+            refused.update(names)
+        elif answer.ok:
+            shown[what].update(names)
+        elif answer.refusal.code in KEPT_CODES:
+            waiting.update(names)
+        else:
+            logger.error("dark/light: the engine refused a %s write for %s: %s: %s",
+                         what, names, answer.refusal.code, answer.refusal.detail)
+            refused.update(names)
+
+    result: dict = {
+        "status": mode,
+        "locked": sorted(shown["lock"] & want_locked),
+        "shielded": sorted(shielded & set(groups)),
+    }
+    if mode == "default":
+        result["restored"] = sorted(shown["paint"])
+        if set(lifted) & shown["lock"]:
+            # Out of Dark in the music show's turn: the backgrounds stay
+            # clamped black until its next fire, as on today's engine while
+            # music plays.
+            result["repaint_skipped"] = "music_playing"
+    if mode == "light":
+        result["lit"] = sorted(shown["paint"])
+    if waiting:
+        result["waits_for_music"] = sorted(waiting)
+        logger.info("dark/light: %s waits for the music show's turn on %d group(s)",
+                    mode, len(waiting))
+    if refused:
+        result["unconfirmed"] = sorted(refused)
+        logger.error("dark/light: %d group(s) not confirmed for mode=%s: %s",
+                     len(refused), mode, sorted(refused))
     return result

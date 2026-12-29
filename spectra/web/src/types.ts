@@ -780,7 +780,13 @@ export interface RoomControlState {
  * overriding it. `house_overridden` names every virtual this call withheld
  * dark_lock/the light write from because a house mode governs it right
  * now (spectra/services/dark_light.py's `_house_driving`) — present only
- * while non-empty. */
+ * while non-empty.
+ *
+ * While the new engine holds the lights the counts are that engine's own
+ * answers, not a read-back: `waits_for_music` names every group whose write
+ * the engine kept for the music show's turn (no song plays, or the house
+ * show has the lights), present only while non-empty; `unconfirmed` names
+ * the groups whose write it refused for any other reason. */
 export interface DarkLightResult {
   status: 'default' | 'dark' | 'light' | 'no-devices' | 'handover-in-progress' | 'released' | 'failed';
   locked?: string[];
@@ -789,6 +795,7 @@ export interface DarkLightResult {
   lit?: string[];
   repaint_skipped?: 'music_playing' | 'house_mode';
   house_overridden?: string[];
+  waits_for_music?: string[];
   unconfirmed?: string[];
   error?: string;
 }

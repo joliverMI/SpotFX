@@ -427,6 +427,15 @@ export default function RoomControlsBar() {
                 unconfirmed — {(darkLightResult!.unconfirmed ?? []).join(', ')}
               </span>
             )}
+            {darkLightResult && ['default', 'dark', 'light'].includes(darkLightResult.status)
+              && (darkLightResult.waits_for_music?.length ?? 0) > 0 && (
+              <span
+                className="badge badge-gray"
+                title={`The new engine holds the lights, and the music show does not have them right now. This shows when its turn starts, with the next song: ${(darkLightResult.waits_for_music ?? []).join(', ')}`}
+              >
+                waits for music
+              </span>
+            )}
             {darkLightResult?.status === 'default' && darkLightResult.repaint_skipped === 'music_playing' && (
               <span
                 className="badge badge-gray"

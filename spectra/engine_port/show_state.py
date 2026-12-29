@@ -201,6 +201,27 @@ class ShowState:
                 out.append(dataclasses.replace(pulses, outputs=False))
         return out
 
+    def effect(self, group: str) -> Optional[tuple[str, dict]]:
+        """The effect last told to `group` and its settings, the values told
+        to it since included: (effect type, config), a copy. None when the
+        group was told no effect."""
+        self._land()
+        held = self._effects.get(group)
+        if held is None:
+            return None
+        effect_type, config = held
+        config = copy.deepcopy(config)
+        told = self._told.get(group)
+        if told is not None and told[0] == effect_type:
+            config.update(copy.deepcopy(told[1]))
+        return effect_type, config
+
+    def group_config(self, group: str) -> dict:
+        """The keys last told to `group`'s own config, such as
+        {"dark_lock": True}, a copy: empty when none were."""
+        self._land()
+        return copy.deepcopy(self._group_config.get(group, {}))
+
     def summary(self) -> dict:
         self._land()
         return {"effects": {group: effect_type
