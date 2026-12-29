@@ -138,6 +138,9 @@ async def get_device_proposal():
     from spectra.services import (device_console, device_equalization, device_settings,
                                   light_system)
 
+    # holder() and light_engine() each read the ownership record; a switch
+    # between the two reads can only label these offsets with the system
+    # the lights just left, which the page's next read corrects.
     system = light_system.holder()
     if system == light_system.NEW:
         try:

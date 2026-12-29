@@ -74,6 +74,10 @@ def _on_today(out):
 
 
 async def _save(msg: port.Message, *, now: bool = False):
+    # new_holds() and light_engine() each read the ownership record, so a
+    # switch between the two reads can label the answer with the system the
+    # lights just left. It cannot make two writers: today's write seam reads
+    # the record again before each write (fx_seam._require_owner).
     try:
         if light_system.new_holds():
             return await device_console.save_on_engine(light_engine(), msg)

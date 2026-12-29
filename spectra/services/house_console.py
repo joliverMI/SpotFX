@@ -974,7 +974,12 @@ OPERATIONS: dict[str, SonicOperation] = {
 def _by_system(today, name: str):
     """Today's handler while today's system holds the lights, else the house
     program's of the same name. Today's keeps its own signature and stays
-    sync where it was."""
+    sync where it was.
+
+    `run` itself is sync and returns a coroutine for an async handler, so
+    inspect.iscoroutinefunction(op.handler) is False for every operation
+    here: a caller awaits what a handler returns when it is awaitable, as
+    settings_agent._dispatch does, never by asking the handler's kind."""
     @functools.wraps(today)
     def run(*args, **kwargs):
         from spectra.services import house_program_console, light_system
