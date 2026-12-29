@@ -14,8 +14,9 @@ so this side is the music show's program:
     out again (show_state.ShowState), because the engine starts every turn
     from nothing the last holder left.
   * a base write made outside the turn, or while the engine does not
-    answer, is not shown: it is kept in that state and answered
-    `not-your-turn` or `not-ready`, never dropped. The direct face returns
+    answer, is not shown: it is kept in that state (a planned one from its
+    moment, a flash not at all) and answered `not-your-turn` or
+    `not-ready`, never dropped. The direct face returns
     as it does for an engine on paper, so the music program keeps its own
     model moving.
   * the direct face writes the line and returns without waiting for the
@@ -91,8 +92,8 @@ KEPT_CODES = ("not-your-turn", "not-ready")
 
 NO_TURN = ("not shown: the music show does not have the lights; kept and sent "
            "when its turn starts")
-NO_TURN_PLANNED = ("not shown: the music show does not have the lights, and a "
-                   "planned write is of its moment, so it is not kept")
+NO_TURN_FLASH = ("not shown: the music show does not have the lights, and a "
+                 "flash is of its moment, so it is not kept")
 NO_ANSWER = ("not shown: the engine is not answering; kept and sent when the "
              "music show's turn starts")
 
@@ -124,7 +125,7 @@ class RemoteEngine:
         self._local = local
         self._connect = connect or _settings_connect
         self._playing = playing or _song_plays
-        self.state = state if state is not None else ShowState()
+        self.state = state if state is not None else ShowState(clock=clock)
         self._clock = clock
         self._multiplier = multiplier
         self._writes = Link(self._connect)
@@ -429,9 +430,9 @@ class RemoteEngine:
                 self.state.note(msg)
                 self._moving(msg)
                 return reply
-        if getattr(msg, "timing", None) is None:
-            self.state.note(msg)
-            self._stale = True
+        # A planned write joins the state at its moment (ShowState.note).
+        self.state.note(msg)
+        self._stale = True
         self.kept += 1
         self._nudge()
         return None
@@ -440,9 +441,9 @@ class RemoteEngine:
         up = self._writes.up
         reply = self._post(dimmer.final(msg, self._multiplier()))
         if reply is None:
-            planned = getattr(msg, "timing", None) is not None
+            flash = isinstance(msg, m.Flash)
             code, detail = (("not-ready", NO_ANSWER) if not up else
-                            ("not-your-turn", NO_TURN_PLANNED if planned else NO_TURN))
+                            ("not-your-turn", NO_TURN_FLASH if flash else NO_TURN))
             return m.WriteResult(ok=False, refusal=m.Refusal(code, detail))
         return await self._settle(reply)
 
@@ -487,11 +488,13 @@ class RemoteEngine:
         return None
 
     def follow_steady_scale(self, scale: Callable[[str], float]) -> None:
-        # The engine in this process keeps the provider for when it holds
-        # the lights again. Nothing sends the other engine SetSteadyScale
-        # yet, so a held colour there is drawn without the room's dimmer
-        # or a room effect's gain.
+        # The engine in this process keeps the callable for when it holds
+        # the lights again; the other engine is sent the same scale as a
+        # picture (send_steady_scale).
         self._local.follow_steady_scale(scale)
+
+    def send_steady_scale(self, msg: m.SetSteadyScale) -> None:
+        self._post(msg)
 
     def prepare_take(self, msg: m.Take) -> Any:
         return self._local.prepare_take(msg)

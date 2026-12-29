@@ -68,7 +68,13 @@ answers "what gain is the room applying to this device right now":
 `brightness_multiplier` (cached, refreshed by the supervisor) times the
 mean room-effect gain over the virtuals feeding the device. The other
 states need no help: Level and Dark multiply a frame that already carries
-both.
+both. An engine in another process cannot call it, so on each pass the
+supervisor also sends the same scale as one picture, `steady_scales()`,
+when it has changed (`send_steady_scale`): the other engine dims a held
+colour by it, and today's engine keeps it for a switch. That pass runs
+while this process's stack is down too, because the other engine may hold
+the lights then; with no stack there is no device-to-virtual map, so the
+picture is the dimmer alone.
 """
 from __future__ import annotations
 
@@ -104,6 +110,8 @@ _base_colors: dict[str, tuple] = {}
 _overlay: dict[str, tuple] = {}
 _was_live = False
 _task: Optional[asyncio.Task] = None
+#: the steady scale as last sent to the engine (send_steady_scale)
+_steady_sent: Optional[port.SetSteadyScale] = None
 
 
 # ── the gate ───────────────────────────────────────────────────────────────
@@ -509,6 +517,29 @@ def steady_scale(device_id: str) -> float:
         except Exception:                                # noqa: BLE001
             gain = 1.0
     return _brightness_mult * gain
+
+
+def steady_scales() -> port.SetSteadyScale:
+    """`steady_scale` as one picture: the room dimmer for every light, and
+    each device a room effect's gain scales apart from it. A negative scale
+    reads as 0, as the output layer reads it."""
+    default = max(0.0, _brightness_mult)
+    scales = {}
+    for did in sorted(_device_virtuals):
+        scale = max(0.0, steady_scale(did))
+        if scale != default:
+            scales[did] = scale
+    return port.SetSteadyScale(scales, default=default)
+
+
+def send_steady_scale() -> None:
+    """Send the engine `steady_scales()` when it differs from the picture
+    last sent, so a room that stays as it is sends nothing on each pass."""
+    global _steady_sent
+    picture = steady_scales()
+    if picture != _steady_sent:
+        light_engine().send_steady_scale(picture)
+        _steady_sent = picture
 
 
 # ── holds ──────────────────────────────────────────────────────────────────
@@ -925,6 +956,7 @@ def _safe_refresh() -> None:
     global _refresh_failed
     try:
         _refresh_scale_inputs()
+        send_steady_scale()
         _refresh_failed = False
     except Exception:                                    # noqa: BLE001
         if not _refresh_failed:
@@ -986,9 +1018,9 @@ def tick() -> None:
     elif not is_live and _was_live:
         _clear_output()
     _was_live = is_live
+    _safe_refresh()
     if not is_live:
         return
-    _safe_refresh()
     st = show_store.state()
     t = now_ms()
     for lv in list(st.levels):
@@ -1014,10 +1046,11 @@ async def run_supervised() -> None:
 
 def reset() -> None:
     """Tests: forget the module's own memory."""
-    global _was_live, _brightness_mult, _device_virtuals
+    global _was_live, _brightness_mult, _device_virtuals, _steady_sent
     _was_live = False
     _brightness_mult = 1.0
     _device_virtuals = {}
+    _steady_sent = None
     _base_levels.clear()
     _base_states.clear()
     _base_colors.clear()

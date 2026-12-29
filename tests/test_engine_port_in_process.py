@@ -389,6 +389,38 @@ def test_a_planned_write_whose_scene_has_gone_is_refused_at_its_moment():
     assert device_output.target("strip-2") is None
 
 
+def test_a_planned_write_is_kept_for_a_switch_once_it_lands():
+    """From the review of pull request 661 (finding 6): the state the other
+    engine starts from at a switch holds a planned write today's engine has
+    landed, untimed, from the moment it landed, and not one refused at its
+    moment."""
+    clock = _SteadyClock(5123.0)
+    engine = InProcessEngine(clock=clock, sleep=clock.sleep)
+    kept: list = []
+    engine.taken = lambda msg, written=None, direct=False: kept.append(msg)
+    star = m.NowPlaying(song=SONG, scene="STAR")
+    fish = m.NowPlaying(song=SONG, scene="Fish")
+
+    def cue(level: float) -> m.SetLevel:
+        return m.SetLevel(["lamp-1"], level, timing=m.Timing(
+            song=SONG, delay_ms=400, scene="STAR"))
+
+    async def main():
+        await engine.now_playing(star)
+        assert (await engine.set_level(cue(0.25))).ok
+        waiting = list(kept)
+        assert await engine.wait_planned() == [m.WriteResult(ok=True)]
+        assert (await engine.set_level(cue(0.9))).ok
+        await engine.now_playing(fish)
+        [refused] = await engine.wait_planned()
+        return waiting, refused
+
+    waiting, refused = asyncio.run(main())
+    assert waiting == [star]
+    assert refused.refusal.code == "scene-gone"
+    assert kept == [star, m.SetLevel(["lamp-1"], 0.25), fish]
+
+
 def test_a_mark_fires_once():
     engine = InProcessEngine()
 

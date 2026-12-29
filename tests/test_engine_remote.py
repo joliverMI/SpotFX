@@ -9,8 +9,13 @@ installed engine's port, 8739, as the default, and "RemoteEngine and the
 mirror scale before sending, each value once ... prove it with a test at a
 room brightness other than full". Being able "to flip back and forth
 between old and new systems": the other engine's turn starts from the look
-that is showing, whichever engine was last told it. The project's own rule:
-no test reaches a real engine.
+that is showing, whichever engine was last told it. The steady scale: "a
+held colour there follows the room dimmer and a room effect's gain as it
+does on today's engine", kept "so a turn start and a flip back resend it",
+checked as "on the stand-in engine, a held colour with the dimmer below
+full gets the same brightness as today's engine draws, also after a flip to
+today's engine and back". The project's own rule: no test reaches a real
+engine.
 
 Every test runs against the recording stand-in (tests/engine_stand_in.py)
 on a loopback port the system picks.
@@ -19,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 
+import numpy as np
 import pytest
 from engine_stand_in import HOST, StandIn, until
 
@@ -31,9 +37,12 @@ from spectra.engine_port import messages as m
 from spectra.engine_port.in_process import InProcessEngine
 from spectra.engine_port.remote import RemoteEngine
 from spectra.services import engine as music
-from spectra.services import engine_link, house, room_controls
+from spectra.services import (engine_link, flare_preview_hold, house, live_host,
+                              room_controls, room_effects, show_output)
+from spectra.services.fx_executor import FacadeExecutor
 
 GROUP = headless.DEFAULT_VIRTUAL_ID
+LIGHT = headless.DEFAULT_DEVICE_ID
 BLUE = {"type": "singleColor", "config": {"color": "#000080", "brightness": 0.9}}
 
 
@@ -298,3 +307,139 @@ def test_the_state_sent_at_a_turn_start_is_not_dimmed_a_second_time(tmp_path, mo
             await engine.close()
 
     assert asyncio.run(main()) == [m.TellValues("hues", "pulse", {"brightness": 0.4})]
+
+
+# ── the steady scale ────────────────────────────────────────────────────────
+
+AMBER = (200, 100, 40)
+
+
+def _dim(multiplier: float) -> None:
+    room_controls.save_room_controls(room_controls.RoomControlState(
+        brightness_multiplier=multiplier))
+
+
+def _drawn_today(host: FxHost) -> tuple:
+    """The colour today's engine sends the light: its per-frame output hook
+    run over a frame of the effect's, every pixel black."""
+    pixels = host.devices.get(LIGHT).pixel_count
+    return tuple(float(c) for c in device_output.apply(LIGHT, np.zeros((pixels, 3)))[0])
+
+
+def test_a_held_colour_on_the_other_engine_is_as_bright_as_today_draws_it(
+        tmp_path, monkeypatch):
+    """With the mirror on, the Light Show holds a light on amber at a room
+    dimmer of a half, then with a room effect at 0.4 on its light group.
+    The lights go to the other engine, the dimmer goes to a quarter there,
+    a game takes the lights from music, and the lights come back to today's
+    engine. Each time the other engine draws the held colour it is as
+    bright as today's engine draws it."""
+    monkeypatch.setattr(config, "ROOM_CONTROLS_FILE", tmp_path / "room_controls.json")
+    plays = {"song": True}
+    monkeypatch.setattr(house.deps, "playing", lambda: plays["song"])
+    _dim(0.5)
+
+    def today_holds_the_lights(host: FxHost) -> None:
+        live_host.live.host = host
+        _record_names(lo.SPECTRA)
+        music.go_live(FacadeExecutor(), lo.mint_activation_grant(lo.SPECTRA))
+
+    async def main():
+        engine = await StandIn().serve()
+        settings.save(address=f"{HOST}:{engine.port}", mirror=True)
+        host = await _headless_host(tmp_path)
+        monkeypatch.setattr(live_host.live, "host", None)
+        seen = {}
+        try:
+            today_holds_the_lights(host)
+            engine_port.light_engine().follow_steady_scale(show_output.steady_scale)
+            show_output.set_state([LIGHT], "steady", color=AMBER)
+            show_output.tick()
+            assert await until(lambda: engine.steady_color(LIGHT) is not None
+                               and engine.steady is not None)
+            seen["dimmed"] = _drawn_today(host), engine.steady_color(LIGHT)
+
+            # A wave's running state as it leaves it between its ticks.
+            wave = room_effects._State(running=True, gains={GROUP: 0.4})
+            monkeypatch.setattr(room_effects, "_state", wave)
+            monkeypatch.setattr(flare_preview_hold, "active", lambda: True)
+            show_output.tick()
+            assert await until(lambda: engine.steady.scales)
+            seen["wave"] = _drawn_today(host), engine.steady_color(LIGHT)
+            monkeypatch.setattr(room_effects, "_state", room_effects._State())
+            monkeypatch.setattr(flare_preview_hold, "active", lambda: False)
+
+            # The lights go to the other engine; this process's stack is down.
+            live_host.live.host = None
+            music.go_dark()
+            _record_names(lo.ENGINE)
+            remote = engine_port.light_engine()
+            show_output.tick()
+            _dim(0.25)
+            show_output.tick()
+            assert await until(lambda: remote.has_turn and engine.steady is not None
+                               and engine.steady.default == 0.25)
+            seen["there"] = engine.steady
+
+            reader, writer = await engine.connect()
+            writer.write(m.encode(m.OfferBase("game", 15.0)).encode() + b"\n")
+            assert m.decode(await reader.readline()).yours is True
+            seen["game"] = engine.steady, engine.steady_color(LIGHT)
+
+            today_holds_the_lights(host)
+            assert type(engine_port.light_engine()).__name__ == "MirroringEngine"
+            show_output.tick()
+            writer.write(m.encode(m.DropBase("game")).encode() + b"\n")
+            await reader.readline()
+            assert await until(lambda: engine.steady_color(LIGHT) is not None)
+            seen["back"] = _drawn_today(host), engine.steady_color(LIGHT)
+            return seen
+        finally:
+            engine_port.close_links()
+            device_output.clear_all()
+            live_host.live.host = None
+            facade.set_host(None)
+            await host.shutdown()
+            await engine.close()
+
+    seen = asyncio.run(main())
+    today, there = seen["dimmed"]
+    assert today == pytest.approx((100, 50, 20)) and there == today
+    today, there = seen["wave"]
+    assert today == pytest.approx((40, 20, 8)) and there == today
+    assert seen["there"] == m.SetSteadyScale({}, default=0.25)
+    # The game's turn started from nothing music had left.
+    assert seen["game"] == (None, None)
+    today, there = seen["back"]
+    assert today == pytest.approx((50, 25, 10)) and there == today
+
+
+def test_the_steady_scale_today_was_last_given_goes_out_when_the_other_engine_holds(
+        tmp_path, monkeypatch, song_playing):
+    """The other engine, today's engine and the other engine again: each time
+    the other engine gets the lights, its turn starts with the room dimmer
+    today's engine was last given, with nothing sent in between."""
+    monkeypatch.setattr(config, "ROOM_CONTROLS_FILE", tmp_path / "room_controls.json")
+
+    async def main():
+        engine = await StandIn().serve()
+        settings.save(address=f"{HOST}:{engine.port}")
+        given = []
+        try:
+            for dimmer in (0.5, 0.75):
+                _record_names(lo.SPECTRA)
+                assert type(engine_port.light_engine()) is InProcessEngine
+                _dim(dimmer)
+                show_output.tick()
+                _record_names(lo.ENGINE)
+                remote = engine_port.light_engine()
+                assert await until(lambda: remote.has_turn and engine.steady is not None
+                                   and engine.steady.default == dimmer)
+                given.append(engine.steady)
+            return given
+        finally:
+            engine_port.close_links()
+            await engine.close()
+
+    assert asyncio.run(main()) == [m.SetSteadyScale({}, default=0.5),
+                                   m.SetSteadyScale({}, default=0.75)]

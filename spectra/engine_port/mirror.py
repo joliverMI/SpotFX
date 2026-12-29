@@ -25,7 +25,8 @@ showing what today's engine has moved on from:
     off, or the lights moved to the other engine) puts them there too,
     under the same count
 
-A flash and a planned write are of their moment: dropped, they are gone.
+A flash is of its moment: dropped, it is gone. A planned write that is
+dropped still joins the state at its moment (show_state.ShowState).
 
 The copy of MoveSettings and TellValues carries the values today's engine
 wrote, the room's brightness dimmer applied once.
@@ -121,7 +122,7 @@ class Sender:
                  clock: Callable[[], float] = time.monotonic,
                  queue_size: int = QUEUE_SIZE) -> None:
         self._connect = connect or _settings_connect
-        self.state = state if state is not None else ShowState()
+        self.state = state if state is not None else ShowState(clock=clock)
         self._clock = clock
         self._link = Link(self._connect)
         self._queue: deque[m.Message] = deque()
@@ -394,6 +395,10 @@ class MirroringEngine:
         out = self._local.apply_now(msg)
         self.sender.copy(msg)
         return out
+
+    def send_steady_scale(self, msg: m.SetSteadyScale) -> None:
+        self._local.send_steady_scale(msg)
+        self.sender.copy(msg)
 
     async def keep_looks(self, msg: m.KeepLooks) -> m.LooksHeld:
         reply = await self._local.keep_looks(msg)

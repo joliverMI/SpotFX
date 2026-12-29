@@ -31,6 +31,7 @@ import asyncio
 import base64
 import contextlib
 import copy
+import dataclasses
 import logging
 import os
 import time
@@ -539,6 +540,12 @@ class InProcessEngine:
         from fx import device_output
         device_output.set_scale_provider(scale)
 
+    def send_steady_scale(self, msg: m.SetSteadyScale) -> None:
+        # This engine draws by the callable follow_steady_scale installed,
+        # which reads the room every frame: the picture is only kept, for
+        # the other engine to start from after a switch.
+        self._took(msg)
+
     def prepare_take(self, msg: m.Take) -> _PreparedTake:
         return _PreparedTake(msg)
 
@@ -565,8 +572,9 @@ class InProcessEngine:
             return m.WriteResult(ok=False, refusal=_refusal(exc))
         return m.WriteResult(ok=True)
 
-    async def _land_at(self, due: float, kind: str, timing: m.Timing,
+    async def _land_at(self, due: float, msg: m.Message, timing: m.Timing,
                        apply: Callable[[], Any]) -> m.WriteResult:
+        kind = msg.KIND
         wait = due - self._clock()
         # A moment already past lands at once: late rather than never.
         if wait > 0:
@@ -578,6 +586,9 @@ class InProcessEngine:
             self._marks[timing.mark] = None
             while len(self._marks) > MARKS_KEPT:
                 self._marks.popitem(last=False)
+        if result.ok:
+            # Landed, it is part of the look as an untimed write would be.
+            self._took(dataclasses.replace(msg, timing=None))
         if not result.ok:
             self._refusals.append({
                 "kind": kind, "code": result.refusal.code,
@@ -604,7 +615,7 @@ class InProcessEngine:
             self._marks_waiting.add(timing.mark)
         due = timing.due_steady_s(self._clock())
         task = asyncio.get_running_loop().create_task(
-            self._land_at(due, msg.KIND, timing, apply), name=f"engine-port-{msg.KIND}")
+            self._land_at(due, msg, timing, apply), name=f"engine-port-{msg.KIND}")
         self._planned.add(task)
         task.add_done_callback(self._planned.discard)
         # On the task, not in it: a write cancelled before it first runs
