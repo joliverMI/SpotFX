@@ -22,7 +22,8 @@ Disco Lights speaks to it one JSON object a line:
   stdout:        {"ready": true} once those groups run here
   stdin:         {"hold": id, "engine": [host, port]}  drawing starts
   stdin:         {"writes": [...], "transition_ms", "cut", "program"}
-  stdout:        {"ended": why}  the engine ended the hold; then it exits
+  stdout:        {"ended": why, "code": the refusal's code}  the engine
+                 refused a picture or the connection closed; then it exits
   stdin closed:  it exits
 """
 from __future__ import annotations
@@ -165,7 +166,7 @@ class Renderer:
                                                     timeout_s=DRAW_TIMEOUT_S)
                     refusal = getattr(reply, "refusal", None)
                     if refusal is not None and refusal.code in ("lapsed", "invalid"):
-                        self.say({"ended": refusal.detail})
+                        self.say({"ended": refusal.detail, "code": refusal.code})
                         return
                     if refusal is not None:
                         logger.warning("preview renderer: a draw was refused: %s", refusal)

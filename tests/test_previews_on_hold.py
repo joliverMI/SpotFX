@@ -598,6 +598,32 @@ def test_a_first_picture_the_engine_refuses_ends_the_hold():
         "The picture of tv-strip has 4 pixels, and the light 3.")
 
 
+def test_a_picture_the_engine_refuses_as_lapsed_ends_the_preview_without_ending_the_hold_again():
+    """The engine's own answer when a hold ends while its picture is on the
+    way: the hold is already gone, so the preview says why and sends no
+    EndHold for it."""
+    lapsed = "the hold ended before the picture left: its time was up"
+
+    async def main():
+        engine = _showing_tv_mapper("gradient", {"gradient": "#0000ff"})
+        engine.refusing["draw-hold"] = m.Refusal("lapsed", lapsed)
+        await engine.serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            await room_preview.start(_colour_card(), hold=True)
+            held = room_preview._held
+            ended = await until(lambda: held.hold.ended is not None, timeout_s=5.0)
+            await asyncio.wait_for(held.process.wait(), 5.0)
+            return ended, held.hold.ended, len(_holds(engine, m.EndHold))
+        finally:
+            await _close(engine)
+
+    ended, why, end_holds = asyncio.run(main())
+    assert ended and why == lapsed
+    assert end_holds == 0
+
+
 def test_the_renderer_only_draws_on_the_engine_this_process_holds_the_lights_on():
     """The renderer connects where the hold's own connection reached, so a
     test's renderer reaches the stand-in and nothing else."""

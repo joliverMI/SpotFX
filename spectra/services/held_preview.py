@@ -25,7 +25,6 @@ from typing import Any, Callable, Optional
 
 from spectra import config
 from spectra.engine_port import light_engine
-from spectra.engine_port import messages as m
 from spectra.engine_port.remote import RemoteEngine
 from spectra.services import engine_hold
 from spectra.services.engine_hold import HoldRefused
@@ -126,10 +125,10 @@ class HeldPreview:
                 continue
             if "ended" in said:
                 why = str(said["ended"])
-                if why.startswith(m.ENDED_SAYS):
+                if said.get("code") == "lapsed":
                     self.hold._close(engine_hold.why_ended(why))
                 else:
-                    # A draw refused as invalid, or the renderer's own
+                    # A picture refused as invalid, or the renderer's own
                     # connection closed: the hold still stands on the engine.
                     await self.hold.end(why)
                 break

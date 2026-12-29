@@ -681,16 +681,18 @@ scale a held picture by the house levels; the holder does.
 - **Renewed every `RENEW_EVERY_S` 3 s**, five times a lease. A session ends
   its hold at its own end time ("its time was up"), and a `lapsed` refusal
   of a renewal or a draw ends the session with the engine's reason (what
-  follows `ENDED_SAYS`).
+  follows `ENDED_SAYS`, or the whole detail of a draw the engine answers
+  "the hold ended before the picture left: ...").
 - **A first picture that fails ends the hold.** No session holds the hold
   until its first picture is drawn, so nothing else would end it before its
   end time: the colour preview ends it when its first `apply` fails, and
   `open_program_hold` reverts the flare, transition or drop session when
   its first step fails. A draw the engine refuses as `invalid`, or the
   renderer's own connection closing, ends the hold on the engine
-  (`HeldPreview._listen` sends `EndHold`); only a `lapsed` refusal means
-  the engine has ended it already. The AV Sync flash draws its first
-  picture in its own task, whose end ends the hold however it ends.
+  (`HeldPreview._listen` sends `EndHold`); only a `lapsed` refusal, whose
+  code the renderer passes on, means the engine has ended it already. The
+  AV Sync flash draws its first picture in its own task, whose end ends
+  the hold however it ends.
 - **The house levels.** A preview keeps them (rule 1.74): it leaves out a
   light the engine's status shows lent (`withheld`) or off (`dark`, or level
   0), and draws the rest at the level the status gives
