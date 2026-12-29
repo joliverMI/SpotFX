@@ -2654,14 +2654,17 @@ def status_dict() -> dict:
     if st.manual and st.ha_value:
         out["manual_until"] = (f"Home Assistant's value changes from {st.ha_value!r}")
     # While the other engine holds the lights the house program's mode is
-    # the one the music follows (house_program.py): what it last said, and
-    # where the music does less under it than under the same mode here.
+    # the one the music follows (house_program.py): what it last said, a
+    # problem when the music is not following a current answer, and notes
+    # where the music does what it was built to do there but not what the
+    # same mode does here.
     try:
         program = house_program.status()
         out["house_program"] = program
-        if program["problem"]:
-            out["problems"].append(program["problem"])
-        out["problems"].extend(program["notes"])
+        for problem in (program["address_problem"], program["problem"]):
+            if problem:
+                out["problems"].append(problem)
+        out["notes"] = list(program["notes"])
     except Exception:                                    # noqa: BLE001
         logger.exception("house: house program status failed")
     # ── phase 2: the Home Assistant seam ──

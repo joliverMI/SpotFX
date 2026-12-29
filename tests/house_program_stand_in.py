@@ -1,9 +1,8 @@
 """A stand-in for the house program that runs beside the other engine, for
 the tests of spectra/services/house_program.py. It answers the one question
 Disco Lights asks it, GET /api/house/mode, with a status in the house
-program's own shape (house/program.py status() on house-lights main),
-written from a HouseMode as the house program would show that mode, and it
-can be stopped and started again.
+program's own shape, written from a HouseMode as the house program would
+show that mode, and it can be stopped, started again and slowed.
 
 `fetch` is the stand-in without a socket, for a test whose clock is
 stepped; `serve()` listens on a loopback port the system picks.
@@ -26,9 +25,11 @@ SERVING: set[tuple[str, int]] = set()
 
 def status_of(mode: Optional[HouseMode], *, levels: Optional[dict] = None,
               enabled: bool = True, media_lighting: bool = True,
-              holder: Optional[str] = None) -> dict:
+              holder: Optional[str] = None, asleep: bool = False) -> dict:
     """The house program's status while `mode` is its mode. `levels` is
-    {light: music_level / 100}, the lights each music level reaches."""
+    {light: music_level / 100}, the lights each music level reaches. With
+    no mode it has no music, colour or scene part at all, as the installed
+    house program answers before its first switch."""
     out = {
         "mode": None if mode is None else {"id": mode.id, "name": mode.name},
         "enabled": enabled, "source": "spectra", "since_ms": 1_800_000_000_000,
@@ -36,13 +37,15 @@ def status_of(mode: Optional[HouseMode], *, levels: Optional[dict] = None,
         "clock_mode": None, "active": mode is not None and enabled,
         "phase": "resting" if mode is not None and enabled else "inactive",
         "reason": "", "problems": [], "recent": [], "holds_lights": True,
-        "base_holder": holder, "look_waiting": None, "asleep": False,
+        "base_holder": holder, "look_waiting": None, "asleep": asleep,
         "media": {"source": None, "state": None, "since_ms": None, "active": False,
                   "mode": None, "words": []},
         "tv_music": None, "tv_power": None,
         "media_lighting": {"on": media_lighting, "reported": True, "since_ms": None,
                            "source": "ha"},
-        "season": {"active": None}, "seam_active": mode is not None and enabled,
+        "season": {"season": None, "manual": False, "auto_enabled": True,
+                   "clock_season": None, "count": 0},
+        "seam_active": mode is not None and enabled,
         "seam_reason": None, "tv_strip": None,
     }
     if mode is not None:
@@ -63,6 +66,9 @@ class HouseStandIn:
     def __init__(self, status: dict) -> None:
         self.status = status
         self.stopped = False
+        #: Seconds each answer takes; more than the reader waits is a
+        #: house program that answers too late.
+        self.delay_s = 0.0
         self.asked = 0
         self._server: Optional[asyncio.base_events.Server] = None
         self.port: Optional[int] = None
@@ -71,7 +77,10 @@ class HouseStandIn:
         self.asked += 1
         if self.stopped:
             raise ConnectionRefusedError(f"nothing listens on {host}:{port}")
-        return copy.deepcopy(self.status)
+        answer = copy.deepcopy(self.status)
+        if self.delay_s:
+            await asyncio.sleep(self.delay_s)
+        return answer
 
     async def serve(self) -> "HouseStandIn":
         self._server = await asyncio.start_server(self._serve, HOST, 0)

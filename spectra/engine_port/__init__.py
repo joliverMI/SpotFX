@@ -27,7 +27,8 @@ from spectra.engine_port.show_state import ShowState
 
 __all__ = ["messages", "EnginePort", "EngineReads", "InProcessEngine", "MirroringEngine",
            "RemoteEngine", "REQUESTS", "FEEDS", "apply_writes", "close_links",
-           "engine_holds", "light_engine", "reset_light_engine", "send", "watch"]
+           "engine_holds", "engine_switch", "light_engine", "reset_light_engine",
+           "send", "watch"]
 
 _engine: Optional[InProcessEngine] = None
 _remote: Optional[RemoteEngine] = None
@@ -85,10 +86,16 @@ def engine_holds() -> bool:
     """Whether the ownership record names the other engine, as light_engine()
     reads it, for a caller that only asks: unlike light_engine() this opens
     no connection and lets go of nothing."""
+    return engine_switch() is not None
+
+
+def engine_switch() -> Optional[int]:
+    """The record's switch counter while it names the other engine, else
+    None (InProcessEngine.engine_switch), read as engine_holds() reads it."""
     global _engine
     if _engine is None:
         _engine = InProcessEngine()
-    return _engine.engine_holds()
+    return _engine.engine_switch()
 
 
 _show_state: Optional[ShowState] = None

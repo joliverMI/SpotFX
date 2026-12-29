@@ -20,9 +20,18 @@ record names `engine`, keeps the last answer, and from it:
     turn; the remote engine keeps them and sends them at each start of the
     music show's turn.
 
-A house program that stops answering leaves the last mode it gave in force,
-and `status()` says so. One never reached gives no mode, so the music show
-runs as it does with no house mode set.
+Until the house program has answered since the lights came to the other
+engine, at a restart or at a switch, the music show offers nothing and
+music changes nothing: an answer from before a switch does not count,
+because the mode may have changed while this process held the lights, and
+a mode that ignores music must never see the music show take them. Once it
+has answered, a house program that stops answering leaves the last mode it
+gave in force. `status()` says which.
+
+An answer with no mode (the house program before its first switch) makes
+the music show run as it does here with no house mode set. Its `asleep`
+changes nothing: the music show here follows the music with no mode whether
+or not the house sleeps, and so does it there.
 
 "Hue during music" needs nothing from the music show here: the house
 program holds the Hue areas itself for "hold" (set-house-hold), and the
@@ -41,6 +50,7 @@ import time
 from typing import Any, Optional
 
 from spectra.engine_port import settings
+from spectra.models.house_mode import HouseTransitions
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +63,9 @@ LEVEL_FADE_S = 2.0
 
 POLICIES = ("show", "calm", "ignore")
 HUES = ("hold", "join", "room")
+#: What a mode's music debounce is when it sets none, here and in the house
+#: program; the one an answer without `music.debounce_s` falls back to.
+DEFAULT_DEBOUNCE_S = HouseTransitions.model_fields["music_debounce_s"].default
 
 
 class BadAnswer(ValueError):
@@ -73,7 +86,13 @@ class Word:
     mode_hue: Optional[str]
     media_lighting: bool
     debounce_s: float
+    #: False when the answer gave no music.debounce_s and DEFAULT_DEBOUNCE_S
+    #: stands in.
+    debounce_said: bool
     levels: dict
+    #: The house's sleep signal as the house program read it; None when the
+    #: answer did not say. Shown, never acted on (module docstring).
+    asleep: Optional[bool]
     read_ms: int
 
 
@@ -89,9 +108,12 @@ def parse(raw: object, read_ms: int) -> Word:
     lighting = raw.get("media_lighting")
     on = lighting.get("on") if isinstance(lighting, dict) else lighting
     media_lighting = on is not False
+    asleep = raw.get("asleep")
+    asleep = asleep if isinstance(asleep, bool) else None
     if mode is None:
+        # The house program sends no music part at all with no mode set.
         return Word(None, None, enabled, None, None, None, None, media_lighting,
-                    0.0, {}, read_ms)
+                    DEFAULT_DEBOUNCE_S, False, {}, asleep, read_ms)
     if not isinstance(mode, dict) or not isinstance(mode.get("id"), str):
         raise BadAnswer(f"mode is an object with an id, not {mode!r}")
     music = raw.get("music")
@@ -103,7 +125,10 @@ def parse(raw: object, read_ms: int) -> Word:
     if hue not in HUES:
         raise BadAnswer(f"music.hue is one of {HUES}, not {hue!r}")
     debounce = music.get("debounce_s")
-    if (isinstance(debounce, bool) or not isinstance(debounce, (int, float))
+    said = debounce is not None
+    if not said:
+        debounce = DEFAULT_DEBOUNCE_S
+    elif (isinstance(debounce, bool) or not isinstance(debounce, (int, float))
             or not math.isfinite(debounce) or debounce < 0):
         raise BadAnswer(f"music.debounce_s is seconds, not {debounce!r}")
     levels = music.get("levels") or {}
@@ -113,7 +138,8 @@ def parse(raw: object, read_ms: int) -> Word:
         raise BadAnswer("music.levels is {light: level}")
     return Word(mode["id"], str(mode.get("name") or mode["id"]), enabled, policy, hue,
                 music.get("mode_policy"), music.get("mode_hue"), media_lighting,
-                float(debounce), {k: float(v) for k, v in levels.items()}, read_ms)
+                float(debounce), said, {k: float(v) for k, v in levels.items()}, asleep,
+                read_ms)
 
 
 # ── calm, decided in one place ─────────────────────────────────────────────
@@ -168,22 +194,59 @@ _heard = _Heard()
 _follow = _Follow()
 #: run_supervised is asking the house program.
 _reading = False
+#: The record's switch counter at in_charge()'s last look, None while the
+#: other engine did not hold the lights: each time the lights come to it has
+#: a number of its own (engine_port.engine_switch).
+_held_at: Optional[int] = None
+#: sync_levels failed on the last look; logged once until it works again.
+_levels_failing = False
 
 
 def reset() -> None:
     """Tests: forget what was heard."""
-    global _heard, _follow, _reading
+    global _heard, _follow, _reading, _held_at, _levels_failing
     _heard = _Heard()
     _follow = _Follow()
     _reading = False
+    _held_at = None
+    _levels_failing = False
+
+
+def _forget() -> None:
+    """The lights changed hands: what the house program said before counts
+    for nothing, so the music show waits for its next answer. The levels
+    this module set stay known until sync_levels takes them back."""
+    global _follow
+    _heard.word = None
+    _heard.reachable = None
+    _heard.error = None
+    _follow = _Follow()
 
 
 def in_charge() -> bool:
     """Whether the ownership record names the other engine, so the house
-    program's mode governs. Asked on every deferral; the port reads the
-    record again only when its file has changed."""
-    from spectra.engine_port import engine_holds
-    return engine_holds()
+    program's mode governs. Asked on every deferral and every look of the
+    remote engine; the port reads the record again only when its file has
+    changed. Each change of hands forgets what was heard (_forget), here
+    rather than at the next read, which may come up to a second later; the
+    switch counter tells a return of the lights from a stay, also when
+    nobody asked while they were away."""
+    global _held_at
+    from spectra.engine_port import engine_switch
+    switch = engine_switch()
+    if switch != _held_at:
+        _held_at = switch
+        _forget()
+    return switch is not None
+
+
+def waiting() -> bool:
+    """In charge with the reader running, and the house program has not
+    answered since the lights came to the other engine: the music show
+    offers nothing and music changes nothing. With no reader running, as in
+    a harness that drives the remote engine alone, no answer is coming and
+    the music show follows the music as with no mode."""
+    return in_charge() and _reading and _heard.word is None
 
 
 def acting_word() -> Optional[Word]:
@@ -199,49 +262,52 @@ def acting_word() -> Optional[Word]:
 
 # ── the music show's hold on the lights ────────────────────────────────────
 
-def _music_has_lights(word: Word, playing: Optional[bool], now: float) -> Optional[bool]:
+def _music_has_lights(word: Word, playing: Optional[bool], now: float, *,
+                      advance: bool) -> Optional[bool]:
+    """Whether the music show has the lights under `word`. Only the remote
+    engine's own look (music_show_wanted) advances the hold (`advance`); a
+    question asks a copy, so how often it is asked moves nothing."""
     from spectra.services import house
+    global _follow
+    follow = _follow if advance else dataclasses.replace(_follow)
     if music_part(word.policy) != "show":
-        _follow.playing_seen = False
-        _follow.quiet_since = None
+        follow.playing_seen = False
+        follow.quiet_since = None
         return False
     if playing is True:
-        _follow.playing_seen = True
-        _follow.quiet_since = None
+        follow.playing_seen = True
+        follow.quiet_since = None
         return True
-    if not _follow.playing_seen:
+    if not follow.playing_seen:
         return None if playing is None else False
     if playing is None:
         return True
-    if _follow.quiet_since is None:
-        _follow.quiet_since = now
-    if house.deps.music_device_mismatch() or now - _follow.quiet_since >= word.debounce_s:
-        _follow.playing_seen = False
-        _follow.quiet_since = None
+    if follow.quiet_since is None:
+        follow.quiet_since = now
+    if house.deps.music_device_mismatch() or now - follow.quiet_since >= word.debounce_s:
+        follow.playing_seen = False
+        follow.quiet_since = None
         return False
     return True
 
 
 def music_show_wanted() -> Optional[bool]:
     """The remote engine's question "should the music show have the
-    lights": house.deps.playing() (a song on one of the house's own
-    players) with no mode from the house program, the mode's answer while
-    it has given one. None is not known and changes nothing, which is the
-    answer while the reader runs and has not asked the house program yet:
-    under a mode that ignores music, the music show must not take the
-    lights for the first seconds after a switch or a restart. With no
-    reader running, as in a harness that drives the remote engine alone,
-    there is no answer to wait for."""
+    lights": False while `waiting()`; house.deps.playing() (a song on one of
+    the house's own players) while the house program gives no mode; the
+    mode's answer while it gives one. False, not "not known", while
+    waiting, so an offer still standing lapses too."""
+    global _follow
     from spectra.services import house
     playing = house.deps.playing()
-    if _reading and in_charge() and _heard.reachable is None:
-        return None
+    if waiting():
+        _follow = _Follow()
+        return False
     word = acting_word()
     if word is None:
-        _follow.playing_seen = False
-        _follow.quiet_since = None
+        _follow = _Follow()
         return playing
-    return _music_has_lights(word, playing, house.deps.clock())
+    return _music_has_lights(word, playing, house.deps.clock(), advance=True)
 
 
 # ── the deferrals, as house.py answers them for its own mode ───────────────
@@ -251,20 +317,29 @@ def _calm_or_ignore(word: Word) -> str:
     return f"house mode {word.mode_name!r} keeps its look while music plays ({word.policy}{note})"
 
 
+WAITING_SAYS = ("the house program has not answered since the other engine took the "
+                "lights, so music changes nothing until it does")
+
+
 def scene_deferral() -> Optional[str]:
     from spectra.services import house
+    if waiting():
+        return WAITING_SAYS
     word = acting_word()
     if word is None:
         return None
     if music_part(word.policy) == "nothing":
         return _calm_or_ignore(word)
-    if _music_has_lights(word, house.deps.playing(), house.deps.clock()) is not True:
+    if _music_has_lights(word, house.deps.playing(), house.deps.clock(),
+                         advance=False) is not True:
         return f"house mode {word.mode_name!r} is resting — it owns the scene"
     return None
 
 
 def response_deferral() -> Optional[str]:
     from spectra.services import house
+    if waiting():
+        return WAITING_SAYS
     word = acting_word()
     if word is None:
         return None
@@ -298,18 +373,21 @@ def _now_ms() -> int:
 async def step() -> None:
     """One look: ask the house program while the record names the other
     engine, then put the music levels in step with what it said. Out of
-    charge the last answer is kept but counts as not asked, so a return to
-    the other engine waits for a fresh one, or for its failure."""
-    if not in_charge():
-        _heard.reachable = None
-        _heard.error = None
-    else:
+    charge it asks nothing; what it heard was forgotten as the lights left
+    (in_charge)."""
+    global _levels_failing
+    if in_charge():
         link = settings.load()
+        asked_at = _held_at
         try:
             raw = await asyncio.wait_for(fetch(link.house_host, link.house_port),
                                          READ_TIMEOUT_S + 1.0)
             word = parse(raw, _now_ms())
+            if not in_charge() or _held_at != asked_at:
+                return
         except Exception as exc:                             # noqa: BLE001
+            if not in_charge() or _held_at != asked_at:
+                return
             error = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
             if _heard.reachable is not False:
                 logger.warning("house program at %s not answering (%s); %s",
@@ -324,7 +402,14 @@ async def step() -> None:
             _heard.word = word
             _heard.reachable = True
             _heard.error = None
-    sync_levels()
+    try:
+        sync_levels()
+    except Exception:                                        # noqa: BLE001
+        if not _levels_failing:
+            logger.exception("house program: could not set the music levels")
+        _levels_failing = True
+    else:
+        _levels_failing = False
 
 
 def sync_levels() -> None:
@@ -352,8 +437,9 @@ def sync_levels() -> None:
 
 def start() -> "asyncio.Task":
     """Read the house program on the running event loop. From this call,
-    the music show waits for the first answer before it takes the lights
-    of the other engine (music_show_wanted)."""
+    the music show waits for an answer before it takes the lights of the
+    other engine (waiting). The app starts it before anything can reach
+    the lights."""
     global _reading
     _reading = True
     return asyncio.get_running_loop().create_task(run_supervised(),
@@ -378,14 +464,21 @@ async def run_supervised() -> None:
 
 def problem() -> Optional[str]:
     """The sentence the house status shows while the house program governs
-    and its mode is not current, else None."""
-    if not in_charge() or _heard.reachable is not False:
+    and the music show is not following a current answer, else None."""
+    if not in_charge():
         return None
     address = settings.load().house_address
+    if waiting():
+        if _heard.reachable is False:
+            return (f"the house program at {address} is not answering, so the music "
+                    "show offers nothing until it does")
+        return (f"waiting for the house program at {address} to answer; the music "
+                "show offers nothing until it does")
+    if _heard.reachable is not False:
+        return None
     word = _heard.word
     if word is None:
-        return (f"the house program at {address} is not answering, so the music "
-                "show runs as with no house mode")
+        return None
     if word.mode_id is None:
         return (f"the house program at {address} is not answering; it last gave "
                 "no mode, so the music show runs as with no house mode")
@@ -404,7 +497,21 @@ def notes() -> list[str]:
         out.append(f"house mode {word.mode_name!r} (keep this look, flares only) {CALM_SAYS}")
     if word.hue == "room":
         out.append(ROOM_SAYS)
+    if not word.debounce_said and music_part(word.policy) == "show":
+        out.append(f"the house program gives no music quiet time for house mode "
+                   f"{word.mode_name!r}, so the music show keeps today's default of "
+                   f"{DEFAULT_DEBOUNCE_S:g} s")
     return out
+
+
+def address_problem() -> Optional[str]:
+    """Why the house program is asked at the default address, when the
+    engine link settings name one that cannot be read; None otherwise."""
+    link = settings.load()
+    if link.house_problem is None:
+        return None
+    return (f"the engine link settings' {link.house_problem}, so the house program "
+            f"is asked at {link.house_address}")
 
 
 def status() -> dict:
@@ -412,10 +519,13 @@ def status() -> dict:
     charge = in_charge()
     word = _heard.word
     out: dict = {"in_charge": charge, "address": settings.load().house_address,
+                 "address_problem": address_problem() if charge else None,
                  "reachable": _heard.reachable if charge else None,
                  "error": _heard.error if charge else None,
+                 "waiting": waiting(),
                  "problem": problem(), "notes": notes(),
                  "read_ms": word.read_ms if word is not None else None,
+                 "asleep": word.asleep if word is not None else None,
                  "mode": ({"id": word.mode_id, "name": word.mode_name}
                           if word is not None and word.mode_id is not None else None)}
     if word is not None and word.mode_id is not None:
@@ -423,6 +533,8 @@ def status() -> dict:
         out["music"] = {"policy": word.policy, "hue": word.hue,
                         "mode_policy": word.mode_policy, "mode_hue": word.mode_hue,
                         "music_sends": music_part(word.policy),
-                        "debounce_s": word.debounce_s, "levels": dict(word.levels),
+                        "debounce_s": word.debounce_s,
+                        "debounce_said": word.debounce_said,
+                        "levels": dict(word.levels),
                         "has_lights": (_follow.playing_seen if charge else None)}
     return out

@@ -205,6 +205,11 @@ class RemoteEngine:
         self._stale = True
         # What the groups ran is not known once nobody is asked.
         self._groups = self._groups_at = None
+        # A "not known" keeps the last answer (_wants_lights), so one kept
+        # from before a switch back would offer the show before anything
+        # has been heard under the mode now in force.
+        self._wanted = False
+        self._quiet_since = None
 
     def _nudge(self) -> None:
         if self._wake is not None:

@@ -18,6 +18,14 @@ last mode it gave in force, and the status says so. Its checks:
   * with the house program stopped the music show goes on
   * the mode's music levels go out at each start of the music show's turn
 
+DJ's review of the first version (H1, H2) added: until the house program
+has answered since the lights came to the other engine, at a restart or a
+switch, the music show offers nothing, so a mode that ignores music or a
+sleeping house never sees the music take the lights; an answer from before
+a switch does not count. A reading of the installed house program added
+the answer it gives before its first switch: no mode, no music part,
+asleep.
+
 The other engine is the recording stand-in (tests/engine_stand_in.py) on a
 stepped clock, the house program tests/house_program_stand_in.py, and
 today's house layer runs in test_house_lighting.py's world.
@@ -39,6 +47,9 @@ from spectra.engine_port.remote import RemoteEngine
 from spectra.models.house_mode import FixtureHook, HouseTarget
 from spectra.services import house, house_program, show_output
 
+ENGINE = light_ownership.ENGINE
+SPECTRA = light_ownership.SPECTRA
+
 MATRIX = HouseTarget(kind="category", id="Matrix")
 SINGLES = HouseTarget(kind="category", id="Singles")
 #: The crystal at 40 and the porch rail at 70 while music plays; nothing
@@ -57,8 +68,15 @@ LAPSE_S = (house_program.EVERY_S + remote.TICK_S + remote.PAUSE_AFTER_S
            + remote.TICK_S + remote.LEASE_S)
 
 
+def _record_names(owner: str) -> None:
+    """As a switch records it: whoever records the other engine raises the
+    switch counter (fx/light_ownership.py)."""
+    switch = light_ownership.load().switch + (1 if owner == ENGINE else 0)
+    light_ownership._save(light_ownership.OwnershipRecord(owner=owner, switch=switch))
+
+
 def _engine_holds_the_lights() -> None:
-    light_ownership._save(light_ownership.OwnershipRecord(owner=light_ownership.ENGINE))
+    _record_names(ENGINE)
 
 
 class Room:
@@ -92,6 +110,25 @@ class Room:
 
     def music_turn_starts(self) -> list[float]:
         return [at for at, _number, holder in self.engine.turns if holder == "music"]
+
+    def offers_since(self, at_s: float) -> list[float]:
+        return [r.at_s for r in self.engine.records
+                if isinstance(r.message, m.OfferBase) and r.at_s >= at_s]
+
+    async def lights_leave_and_come_back(self, while_away) -> float:
+        """The record names today's system, then the other engine again, as
+        a switch and a switch back do; light_engine() closes the remote
+        engine as the lights leave and starts it on the first reach after
+        they come back. `while_away` runs while today's system holds them.
+        Returns the moment they came back."""
+        _record_names(SPECTRA)
+        self.remote.close()
+        await asyncio.sleep(2.0)
+        while_away()
+        _record_names(ENGINE)
+        back = self.clock.seconds()
+        self.remote.start()
+        return back
 
 
 def _part(music_has_lights: bool, levels: dict) -> dict:
@@ -157,12 +194,15 @@ def test_the_status_says_plainly_what_calm_and_room_do_on_the_other_engine(world
 
     status = run_stepped(scenario)
     assert status["house_program"]["music"]["music_sends"] == "nothing"
-    assert ("house mode 'Evening' (keep this look, flares only) keeps its look; on the "
-            "engine that holds the lights now the music sends nothing under it, flares "
-            "included") in status["problems"]
-    assert ('Hue during music "follow the Hue Hold switch" acts as "join the show" while '
-            'the other engine holds the lights: the house program does not follow the '
-            'switch yet') in status["problems"]
+    # Both are what was built, not faults (DJ's review, L4): notes, not problems.
+    assert status["notes"] == [
+        "house mode 'Evening' (keep this look, flares only) keeps its look; on the "
+        "engine that holds the lights now the music sends nothing under it, flares "
+        "included",
+        'Hue during music "follow the Hue Hold switch" acts as "join the show" while '
+        'the other engine holds the lights: the house program does not follow the '
+        'switch yet']
+    assert status["problems"] == []
 
 
 def test_a_mode_change_during_a_song_takes_effect_as_today(world, monkeypatch):
@@ -306,20 +346,253 @@ def test_a_stopped_house_program_that_last_gave_ignore_keeps_the_music_off(world
     assert response == "house mode 'TV' ignores music"
 
 
-def test_a_house_program_never_reached_leaves_the_music_show_as_with_no_mode(world, monkeypatch):
+@pytest.mark.parametrize("first_answer", ["ignore", "show"])
+def test_until_the_house_program_answers_the_music_show_offers_nothing(world, monkeypatch,
+                                                                       first_answer):
+    """DJ's review, H1: a restart with the house program not answering, a
+    song playing. Nothing is offered and music changes nothing until its
+    first answer, late as it is; from then its mode decides."""
+    tv = _mode(world, "TV", music="ignore")
+    standard = _mode(world, "Standard", transitions={"music_debounce_s": 0})
+    mode = tv if first_answer == "ignore" else standard
+
     async def scenario(clock):
         world.state["playing"] = True
-        room = Room(clock, world, monkeypatch, status_of(None))
+        room = Room(clock, world, monkeypatch, status_of(mode))
         room.house_side.stopped = True
         await room.start()
-        return room.music_has_lights(), world.house.status_dict()
+        await asyncio.sleep(8.0)
+        before = (room.offers_since(0.0), house.scene_deferral(), house.response_deferral(),
+                  world.house.status_dict())
+        room.house_side.stopped = False
+        answered = clock.seconds()
+        await asyncio.sleep(house_program.EVERY_S + 3.0)
+        return before, answered, room.offers_since(0.0), room.music_has_lights()
 
-    music, status = run_stepped(scenario)
+    before, answered, offers, music = run_stepped(scenario)
+    offers_before, scene, response, status = before
+    assert offers_before == []
+    assert scene == response == house_program.WAITING_SAYS
+    said = ("the house program at 127.0.0.1:8738 is not answering, so the music show "
+            "offers nothing until it does")
+    assert status["house_program"]["problem"] == said and said in status["problems"]
+    if first_answer == "ignore":
+        assert (offers, music) == ([], False)
+    else:
+        assert offers and min(offers) >= answered and music is True
+
+
+def test_a_house_program_that_answers_too_late_never_lets_the_music_in_first(world,
+                                                                          monkeypatch):
+    """DJ's review, H2's second half: a first read that times out must not
+    end the wait. Each answer takes longer than the reader waits; then the
+    house program answers in time, with a mode that ignores music."""
+    tv = _mode(world, "TV", music="ignore")
+
+    async def scenario(clock):
+        world.state["playing"] = True
+        room = Room(clock, world, monkeypatch, status_of(tv))
+        room.house_side.delay_s = house_program.READ_TIMEOUT_S + 2.0
+        await room.start()
+        await asyncio.sleep(12.0)
+        late = (room.offers_since(0.0), world.house.status_dict()["house_program"])
+        room.house_side.delay_s = 0.0
+        await asyncio.sleep(house_program.EVERY_S + 3.0)
+        return late, room.offers_since(0.0), house.response_deferral()
+
+    (offers_late, program), offers, response = run_stepped(scenario)
+    assert offers_late == []
+    assert program["reachable"] is False and program["error"] == "TimeoutError"
+    assert program["waiting"] is True and program["mode"] is None
+    assert offers == []
+    assert response == "house mode 'TV' ignores music"
+
+
+@pytest.mark.parametrize("answer_after_the_switch", ["ignore", "show"])
+def test_after_a_switch_the_mode_from_before_does_not_count(world, monkeypatch,
+                                                            answer_after_the_switch):
+    """DJ's review, H2: the music show had the lights under a full-show
+    mode; the lights went to today's system, the house program moved to a
+    mode that ignores music and grew slow. On the switch back nothing is
+    offered before its fresh answer, and the mode from before is not shown
+    as the one in force."""
+    standard = _mode(world, "Standard", transitions={"music_debounce_s": 0})
+    tv = _mode(world, "TV", music="ignore")
+    after = tv if answer_after_the_switch == "ignore" else standard
+
+    async def scenario(clock):
+        world.state["playing"] = True
+        room = Room(clock, world, monkeypatch, status_of(standard))
+        await room.start()
+        before = room.music_has_lights()
+
+        def house_moves_on():
+            room.house_side.status = status_of(after)
+            room.house_side.delay_s = house_program.READ_TIMEOUT_S + 2.0
+
+        back = await room.lights_leave_and_come_back(house_moves_on)
+        await asyncio.sleep(0.5)
+        at_once = (room.offers_since(back), house.scene_deferral(),
+                   world.house.status_dict()["house_program"])
+        await asyncio.sleep(8.0)
+        slow = room.offers_since(back)
+        room.house_side.delay_s = 0.0
+        answered = clock.seconds()
+        await asyncio.sleep(house_program.EVERY_S + 3.0)
+        return before, at_once, slow, answered, room.offers_since(back)
+
+    before, at_once, slow, answered, offers = run_stepped(scenario)
+    assert before is True
+    offers_at_once, scene, program = at_once
+    assert offers_at_once == [] and slow == []
+    assert scene == house_program.WAITING_SAYS
+    assert program["mode"] is None and program["waiting"] is True
+    if answer_after_the_switch == "ignore":
+        assert offers == []
+    else:
+        assert offers and min(offers) >= answered
+
+
+def test_a_read_under_way_across_a_switch_is_not_taken_as_an_answer(world, monkeypatch):
+    """DJ's review, H2, the same rule for a read that was asked before the
+    lights left and answers after they came back: it tells of the mode
+    before the switch, so it does not count either."""
+    standard = _mode(world, "Standard", transitions={"music_debounce_s": 0})
+    tv = _mode(world, "TV", music="ignore")
+
+    async def scenario(clock):
+        world.state["playing"] = True
+        room = Room(clock, world, monkeypatch, status_of(standard))
+        # Each answer takes 2.5 s, within what the reader waits: asked at
+        # 0, 3.5 and 7 s, answered at 2.5, 6 and 9.5 s.
+        room.house_side.delay_s = 2.5
+        house_program.start()
+        room.remote.start()
+        await asyncio.sleep(4.0)
+        # the read asked at 3.5 s, while Standard was the mode, is under way
+        room.house_side.status = status_of(tv)
+        _record_names(SPECTRA)
+        room.remote.close()
+        await asyncio.sleep(0.5)
+        _record_names(ENGINE)
+        back = clock.seconds()
+        room.remote.start()
+        await asyncio.sleep(2.5)
+        after_the_old_read = (house_program.status()["mode"], room.offers_since(back))
+        await asyncio.sleep(6.0)
+        return after_the_old_read, room.offers_since(back), house.response_deferral()
+
+    (mode, offers_then), offers, response = run_stepped(scenario)
+    assert mode is None and offers_then == []
+    assert offers == []
+    assert response == "house mode 'TV' ignores music"
+
+
+def test_the_answer_before_the_first_switch_runs_the_music_as_with_no_mode(world,
+                                                                        monkeypatch):
+    """A reading of the installed house program: before its
+    first switch it answers with no mode, house lighting off, asleep, and
+    no music, colour or scene part at all. With no mode the music show here
+    follows the music whether or not the house sleeps (house.py has no
+    sleep rule for it), so it does there too."""
+    answer = status_of(None, enabled=False, media_lighting=False, asleep=True)
+    assert {"music", "colour", "scene"}.isdisjoint(answer)
+
+    async def scenario(clock):
+        world.state["playing"] = True
+        room = Room(clock, world, monkeypatch, answer)
+        await room.start()
+        return (room.music_has_lights(), house.scene_deferral(), house.response_deferral(),
+                world.house.status_dict())
+
+    music, scene, response, status = run_stepped(scenario)
     assert music is True
-    assert house.scene_deferral() is None and house.response_deferral() is None
-    assert status["house_program"]["problem"] == (
-        "the house program at 127.0.0.1:8738 is not answering, so the music show runs "
-        "as with no house mode")
+    assert scene is None and response is None
+    program = status["house_program"]
+    assert (program["reachable"], program["waiting"], program["mode"], program["asleep"],
+            program["problem"]) == (True, False, None, True, None)
+
+
+def test_an_answer_with_no_music_quiet_time_keeps_todays_default(world, monkeypatch):
+    """DJ's review, M1: an answer that gives no
+    music.debounce_s falls back to the quiet time a mode has here when it
+    sets none, and the status says so."""
+    standard = _mode(world, "Standard")
+    answer = status_of(standard)
+    del answer["music"]["debounce_s"]
+    default_s = standard.transitions.music_debounce_s
+
+    async def scenario(clock):
+        world.state["playing"] = True
+        room = Room(clock, world, monkeypatch, answer)
+        await room.start()
+        world.state["playing"] = False
+        stopped = clock.seconds()
+        await asyncio.sleep(default_s - 5.0)
+        within = room.music_has_lights()
+        while room.engine.holder == "music" and clock.seconds() < stopped + 2 * default_s:
+            await asyncio.sleep(0.05)
+        return within, clock.seconds() - stopped, world.house.status_dict()
+
+    within, back_after, status = run_stepped(scenario)
+    assert within is True
+    assert default_s <= back_after <= (default_s + remote.PAUSE_AFTER_S + 2 * remote.TICK_S
+                                       + remote.LEASE_S)
+    assert status["house_program"]["music"]["debounce_said"] is False
+    assert status["notes"] == [
+        "the house program gives no music quiet time for house mode 'Standard', so the "
+        f"music show keeps today's default of {default_s:g} s"]
+
+
+def test_asking_whether_music_has_the_lights_moves_nothing(world, monkeypatch):
+    """DJ's review, L1: only the remote engine's own look moves the music
+    show's hold; a deferral asked any number of times does not."""
+    standard = _mode(world, "Standard", transitions={"music_debounce_s": 20})
+    house_side = HouseStandIn(status_of(standard))
+    monkeypatch.setattr(house_program, "fetch", house_side.fetch)
+    _engine_holds_the_lights()
+    _run(house_program.step())
+    world.state["playing"] = True
+    for _ in range(5):
+        assert house.scene_deferral() is None
+    held_before = house_program.status()["music"]["has_lights"]
+    assert house_program.music_show_wanted() is True
+    assert (held_before, house_program.status()["music"]["has_lights"]) == (False, True)
+
+
+def test_a_failing_level_write_is_logged_once(world, monkeypatch, caplog):
+    """DJ's review, L2: a fault in setting the music levels is one log line,
+    not one a second."""
+    standard = _mode(world, "Standard", fixtures=MUSIC_LEVELS)
+    house_side = HouseStandIn(status_of(standard, levels=LEVELS))
+    monkeypatch.setattr(house_program, "fetch", house_side.fetch)
+
+    def refuse(*_args, **_kwargs):
+        raise RuntimeError("the base cannot be set")
+
+    monkeypatch.setattr(show_output, "set_base", refuse)
+    _engine_holds_the_lights()
+    for _ in range(5):
+        _run(house_program.step())
+    failed = [r for r in caplog.records if "could not set the music levels" in r.getMessage()]
+    assert len(failed) == 1
+
+
+def test_an_unreadable_house_address_leaves_the_other_settings_alone(world):
+    """DJ's review, L3: the house address is the one an operator writes by
+    hand at the first switch; a typo in it keeps the engine's own address
+    and the mirror, asks the house program at the default, and says so."""
+    from spectra import config as spectra_config
+    spectra_config.ENGINE_LINK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    spectra_config.ENGINE_LINK_FILE.write_text(
+        '{"address": "127.0.0.1:9100", "mirror": true, "house": "127.0.0.1"}')
+    link = settings.load()
+    assert (link.address, link.mirror, link.house_address, link.problem) == (
+        "127.0.0.1:9100", True, "127.0.0.1:8738", None)
+    _engine_holds_the_lights()
+    said = ('the engine link settings\' house address is "host:port", not \'127.0.0.1\', '
+            'so the house program is asked at 127.0.0.1:8738')
+    assert said in world.house.status_dict()["problems"]
 
 
 def test_the_music_levels_go_out_at_each_start_of_the_music_turn(world, monkeypatch):

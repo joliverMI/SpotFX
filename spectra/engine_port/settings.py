@@ -37,6 +37,9 @@ class EngineLink:
     problem: Optional[str] = None
     house_host: str = DEFAULT_HOST
     house_port: int = DEFAULT_HOUSE_PORT
+    #: Why the file's `house` could not be read, which leaves the default
+    #: house address and every other setting as the file has it.
+    house_problem: Optional[str] = None
 
     @property
     def address(self) -> str:
@@ -68,9 +71,16 @@ def _parse(raw: object) -> EngineLink:
     mirror = raw.get("mirror", False)
     if not isinstance(mirror, bool):
         raise BadSetting(f"mirror is true or false, not {mirror!r}")
-    house_host, house_port = (_address(raw["house"]) if "house" in raw
-                              else (DEFAULT_HOST, DEFAULT_HOUSE_PORT))
-    return EngineLink(host, port, mirror, house_host=house_host, house_port=house_port)
+    house_host, house_port, house_problem = DEFAULT_HOST, DEFAULT_HOUSE_PORT, None
+    if "house" in raw:
+        try:
+            house_host, house_port = _address(raw["house"])
+        except BadSetting as exc:
+            # A typo in the house address must not cost the engine's own
+            # address and the mirror, which this file also holds.
+            house_problem = f"house {exc}"
+    return EngineLink(host, port, mirror, house_host=house_host, house_port=house_port,
+                      house_problem=house_problem)
 
 
 _seen: object = None

@@ -349,6 +349,7 @@ class InProcessEngine:
         self._looks: dict[str, m.Look] = {}
         self._record_seen: object = _UNTOLD
         self._record_names_engine = False
+        self._record_switch: Optional[int] = None
         #: Told of each write this engine has taken: the message, what the
         #: direct face returned for it, and `direct` for that face. None
         #: for nobody. light_engine() points it at the kept state while
@@ -475,9 +476,18 @@ class InProcessEngine:
             seen = (str(path), None)
         if seen != self._record_seen:
             self._record_seen = seen
-            self._record_names_engine = (
-                light_ownership.load().owner == light_ownership.ENGINE)
+            record = light_ownership.load()
+            self._record_names_engine = record.owner == light_ownership.ENGINE
+            self._record_switch = record.switch if self._record_names_engine else None
         return self._record_names_engine
+
+    def engine_switch(self) -> Optional[int]:
+        """The record's switch counter while it names the other engine, else
+        None. Whoever records the other engine raises the counter, so each
+        time the lights come to it has a number of its own, even when they
+        left and came back between two questions."""
+        self.engine_holds()
+        return self._record_switch
 
     def facts(self) -> dict:
         from spectra.services.live_host import live
