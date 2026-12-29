@@ -171,6 +171,9 @@ async def start(what: str, groups: list[str], *, seconds: float = engine_hold.PR
     levels = await engine_hold.house_levels(engine, pixels)
     if not levels:
         raise HoldRefused("The house has every light this preview would light off or lent.")
+    # open_preview asks again for every caller; asked here, a refused
+    # preview starts no renderer only to kill it.
+    engine_hold.check_heard()
     running = {}
     for group in groups:
         settings = engine.group_settings(group)

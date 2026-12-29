@@ -731,6 +731,37 @@ def test_a_preview_is_refused_while_the_house_program_is_silent(monkeypatch):
     assert _holds(engine, m.OpenHold) == []
 
 
+def test_a_preview_refused_while_the_house_program_is_silent_starts_no_renderer(monkeypatch):
+    """The review of #681, finding 2: the refusal came only after the
+    preview's renderer had started, which was then killed."""
+    said = _house_answer()
+    _following(monkeypatch, said)
+    spawned = []
+
+    async def spawn():
+        spawned.append("renderer")
+        raise AssertionError("a refused preview started its renderer")
+
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            await house_program.step()
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            said["silent"] = True
+            await house_program.step()
+            with pytest.raises(engine_hold.HoldRefused) as refused:
+                await held_preview.start("the colour preview", ["tv-mapper"], spawn=spawn)
+            return str(refused.value), engine
+        finally:
+            await _close(engine)
+
+    refusal, engine = asyncio.run(main())
+    assert refusal == ("The house program is not answering, so the preview cannot start "
+                       "until it answers again.")
+    assert spawned == [] and _holds(engine, m.OpenHold) == []
+
+
 async def _after_the_house_says(engine: StandIn, said: dict, change: dict, open_it) -> tuple:
     """Open a preview with `open_it`, let the house program say `change`,
     and give the hold four renewals to end. (ended, why, renewals since)."""

@@ -752,6 +752,9 @@ scale a held picture by the house levels; the holder does.
   it answers again."), since the hold would end at its first renewal. It
   asks after `house_levels`, whose own refusal names the house program when
   no show's look is on the lights; that sentence stays for that case.
+  `held_preview.start` asks the same (`engine_hold.check_heard()`) after
+  `house_levels` and before it starts the renderer, so a refused preview
+  starts no renderer; `open_preview` keeps the check for every caller.
 - **A first picture that fails ends the hold.** No session holds the hold
   until its first picture is drawn, so nothing else would end it before its
   end time: the colour preview ends it when its first `apply` fails, and
