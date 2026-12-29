@@ -1062,8 +1062,9 @@ class SetFrameCaps(Message):
 # A light is named as the light settings name it: a strip, one bulb of a Hue
 # area, or a device's own id. A named light a draw leaves out is black. The
 # engine does not scale a held picture by the house levels; the holder does.
-# Kinds, fields and checks are the other engine's own: both sides read
-# a hold message the same way.
+# house-lights keeps its own copy of these kinds, fields, limits and
+# sentences. tests/test_hold_messages_agree.py fails when the two copies
+# disagree, against the snapshot in tests/fixtures/house_lights/.
 
 #: Who may hold the lights.
 HOLDERS = ("preview", "camera", "night")
