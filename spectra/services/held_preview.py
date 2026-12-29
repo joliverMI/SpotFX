@@ -141,7 +141,7 @@ async def start(what: str, groups: list[str], *, seconds: float = engine_hold.PR
         raise HoldRefused("Today's engine has no hold.")
     await engine_hold.check_free(engine)
     pixels = lights_for(await engine.lights(), groups)
-    levels = engine_hold.house_levels(engine, list(pixels))
+    levels = await engine_hold.house_levels(engine, list(pixels))
     if not levels:
         raise HoldRefused("The house has every light this preview would light off or lent.")
     running = {}

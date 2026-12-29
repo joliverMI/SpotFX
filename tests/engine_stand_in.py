@@ -634,6 +634,9 @@ class StandIn:
         if isinstance(message, m.NowPlaying):
             return m.WriteResult(ok=True)
         if isinstance(message, m.GetStatus):
+            refusal = self.refusing.get(message.KIND)
+            if refusal is not None:
+                return _refused(refusal.code, refusal.detail)
             return self._status()
         if isinstance(message, m.GetGroups):
             named = self.groups if message.groups is None else {

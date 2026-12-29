@@ -251,12 +251,40 @@ def test_a_preview_leaves_out_the_lights_the_house_has_off_or_lent():
         await engine.serve()
         try:
             remote = await _the_other_engine_holds_the_lights(engine)
-            assert await until(lambda: remote.withheld_lights() == ["porch-rail"])
-            return engine_hold.house_levels(remote, list(LIGHTS))
+            return await engine_hold.house_levels(remote, list(LIGHTS))
         finally:
             await _close(engine)
 
     assert asyncio.run(main()) == {"crystal-mapper": 0.25}
+
+
+def test_a_preview_is_refused_until_the_engine_says_which_lights_the_house_leaves_on():
+    """The review of this change, finding 1: before the new engine first
+    reports its status, a preview refuses rather than take every light as
+    fully on. The stand-in answers get-status as an engine still starting."""
+    async def main():
+        engine = _showing_tv_mapper("gradient", {"gradient": "#0000ff"})
+        engine.refusing["get-status"] = m.Refusal("not-ready", "the engine is starting")
+        await engine.serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            # The colour preview needs to know what its group runs.
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            said = []
+            for start in (lambda: av_sync_pattern.PatternDriver().start(duration_s=1.0),
+                          lambda: room_preview.start(_colour_card(), hold=False)):
+                with pytest.raises(engine_hold.HoldRefused) as refused:
+                    await start()
+                said.append(str(refused.value))
+            return said, engine
+        finally:
+            await _close(engine)
+
+    said, engine = asyncio.run(main())
+    assert said == ["The engine has not said which lights the house leaves on, so the "
+                    "preview cannot start: the engine did not answer get-status: the "
+                    "engine is starting."] * 2
+    assert _holds(engine, m.OpenHold) == [] and engine.hold_now is None
 
 
 # ── the flare, transition and drop previews ─────────────────────────────────

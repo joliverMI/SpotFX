@@ -82,14 +82,27 @@ def refused(refusal: Optional[m.Refusal], doing: str) -> str:
     return _sentence(refusal.detail)
 
 
-def house_levels(engine: RemoteEngine, lights: list[str]) -> dict[str, float]:
+async def house_levels(engine: RemoteEngine, lights: list[str]) -> dict[str, float]:
     """Rule 1.74, a preview keeps the house levels: each of `lights` the
     house leaves lit, with the level the house gives it. A light the house
     has lent, or has off (dark, or at level 0), is left out; a light the
-    engine says nothing of is at full level. The engine draws a held
-    picture as it is given it, so a preview scales its pictures by these."""
-    output = engine.output_state()
-    lent = set(engine.withheld_lights())
+    engine's status says nothing of is at full level. The engine draws a
+    held picture as it is given it, so a preview scales its pictures by
+    these.
+
+    The levels are asked of the engine for each preview, never read from
+    RemoteEngine's copy of its status: before the first copy there is none,
+    and every light would read as fully on. An engine that does not answer
+    raises HoldRefused, and the preview opens no hold."""
+    try:
+        status = await engine.get_status(m.GetStatus())
+    except (OSError, m.MessageError) as exc:
+        # LinkDown is an OSError.
+        raise HoldRefused(_sentence(
+            f"the engine has not said which lights the house leaves on, so the "
+            f"preview cannot start: {exc}")) from None
+    output = status.output
+    lent = set(status.withheld)
     levels: dict[str, float] = {}
     for light in lights:
         if light in lent:

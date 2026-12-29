@@ -685,7 +685,12 @@ scale a held picture by the house levels; the holder does.
 - **The house levels.** A preview keeps them (rule 1.74): it leaves out a
   light the engine's status shows lent (`withheld`) or off (`dark`, or level
   0), and draws the rest at the level the status gives
-  (`engine_hold.house_levels`). The AV Sync flash leaves out the same
+  (`engine_hold.house_levels`). It asks `GetStatus` for each preview and
+  never reads `RemoteEngine`'s copy of the status: before the first copy
+  there is none, and every light would read as fully on. An engine that
+  does not answer refuses the preview before any hold opens ("The engine
+  has not said which lights the house leaves on, so the preview cannot
+  start: ..."). The AV Sync flash leaves out the same
   lights and draws the rest at full, since it measures the lights as
   today's engine draws them. A dummy device reaches no light and is never
   held.

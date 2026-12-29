@@ -263,7 +263,7 @@ class PatternDriver:
                     (f"device {device_id!r} has no virtual rendering onto it — "
                      f"nothing to flash") if device_id is not None else
                     "no light backs a virtual the room drives — nothing to flash")
-            lit = engine_hold.house_levels(engine, list(pixels))
+            lit = await engine_hold.house_levels(engine, list(pixels))
             pixels = {light: count for light, count in pixels.items() if light in lit}
             if not pixels:
                 raise engine_hold.HoldRefused(
