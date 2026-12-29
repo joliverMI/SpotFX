@@ -2658,6 +2658,7 @@ def status_dict() -> dict:
     # problem when the music is not following a current answer, and notes
     # where the music does what it was built to do there but not what the
     # same mode does here.
+    out["notes"] = []
     try:
         program = house_program.status()
         out["house_program"] = program

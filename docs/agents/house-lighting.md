@@ -930,9 +930,15 @@ refused then (`gate()`), so its store's mode says nothing about the room.
   dropped when it answers after it. The remote engine forgets its offer
   when it goes down (`RemoteEngine._down()`). A mode that ignores music,
   or a house that sleeps under one, never sees the music show take the
-  lights first.
-- **After a first answer**, a house program that stops answering leaves
-  the last mode it gave in force, and `problems` says so.
+  lights first. The wait does not depend on the reader: with nothing
+  reading the house program it holds, and `problems` says so. A harness
+  that drives the remote engine with no house program hands it the house's
+  own players (`tests/engine_stand_in.py`'s `alone_of_the_house_program`).
+- **After a first answer**, a house program that stops answering, or
+  answers with something `parse()` does not take, leaves the last mode it
+  gave in force, and `problems` says which of the two it is. A reader
+  that stops does not: what it heard is forgotten and the wait begins
+  again.
 - **An answer with no mode** (the house program before its first switch
   sends `mode: null`, no `music`, `colour` or `scene` part, and its
   `asleep`) runs the music show as house.py does with no mode: it follows
@@ -978,7 +984,7 @@ refused then (`gate()`), so its store's mode says nothing about the room.
   state.
 - **Problems and notes.** `status_dict()`'s `problems` carries what keeps
   the music from following a current answer (waiting, not answering, an
-  unreadable `house` address); its `notes` carries what the music does by
+  answer that cannot be read, no reader, an unreadable `house` address); its `notes` carries what the music does by
   design on the other engine but not under the same mode here (calm,
   `room`, a missing `debounce_s`). The House page lists notes under the
   problems, unmarked.

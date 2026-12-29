@@ -29,6 +29,7 @@ function SystemRow() {
       {program?.reachable === false && (
         <span style={{ opacity: 0.7 }}> (the house program is not answering)</span>
       )}
+      {program?.error && <div data-house-program-error style={{ opacity: 0.7 }}>{program.error}</div>}
     </div>
   );
 }

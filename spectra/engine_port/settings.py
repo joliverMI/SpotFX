@@ -24,6 +24,8 @@ import os
 from dataclasses import dataclass
 from typing import Optional
 
+import httpx
+
 from spectra import config
 
 logger = logging.getLogger(__name__)
@@ -72,6 +74,19 @@ def _address(value: object) -> tuple[str, int]:
     return host, int(port)
 
 
+def _house_address(value: object) -> tuple[str, int]:
+    """_address, with the host as a web address takes it: an IPv6 host gets
+    its brackets, and a host no request can be made to is refused."""
+    host, port = _address(value)
+    if ":" in host and not (host.startswith("[") and host.endswith("]")):
+        host = f"[{host}]"
+    try:
+        httpx.URL(f"http://{host}:{port}")
+    except httpx.InvalidURL as exc:
+        raise BadSetting(f'address is "host:port", not {value!r} ({exc})') from None
+    return host, port
+
+
 def _parse(raw: object) -> EngineLink:
     if not isinstance(raw, dict):
         raise BadSetting("the file is not a JSON object")
@@ -83,7 +98,7 @@ def _parse(raw: object) -> EngineLink:
     house_host, house_port, house_problem = DEFAULT_HOST, DEFAULT_HOUSE_PORT, None
     if "house" in raw:
         try:
-            house_host, house_port = _address(raw["house"])
+            house_host, house_port = _house_address(raw["house"])
         except BadSetting as exc:
             # A typo in the house address must not cost the engine's own
             # address and the mirror, which this file also holds.
@@ -141,7 +156,7 @@ def save(*, address: Optional[str] = None, mirror: Optional[bool] = None,
     if mirror is not None:
         raw["mirror"] = bool(mirror)
     if house is not None:
-        _address(house)
+        _house_address(house)
         raw["house"] = house
     _parse(raw)
     path.parent.mkdir(parents=True, exist_ok=True)

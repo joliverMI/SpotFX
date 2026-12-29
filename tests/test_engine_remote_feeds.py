@@ -19,7 +19,7 @@ import json
 
 import httpx
 import pytest
-from engine_stand_in import HOST, StandIn, until
+from engine_stand_in import HOST, StandIn, alone_of_the_house_program, until
 
 from fx import device_model
 from fx import light_ownership as lo
@@ -101,6 +101,7 @@ class Room:
 @pytest.fixture(autouse=True)
 def _a_quick_follower(monkeypatch):
     monkeypatch.setattr(engine_link, "EVERY_S", 0.02)
+    alone_of_the_house_program(monkeypatch.setattr)
     yield
     music.go_dark()
     engine_link.reset()

@@ -310,6 +310,8 @@ def views(after: bool) -> list[View]:
         View("today-status", "page=/status", status_ready,
              shows="Today's system — Disco Lights" if after else None,
              links=[("a[data-house-switch]", switch)] if after else []),
+        View("today-status-bad-address", "page=/status&house_page=bad", status_ready,
+             shows="house_page is a web address, not 'house.example'" if after else None),
         View("today-released-banner", "page=/status&owner=released", status_ready, clip=".release-banner"),
         View("today-devices", "page=/devices", loaded("Timing offset (ms)")),
         View("today-avsync", "page=/avsync", loaded("Proposed equalization"),

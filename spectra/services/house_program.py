@@ -24,9 +24,11 @@ Until the house program has answered since the lights came to the other
 engine, at a restart or at a switch, the music show offers nothing and
 music changes nothing: an answer from before a switch does not count,
 because the mode may have changed while this process held the lights, and
-a mode that ignores music must never see the music show take them. Once it
-has answered, a house program that stops answering leaves the last mode it
-gave in force. `status()` says which.
+a mode that ignores music must never see the music show take them. The wait
+holds also while nothing reads the house program. Once it has answered, a
+house program that stops answering, or answers with something this module
+cannot read, leaves the last mode it gave in force; a reader that stops
+does not, and the wait begins again. `status()` says which.
 
 An answer with no mode (the house program before its first switch) makes
 the music show run as it does here with no house mode set. Its `asleep`
@@ -207,9 +209,13 @@ ROOM_SAYS = ("Hue during music \"follow the Hue Hold switch\" acts as \"join "
 @dataclasses.dataclass
 class _Heard:
     word: Optional[Word] = None
-    #: None until the program was asked once while in charge.
+    #: None until the program was asked once while in charge. False while
+    #: the latest read gave no mode to act on, answered or not.
     reachable: Optional[bool] = None
     error: Optional[str] = None
+    #: The latest read was answered, with an error status or a body parse()
+    #: does not take.
+    unreadable: bool = False
     #: The music show's levels this module last set as the base; None when
     #: it set none.
     pushed: Optional[dict] = None
@@ -227,7 +233,8 @@ class _Follow:
 
 _heard = _Heard()
 _follow = _Follow()
-#: run_supervised is asking the house program.
+#: run_supervised is asking the house program. Only problem()'s words go by
+#: it: the wait does not.
 _reading = False
 #: The record's switch counter at in_charge()'s last look, None while the
 #: other engine did not hold the lights: each time the lights come to it has
@@ -255,6 +262,7 @@ def _forget() -> None:
     _heard.word = None
     _heard.reachable = None
     _heard.error = None
+    _heard.unreadable = False
     _follow = _Follow()
 
 
@@ -265,7 +273,11 @@ def in_charge() -> bool:
     changed. Each change of hands forgets what was heard (_forget), here
     rather than at the next read, which may come up to a second later; the
     switch counter tells a return of the lights from a stay, also when
-    nobody asked while they were away."""
+    nobody asked while they were away.
+
+    A request thread that asks between step()'s last check of the switch and
+    its keeping the answer can forget just before the answer lands, which
+    then stands until the next read, EVERY_S later."""
     global _held_at
     from spectra.engine_port import engine_switch
     switch = engine_switch()
@@ -276,12 +288,10 @@ def in_charge() -> bool:
 
 
 def waiting() -> bool:
-    """In charge with the reader running, and the house program has not
-    answered since the lights came to the other engine: the music show
-    offers nothing and music changes nothing. With no reader running, as in
-    a harness that drives the remote engine alone, no answer is coming and
-    the music show follows the music as with no mode."""
-    return in_charge() and _reading and _heard.word is None
+    """In charge with no answer from the house program since the lights came
+    to the other engine, whether or not anything is reading it: the music
+    show offers nothing and music changes nothing."""
+    return in_charge() and _heard.word is None
 
 
 def acting_word() -> Optional[Word]:
@@ -431,18 +441,20 @@ async def step() -> None:
                 return
             error = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
             if _heard.reachable is not False:
-                logger.warning("house program at %s not answering (%s); %s",
+                logger.warning("house program at %s gave no mode to act on (%s); %s",
                                link.house_address, error,
                                "keeping the mode it last gave" if _heard.word
                                else "no mode yet")
             _heard.reachable = False
             _heard.error = error
+            _heard.unreadable = isinstance(exc, (httpx.HTTPStatusError, ValueError))
         else:
             if _heard.reachable is False:
                 logger.info("house program at %s answering again", link.house_address)
             _heard.word = word
             _heard.reachable = True
             _heard.error = None
+            _heard.unreadable = False
     try:
         sync_levels()
     except Exception:                                        # noqa: BLE001
@@ -459,8 +471,11 @@ def sync_levels() -> None:
     levels this set go, unless house lighting has set the base since."""
     from spectra.engine_port import messages
     from spectra.services import show_output
+    charge = in_charge()
+    if not charge and _heard.pushed is None:
+        return
     base = show_output.base_snapshot()
-    if not in_charge():
+    if not charge:
         if _heard.pushed is not None:
             if _heard.pushed and base["levels"] == _heard.pushed:
                 show_output.set_base({}, base["states"], colors=base["colors"])
@@ -498,7 +513,10 @@ async def run_supervised() -> None:
                 logger.exception("house program: step failed")
             await asyncio.sleep(EVERY_S)
     finally:
+        # Nothing hears a change of mode from here on, so the mode last heard
+        # counts for nothing.
         _reading = False
+        _forget()
 
 
 # ── what the status says ───────────────────────────────────────────────────
@@ -509,10 +527,16 @@ def problem() -> Optional[str]:
     if not in_charge():
         return None
     address = settings.load().house_address
+    failing = ("answering with something this engine cannot read" if _heard.unreadable
+               else "not answering")
     if waiting():
+        if not _reading:
+            return (f"nothing is reading the house program at {address}, so the music "
+                    "show offers nothing")
         if _heard.reachable is False:
-            return (f"the house program at {address} is not answering, so the music "
-                    "show offers nothing until it does")
+            until = "it can be read" if _heard.unreadable else "it does"
+            return (f"the house program at {address} is {failing}, so the music "
+                    f"show offers nothing until {until}")
         return (f"waiting for the house program at {address} to answer; the music "
                 "show offers nothing until it does")
     if _heard.reachable is not False:
@@ -521,9 +545,9 @@ def problem() -> Optional[str]:
     if word is None:
         return None
     if word.mode_id is None:
-        return (f"the house program at {address} is not answering; it last gave "
+        return (f"the house program at {address} is {failing}; it last gave "
                 "no mode, so the music show runs as with no house mode")
-    return (f"the house program at {address} is not answering; the music show "
+    return (f"the house program at {address} is {failing}; the music show "
             f"keeps to the mode it last gave, {word.mode_name!r}")
 
 
@@ -556,7 +580,10 @@ def address_problem() -> Optional[str]:
 
 
 def status() -> dict:
-    """The `house_program` part of house.status_dict()."""
+    """The `house_program` part of house.status_dict(): what the follower last
+    heard. A page's own read (read_status) asks now, so for up to EVERY_S
+    after the lights come to the other engine it can show a mode while this
+    still says the follower is waiting."""
     charge = in_charge()
     word = _heard.word
     out: dict = {"in_charge": charge, "address": settings.load().house_address,

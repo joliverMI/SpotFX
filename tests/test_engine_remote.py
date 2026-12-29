@@ -26,7 +26,7 @@ import asyncio
 
 import numpy as np
 import pytest
-from engine_stand_in import HOST, StandIn, until
+from engine_stand_in import HOST, StandIn, alone_of_the_house_program, until
 
 from fx import device_output, facade, headless
 from fx import light_ownership as lo
@@ -68,7 +68,8 @@ def song_playing(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _music_program_starts_dark():
+def _music_program_starts_dark(monkeypatch):
+    alone_of_the_house_program(monkeypatch.setattr)
     yield
     music.go_dark()
     engine_link.reset()

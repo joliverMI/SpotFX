@@ -23,6 +23,7 @@
  *   ?program=down   the house program does not answer.
  *   ?listed=today   the first read of the lights is today's list, as on a
  *                   Devices page opened before the switch to the new system.
+ *   ?house_page=bad the house program page's address setting cannot be read.
  *
  * Every request the page sends is kept, in order, on `window.__requests`
  * as {method, path, body}; a path the mock does not know is answered `{}`
@@ -47,6 +48,7 @@ const OWNER = params.get('owner') ?? 'spectra';
 const NEW = OWNER === 'engine';
 const MASTER_BACKEND = params.get('backend') === 'master';
 const PROGRAM_UP = params.get('program') !== 'down';
+const BAD_HOUSE_PAGE = params.get('house_page') === 'bad';
 
 type Sent = { method: string; path: string; body: unknown };
 const sent: Sent[] = [];
@@ -168,7 +170,8 @@ const programStatus = () => lighting(programEnabled, 'Night light');
 const houseProgram = () => ({
   system: NEW ? 'new' : 'today', address: '127.0.0.1:8738', port: 8738, page_url: null,
   reachable: NEW ? PROGRAM_UP : null, status: NEW && PROGRAM_UP ? programStatus() : null,
-  error: NEW && !PROGRAM_UP ? 'the house program did not answer: connection refused' : null,
+  error: BAD_HOUSE_PAGE ? "house_page is a web address, not 'house.example'"
+    : NEW && !PROGRAM_UP ? 'the house program did not answer: connection refused' : null,
 });
 
 const MODE = {
