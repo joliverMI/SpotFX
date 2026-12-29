@@ -1329,14 +1329,34 @@ def owned_room():
 
 
 @pytest.fixture()
-def facade_writes_nowhere(monkeypatch, owned_room):
+def conductor_left_as_found(monkeypatch):
+    """The engine's shared drift conductor goes back to how the test found it.
+
+    A live scene fire (`scene_compiler.fire_scene`) hands its scene to
+    `spectra.services.engine.conductor`, a module global the whole run
+    shares. Left there, it is the scene showing for whatever test runs
+    next: a later dwell hold plays its update on it, so the show log names
+    an update that test never caused (tests/test_review_show_log_rows.py).
+    A test that fires a real scene asks for this. The test still fires on
+    the conductor production wires to the response engine and the trigger
+    engine; setting each attribute to its own value is what makes
+    monkeypatch's undo put it back.
+    """
+    from spectra.services import engine
+    for name, value in list(vars(engine.conductor).items()):
+        monkeypatch.setattr(engine.conductor, name, value)
+
+
+@pytest.fixture()
+def facade_writes_nowhere(monkeypatch, owned_room, conductor_left_as_found):
     """SPECTRA's write seam, routed to a facade that accepts and discards.
 
     For a test that fires a scene and cares about the DECISION (did the gate
     skip it, did the arm release, which set did it fall back to) rather than
     the pixels. `fx_seam` refuses unless the room is owned AND a facade host
     is installed, so this fixture brings both: `owned_room` for the record,
-    and the facade below.
+    and the facade below. It brings `conductor_left_as_found` too, so the
+    next test does not find the scene this one fired still showing.
 
     Before SPECTRA was the only world these tests got this for free and
     wrongly: the shipped default named the other world, so `_require_owner`

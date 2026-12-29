@@ -34,12 +34,15 @@ the Shop with its history, and the jail card with its break-out. Every store
 touches a live service or his storage.
 
     cd spectra/web && npx vite build --config vite.guest.config.ts
-    .venv/bin/python scripts/render_jukebox_guest.py
+    .venv/bin/python scripts/render_jukebox_guest.py [--out DIR]
 
-Screenshots: docs/evidence/jukebox-guest/.
+Screenshots: docs/evidence/jukebox-guest/. `--out` sends them elsewhere
+(tests/test_jukebox_guest_page.py passes a temp folder, so a test run never
+rewrites the tracked pictures).
 """
 from __future__ import annotations
 
+import argparse
 import asyncio
 import io
 import os
@@ -388,7 +391,7 @@ CHECKS = """((saTop, saBottom) => {
 })(%d, %d)"""
 
 
-async def run() -> int:
+async def run(out_dir: Path) -> int:
     if websockets is None:
         print("SKIP: the `websockets` package is not installed in this interpreter")
         return 0
@@ -400,7 +403,7 @@ async def run() -> int:
     if chrome is None:
         print("SKIP: no Chromium found")
         return 0
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="jukebox-guest-render-"))
     scene = Scene()
     app, book = build_server(tmp, scene)
@@ -495,7 +498,7 @@ async def run() -> int:
                     o["safe"] + o["fold"] + [f"error: {e}" for e in errs]
                 r = await cdp(ws, nid, "Page.captureScreenshot", {"format": "png"})
                 import base64
-                (OUT_DIR / f"{name}-{shot}.png").write_bytes(base64.b64decode(r["result"]["data"]))
+                (out_dir / f"{name}-{shot}.png").write_bytes(base64.b64decode(r["result"]["data"]))
                 mark = "✓" if not problems else "✗"
                 print(f"  {mark} {name}-{shot}.png")
                 for p in problems:
@@ -810,7 +813,7 @@ async def run() -> int:
         shutil.rmtree(profile, ignore_errors=True)
         server.should_exit = True
         shutil.rmtree(tmp, ignore_errors=True)
-    print(f"\nwrote {OUT_DIR.relative_to(REPO)}/")
+    print(f"\nwrote {out_dir}/")
     if failures:
         print("\nFAIL")
         for f in failures:
@@ -821,4 +824,6 @@ async def run() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(run()))
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", type=Path, default=OUT_DIR)
+    sys.exit(asyncio.run(run(ap.parse_args().out)))

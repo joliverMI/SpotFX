@@ -82,6 +82,7 @@ jobs:
             DESELECT+=(--deselect "$id")
           done < <(grep -v '^#' .github/test-deselect.txt | grep -v '^$')
           ls -A /tmp | sort > "$RUNNER_TEMP/tmp-before.txt"
+          git status --porcelain > "$RUNNER_TEMP/status-before.txt"
           python -m pytest -p no:cacheprovider -rfE "${DESELECT[@]}" $FILES
 
       - name: The run left the checkout's stored state alone
@@ -89,6 +90,16 @@ jobs:
         run: |
           test ! -e storage/spectra
           test ! -e storage/fx
+
+      - name: The run left the checkout's files as it found them
+        if: always()
+        run: |
+          # no listing means the test step never started
+          test -f "$RUNNER_TEMP/status-before.txt" || exit 0
+          if ! git status --porcelain | diff "$RUNNER_TEMP/status-before.txt" -; then
+            echo "The test run changed the files above in the checkout."
+            exit 1
+          fi
 
       - name: The run left nothing in /tmp
         if: always()
