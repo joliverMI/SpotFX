@@ -21,7 +21,7 @@ function SystemRow() {
   const { data: program } = useHouseProgram();
   return (
     <div data-light-system={system}>
-      <div className="k">Which system holds the lights <HelpLink topic="two-systems" /></div>
+      <div className="k">System holding the lights <HelpLink topic="two-systems" /></div>
       {system === undefined ? '…'
         : system === 'new' ? 'The new system — its engine, with the house program'
           : "Today's system — Disco Lights"}
