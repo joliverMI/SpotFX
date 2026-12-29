@@ -263,6 +263,13 @@ later runs leave it alone. A child started with a scrubbed environment
 needs `TMPDIR` passed on explicitly. The automatic checks fail a run that
 leaves a new entry in `/tmp` other than pytest's base folder.
 
+**A test run leaves the checkout's files as it found them.** A check script
+that a test runs writes its pictures to the folder the test gives it
+(`--out <tmp_path>`, as `tests/test_jukebox_guest_page.py` and
+`tests/test_home_drops_layout.py` do), never the tracked copies under
+`docs/evidence/`, which a person refreshes by running the script by hand.
+The automatic checks fail a run that changes what `git status` shows.
+
 **Same answer every time, in any order.** `tests/steady_random.py` seeds
 every `np.random.default_rng()` made during a test (an effect makes its own
 on activation; a check script wraps its run in `steady_random.pinned(seed)`)
