@@ -244,12 +244,22 @@ record before the restart. Afterwards each speaker is set again as soon as the
 server answers for it, for up to a minute, and the answer counts as `restored`
 only what was read back as right. A speaker that is still away or different
 then ends the call as a failure that names it and the run holding the
-settings. Volume and mute are put right once and then left alone, so somebody
-who turns a speaker during that minute keeps their volume. A group's stream
-and mute go back with it. Names and latencies are neither saved nor compared.
+settings. A speaker's volume and mute are set until they have read back right
+once, and then left alone: somebody who turns that speaker later in the minute
+keeps their volume. A group's stream and mute go back with it. Names and
+latencies are neither saved nor compared. A speaker that was not there before
+and joins a restored group meanwhile is moved out into a group of its own; its
+volume is never touched.
 A speaker that was off before, and that the restarted server does not know,
 cannot be set: it is not counted as restored, and `warning` names it, because
 it comes back at the server's own volume.
+
+A restart that did not put every speaker back stays open
+(`speakers-open-run.json` in the state folder names its run), one the service
+did not live to finish included. Another one is refused while it is: it would
+read the loud values and keep them as the settings from before. Once the
+speakers are right, by hand or because one came back, `music --do
+snapserver-restart --run <that run>` goes ahead from what they are at then.
 
 **`kiosk update-client`** (`camera.py`) first asks the camera computer, read
 only, how the client runs: one status of `spectra-capture-client` from the

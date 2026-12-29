@@ -31,8 +31,8 @@ def service(system, tmp_path):
     return build_service(tmp_path, system=system, tap=FakeTap())
 
 
-def restart(service, dry=False):
-    return verbs.music(service, Context("infinitary", "SPEC-12", dry=dry), {"do": "snapserver-restart"})
+def restart(service, dry=False, **more):
+    return verbs.music(service, Context("infinitary", "SPEC-12", dry=dry), {"do": "snapserver-restart", **more})
 
 
 def heard(system):
@@ -103,6 +103,66 @@ def test_a_speaker_that_does_not_come_back_is_named_and_the_settings_are_kept(sy
     run = service.records.load_run(str(failed.value).split("Run ")[1].split()[0])
     assert {"name": "Porch", "percent": 71, "muted": False} in run["before"][1]["speakers"]
     assert (run["before"][1]["stream"], run["before"][1]["muted"]) == ("TTS", True)
+
+
+class Killed(BaseException):
+    """The service's process ends here: nothing after it is run."""
+
+
+@pytest.mark.parametrize("ends", ["failed", "killed"])
+def test_a_second_restart_never_keeps_the_volumes_the_first_one_left(system, service, monkeypatch, ends):
+    """Intent: the review of the speaker restart.  The retry would read the
+    server's own full volume and save it as the one from before."""
+    system.mute.add("Client.SetVolume")
+    if ends == "killed":
+        def killed(*_):
+            raise Killed
+        monkeypatch.setattr(speakers, "put_back", killed)
+    with pytest.raises((Failed, Killed)):
+        restart(service)
+    monkeypatch.undo()
+    system.mute.clear()
+    system.clock += 60
+    assert heard(system)["shelf"] == (100, False)
+    done, asked = list(system.commands), list(service.tap.asked)
+    [run] = service.records.list_runs()
+    with pytest.raises(Refused, match=f"--run {run}"):
+        restart(service)
+    with pytest.raises(Refused, match="nothing was restarted"):
+        restart(service, run="r-0")
+    assert (system.commands, service.tap.asked) == (done, asked)
+    assert service.records.list_runs() == [run]
+
+
+def test_once_the_speakers_are_right_the_server_is_restarted_again(system, service):
+    """Intent: the same review.  What is refused has a way out, and a restart
+    that puts everything back leaves nothing open."""
+    system.mute.add("Client.SetVolume")
+    with pytest.raises(Failed):
+        restart(service)
+    system.mute.clear()
+    system.speakers["shelf"].update(percent=30, muted=False)
+    [run] = service.records.list_runs()
+    assert restart(service, run=run)["restored"] == 5
+    assert heard(system)["shelf"] == (30, False)
+    assert restart(service)["restored"] == 5
+
+
+def test_a_restart_that_failed_while_the_phone_was_asked_stops_this_one(system, service, monkeypatch):
+    """Intent: the same review.  Two were asked for, and both waited for a yes."""
+    ask = service.tap.ask
+
+    def meanwhile(*a, **k):
+        monkeypatch.setattr(service.tap, "ask", ask)
+        system.mute.add("Client.SetVolume")
+        with pytest.raises(Failed):
+            restart(service)
+        system.mute.clear()
+        return ask(*a, **k)
+    monkeypatch.setattr(service.tap, "ask", meanwhile)
+    with pytest.raises(Refused, match="did not put every speaker back"):
+        restart(service)
+    assert system.commands.count(["docker", "restart", "snapserver"]) == 1
 
 
 def test_a_volume_the_server_will_not_take_is_never_counted_as_restored(system, service):

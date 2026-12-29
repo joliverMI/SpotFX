@@ -630,8 +630,10 @@ def music(service, context, request):
     `snapserver-restart` saves every speaker's volume, mute and group before
     the container goes down and puts them back after (`speakers.py`), because
     a snapserver that comes back with everything at 100 is a genuinely
-    unpleasant surprise in a quiet house.  `spotify-recreate` is
-    `player.recreate`.  Order 27 holds: neither runs while he sleeps.
+    unpleasant surprise in a quiet house.  `run` names an earlier restart that
+    did not put every speaker back, once the speakers are right again.
+    `spotify-recreate` is `player.recreate`.  Order 27 holds: neither runs
+    while he sleeps.
     """
     what = str(request.get("do") or "")
     if what not in ("snapserver-restart", "spotify-recreate"):
@@ -640,8 +642,8 @@ def music(service, context, request):
     gates.require_access(service.crew_access())
     # Refused before his phone is asked, and looked at again after it: his
     # answer can be minutes away.
-    program = player if what == "spotify-recreate" else speakers
-    why_not = program.held_off(service)
+    why_not = (player.held_off(service) if what == "spotify-recreate"
+               else speakers.held_off(service, request.get("run")))
     if why_not and not (context.dry or service.dry):
         raise Refused(why_not)
     service.authorize(context, TAP, f"music {what}",
@@ -656,7 +658,7 @@ def music(service, context, request):
         return {"dry_run": True, "would": would}
     with service.only_one(), service.stepping(context, f"music {what}") as info:
         if what == "snapserver-restart":
-            return speakers.restart(service, context, info)
+            return speakers.restart(service, context, info, request.get("run"))
         return player.recreate(service, context, info)
 
 
