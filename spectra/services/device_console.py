@@ -148,12 +148,6 @@ def _read_stored_config() -> dict:
     return raw
 
 
-def stored_devices() -> list[dict]:
-    """Every light in the stored fx-live config, as written: today's
-    system's lights while it does not run them."""
-    return list(_read_stored_config()["devices"])
-
-
 def _write_stored_config(raw: dict) -> None:
     path = _config_path()
     path.parent.mkdir(parents=True, exist_ok=True)

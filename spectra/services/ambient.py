@@ -1130,15 +1130,10 @@ async def list_groups() -> list[dict]:
 
 
 def _stored_hue_groups() -> list[dict]:
-    from spectra.services import device_console
-    try:
-        devices = device_console.stored_devices()
-    except device_console.DeviceOpError as exc:
-        logger.warning("Ambient: the stored lights could not be read: %s", exc.reason)
-        return []
-    return sorted(({"id": d["id"], "name": (d.get("config") or {}).get("name") or d["id"]}
-                   for d in devices
-                   if d.get("id") and d.get("type") == "hue"), key=lambda g: g["id"])
+    from spectra.services import house_fixtures
+    return sorted(({"id": d["id"], "name": d["name"] or d["id"]}
+                   for d in house_fixtures.stored_devices()
+                   if d["type"] == "hue"), key=lambda g: g["id"])
 
 
 async def _engine_hue_groups() -> list[dict]:

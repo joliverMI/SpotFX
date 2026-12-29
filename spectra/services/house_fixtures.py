@@ -410,7 +410,10 @@ def kick() -> None:
 
 # ── naming fixtures ────────────────────────────────────────────────────────
 
-def _stored_devices() -> list[dict]:
+def stored_devices() -> list[dict]:
+    """[{id, type, name}] of every light in the stored fx-live config:
+    today's system's lights while it does not run them. Empty when the file
+    cannot be read."""
     from spectra import config as scfg
     path = scfg.FX_LIVE_CONFIG_DIR / "config.json"
     try:
@@ -436,7 +439,7 @@ def _known_devices() -> list[dict]:
             out.append({"id": str(did), "type": getattr(dev, "type", None),
                         "name": getattr(dev, "name", None)})
         return out
-    return _stored_devices()
+    return stored_devices()
 
 
 def resolve_fixture(name_or_id: str) -> tuple[Optional[dict], Optional[str]]:
