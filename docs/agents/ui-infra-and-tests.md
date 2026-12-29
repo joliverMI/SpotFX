@@ -270,6 +270,15 @@ that a test runs writes its pictures to the folder the test gives it
 `docs/evidence/`, which a person refreshes by running the script by hand.
 The automatic checks fail a run that changes what `git status` shows.
 
+**A test that fires a real scene leaves the shared conductor as it found
+it.** A live `scene_compiler.fire_scene` hands its scene to
+`spectra.services.engine.conductor`, a module global the whole run shares,
+and a scene left there is the scene showing for every later test (a later
+dwell hold plays its update on it). Ask for `conductor_left_as_found`
+(`tests/conftest.py`), which `facade_writes_nowhere` already brings, or
+replace `engine.conductor` with monkeypatch; never patch a later test to
+cope with what an earlier one left.
+
 **Same answer every time, in any order.** `tests/steady_random.py` seeds
 every `np.random.default_rng()` made during a test (an effect makes its own
 on activation; a check script wraps its run in `steady_random.pinned(seed)`)

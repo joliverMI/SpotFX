@@ -59,9 +59,6 @@ def held_back(monkeypatch):
     # The note detail shows only entries that have a place in the song.
     monkeypatch.setattr(fire_history, "_current_track_state",
                         lambda: ("spotify:track:held", 45_000))
-    # A dwell hold plays an update on the scene showing, and the engine is
-    # shared with every earlier test, so say that none is.
-    monkeypatch.setattr(engine.conductor, "scene", None)
     star, fish = SceneV2(name="Star"), SceneV2(name="Fish")
     scene_store.save(star)
     scene_store.save(fish)
