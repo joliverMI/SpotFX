@@ -576,11 +576,14 @@ no connection, so a page or Sonic can ask it on every request.
   `spectra/web/harness/twosystems.tsx` (build it with
   `npx vite build --config vite.harness.config.ts` first), on both
   systems, and presses each changed control: the Devices and AV Sync
-  saves, the House chip's tap, hold and double tap. It fails on a missing
-  link, an unmocked request, a page error, or a press that sends other
-  than the one request expected. `--dist` serves another build of the
-  pages (a before picture) and `--only` takes some views. It is run by
-  hand, not by the test suite.
+  saves, the House chip's tap, hold and double tap. It fails on missing
+  words or a missing link, an unmocked request, a page error, or a press
+  that sends other than the one request expected. `--out` saves one
+  picture per view; without it the script runs only the checks, which is
+  what `tests/test_two_systems_pages.py` does on every full test run (it
+  skips, saying why, with no harness build or no Chromium). `--dist`
+  serves another build of the pages (a before picture) and `--only` takes
+  some views.
 
 ### Checks
 

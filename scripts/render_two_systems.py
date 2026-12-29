@@ -12,9 +12,12 @@ On the new system it presses each changed control and FAILS unless the
 page sent exactly the expected request: the Devices page's and AV Sync's
 timing saves, and the House chip's tap (opens the house program's page),
 hold and double tap (each switches the house program, never today's house
-lighting). On today's system it checks the chip still switches today's
-house lighting. Each picture is taken after its press, so it shows what
-the press left on the page.
+lighting). It also checks the words and links each page must carry: the
+Status page's system row and its link to the switch, Hue Hold's line, and
+the links on the House, Rooms, room effects and night run pages. On
+today's system it checks the chip still switches today's house lighting.
+Each picture is taken after its press, so it shows what the press left
+on the page.
 
 It also fails on a JavaScript error and on a request the mock does not
 know.
@@ -26,6 +29,8 @@ answered inside the browser (CDP Fetch), so no request for it leaves it.
 
     cd spectra/web && npx vite build --config vite.harness.config.ts
     .venv/bin/python scripts/render_two_systems.py --out <folder>
+    # the checks alone, no pictures (what tests/test_two_systems_pages.py runs):
+    .venv/bin/python scripts/render_two_systems.py
     # master's server answered the Hue area list empty while released:
     .venv/bin/python scripts/render_two_systems.py --out <folder> --backend master
 """
@@ -47,7 +52,7 @@ from typing import Awaitable, Callable, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_ui_fidelity import (  # noqa: E402
-    HARNESS_DIST, find_chrome, free_port, serve, wait_for_devtools, websockets,
+    HARNESS_DIST, REPO, find_chrome, free_port, harness_stale, serve, wait_for_devtools, websockets,
 )
 
 WIDTH, HEIGHT = 1280, 900
@@ -177,10 +182,15 @@ class View:
     opens: Optional[str] = None
     #: links the page must carry: a selector and its href
     links: list[tuple[str, str]] = field(default_factory=list)
-    #: words the page must show once the press is done (a toast, say)
+    #: words the page must show, after the press when there is one (a toast, say)
     shows: Optional[str] = None
     #: a control's title must start with these words: a selector and the words
     titled: Optional[tuple[str, str]] = None
+
+    @property
+    def checks(self) -> bool:
+        return bool(self.expect or self.forbid or self.links or self.opens
+                    or self.shows or self.titled)
 
 
 CHIP = ".mode-chip-link"
@@ -249,7 +259,9 @@ def views(after: bool) -> list[View]:
     out = [
         # ── today's system: as it was, but for the Status row, "Take back"
         # and the Hue area list
-        View("today-status", "page=/status", status_ready),
+        View("today-status", "page=/status", status_ready,
+             shows="Today's system — Disco Lights" if after else None,
+             links=[("a[data-house-switch]", switch)] if after else []),
         View("today-released-banner", "page=/status&owner=released", status_ready, clip=".release-banner"),
         View("today-devices", "page=/devices", loaded("Timing offset (ms)")),
         View("today-avsync", "page=/avsync", loaded("Proposed equalization"),
@@ -267,8 +279,10 @@ def views(after: bool) -> list[View]:
              forbid=[("PUT", "/house-program/settings")]),
         # ── the new system
         View("new-status", "page=/status&owner=engine", status_ready,
+             shows="The new system — its engine, with the house program" if after else None,
              links=[("a[data-house-switch]", switch)] if after else []),
-        View("new-status-program-down", "page=/status&owner=engine&program=down", status_ready),
+        View("new-status-program-down", "page=/status&owner=engine&program=down", status_ready,
+             shows="the house program is not answering" if after else None),
         View("new-devices", "page=/devices&owner=engine", loaded("Timing offset (ms)"),
              act=set_timing if after else None,
              expect=[("PUT", "/devices/hue-area-one/timing", {"timing_offset_ms": -60})] if after else []),
@@ -276,7 +290,8 @@ def views(after: bool) -> list[View]:
              act=apply_first_proposal if after else None, clip="xpath-avsync",
              expect=[("PUT", "/devices/hue-area-one/timing", {"timing_offset_ms": 60})] if after else []),
         View("new-hue-hold", "page=/status&owner=engine", status_ready, act=open_hue_hold,
-             clip=".top-bar-group-panel"),
+             clip=".top-bar-group-panel",
+             shows="house lighting takes over on the new system" if after else None),
         # The program's mode is Night light and today's is Evening, so the
         # title says whose mode the chip shows.
         View("new-chip", "page=/status&owner=engine", status_ready, act=hover_chip,
@@ -314,7 +329,7 @@ AVSYNC_CARD = """(() => {
 })()"""
 
 
-async def render(out_dir: Path, backend: str, after: bool, dist: Path = HARNESS_DIST,
+async def render(out_dir: Optional[Path], backend: str, after: bool, dist: Path = HARNESS_DIST,
                  only: Optional[set[str]] = None) -> int:
     if websockets is None:
         print("SKIP: the `websockets` package is not installed in this interpreter")
@@ -323,11 +338,19 @@ async def render(out_dir: Path, backend: str, after: bool, dist: Path = HARNESS_
         print("SKIP: harness-dist/twosystems.html is not built — run "
               "`cd spectra/web && npx vite build --config vite.harness.config.ts`")
         return 0
+    if dist == HARNESS_DIST:
+        stale = harness_stale(dist / "twosystems.html", REPO / "spectra/web/harness/twosystems.tsx",
+                              REPO / "spectra/web/src")
+        if stale is not None:
+            print(f"SKIP: stale harness bundle — rebuild (newer than harness-dist/twosystems.html: "
+                  f"{stale.relative_to(REPO)})")
+            return 0
     chrome = os.environ.get("CHROME") or find_chrome()
     if chrome is None:
         print("SKIP: no Chromium found (set CHROME to one)")
         return 0
-    out_dir.mkdir(parents=True, exist_ok=True)
+    if out_dir is not None:
+        out_dir.mkdir(parents=True, exist_ok=True)
     httpd = serve(dist, free_port())
     base = f"http://127.0.0.1:{httpd.server_address[1]}/spectra/twosystems.html"
     port = free_port()
@@ -356,6 +379,8 @@ async def render(out_dir: Path, backend: str, after: bool, dist: Path = HARNESS_
             for v in views(after):
                 if only and v.name not in only:
                     continue
+                if out_dir is None and not v.checks:
+                    continue
                 failures += await one(b, base, backend, v, out_dir)
         b.reader.cancel()
     finally:
@@ -372,7 +397,7 @@ async def render(out_dir: Path, backend: str, after: bool, dist: Path = HARNESS_
     return 1 if failures else 0
 
 
-async def one(b: Browser, base: str, backend: str, v: View, out_dir: Path) -> list[str]:
+async def one(b: Browser, base: str, backend: str, v: View, out_dir: Optional[Path]) -> list[str]:
     failures: list[str] = []
     b.opened.clear()
     await b.send("Page.navigate", {"url": f"{base}?{v.query}&backend={backend}"})
@@ -410,8 +435,9 @@ async def one(b: Browser, base: str, backend: str, v: View, out_dir: Path) -> li
     if clip == "xpath-avsync":
         await b.eval(AVSYNC_CARD)
         clip = "[data-shot=avsync]"
-    out = out_dir / f"{v.name}.png"
-    await b.shoot(out, None if v.opens else clip)
+    out = out_dir / f"{v.name}.png" if out_dir is not None else None
+    if out is not None:
+        await b.shoot(out, None if v.opens else clip)
     if not v.opens:
         errors = await b.eval("window.__errors")
         unknown = await b.eval("window.__unmocked")
@@ -419,7 +445,7 @@ async def one(b: Browser, base: str, backend: str, v: View, out_dir: Path) -> li
             failures.append(f"{v.name}: JavaScript errors {errors}")
         if unknown:
             failures.append(f"{v.name}: requests the mock does not know {sorted(set(unknown))}")
-    print(f"{'✗' if failures else '✓'} {v.name} → {out}")
+    print(f"{'✗' if failures else '✓'} {v.name}" + (f" → {out}" if out else ""))
     if sent and (v.expect or v.forbid):
         print(f"    sent: {json.dumps(sent)}")
     if v.opens:
@@ -429,7 +455,9 @@ async def one(b: Browser, base: str, backend: str, v: View, out_dir: Path) -> li
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--out", type=Path, required=True, help="the folder the pictures go to")
+    ap.add_argument("--out", type=Path,
+                    help="the folder the pictures go to; without it only the views that "
+                         "check something run, and nothing is saved")
     ap.add_argument("--backend", choices=("branch", "master"), default="branch",
                     help="whose server answer the Hue area list shows while released")
     ap.add_argument("--before", action="store_true",
