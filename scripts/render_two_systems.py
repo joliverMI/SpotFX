@@ -20,7 +20,7 @@ Each picture is taken after its press, so it shows what the press left
 on the page.
 
 It also fails on a JavaScript error and on a request the mock does not
-know.
+know. A machine that cannot run it gets exit status SKIPPED, not 0.
 
 Never touches a live service: the harness is served from the built
 `harness-dist` by a plain static server on a spare port, the page's own
@@ -56,6 +56,11 @@ from check_ui_fidelity import (  # noqa: E402
 )
 
 WIDTH, HEIGHT = 1280, 900
+#: The exit status when this machine cannot run the check (no `websockets`,
+#: no harness build or a stale one, no Chromium); the line before it says
+#: which, after "SKIP:". tests/test_two_systems_pages.py shows it as a skip,
+#: and as a failure in CI, never as a pass.
+SKIPPED = 3
 #: The house program's port the harness answers with, and so the page the
 #: chip's tap opens (the page's address is built from it when no address
 #: is set).
@@ -341,22 +346,22 @@ async def render(out_dir: Optional[Path], backend: str, after: bool, dist: Path 
                  only: Optional[set[str]] = None) -> int:
     if websockets is None:
         print("SKIP: the `websockets` package is not installed in this interpreter")
-        return 0
+        return SKIPPED
     if not (dist / "twosystems.html").is_file():
         print("SKIP: harness-dist/twosystems.html is not built — run "
               "`cd spectra/web && npx vite build --config vite.harness.config.ts`")
-        return 0
+        return SKIPPED
     if dist == HARNESS_DIST:
         stale = harness_stale(dist / "twosystems.html", REPO / "spectra/web/harness/twosystems.tsx",
                               REPO / "spectra/web/src")
         if stale is not None:
             print(f"SKIP: stale harness bundle — rebuild (newer than harness-dist/twosystems.html: "
                   f"{stale.relative_to(REPO)})")
-            return 0
+            return SKIPPED
     chrome = os.environ.get("CHROME") or find_chrome()
     if chrome is None:
         print("SKIP: no Chromium found (set CHROME to one)")
-        return 0
+        return SKIPPED
     if out_dir is not None:
         out_dir.mkdir(parents=True, exist_ok=True)
     httpd = serve(dist, free_port())

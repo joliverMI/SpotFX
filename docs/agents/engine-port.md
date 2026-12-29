@@ -583,8 +583,10 @@ request.
   words or a missing link, an unmocked request, a page error, or a press
   that sends other than the one request expected. `--out` saves one
   picture per view; without it the script runs only the checks, which is
-  what `tests/test_two_systems_pages.py` does on every full test run (it
-  skips, saying why, with no harness build or no Chromium). `--dist`
+  what `tests/test_two_systems_pages.py` does on every full test run. With
+  no harness build, a stale one or no Chromium the script exits
+  `SKIPPED` (3), saying why; the test shows that as a skip, and in CI
+  (`CI` set) as a failure, never as a pass. `--dist`
   serves another build of the pages (a before picture) and `--only` takes
   some views.
 
