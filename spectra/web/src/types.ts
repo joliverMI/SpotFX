@@ -786,7 +786,10 @@ export interface RoomControlState {
  * answers, not a read-back: `waits_for_music` names every group whose write
  * the engine kept for the music show's turn (no song plays, or the house
  * show has the lights), present only while non-empty; `unconfirmed` names
- * the groups whose write it refused for any other reason. */
+ * the groups whose write it refused for any other reason;
+ * `unknown_shield_categories` names each shield category the engine's
+ * catalogue does not know, whose lights are spared as Disco Lights' own
+ * device model lists them, present only while non-empty. */
 export interface DarkLightResult {
   status: 'default' | 'dark' | 'light' | 'no-devices' | 'handover-in-progress' | 'released' | 'failed';
   locked?: string[];
@@ -797,6 +800,7 @@ export interface DarkLightResult {
   house_overridden?: string[];
   waits_for_music?: string[];
   unconfirmed?: string[];
+  unknown_shield_categories?: string[];
   error?: string;
 }
 

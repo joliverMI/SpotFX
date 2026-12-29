@@ -12,7 +12,9 @@ its lease.
 One preview hold at a time in this process. Opening one ends the one
 before it (the engine replaces it), and the older session is told so. A
 camera run's or a night run's hold is never replaced: opening a preview
-then is refused with a sentence that says who holds the lights.
+then is refused with a sentence that says who holds the lights. A preview
+ends when the house program's mode changes under it, since the house's
+writes wait for the hold to end.
 
 Today's engine has no hold; callers ask `on_hold()` and keep today's path
 when it answers False.
@@ -99,6 +101,9 @@ async def house_levels(engine: RemoteEngine, lights: dict[str, int]) -> dict[str
     the whole hold, so a light still gliding takes the lower of the level it
     is at and the level it glides to (`level_target`): a preview may be
     dimmer than the room, never brighter than where the house is taking it.
+    A glide the house starts later cannot reach the lights while the hold
+    stands, so a change of the house's mode ends the hold instead
+    (PreviewHold._house_moved).
 
     The levels are asked of the engine for each preview, never read from
     RemoteEngine's copy of its status: before the first copy there is none,
@@ -190,6 +195,13 @@ async def _places(
     return places, known
 
 
+def _house_mode() -> Optional[tuple[Optional[str], bool, Optional[str]]]:
+    """(mode id, house lighting on, mode name) as the house program last
+    said them, or None before it has."""
+    word = house_program.heard_word()
+    return None if word is None else (word.mode_id, word.enabled, word.mode_name)
+
+
 def pixel_levels(level: Any, count: int) -> list[float]:
     """A light's level from house_levels, one a pixel."""
     return [float(x) for x in level] if isinstance(level, list) else [float(level)] * count
@@ -211,6 +223,7 @@ class PreviewHold:
         self.draws = 0
         self._told: list[Callable[[str], Any]] = []
         self._renewer: Optional[asyncio.Task] = None
+        self._house = _house_mode()
 
     @property
     def active(self) -> bool:
@@ -265,6 +278,27 @@ class PreviewHold:
                 logger.exception("engine hold: an end callback of %s failed", self.what)
         self._told.clear()
 
+    def _house_moved(self) -> Optional[str]:
+        """Why this hold ends because the house program's mode changed since
+        it opened, or None. The engine refuses the house's writes while the
+        hold stands, so its status keeps the old mode's levels until the hold
+        ends: the house program is the only one that says the mode changed."""
+        now = _house_mode()
+        if now is None:
+            return None
+        if self._house is None:
+            # Opened before the house program's first answer since the lights
+            # came to the engine, which comes within house_program.EVERY_S:
+            # that answer is the mode the preview was opened under.
+            self._house = now
+            return None
+        (was_mode, was_on, _), (mode, on, name) = self._house, now
+        if on != was_on:
+            return f"house lighting was switched {'on' if on else 'off'}"
+        if mode == was_mode:
+            return None
+        return "the house mode was cleared" if mode is None else f"the house mode changed to {name}"
+
     async def _renew(self, sleep: Callable[[float], Any]) -> None:
         while self.ended is None:
             left = self.ends_at - self._clock()
@@ -276,6 +310,10 @@ class PreviewHold:
                 return
             if self._clock() >= self.ends_at:
                 await self.end("its time was up")
+                return
+            moved = self._house_moved()
+            if moved is not None:
+                await self.end(moved)
                 return
             reply = await self.engine.renew_hold(m.RenewHold(self.id))
             if reply.ok:

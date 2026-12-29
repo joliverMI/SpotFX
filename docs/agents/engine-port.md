@@ -709,6 +709,16 @@ scale a held picture by the house levels; the holder does.
   of a renewal or a draw ends the session with the engine's reason (what
   follows `ENDED_SAYS`, or the whole detail of a draw the engine answers
   "the hold ended before the picture left: ...").
+- **A change of the house's mode ends the hold.** The engine refuses the
+  house's writes while a hold stands, so its status keeps the old mode's
+  levels until the hold ends and a mode turned to during a preview, Night
+  light among them, would wait up to its 180 s. Before each renewal
+  `PreviewHold._house_moved` compares what the house program last said
+  (`house_program.heard_word()`, read once a second) with what it said when
+  the hold opened, and ends the hold when the mode changed, was cleared, or
+  house lighting was switched on or off ("the house mode changed to Night
+  light"). A hold opened before the house program's first answer since
+  the lights came to the engine takes that answer as its mode.
 - **A first picture that fails ends the hold.** No session holds the hold
   until its first picture is drawn, so nothing else would end it before its
   end time: the colour preview ends it when its first `apply` fails, and
@@ -744,8 +754,9 @@ scale a held picture by the house levels; the holder does.
   not answer. A light's level is read once for the whole hold, so it is the
   lower of the status's `level` (now) and `level_target` (where a glide
   ends): a mode gliding into Night light is not held at its earlier
-  brightness. Once a show's look is on, a light the status names no
-  level for is at full: the house program sends only the levels its mode
+  brightness, and a mode the house turns to later ends the hold (above).
+  Once a show's look is on, a light the status names no level for is at
+  full: the house program sends only the levels its mode
   changes, so a light the mode leaves at full is never named, and a
   preview cannot instead wait for a level for every light. The AV Sync
   flash leaves out the same lights and draws every pixel the house leaves

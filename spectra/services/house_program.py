@@ -296,6 +296,13 @@ def waiting() -> bool:
     return in_charge() and _heard.word is None
 
 
+def heard_word() -> Optional[Word]:
+    """What the house program last said while it governs, with any mode or
+    none and house lighting on or off; None until it has answered since the
+    lights came to the other engine."""
+    return _heard.word if in_charge() else None
+
+
 def acting_word() -> Optional[Word]:
     """The house program's mode while it governs and drives: in charge, a
     mode set and house lighting on. None otherwise, which defers nothing."""
