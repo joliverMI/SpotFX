@@ -86,7 +86,12 @@ def _quick_renewals(monkeypatch):
     preview_pause.clear()
 
 
-async def _the_other_engine_holds_the_lights(engine: StandIn, **layout) -> RemoteEngine:
+async def _the_other_engine_holds_the_lights(engine: StandIn, *, house_look: bool = True,
+                                             **layout) -> RemoteEngine:
+    """With `house_look`, the house show's look is on the lights, as once
+    it has written in its turn; the stand-in's `output` is what it wrote."""
+    if house_look:
+        engine.on_the_lights = "house"
     settings.save(address=f"{HOST}:{engine.port}")
     _write_layout(**layout)
     lo._save(lo.OwnershipRecord(owner=lo.ENGINE))
@@ -305,6 +310,50 @@ def _a_hue_area_with_its_middle_bulb_off() -> StandIn:
                               "effect": {"type": "gradient", "config": {"gradient": "#0000ff"}}}}
     engine.output = {"hue-area/bulb-2": {"state": "dark", "level": 1.0}}
     return engine
+
+
+def test_a_preview_is_refused_until_a_show_has_put_its_look_on_the_lights():
+    """The second review of this change, finding N1: an engine that has
+    just started answers get-status, but no show has written yet, so its
+    status names no light's level. The engine itself says `starting` false
+    then; it says `on_the_lights` none. A preview refuses rather than take
+    every light as fully on, and starts once the house's look is on."""
+    async def main():
+        engine = _showing_tv_mapper("gradient", {"gradient": "#0000ff"})
+        engine.output = {}
+        await engine.serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine, house_look=False)
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            said = []
+            for starting, on_the_lights in ((False, None), (True, "house")):
+                engine.starting, engine.on_the_lights = starting, on_the_lights
+                for start in (lambda: av_sync_pattern.PatternDriver().start(duration_s=1.0),
+                              lambda: room_preview.start(_colour_card(), hold=False)):
+                    with pytest.raises(engine_hold.HoldRefused) as refused:
+                        await start()
+                    said.append(str(refused.value))
+            opened_before = len(_holds(engine, m.OpenHold))
+            engine.starting, engine.on_the_lights = False, None
+            # The house show's first write in its turn puts its look on.
+            reader, writer = await engine.connect()
+            for message in (m.OfferBase("house", 15.0),
+                            m.SetLevel(lights=("tv-strip",), level=0.5, fade_s=0.0)):
+                writer.write(m.encode(message).encode() + b"\n")
+                answer = m.decode(await reader.readline())
+                assert getattr(answer, "yours", None) or getattr(answer, "ok", None)
+            started = await room_preview.start(_colour_card(), hold=False)
+            writer.close()
+            return said, opened_before, started, engine
+        finally:
+            await _close(engine)
+
+    said, opened_before, started, engine = asyncio.run(main())
+    assert said == ["The engine has not said which lights the house leaves on, so the "
+                    "preview cannot start: no show has put its look on the lights since "
+                    "the engine started."] * 4
+    assert opened_before == 0
+    assert started["applied"] and len(_holds(engine, m.OpenHold)) == 1
 
 
 def test_a_preview_keeps_a_bulb_the_house_has_off_dark():

@@ -706,10 +706,17 @@ scale a held picture by the house levels; the holder does.
   before the first copy there is none, and every light would read as fully
   on. An engine that does not answer refuses the preview before any hold
   opens ("The engine has not said which lights the house leaves on, so the
-  preview cannot start: ..."). The AV Sync flash leaves out the same lights
-  and draws every pixel the house leaves lit at full, since it measures the
-  lights as today's engine draws them. A dummy device reaches no light and
-  is never held.
+  preview cannot start: ..."), and so does one whose status says `starting`
+  or names no show in `base.on_the_lights`. The engine says `starting`
+  false once it answers at all; `on_the_lights` stays none from its start
+  until a show's first write lands in its turn, and until then `output`
+  names no light. Once a show's look is on, a light the status names no
+  level for is at full: the house program sends only the levels its mode
+  changes, so a light the mode leaves at full is never named, and a
+  preview cannot instead wait for a level for every light. The AV Sync
+  flash leaves out the same lights and draws every pixel the house leaves
+  lit at full, since it measures the lights as today's engine draws them.
+  A dummy device reaches no light and is never held.
 - **Nothing is written to the show,** so a session on the hold keeps no
   snapshot and stores nothing; after a restart there is nothing to land
   back, and the engine ends a hold nobody renews within its lease.

@@ -95,7 +95,11 @@ async def house_levels(engine: RemoteEngine, lights: dict[str, int]) -> dict[str
     The levels are asked of the engine for each preview, never read from
     RemoteEngine's copy of its status: before the first copy there is none,
     and every light would read as fully on. An engine that does not answer
-    raises HoldRefused, and the preview opens no hold."""
+    raises HoldRefused, and the preview opens no hold. So does one that says
+    it is starting, or whose status names no show's look on the lights
+    (`base.on_the_lights`): from its start until a show's first write it
+    names no light's level, and a light it names no level for would read as
+    fully on."""
     try:
         status = await engine.get_status(m.GetStatus())
     except (OSError, m.MessageError) as exc:
@@ -103,6 +107,11 @@ async def house_levels(engine: RemoteEngine, lights: dict[str, int]) -> dict[str
         raise HoldRefused(_sentence(
             f"the engine has not said which lights the house leaves on, so the "
             f"preview cannot start: {exc}")) from None
+    if status.starting or not (status.base or {}).get("on_the_lights"):
+        raise HoldRefused(_sentence(
+            "the engine has not said which lights the house leaves on, so the "
+            "preview cannot start: no show has put its look on the lights since "
+            "the engine started"))
     # The status's output also carries counters that are not lights.
     held = {name: state for name, state in status.output.items()
             if isinstance(state, dict) and "state" in state}

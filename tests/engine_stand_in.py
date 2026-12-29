@@ -186,6 +186,11 @@ class StandIn:
         #: has lent: {light: why}
         self.output: dict = {}
         self.withheld: dict[str, str] = {}
+        #: The show whose look is on the lights, as get-status's `base`
+        #: names it: none from the engine's start until a show's first write
+        #: lands in its turn. `starting` is what get-status says of it.
+        self.on_the_lights: Optional[str] = None
+        self.starting = False
         #: {message kind: Refusal} the stand-in answers that kind with
         self.refusing: dict[str, m.Refusal] = {}
         #: {light id: entry} the lights' settings, each entry shaped as the
@@ -626,6 +631,7 @@ class StandIn:
                                        refusal.code if refusal else None))
             if refusal is not None:
                 return m.WriteResult(ok=False, refusal=refusal)
+            self.on_the_lights = self._turn_show
             self._tell(message)
             timing = getattr(message, "timing", None)
             return m.WriteResult(
@@ -808,13 +814,15 @@ class StandIn:
         now = self.clock()
         return m.EngineStatus(
             ownership=m.Ownership(owner="engine", updated_wall_s=0.0), live=True,
-            starting=False, scope=None, audio=dict(self.audio), output=m.plain_copy(self.output),
+            starting=self.starting, scope=None, audio=dict(self.audio),
+            output=m.plain_copy(self.output),
             withheld=dict(self.withheld),
             suspended=False, suspended_lights=None, pulse_mods={},
             light_delays_ms=dict(self.light_delays_ms), background_fade_s=1.0, gain_masks={},
             write_seam={"writes": len(self.writes())}, activation=None, song=None, scene=None,
             planned_writes=0, recent_refusals=(),
             base={"holder": self._turn_show, "turn": self.turn_number,
+                  "on_the_lights": self.on_the_lights,
                   "offers": {show: round(max(0.0, offer.until - now), 3)
                              for show, offer in self._offers.items()}})
 
