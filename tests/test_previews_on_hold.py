@@ -577,7 +577,10 @@ def test_the_flare_preview_ends_at_its_end_time(monkeypatch):
 # why. The review of that fix (#678) found three ways the house could still
 # move unseen: a new season or a lower music level inside one mode (F3), a
 # house program that stops answering (F1), and a mode change while the
-# preview opens (F2).
+# preview opens (F2). The review of those (#680) found a preview opening
+# only to end while the house program is silent (finding 1), ends with
+# nothing moved in the room (findings 3 and 4), and an AV Sync flash cut
+# short by a level it does not draw at (finding 5).
 
 def _house_answer() -> dict:
     """The house program's status in its own shape, under Standard with no
@@ -686,6 +689,141 @@ def test_a_preview_ends_when_the_house_changes_mode_while_it_opens(monkeypatch):
     ended, heartbeat, engine = asyncio.run(main())
     assert ended and engine.hold_now is None and len(_holds(engine, m.OpenHold)) == 1
     assert heartbeat["detail"] == "the house mode changed to Night light"
+
+
+def test_a_preview_is_refused_while_the_house_program_is_silent(monkeypatch):
+    """#680 finding 1: with the house's look still on the lights, a preview
+    asked for while the house program is not answering is refused, rather
+    than opened only to end at its first renewal."""
+    said = _house_answer()
+    _following(monkeypatch, said)
+
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            await house_program.step()
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            said["silent"] = True
+            await house_program.step()
+            refusals = []
+            for start in (lambda: av_sync_pattern.PatternDriver().start(duration_s=1.0),
+                          lambda: room_preview.start(_colour_card(), hold=False)):
+                with pytest.raises(engine_hold.HoldRefused) as refused:
+                    await start()
+                refusals.append(str(refused.value))
+            return refusals, engine
+        finally:
+            await _close(engine)
+
+    refusals, engine = asyncio.run(main())
+    assert refusals == ["The house program is not answering, so the preview cannot start "
+                        "until it answers again."] * 2
+    assert _holds(engine, m.OpenHold) == []
+
+
+async def _after_the_house_says(engine: StandIn, said: dict, change: dict, open_it) -> tuple:
+    """Open a preview with `open_it`, let the house program say `change`,
+    and give the hold four renewals to end. (ended, why, renewals since)."""
+    remote = await _the_other_engine_holds_the_lights(engine)
+    await house_program.step()
+    assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+    await open_it()
+    hold = engine_hold.current()
+    assert hold is not None
+    said.update(change)
+    await house_program.step()
+    renewed = len(_holds(engine, m.RenewHold))
+    await asyncio.sleep(4 * engine_hold.RENEW_EVERY_S)
+    return (hold.ended is not None, hold.ended,
+            len(_holds(engine, m.RenewHold)) - renewed)
+
+
+async def _open_the_flare_preview(engine: StandIn) -> None:
+    scene, kind = _scene_and_kind()
+    await flare_preview_hold.open_hold(scene, kind, 1.0, heartbeat_timeout_s=15.0)
+    assert await until(lambda: engine.hold_now is not None and engine.hold_now.pictures,
+                       timeout_s=5.0)
+
+
+@pytest.mark.parametrize("before, after, why", [
+    # Under "ignore" the show takes no music level, so none reaches a light.
+    ({"policy": "ignore", "hue": "hold", "levels": {}},
+     {"policy": "ignore", "hue": "hold", "levels": {"tv-strip": 0.5}}, None),
+    # The same level, set before, reaches the light once the music takes it.
+    ({"policy": "ignore", "hue": "hold", "levels": {"tv-strip": 0.02}},
+     {"policy": "show", "hue": "join", "levels": {"tv-strip": 0.02}},
+     "the house lowered the music level of tv-strip"),
+])
+def test_a_preview_ends_on_a_music_level_only_when_the_show_takes_it(monkeypatch, before,
+                                                                    after, why):
+    """#680 finding 3: the show takes a mode's music levels only under a
+    "show" policy (sync_levels), so only those end a preview."""
+    said = _house_answer()
+    said["music"] = before
+    _following(monkeypatch, said)
+
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            return await _after_the_house_says(
+                engine, said, {"music": after}, lambda: _open_the_flare_preview(engine))
+        finally:
+            await _close(engine)
+
+    ended, said_why, renewals = asyncio.run(main())
+    assert said_why == why and ended is (why is not None)
+    if why is None:
+        assert renewals >= 2
+
+
+def test_a_season_the_house_program_could_not_read_ends_no_preview(monkeypatch):
+    """#680 finding 4: the house program leaves its season part out when its
+    own season read fails. A preview opened then, with Winter on, is not
+    ended when the season part comes back with Winter still on."""
+    said = _house_answer()
+    winter = {"season": {"id": "season-winter", "name": "Winter"}, "manual": False,
+              "auto_enabled": True, "clock_season": "season-winter", "count": 10}
+    del said["season"]
+    _following(monkeypatch, said)
+
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            return await _after_the_house_says(
+                engine, said, {"season": winter}, lambda: _open_the_flare_preview(engine))
+        finally:
+            await _close(engine)
+
+    ended, why, renewals = asyncio.run(main())
+    assert not ended and why is None and renewals >= 2
+
+
+@pytest.mark.parametrize("level, why", [
+    (0.5, None),
+    (0.0, "the house lowered the music level of tv-strip"),
+])
+def test_the_av_sync_flash_ends_on_a_music_level_only_at_zero(monkeypatch, level, why):
+    """#680 finding 5: the flash draws every light the house leaves lit at
+    full, so a lower music level cuts it short only when it turns the light
+    off."""
+    said = _house_answer()
+    _following(monkeypatch, said)
+
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            return await _after_the_house_says(
+                engine, said,
+                {"music": {"policy": "show", "hue": "join", "levels": {"tv-strip": level}}},
+                lambda: av_sync_pattern.PatternDriver().start(duration_s=5.0))
+        finally:
+            await _close(engine)
+
+    ended, said_why, renewals = asyncio.run(main())
+    assert said_why == why and ended is (why is not None)
+    if why is None:
+        assert renewals >= 2
 
 
 def test_a_second_preview_replaces_the_first():

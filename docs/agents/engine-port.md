@@ -720,18 +720,35 @@ scale a held picture by the house levels; the holder does.
   and pass to `open_preview`, so a mode changed while the preview opens is
   seen too). It ends the hold when the mode changed or was cleared, house
   lighting was switched on or off, the season changed (a season lays its
-  own levels over the mode), or a held light's music level
-  (`music.levels`; a light it does not name is at full) went down ("the
+  own levels over the mode), or a held light's music level went down ("the
   house mode changed to Night light", "the house season changed to
-  Winter", "the house lowered the music level of tv-strip"). It ends it
-  also while the latest read of the house program got no answer it could
-  read (`house_program.unanswered()`: "the house program stopped
-  answering"), since a change would then go unheard; the follower keeps
-  the last mode it heard, so the mode alone would never say so. A hold
-  opened before the house program's first answer since the lights came to
-  the engine takes that answer as its house. What the house program's
-  status does not carry cannot end a hold: a mode whose resting levels are
-  edited in place, under the same mode, season and music levels.
+  Winter", "the house lowered the music level of tv-strip"). The music
+  levels compared are `house_program.show_levels()`, the ones the show
+  takes as its base: `music.levels` under a "show" policy, none under any
+  other, and a light they do not name is at full. The AV Sync flash, which
+  draws every light at full (`open_preview(at_full=True)`), ends on a
+  music level only when it reaches 0. A season part the house program left
+  out or this cannot read is unknown, not over (`Word.season_said`): it
+  ends nothing, and the first season read after it becomes the hold's. It
+  ends the hold also while the latest read of the house program got no
+  answer it could read ("the house program stopped answering"), since a
+  change would then go unheard; the follower keeps the last mode it heard,
+  so the mode alone would never say so. That reason comes first, before
+  any change it last heard. `_house_moved` reads both from one
+  `house_program.hearing()`, because `in_charge()` forgets what was heard
+  on a change of hands. A hold opened before the house program's first
+  answer since the lights came to the engine takes that answer as its
+  house. What the house program's status does not carry cannot end a hold.
+  The preview froze the engine's output levels, which while no song plays
+  are the mode's resting levels, while the levels compared are its music
+  levels: a resting level edited in place, under the same mode, season
+  and music levels, ends nothing.
+- **A silent house program refuses a preview.** `open_preview` refuses,
+  before it asks the engine for the hold, while `house_program.unanswered()`
+  ("The house program is not answering, so the preview cannot start until
+  it answers again."), since the hold would end at its first renewal. It
+  asks after `house_levels`, whose own refusal names the house program when
+  no show's look is on the lights; that sentence stays for that case.
 - **A first picture that fails ends the hold.** No session holds the hold
   until its first picture is drawn, so nothing else would end it before its
   end time: the colour preview ends it when its first `apply` fails, and

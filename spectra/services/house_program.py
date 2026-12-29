@@ -139,18 +139,26 @@ class Word:
     #: it; None when none is on or the answer does not say.
     season_id: Optional[str] = None
     season_name: Optional[str] = None
+    #: False when the answer had no season part this could read, which the
+    #: house program leaves out when its own season read fails: the season
+    #: is then unknown, not over.
+    season_said: bool = False
 
 
-def _season(raw: dict) -> tuple[Optional[str], Optional[str]]:
-    """(id, name) of the season the answer says is on. A season part this
-    cannot read reads as no season rather than refusing the answer: the
-    music follows the mode alone, and only a preview's hold reads the
-    season (engine_hold)."""
+def _season(raw: dict) -> dict:
+    """The season fields of a Word. A season part this cannot read refuses
+    nothing: the music follows the mode alone, and only a preview's hold
+    reads the season (engine_hold)."""
     part = raw.get("season")
-    season = part.get("season") if isinstance(part, dict) else None
+    if not isinstance(part, dict) or "season" not in part:
+        return {"season_said": False}
+    season = part["season"]
+    if season is None:
+        return {"season_said": True}
     if not isinstance(season, dict) or not isinstance(season.get("id"), str):
-        return None, None
-    return season["id"], str(season.get("name") or season["id"])
+        return {"season_said": False}
+    return {"season_id": season["id"], "season_name": str(season.get("name") or season["id"]),
+            "season_said": True}
 
 
 def parse(raw: object, read_ms: int) -> Word:
@@ -170,7 +178,7 @@ def parse(raw: object, read_ms: int) -> Word:
     if mode is None:
         # The house program sends no music part at all with no mode set.
         return Word(None, None, enabled, None, None, None, None, media_lighting,
-                    DEFAULT_DEBOUNCE_S, False, {}, asleep, read_ms, *_season(raw))
+                    DEFAULT_DEBOUNCE_S, False, {}, asleep, read_ms, **_season(raw))
     if not isinstance(mode, dict) or not isinstance(mode.get("id"), str):
         raise BadAnswer(f"mode is an object with an id, not {mode!r}")
     music = raw.get("music")
@@ -196,7 +204,7 @@ def parse(raw: object, read_ms: int) -> Word:
     return Word(mode["id"], str(mode.get("name") or mode["id"]), enabled, policy, hue,
                 music.get("mode_policy"), music.get("mode_hue"), media_lighting,
                 float(debounce), said, {k: float(v) for k, v in levels.items()}, asleep,
-                read_ms, *_season(raw))
+                read_ms, **_season(raw))
 
 
 # ── calm, decided in one place ─────────────────────────────────────────────
@@ -316,17 +324,30 @@ def waiting() -> bool:
     return in_charge() and _heard.word is None
 
 
+def hearing() -> tuple[Optional[Word], bool]:
+    """heard_word() and unanswered() from one in_charge(), which is not a
+    pure read: a change of hands forgets what was heard."""
+    charge = in_charge()
+    return (_heard.word if charge else None), (charge and _heard.reachable is False)
+
+
 def heard_word() -> Optional[Word]:
     """What the house program last said while it governs, with any mode or
     none and house lighting on or off; None until it has answered since the
     lights came to the other engine."""
-    return _heard.word if in_charge() else None
+    return hearing()[0]
 
 
 def unanswered() -> bool:
     """In charge, and the latest read of the house program got no answer
     this module could read: a change of its mode would not be heard."""
-    return in_charge() and _heard.reachable is False
+    return hearing()[1]
+
+
+def show_levels(word: Word) -> dict:
+    """The music levels the show takes as its base under `word`: the mode's
+    music levels while its music takes the lights, none otherwise."""
+    return word.levels if music_part(word.policy) == "show" else {}
 
 
 def acting_word() -> Optional[Word]:
@@ -517,7 +538,7 @@ def sync_levels() -> None:
             _heard.pushed = None
         return
     word = acting_word()
-    want = word.levels if word is not None and music_part(word.policy) == "show" else {}
+    want = show_levels(word) if word is not None else {}
     # show_output keeps a level clamped, and none that is 1.0.
     kept = {d: max(0.0, min(messages.MAX_LEVEL, v)) for d, v in want.items() if v != 1.0}
     if base["levels"] != kept:
