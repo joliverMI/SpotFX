@@ -8,7 +8,12 @@ system that holds the lights, so it is not empty while the lights are
 released." And the ask that followed it: while the new system holds the
 lights, Sonic's device commands (rename, timing offset, grouping, settings)
 read and save the new engine's lights as the Devices page does, and say
-which system they changed; on today's system nothing changes.
+which system they changed; on today's system nothing changes. And the two
+repairs asked for in the review of that work: while the new engine holds
+the lights the page offers only the settings that engine uses, under its
+names, and never calls a setting saved when the light keeps its old value,
+refusing the names Sonic refuses; and a switch back to today's system
+partway through a request is never an HTTP 500.
 
 The routes are called as the server calls them, against a stand-in of the
 other engine (tests/engine_stand_in.py) that keeps lights as the engine
@@ -123,8 +128,49 @@ def test_the_listing_is_the_new_engines_own_while_it_holds_the_lights():
     assert {d["id"]: d["timing_offset_ms"] for d in listing["devices"]} == {
         "lamp-1": -40, "strip-2": 0}
     assert listing["timing"]["applied_delay_ms"] == {"strip-2": 40}
-    # The driver fields are this process's, read off the vendored drivers.
-    assert "hue" in listing["types"] and listing["fields"]["wled"]
+
+
+def test_the_page_offers_the_settings_the_new_engine_uses_under_its_names():
+    """Each field is whole, because the page draws it by its group and kind.
+    The lights hold no strip here, so the strip's own settings are the ones
+    the first strip can be given."""
+    from spectra.api import devices
+
+    async def scenario(engine):
+        del engine.lights["strip-2"]
+        return await devices.get_devices()
+
+    def drawn(kind):
+        return [(f["name"], f["group"], f["kind"], f["required"]) for f in fields[kind]]
+
+    fields = _on_new_system(scenario)["fields"]
+    everywhere = [("name", "base", "text", True), ("pixel_count", "base", "integer", True),
+                  ("refresh_rate", "base", "integer", False)]
+    assert drawn("wled") == [("address", "type", "text", False),
+                             ("hardware_id", "type", "text", False), *everywhere]
+    assert drawn("hue") == [("area", "type", "text", False), ("bridge", "type", "text", False),
+                            *everywhere]
+    assert drawn("ddp") == everywhere
+
+
+def test_a_setting_the_new_engine_gains_is_offered_once_its_lights_hold_it():
+    """The engine sends no list of its settings, so one this process has
+    never heard of is learnt from the lights: here a strip's resting look,
+    which is a small table on some strips and a word on others."""
+    from spectra.api import devices
+
+    async def scenario(engine):
+        engine.lights["strip-2"]["config"]["resting"] = {"effect": "Blends"}
+        listing = await devices.get_devices()
+        saved = await devices.put_device("strip-2", devices.UpdateDeviceBody(
+            config={"resting": "own"}))
+        return listing, saved, engine.lights["strip-2"]["config"]["resting"]
+
+    listing, saved, resting = _on_new_system(scenario)
+    assert "resting" in [f["name"] for f in listing["fields"]["wled"]]
+    assert "resting" not in [f["name"] for f in listing["fields"]["hue"]]
+    assert saved["summary"] == "strip-2: resting saved on the new system"
+    assert resting == "own"
 
 
 def test_saves_land_in_the_new_engine_and_leave_todays_stores_alone():
@@ -145,6 +191,7 @@ def test_saves_land_in_the_new_engine_and_leave_todays_stores_alone():
                     m.SetLightOffset("lamp-1", -80),
                     m.SetGroupCategories("strip-2", ("Strips", "Singles"))]
     assert lights["strip-2"]["name"] == "Sofa strip"
+    assert renamed["summary"] == "strip-2: name saved on the new system"
     assert lights["lamp-1"]["timing_offset_ms"] == -80
     # Listed in the engine's own order of categories, not the order sent.
     assert lights["strip-2"]["categories"] == {"strip-2": ["Singles", "Strips"]}
@@ -222,6 +269,69 @@ def test_the_hue_area_list_reads_the_new_engine_while_it_holds_the_lights():
     assert _on_new_system(scenario) == [{"id": "lamp-1", "name": "Lamp one"}]
 
 
+# ── a switch back partway through a request ─────────────────────────────────
+
+@pytest.fixture
+def switch_back(monkeypatch):
+    """Arm it and the lights go back to today's system right after the next
+    read that finds the new system holding them, wherever that read is."""
+    from spectra.engine_port.in_process import InProcessEngine
+    read = InProcessEngine.engine_holds
+    armed = []
+
+    def engine_holds(self):
+        held = read(self)
+        if held and armed:
+            armed.clear()
+            lo._save(lo.OwnershipRecord(owner=lo.RELEASED))
+        return held
+
+    monkeypatch.setattr(InProcessEngine, "engine_holds", engine_holds)
+    return lambda: armed.append(True)
+
+
+def _devices_page_list():
+    from spectra.api import devices
+    return devices.get_devices()
+
+
+def _av_sync_proposal():
+    from spectra.api import av_sync
+    return av_sync.get_device_proposal()
+
+
+@pytest.mark.parametrize("ask", [_devices_page_list, _av_sync_proposal])
+def test_a_switch_back_partway_through_a_read_is_answered(switch_back, ask):
+    async def scenario(engine):
+        switch_back()
+        answer = await ask()
+        assert lo.load().owner == lo.RELEASED
+        return answer
+
+    status, body = _body(_on_new_system(scenario))
+    assert (status, body["system"]) == (200, "new")
+
+
+def test_a_switch_back_partway_through_a_page_save_leaves_todays_stores_alone(switch_back):
+    """The save was asked of the new system's light and its answer says "on
+    the new system", so it must not have landed in today's stores."""
+    from spectra.api import devices
+
+    async def scenario(engine):
+        switch_back()
+        timed = await devices.put_timing("desk-strip", devices.TimingBody(timing_offset_ms=-30))
+        lo._save(lo.OwnershipRecord(owner=lo.ENGINE))
+        switch_back()
+        renamed = await devices.put_device("desk-strip", devices.UpdateDeviceBody(
+            config={"name": "Renamed"}))
+        return timed, renamed
+
+    for answer in _on_new_system(scenario):
+        status, body = _body(answer)
+        assert status == 400 and "the engine has no light named 'desk-strip'" in body["detail"]
+    assert _todays_stores() == UNTOUCHED
+
+
 # ── Sonic's device commands ─────────────────────────────────────────────────
 
 async def _sonic(operation, /, **arguments):
@@ -292,7 +402,7 @@ def test_sonics_light_saves_land_in_the_new_engine_and_leave_todays_stores_alone
     assert lights["strip-2"]["categories"] == {"strip-2": ["Singles", "Strips"]}
     assert lights["shelf"]["type"] == "wled"
     assert [(a["status"], a["system"]) for a in answers] == [("applied", "new")] * 5
-    assert all(a["summary"].endswith("on the new system") for a in answers), answers
+    assert all("on the new system" in a["summary"] for a in answers), answers
     assert _todays_stores() == UNTOUCHED
 
 
@@ -322,25 +432,75 @@ def test_sonics_category_commands_change_the_new_engines_categories():
     assert _todays_stores() == UNTOUCHED
 
 
-def test_a_setting_the_new_engine_does_not_use_is_refused_before_it_is_saved():
-    """The engine stores any setting name it is given and uses only its own,
-    so today's `ip_address` would read back as saved and move nothing."""
-    async def scenario(engine):
-        answers = [
-            await _sonic("update_device", device_id="strip-2",
-                         config={"ip_address": "192.0.2.21"}),
-            await _sonic("update_device", device_id="lamp-1", config={"channels": []}),
-            await _sonic("create_device", type="wled",
-                         config={"name": "Shelf", "ip_address": "192.0.2.22"})]
-        return answers, _saves(engine)
+async def _page_save(config, *, device_id=None, device_type=None):
+    from spectra.api import devices
+    if device_id is None:
+        return _body(await devices.post_device(devices.CreateDeviceBody(
+            type=device_type, config=config)))
+    return _body(await devices.put_device(device_id, devices.UpdateDeviceBody(config=config)))
 
-    answers, sent = _on_new_system(scenario)
+
+async def _sonic_save(config, *, device_id=None, device_type=None):
+    if device_id is None:
+        return await _sonic("create_device", type=device_type, config=config)
+    return await _sonic("update_device", device_id=device_id, config=config)
+
+
+@pytest.mark.parametrize("light, config, refused", [
+    ({"device_id": "strip-2"}, {"ip_address": "192.0.2.21"}, "wled ip_address"),
+    # The setting beside it is not saved either.
+    ({"device_id": "strip-2"}, {"name": "Shelf", "sync_mode": "E131"}, "wled sync_mode"),
+    ({"device_id": "lamp-1"}, {"group_name": "Porch"}, "hue group_name"),
+    ({"device_id": "lamp-1"}, {"channels": []}, "hue channels"),
+    ({"device_type": "wled"}, {"name": "Shelf", "ip_address": "192.0.2.22"}, "wled ip_address"),
+])
+def test_the_page_and_sonic_refuse_a_setting_the_new_engine_does_not_use(light, config, refused):
+    """The engine stores any setting name it is given and uses only its own,
+    so today's `ip_address` would read back as saved and move nothing. One
+    saved before the names were checked stays on its light, and that must
+    not let the next one through."""
+    async def scenario(engine):
+        engine.lights["strip-2"]["config"]["ip_address"] = "192.0.2.9"
+        return await _page_save(config, **light), await _sonic_save(config, **light), _saves(engine)
+
+    (status, page), sonic, sent = _on_new_system(scenario)
+    kind, name = refused.split()
+    known = {"wled": ["address", "hardware_id", "name", "pixel_count", "refresh_rate"],
+             "hue": ["area", "bridge", "name", "pixel_count", "refresh_rate"]}[kind]
+    said = f"the new system's {kind} lights have no setting named {name}, so nothing was saved"
     assert sent == []
-    assert [a["status"] for a in answers] == ["rejected"] * 3
-    assert answers[0]["reason"] == ("the new system's wled lights have no setting named "
-                                    "ip_address, so nothing was saved")
-    assert answers[0]["known_settings"] == ["address", "hardware_id", "name", "pixel_count",
-                                            "refresh_rate"]
+    assert (status, page) == (400, {"detail": said, "known_settings": known})
+    assert sonic == {"status": "rejected", "reason": said, "known_settings": known}
+
+
+@pytest.mark.parametrize("save", [_page_save, _sonic_save])
+def test_the_first_light_of_a_type_can_be_given_its_address(save):
+    """With no strip to learn the names from, a strip that could not be
+    given its address and hardware ID would never be lit."""
+    config = {"name": "Shelf", "pixel_count": 30, "address": "192.0.2.22",
+              "hardware_id": "shelf-id"}
+
+    async def scenario(engine):
+        del engine.lights["strip-2"]
+        await save(config, device_type="wled")
+        return engine.lights
+
+    assert _on_new_system(scenario)["shelf"]["config"] == config
+
+
+def test_a_changed_address_says_when_the_new_engine_uses_it():
+    """The engine keeps lighting a strip where it found it until its next
+    start, so "saved" alone would read as the light having moved."""
+    async def scenario(engine):
+        return [(await _page_save(config, device_id=light))[1]["summary"] for light, config in (
+            ("strip-2", {"address": "192.0.2.21"}),
+            ("lamp-1", {"bridge": "bridge-2", "area": "area-2", "name": "Lamp"}))]
+
+    assert _on_new_system(scenario) == [
+        "strip-2: address saved on the new system. If that light is already lit, the old "
+        "address stays in use until the new system next takes the lights",
+        "lamp-1: area, bridge, name saved on the new system. If that light is already lit, the "
+        "old area and bridge stay in use until the new system next takes the lights"]
 
 
 def test_sonic_passes_on_the_new_engines_refusals():

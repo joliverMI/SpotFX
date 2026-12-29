@@ -1565,10 +1565,16 @@ export function useLiveness() {
 
 /* ── devices (the device edit/create page) ── */
 
+/** The lights and settings of the system that holds the lights. Read again
+ * while it is the other system's, so a page left open across a switch does
+ * not go on offering the settings of the system that let the lights go. */
 export function useDevices() {
+  const system = useLightSystem();
   return useQuery({
     queryKey: ['spectra-devices'],
     queryFn: () => apiGet<DeviceListing>('/devices'),
+    refetchInterval: ({ state }) => (
+      system && state.data?.system && state.data.system !== system ? 2_000 : false),
   });
 }
 

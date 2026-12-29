@@ -17,7 +17,10 @@ from __future__ import annotations
 import dataclasses
 import functools
 from types import ModuleType
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
+
+if TYPE_CHECKING:
+    from spectra.engine_port import EnginePort
 
 TODAY = "today"
 NEW = "new"
@@ -32,6 +35,16 @@ def holder() -> str:
 
 def new_holds() -> bool:
     return holder() == NEW
+
+
+def reach() -> tuple[str, EnginePort]:
+    """The system that holds the lights and the engine that reaches it, from
+    one read of the ownership record. For a caller that needs both: asking
+    holder() and then light_engine() reads the record twice, and a switch in
+    between gives one system's name with the other's engine."""
+    from spectra import engine_port
+    engine = engine_port.light_engine()
+    return (NEW if isinstance(engine, engine_port.RemoteEngine) else TODAY), engine
 
 
 def by_system(operations: dict, new_console: Callable[[], ModuleType]) -> dict:

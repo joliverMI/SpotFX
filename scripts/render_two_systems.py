@@ -9,7 +9,8 @@ the lights released) and on the new system (the other engine holding
 them), and writes one PNG per view to `--out`.
 
 On the new system it presses each changed control and FAILS unless the
-page sent exactly the expected request: the Devices page's and AV Sync's
+page sent exactly the expected request: the Devices page's save of a
+strip's address under the new system's own name for it, its and AV Sync's
 timing saves, and the House chip's tap (opens the house program's page),
 hold and double tap (each switches the house program, never today's house
 lighting). It also checks the words and links each page must carry: the
@@ -31,7 +32,7 @@ answered inside the browser (CDP Fetch), so no request for it leaves it.
     .venv/bin/python scripts/render_two_systems.py --out <folder>
     # the checks alone, no pictures (what tests/test_two_systems_pages.py runs):
     .venv/bin/python scripts/render_two_systems.py
-    # master's server answered the Hue area list empty while released:
+    # an earlier server's answers (the harness file's header lists them):
     .venv/bin/python scripts/render_two_systems.py --out <folder> --backend master
 """
 from __future__ import annotations
@@ -222,16 +223,50 @@ async def open_hue_hold(b: Browser) -> None:
     await asyncio.sleep(0.6)
 
 
-async def set_timing(b: Browser) -> None:
-    await b.eval("""(() => {
-      const input = document.getElementById('dev-timing');
+async def type_in(b: Browser, field_id: str, value: str) -> None:
+    if not await b.eval(f"!!document.getElementById({json.dumps(field_id)})"):
+        raise RuntimeError(f"the page has no {field_id} box")
+    await b.eval(f"""(() => {{
+      const input = document.getElementById({json.dumps(field_id)});
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-      set.call(input, '-60');
-      input.dispatchEvent(new Event('input', {bubbles: true}));
-    })()""")
+      set.call(input, {json.dumps(value)});
+      input.dispatchEvent(new Event('input', {{bubbles: true}}));
+    }})()""")
     await asyncio.sleep(0.2)
-    await b.eval("[...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Apply timing').click()")
+
+
+async def click_button(b: Browser, starts: str) -> None:
+    await b.eval("[...document.querySelectorAll('button')]"
+                 f".find((x) => x.textContent.trim().startsWith({json.dumps(starts)})).click()")
+    await asyncio.sleep(0.2)
+
+
+async def set_timing(b: Browser) -> None:
+    await type_in(b, "dev-timing", "-60")
+    await click_button(b, "Apply timing")
     await b.until(loaded("on the new system"), 5)
+    await asyncio.sleep(0.3)
+
+
+def save_strip(setting: str) -> Callable[[Browser], Awaitable[None]]:
+    """Give the strip another address, by this name of the setting."""
+    async def act(b: Browser) -> None:
+        await click_button(b, "Strip one")
+        await type_in(b, f"dev-field-{setting}", "192.0.2.21")
+        await click_button(b, "Save 1 change")
+        await b.until(loaded(f"{setting} saved on the new system"), 5)
+        await asyncio.sleep(0.3)
+    return act
+
+
+async def open_new_strip(b: Browser) -> None:
+    await click_button(b, "+ New")
+    await b.eval("""(() => {
+      const select = document.getElementById('dev-new-type');
+      select.value = 'wled';
+      select.dispatchEvent(new Event('change', {bubbles: true}));
+      select.closest('.card').setAttribute('data-shot', 'new-device');
+    })()""")
     await asyncio.sleep(0.3)
 
 
@@ -299,6 +334,14 @@ def views(after: bool) -> list[View]:
         View("new-devices", "page=/devices&owner=engine", loaded("Timing offset (ms)"),
              act=set_timing if after else None,
              expect=[("PUT", "/devices/hue-area-one/timing", {"timing_offset_ms": -60})] if after else []),
+        View("new-devices-strip", "page=/devices&owner=engine", loaded("Timing offset (ms)"),
+             act=save_strip("address" if after else "ip_address"),
+             shows="the old address stays in use until the new system next takes the lights"
+                   if after else None,
+             expect=[("PUT", "/devices/strip-one", {"config": {"address": "192.0.2.21"}})] if after else []),
+        View("new-devices-create", "page=/devices&owner=engine", loaded("Timing offset (ms)"),
+             act=open_new_strip, clip="[data-shot=new-device]",
+             shows="The new system lights only WLED and Hue devices" if after else None),
         View("new-avsync", "page=/avsync&owner=engine", loaded("Proposed equalization"),
              act=apply_first_proposal if after else None, clip="xpath-avsync",
              expect=[("PUT", "/devices/hue-area-one/timing", {"timing_offset_ms": 60})] if after else []),
@@ -320,6 +363,8 @@ def views(after: bool) -> list[View]:
     ]
     if after:
         out += [
+            View("new-devices-left-open", "page=/devices&owner=engine&listed=today",
+                 loaded("Timing offset (ms)"), shows="Editing the new system's lights"),
             View("new-chip-tap", "page=/status&owner=engine", status_ready, act=tap_chip,
                  opens=PROGRAM_PAGE, forbid=[("PUT", "/house-program/settings"), ("PUT", "/house/settings")]),
             View("new-chip-hold", "page=/status&owner=engine", status_ready, act=hold_chip,

@@ -15,7 +15,9 @@
  * this one driver adds), Groupings & naming, and Timing. The field list is
  * not written here: the server reads it off each vendored driver's own
  * CONFIG_SCHEMA (fx/device_schema.py) and this page renders whatever comes
- * back, so it can never drift from the real validator.
+ * back, so it can never drift from the real validator. While the new system
+ * holds the lights the list is the one its engine uses, under that engine's
+ * names (device_console.engine_fields).
  *
  * FUNCTION FIRST, his standing order — plain layout, complete and correct,
  * no polish pass.
@@ -44,7 +46,7 @@ import LiveView from '../live/LiveView';
 import {
   useCreateDevice, useDevices, useSetDeviceCategories, useSetDeviceTiming, useUpdateDevice,
 } from '../queries';
-import type { DeviceField, DeviceRecord } from '../types';
+import type { DeviceField, DeviceListing, DeviceRecord } from '../types';
 
 function coerce(field: DeviceField, raw: string | boolean): unknown {
   if (field.kind === 'boolean') return Boolean(raw);
@@ -80,7 +82,10 @@ function FieldRow({ field, value, onChange }: {
         {field.required && <span style={{ color: '#f87171' }}> *</span>}
       </label>
       <div style={{ minWidth: 0 }}>
-        {field.kind === 'boolean' ? (
+        {value !== null && typeof value === 'object' && !Array.isArray(value) ? (
+          // A text box would show "[object Object]" and save that back.
+          <code id={id} style={{ overflowWrap: 'anywhere' }}>{JSON.stringify(value)}</code>
+        ) : field.kind === 'boolean' ? (
           <input id={id} type="checkbox" checked={Boolean(value ?? field.default)}
                  onChange={(e) => onChange(coerce(field, e.target.checked))} />
         ) : field.kind === 'enum' ? (
@@ -106,13 +111,21 @@ function FieldRow({ field, value, onChange }: {
   );
 }
 
-function EditDevice({ device, fields, categoryNames, appliedDelayMs, offsetLimitMs, source }: {
+/** What says where a light is, for the two types the new system lights. It
+ * reads these when it starts on a light (device_console._ENGINE_WHERE). */
+const WHERE_IT_IS: Record<string, string> = {
+  wled: 'address and hardware ID',
+  hue: 'bridge and area',
+};
+
+function EditDevice({ device, fields, categoryNames, appliedDelayMs, offsetLimitMs, source, system }: {
   device: DeviceRecord;
   fields: DeviceField[];
   categoryNames: string[];
   appliedDelayMs: Record<string, number>;
   offsetLimitMs: number;
   source: string;
+  system: DeviceListing['system'];
 }) {
   const toast = useToast();
   const update = useUpdateDevice();
@@ -189,7 +202,13 @@ function EditDevice({ device, fields, categoryNames, appliedDelayMs, offsetLimit
         {device.type === 'wled' && <> <HelpLink topic="device-hardware-id" /></>}
       </div>
       {group('type').length === 0
-        ? <div className="empty-note">This device type adds no settings of its own.</div>
+        ? (
+          <div className="empty-note">
+            {system === 'new'
+              ? 'The new system lights only WLED and Hue devices, so it sends nothing to this one.'
+              : 'This device type adds no settings of its own.'}
+          </div>
+        )
         : group('type').map((f) => (
           <FieldRow key={f.name} field={f} value={draft[f.name]}
                     onChange={(v) => setDraft({ ...draft, [f.name]: v })} />
@@ -203,9 +222,13 @@ function EditDevice({ device, fields, categoryNames, appliedDelayMs, offsetLimit
           <button style={{ marginLeft: 8 }} onClick={() => setDraft(device.config)}>Revert</button>
         )}
         <span style={{ marginLeft: 10, fontSize: 12, opacity: 0.7 }}>
-          {source === 'live'
-            ? 'The room is running — a save reaches this fixture now.'
-            : 'The room is not running — a save is stored and lands at the next activation.'}
+          {system === 'new'
+            ? `A save reaches the new system now.${WHERE_IT_IS[device.type]
+              ? ` If this light is already lit, its old ${WHERE_IT_IS[device.type]} stay in use `
+                + 'until the new system next takes the lights.' : ''}`
+            : source === 'live'
+              ? 'The room is running — a save reaches this fixture now.'
+              : 'The room is not running — a save is stored and lands at the next activation.'}
         </span>
       </div>
 
@@ -266,9 +289,10 @@ function EditDevice({ device, fields, categoryNames, appliedDelayMs, offsetLimit
   );
 }
 
-function CreateDevice({ types, fieldsByType, onCreated }: {
+function CreateDevice({ types, fieldsByType, system, onCreated }: {
   types: string[];
   fieldsByType: Record<string, DeviceField[]>;
+  system: DeviceListing['system'];
   onCreated: (id: string) => void;
 }) {
   const toast = useToast();
@@ -322,9 +346,13 @@ function CreateDevice({ types, fieldsByType, onCreated }: {
       ))}
       <button onClick={submit} disabled={create.isPending}>Create device</button>
       <div style={{ fontSize: 11, opacity: 0.7, marginTop: 6 }}>
-        Only the six device drivers this app actually ships are offered. Fields
-        marked * are required; the server validates against the driver&apos;s own
-        schema and says why if it refuses.
+        {system === 'new'
+          ? 'The new system lights only WLED and Hue devices; it keeps one of another type and sends it '
+            + 'nothing. A new Hue area is lit once the new system has also read its bulbs from the bridge, '
+            + 'which its pairing does. Fields marked * are required; the page says why if a save is refused.'
+          : <>Only the six device drivers this app actually ships are offered. Fields
+              marked * are required; the server validates against the driver&apos;s own
+              schema and says why if it refuses.</>}
       </div>
     </div>
   );
@@ -380,7 +408,9 @@ export default function DevicesPage() {
           <>
             <EditingSystemLine system={data.system} />
             <div style={{ marginBottom: 8 }}>
-              {data.source === 'live' ? (
+              {data.system === 'new' ? (
+                <span className="badge badge-gray">The new system is running — edits are saved to it now.</span>
+              ) : data.source === 'live' ? (
                 <span className="badge badge-gray">The room is RUNNING — edits reach the fixtures now.</span>
               ) : (
                 <span className="badge badge-gray">
@@ -435,7 +465,7 @@ export default function DevicesPage() {
       </div>
 
       {data && creating && (
-        <CreateDevice types={data.types} fieldsByType={data.fields}
+        <CreateDevice types={data.types} fieldsByType={data.fields} system={data.system}
                       onCreated={(id) => { setCreating(false); if (id) setSelected(id); }} />
       )}
 
@@ -445,15 +475,15 @@ export default function DevicesPage() {
                     categoryNames={data.category_names}
                     appliedDelayMs={data.timing.applied_delay_ms}
                     offsetLimitMs={data.timing.offset_limit_ms}
-                    source={data.source} />
+                    source={data.source}
+                    system={data.system} />
       )}
 
       {/* Everything this page can set, Sonic can set too — his standing
           preference. Same popover the Scenes page mounts, same endpoint. */}
       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
         You can also just tell Sonic (💬) — &ldquo;make the hue lights fire 80 ms
-        earlier&rdquo;, &ldquo;rename the back strip to Sofa&rdquo;.
-        {data?.system === 'new' && ' Sonic still changes today\'s system\'s lights, not the new system\'s.'}{' '}
+        earlier&rdquo;, &ldquo;rename the back strip to Sofa&rdquo;.{' '}
         <HelpLink topic="devices-sonic" />
       </div>
       <SonicChatPopover />

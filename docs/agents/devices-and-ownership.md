@@ -60,9 +60,11 @@ each vendored driver's OWN merged `CONFIG_SCHEMA` — the exact validator
 accepts; 19 distinct config keys across the six vendored types, plus the
 timing field. ONE TAB (his hard constraint), grouped within it as Base /
 Type / Groupings & naming / Timing, where the Base/Type split is derived
-from the class hierarchy, not a second list. **`udp` was missing from
-`fx.host.VENDORED_DEVICE_TYPES` while its driver was vendored and
-registered** — added 2026-08-28, because that set gates the handover
+from the class hierarchy, not a second list. While the new system holds the
+lights the page lists its engine's own settings instead
+(`docs/agents/engine-port.md`, "The engine's setting names"). **`udp` was
+missing from `fx.host.VENDORED_DEVICE_TYPES` while its driver was vendored
+and registered** — added 2026-08-28, because that set gates the handover
 readiness check and offering a type it would refuse to count is a trap.
 
 **TWO WRITE BRANCHES, mutually exclusive by construction** (`spectra/

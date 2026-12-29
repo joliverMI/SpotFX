@@ -547,31 +547,47 @@ request.
   engine through the reply face (`device_console.save_on_engine`:
   `SaveLight`, `SetLightOffset`, `SetGroupCategories`). The answer carries
   `system` (`today` or `new`), and a refusal is the page's error, naming
-  the engine's reason. This process's stores keep today's settings
+  the reason. This process's stores keep today's settings
   untouched for the way back. `GET /api/av-sync/device-proposal` reads the
   offsets and names from the same list. Measuring a light is unchanged.
+- **The engine's setting names** have one list,
+  `device_console.engine_fields`: the page's `fields` and Sonic's
+  `get_device_params` are read from it, and `save_on_engine` refuses a
+  `SaveLight` that names anything else, whoever asks. The engine stores any
+  name it is given and uses only its own, which are not today's drivers' (a
+  WLED's address is `address`, a Hue area's bridge `bridge`), so without
+  that check a save answers "saved" and changes nothing. The engine has no
+  list to ask for: the settings of every light and the ones that say where
+  a WLED or a Hue area is are written there, so that the first light of a
+  type can be given its address, and the rest are learnt from the lights
+  that hold them. A name only today's drivers use is never learnt, because
+  a light can carry one from a save made before the check, nor one that
+  holds a list (a Hue area's bulbs), which pairing writes.
+- **A changed address waits.** The engine reads where a light is
+  (`_ENGINE_WHERE`) when it starts on it and keeps that until its next
+  start, so the summary of such a save says so (`_kept_until_start`).
+- **A caller that needs both the system and its engine asks
+  `light_system.reach()`**, which reads the record once. Asking `holder()`
+  and then `light_engine()` reads it twice, and a switch in between gives
+  today's engine to code written for the other one (an `AttributeError` on
+  `own_catalogue`) or puts a save in today's stores that the answer says is
+  on the new system.
 - **Sonic's device commands** (`device_console.OPERATIONS`) keep their
   names and arguments; each runs its namesake in
   `device_engine_console.py` while the new system holds the lights
   (`light_system.by_system`, which Sonic's house commands use too), so a
   new operation needs its function there. Every one of them goes to the
   other engine through the reply face, the category commands included,
-  answers with `system` `new` and a summary ending "on the new system", and
+  answers with `system` `new` and a summary saying "on the new system", and
   writes none of this process's stores. On today's system the answers carry
-  no `system`. Three rules are Sonic's own:
-  - The engine stores any setting name it is given and uses only its own,
-    which are not today's drivers' names (a WLED's address is `address`, a
-    Hue area's bridge `bridge`). So a setting that none of the engine's
-    lights of that type holds is refused before it is saved, and
-    `get_device_params` lists the names they hold. For a type the engine
-    has no light of yet, those are `name`, `pixel_count` and
-    `refresh_rate` only.
+  no `system`. Two rules are Sonic's own:
   - The engine matches a category by its exact name, so a spoken name is
     matched first against `RemoteEngine.own_catalogue()`: the engine's
     catalogue or `LinkDown`, never `get_catalogue()`'s fallback, which may
     be this process's own categories.
-  - The record is read again when the engine is fetched: a switch back in
-    between is a refusal, never a save in today's stores.
+  - `by_system` has chosen the function by the time it fetches the engine,
+    which reads the record again: a switch back in between is a refusal,
+    never a save in today's stores.
 - **The Hue area list** (`ambient.list_groups`, behind
   `GET /api/room-controls/ambient-groups`) is read from the system that
   holds the lights: the running room, the stored config while the lights

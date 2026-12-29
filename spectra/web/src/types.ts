@@ -1737,7 +1737,8 @@ export interface Liveness {
  * parameter list, read server-side off each vendored driver's own
  * CONFIG_SCHEMA (fx/device_schema.py) — the page renders whatever comes
  * back rather than carrying a second copy of the field list, so it cannot
- * drift from the real validator. */
+ * drift from the real validator. While the new system holds the lights the
+ * list is the settings its engine uses (device_console.engine_fields). */
 
 export interface DeviceField {
   name: string;

@@ -13,11 +13,16 @@
  *   ?owner=spectra  (default) today's system drives the lights.
  *   ?owner=released today's system has released them to Home Assistant.
  *   ?owner=engine   the new system holds the lights.
- *   ?backend=master answers the Hue area list as master's server did: empty
- *                   while the lights are released. Default: this branch's
- *                   server, which reads the stored lights then
- *                   (tests/test_devices_two_systems.py proves that answer).
+ *   ?backend=master answers two reads as an earlier server did: the Hue
+ *                   area list is empty while the lights are released, and
+ *                   the new system's lights are listed with today's drivers'
+ *                   settings. Default: this branch's server, which reads the
+ *                   stored lights then, and lists the settings the new
+ *                   system uses (tests/test_devices_two_systems.py proves
+ *                   both answers).
  *   ?program=down   the house program does not answer.
+ *   ?listed=today   the first read of the lights is today's list, as on a
+ *                   Devices page opened before the switch to the new system.
  *
  * Every request the page sends is kept, in order, on `window.__requests`
  * as {method, path, body}; a path the mock does not know is answered `{}`
@@ -56,13 +61,36 @@ const NOW = Date.now();
 const field = (name: string, group: 'base' | 'type', kind: 'text' | 'integer', description: string) => ({
   name, group, kind, required: name === 'name', default: kind === 'integer' ? 0 : '', description,
 });
-const FIELDS = {
+const TODAY_FIELDS = {
   hue: [field('name', 'base', 'text', 'What the light is called everywhere.'),
         field('pixel_count', 'base', 'integer', 'How many pixels it has.'),
         field('group_name', 'type', 'text', 'The Hue entertainment area it streams to.')],
   wled: [field('name', 'base', 'text', 'What the light is called everywhere.'),
          field('pixel_count', 'base', 'integer', 'How many pixels it has.'),
          field('ip_address', 'type', 'text', 'Where the strip listens.')],
+};
+// The settings the new system's engine uses, as device_console.engine_fields
+// lists them; `resting` is one it learns from the lights that hold it.
+const newField = (name: string, group: 'base' | 'type', kind: 'text' | 'integer', description: string) => ({
+  name, group, kind, required: name === 'name' || name === 'pixel_count', default: null, description,
+});
+const NEW_BASE = [
+  newField('name', 'base', 'text', 'What the light is called.'),
+  newField('pixel_count', 'base', 'integer', 'How many pixels the light has.'),
+  newField('refresh_rate', 'base', 'integer', 'How many times a second the light is redrawn. Left empty '
+    + 'on a new light, the new system uses its usual rate.'),
+];
+const NEW_FIELDS = {
+  hue: [newField('area', 'type', 'text', "The Hue bridge's own ID for the entertainment area. It is not lit "
+          + 'without one.'),
+        newField('bridge', 'type', 'text', "The new system's name for the Hue bridge the area is on. It is "
+          + 'not lit without one.'), ...NEW_BASE],
+  wled: [newField('address', 'type', 'text', "The strip's IP address or hostname. It is not lit without one."),
+         newField('hardware_id', 'type', 'text', "The strip's MAC address. It is not lit without one: nothing "
+           + 'is sent to an address until the strip with this ID answers there.'), ...NEW_BASE,
+         newField('resting', 'type', 'text', 'A setting the new system keeps for its wled lights. It sends no '
+           + 'description of it.')],
+  dummy: NEW_BASE,
 };
 const light = (id: string, name: string, type: 'hue' | 'wled', offset: number, extra: Record<string, unknown>) => ({
   id, name, type, config: { name, pixel_count: type === 'hue' ? 1 : 150, ...extra },
@@ -75,23 +103,25 @@ const TODAY_LIGHTS = [
   light('strip-one', 'Strip one', 'wled', 20, { ip_address: '192.0.2.20' }),
 ];
 const NEW_LIGHTS = [
-  light('hue-area-one', 'Hue area one', 'hue', -40, { group_name: 'Area one' }),
-  light('hue-area-two', 'Hue area two', 'hue', 0, { group_name: 'Area two' }),
-  light('strip-one', 'Strip one', 'wled', 0, { ip_address: '192.0.2.20' }),
+  light('hue-area-one', 'Hue area one', 'hue', -40, { refresh_rate: 50, bridge: 'bridge-1', area: 'area-1' }),
+  light('hue-area-two', 'Hue area two', 'hue', 0, { refresh_rate: 50, bridge: 'bridge-1', area: 'area-2' }),
+  light('strip-one', 'Strip one', 'wled', 0, { refresh_rate: 60, address: '192.0.2.20',
+    hardware_id: '00005e005301', resting: { effect: 'Blends' } }),
 ];
 const lights = NEW ? NEW_LIGHTS : TODAY_LIGHTS;
-const listing = () => ({
-  system: NEW ? 'new' : 'today',
+let listedToday = params.get('listed') === 'today';
+const listing = (onNew: boolean) => ({
+  system: onNew ? 'new' : 'today',
   source: OWNER === 'released' ? 'stored' : 'live',
-  devices: lights,
+  devices: onNew ? NEW_LIGHTS : TODAY_LIGHTS,
   usage: { in_use: lights.length, not_in_use: 0, rule: 'a device is in use when a scene can light it.' },
-  types: ['hue', 'wled'],
-  fields: FIELDS,
+  types: onNew ? ['dummy', 'hue', 'wled'] : ['hue', 'wled'],
+  fields: onNew && !MASTER_BACKEND ? NEW_FIELDS : { dummy: [], ...TODAY_FIELDS },
   category_names: ['Matrix', 'Singles', 'Strips'],
   timing: {
     offset_limit_ms: 1000,
     convention: 'Negative fires this device EARLIER than the rest of the room, positive later, 0 unchanged.',
-    applied_delay_ms: NEW ? { 'hue-area-two': 40, 'strip-one': 40 } : { 'hue-area-one': 20, 'hue-area-two': 20 },
+    applied_delay_ms: onNew ? { 'hue-area-two': 40, 'strip-one': 40 } : { 'hue-area-one': 20, 'hue-area-two': 20 },
   },
 });
 const offsetWords = (name: string, v: number) => (v === 0
@@ -203,7 +233,11 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       engine_dark: false, light_ownership: OWNER, room_journey_degrees_per_min: 2, room_wheel_position_deg: 140,
       house_plan_problem: null });
   }
-  if (path === '/devices' && method === 'GET') return json(listing());
+  if (path === '/devices' && method === 'GET') {
+    const onNew = NEW && !listedToday;
+    listedToday = false;
+    return json(listing(onNew));
+  }
   const timing = path.match(/^\/devices\/([^/]+)\/timing$/);
   if (timing && method === 'PUT') {
     const d = lights.find((x) => x.id === decodeURIComponent(timing[1]))!;
@@ -211,6 +245,16 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     return json({ status: 'applied', applied: 'live', system: NEW ? 'new' : 'today', device_id: d.id,
       timing_offset_ms: d.timing_offset_ms,
       summary: `${offsetWords(d.name, d.timing_offset_ms)}${NEW ? ', on the new system' : ''}` });
+  }
+  const device = path.match(/^\/devices\/([^/]+)$/);
+  if (device && method === 'PUT' && NEW) {
+    const d = lights.find((x) => x.id === decodeURIComponent(device[1]))!;
+    const names = Object.keys(body.config).sort().join(', ');
+    Object.assign(d.config, body.config);
+    return json({ status: 'applied', applied: 'live', system: 'new', device: d,
+      summary: `${d.id}: ${names} saved on the new system${names === 'address' && !MASTER_BACKEND
+        ? '. If that light is already lit, the old address stays in use until the new system next takes the lights'
+        : ''}` });
   }
   if (path === '/av-sync/device-proposal') return json(PROPOSAL());
   if (path.startsWith('/av-sync/measurements')) return json({ measurements: [] });

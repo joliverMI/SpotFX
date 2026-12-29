@@ -134,17 +134,13 @@ async def get_device_proposal():
     `system` names whose offsets these are (spectra/services/light_system.py):
     while the new system holds the lights, its engine keeps them, and Apply
     saves there through the same PUT."""
-    from spectra.engine_port import light_engine
     from spectra.services import (device_console, device_equalization, device_settings,
                                   light_system)
 
-    # holder() and light_engine() each read the ownership record; a switch
-    # between the two reads can only label these offsets with the system
-    # the lights just left, which the page's next read corrects.
-    system = light_system.holder()
+    system, engine = light_system.reach()
     if system == light_system.NEW:
         try:
-            listing = await device_console.engine_listing(light_engine())
+            listing = await device_console.engine_listing(engine)
         except device_console.DeviceOpError as exc:
             return JSONResponse(status_code=503, content={"detail": exc.reason})
         offsets = {d["id"]: d["timing_offset_ms"] for d in listing["devices"]}
@@ -153,7 +149,7 @@ async def get_device_proposal():
         offsets = {did: rec.timing_offset_ms
                    for did, rec in device_settings.load_all().items()}
         try:
-            listing = await light_engine().lights()
+            listing = await engine.lights()
             names = {d["id"]: d["name"] for d in listing.get("devices") or []}
         except Exception:
             names = {}

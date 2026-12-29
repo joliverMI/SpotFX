@@ -82,7 +82,7 @@ import logging
 import os
 import tempfile
 import uuid
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from fx import device_model, device_schema
 from spectra.engine_port import light_engine
@@ -434,9 +434,110 @@ def _catalogue() -> dict:
 # the engine port's reply face. This process's stores keep today's system's
 # settings untouched for when it takes the lights back. The in-use rule is
 # still this process's, because the scenes that decide what is in use are
-# kept here. `fields` in the listing is this process's too, read off its own
-# drivers: the other engine names some settings differently (a light's
-# address among them) and stores a name it does not know without using it.
+# kept here.
+#
+# The engine names some settings differently from today's drivers (a WLED's
+# address among them), stores any name it is given, and uses only its own.
+# So a wrong name would look saved and change nothing: engine_fields() is
+# the one list of its names, `fields` in the listing and Sonic's
+# get_device_params are read from it, and save_on_engine refuses the rest.
+
+def _engine_field(name: str, group: str, kind: str, description: str,
+                  required: bool = False) -> dict:
+    """A device_schema.fields_for entry. The engine sends no default and no
+    bounds, so it has none; a value out of range is the engine's refusal."""
+    return {"name": name, "group": group, "kind": kind, "required": required,
+            "default": None, "description": description}
+
+
+#: The settings the engine reads for a light of any type.
+_ENGINE_EVERY_LIGHT = (
+    _engine_field("name", "base", "text", "What the light is called.", required=True),
+    _engine_field("pixel_count", "base", "integer", "How many pixels the light has.",
+                  required=True),
+    _engine_field("refresh_rate", "base", "integer",
+                  "How many times a second the light is redrawn. Left empty on a new "
+                  "light, the new system uses its usual rate."),
+)
+
+#: The settings that say where a light is, for the two types the engine sends
+#: to. It reads them when it starts on a light and keeps them until its next
+#: start, so a change to one is stored now and used later (_kept_until_start).
+_ENGINE_WHERE = {
+    "wled": (
+        _engine_field("address", "type", "text",
+                      "The strip's IP address or hostname. It is not lit without one."),
+        _engine_field("hardware_id", "type", "text",
+                      "The strip's MAC address. It is not lit without one: nothing is "
+                      "sent to an address until the strip with this ID answers there."),
+    ),
+    "hue": (
+        _engine_field("area", "type", "text",
+                      "The Hue bridge's own ID for the entertainment area. It is not "
+                      "lit without one."),
+        _engine_field("bridge", "type", "text",
+                      "The new system's name for the Hue bridge the area is on. It is "
+                      "not lit without one."),
+    ),
+}
+
+
+def engine_fields(device_type: str, devices: Iterable[dict]) -> list[dict]:
+    """The settings the engine uses for a light of this type, by name.
+
+    It has no list of them to ask for, so beside the ones above they are
+    learnt from its own `devices` of the type. Two kinds of name a light
+    may hold are left out: one only today's drivers use, which a light can
+    carry from a save made before this list was checked, and one holding a
+    list (a Hue area's bulbs), which pairing writes."""
+    fields = {f["name"]: f for f in (*_ENGINE_EVERY_LIGHT, *_ENGINE_WHERE.get(device_type, ()))}
+    todays = ({f["name"] for f in device_schema.fields_for(device_type)}
+              if device_type in device_schema.device_types() else set())
+    for device in devices:
+        if device.get("type") != device_type:
+            continue
+        for name, value in (device.get("config") or {}).items():
+            if name in fields or name in todays or isinstance(value, list):
+                continue
+            kind = ("boolean" if isinstance(value, bool) else
+                    "integer" if isinstance(value, int) else
+                    "number" if isinstance(value, float) else "text")
+            fields[name] = _engine_field(
+                name, "type", kind, f"A setting the new system keeps for its {device_type} "
+                                    f"lights. It sends no description of it.")
+    return [fields[name] for name in sorted(fields)]
+
+
+async def _refuse_unknown_settings(engine, msg: port.SaveLight) -> None:
+    """Refuse a save that names a setting the engine does not use for the
+    light's type, before anything of it is sent. A light the engine does
+    not have is left to the engine to refuse."""
+    if set(msg.config) <= {f["name"] for f in _ENGINE_EVERY_LIGHT}:
+        return
+    devices = (await engine_lights(engine))["devices"]
+    device_type = msg.light_type
+    if msg.light is not None:
+        device_type = next((d.get("type") for d in devices if d["id"] == msg.light), None)
+        if device_type is None:
+            return
+    known = [f["name"] for f in engine_fields(device_type, devices)]
+    unknown = sorted(set(msg.config).difference(known))
+    if unknown:
+        raise DeviceOpError(
+            f"the new system's {device_type} lights have no setting named "
+            f"{', '.join(unknown)}, so nothing was saved", known_settings=known)
+
+
+def _kept_until_start(config: dict) -> str:
+    """What a save's summary adds when it changed where a light is."""
+    where = sorted(f["name"] for fields in _ENGINE_WHERE.values() for f in fields
+                   if f["name"] in config)
+    if not where:
+        return ""
+    old = " and ".join(where)
+    return (f". If that light is already lit, the old {old} stay{'s' if len(where) == 1 else ''} "
+            f"in use until the new system next takes the lights")
+
 
 def engine_refused(what: str, answer: port.SettingsResult) -> DeviceOpError:
     refusal = answer.refusal
@@ -467,6 +568,7 @@ async def engine_listing(engine) -> dict:
         entries.append(entry)
     listing = _listing(str(result.get("source") or "live"),
                        sorted(entries, key=lambda e: e["id"]))
+    listing["fields"] = {kind: engine_fields(kind, entries) for kind in listing["types"]}
     try:
         catalogue = await engine.own_catalogue()
         listing["category_names"] = sorted(n for n in catalogue.categories if n)
@@ -490,9 +592,13 @@ def _offset_words(light: str, value: int) -> str:
 
 
 async def save_on_engine(engine, msg: port.Message) -> dict:
-    """One Devices-page save, made in the new system's engine. Refused the
-    same way today's stores refuse it, so the page shows either the same."""
+    """One save of the Devices page or of Sonic's device commands, made in
+    the new system's engine. Refused the same way today's stores refuse it,
+    so the page shows either the same."""
     if isinstance(msg, port.SaveLight):
+        if msg.light is None:
+            check_device_type(msg.light_type)
+        await _refuse_unknown_settings(engine, msg)
         what = "save the light"
         answer = await engine.save_light(msg)
     elif isinstance(msg, port.SetLightOffset):
@@ -516,7 +622,8 @@ async def save_on_engine(engine, msg: port.Message) -> dict:
         out["device"] = out.get("light") or {"id": light}
         out["summary"] = (f"created {light} ({msg.light_type}) on the new system"
                           if msg.light is None else
-                          f"{light}: {', '.join(sorted(msg.config))} saved on the new system")
+                          f"{light}: {', '.join(sorted(msg.config))} saved on the new system"
+                          f"{_kept_until_start(msg.config)}")
     elif isinstance(msg, port.SetLightOffset):
         value = int(out.get("timing_offset_ms", msg.timing_offset_ms))
         out.update(device_id=msg.light, timing_offset_ms=value)
@@ -803,9 +910,10 @@ OPERATIONS: dict[str, SonicOperation] = {
             "required, its default, its bounds or choices, and the driver's "
             "own description. This is read from the real validator, so a "
             "value it accepts here is a value the device will accept. With "
-            "`system` 'new' each field is only the name of a setting the "
-            "new system keeps for its lights of that type; list_devices "
-            "shows the values they hold."),
+            "`system` 'new' the fields are the ones the new system uses for "
+            "its lights of that type, under its own names (a WLED's address "
+            "is address); it sends no defaults or bounds, and refuses a "
+            "value it cannot use."),
         input_schema={
             "type": "object",
             "properties": {"device_type": {
@@ -840,7 +948,10 @@ OPERATIONS: dict[str, SonicOperation] = {
             "config is a PARTIAL patch — only the keys you name change; "
             "everything else is left exactly as it was. Keys must be ones "
             "get_device_params lists for that device's type. Same live/"
-            "stored behaviour and the same `applied` field as create_device."),
+            "stored behaviour and the same `applied` field as create_device. "
+            "On the new system a light that is already lit keeps its old "
+            "address, hardware ID, bridge or area in use until that system "
+            "next takes the lights; the summary says so — pass that on."),
         input_schema={
             "type": "object",
             "properties": {"device_id": {"type": "string"},
