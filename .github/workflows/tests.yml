@@ -148,7 +148,7 @@ jobs:
           python -m pytest -p no:cacheprovider -rfE tests/test_stepped_scenes.py
 
       - name: The run left the checkout's files as it found them
-        if: always() && steps.pictures.outcome != 'skipped'
+        if: always() && (steps.pictures.conclusion == 'success' || steps.pictures.conclusion == 'failure')
         run: |
           test -f "$RUNNER_TEMP/status-before.txt" || { echo "The test step left no listing of the checkout."; exit 1; }
           if ! git status --porcelain | diff "$RUNNER_TEMP/status-before.txt" -; then
