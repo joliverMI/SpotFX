@@ -227,6 +227,13 @@ def test_a_page_whose_types_are_wrong_is_never_served(live, source, page, dist):
     assert system.builds == [] and system.page(dist) == before
 
 
+def test_a_page_with_no_build_command_is_reported_and_not_crashed_on(live):
+    """Intent: the review of the deploy follow-ups."""
+    page = pages.named("web")._replace(commands=())
+    row = pages.build(live, page, set())
+    assert not row["ok"] and "no build command" in row["why"]
+
+
 def test_a_build_that_wrote_nothing_is_not_taken_for_a_build(live, monkeypatch):
     """An exit code of 0 is what building with the wrong config file gives."""
     system = live.system

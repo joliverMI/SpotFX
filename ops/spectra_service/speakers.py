@@ -143,16 +143,37 @@ def open_run(service):
 def still_open(service, set_right):
     """Why the speakers may not be at settings worth keeping, or None.
     `set_right` is the run a caller says they have been set right after."""
+    file_path = open_run(service)
     try:
-        with open(open_run(service)) as file:
+        with open(file_path) as file:
             run = json.load(file)["run"]
+        if not isinstance(run, str) or not run:
+            raise ValueError("no run id")
     except FileNotFoundError:
         return None
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        # No run can be named for it, so deleting it is the only way on.
+        return (f"a restart is on file as not finished, and which run it was cannot be read ({type(error).__name__}), "
+                "so what the speakers are at now may be too loud to keep, and nothing was restarted. Once the "
+                f"speakers are right, delete `{file_path}` and ask again")
     if run == set_right:
         return None
     return (f"the restart of run {run} did not put every speaker back, so what they are at now may be too loud "
             "to keep, and nothing was restarted. Its record has the settings from before. Once the speakers are "
             f"right, ask again and name that run (`--run {run}`)")
+
+
+def close_run(service, run):
+    """Take the open run off file.  None, or what to say when it stays: the
+    speakers are right by then, so it is no reason to call the restart failed."""
+    try:
+        os.remove(open_run(service))
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        return (f"every speaker is back, but `{open_run(service)}` could not be removed ({type(error).__name__}), "
+                f"so the next restart is refused until it names this run (`--run {run}`) or the file is deleted")
+    return None
 
 
 def held_off(service, set_right=None):
@@ -185,20 +206,25 @@ def restart(service, context, info, set_right=None):
     # Also after a restart that reported a failure: the server may be up
     # again all the same, and then its speakers are at whatever it remembers.
     left, unknown = put_back(service, was)
-    if not left:
-        os.remove(open_run(service))
+    stuck = None if left else close_run(service, run["id"])
     info["restored"] = len(was["speakers"]) - len(left) - len(unknown)
     wrong = "; ".join(f"{was['speakers'][speaker]['name']}: {', '.join(what)}" for speaker, what in left.items())
     if not done.ok:
         raise Failed(f"snapserver would not restart: {service.clean(done.err)[:200]}"
-                     + (f". Not as before: {wrong}" if wrong else "") + f". Run {run['id']} has the settings")
+                     + (f". Not as before: {wrong}" if wrong else "") + f". Run {run['id']} has the settings"
+                     + (f". Also, {stuck}" if stuck else ""))
     if left:
         raise Failed(f"snapserver was restarted, and these speakers are not as they were: {wrong}. "
                      f"Run {run['id']} has the settings from before")
     answer = {"restarted": "snapserver", "clients": len(was["speakers"]), "restored": info["restored"],
               "run": run["id"]}
+    warnings = []
     if unknown:
-        answer["warning"] = ("these speakers were off before, and the restarted server does not know them, so "
-                             "they come back at its own settings and may be loud: "
-                             + ", ".join(was["speakers"][speaker]["name"] for speaker in unknown))
+        warnings.append("these speakers were off before, and the restarted server does not know them, so "
+                        "they come back at its own settings and may be loud: "
+                        + ", ".join(was["speakers"][speaker]["name"] for speaker in unknown))
+    if stuck:
+        warnings.append(stuck)
+    if warnings:
+        answer["warning"] = ". Also, ".join(warnings)
     return answer

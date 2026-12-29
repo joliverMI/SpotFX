@@ -266,6 +266,10 @@ did not live to finish included. Another one is refused while it is: it would
 read the loud values and keep them as the settings from before. Once the
 speakers are right, by hand or because one came back, `music --do
 snapserver-restart --run <that run>` goes ahead from what they are at then.
+A `speakers-open-run.json` that cannot be read names no run: the restart is
+refused with the file's path, and deleting it, once the speakers are right, is
+the way on. When every speaker is back but the file cannot be removed, the
+restart is answered as done, with a `warning` that says so.
 
 **`kiosk update-client`** (`camera.py`) first asks the camera computer, read
 only, how the client runs: one status of `spectra-capture-client` from the
@@ -304,7 +308,9 @@ the new page. So:
   pages there. `npm ci` runs once in a folder before its first build: it
   refuses a lock file that disagrees with `package.json`, where `npm install`
   would rewrite it in the live checkout and stop the next deploy's
-  fast-forward. All four check the types first. The
+  fast-forward. All four check the types first; that check does not read
+  `vite.tv.config.ts`, which uses Node's modules and `@types/node` is not
+  installed. The
   harness is a development tool and is never built. `pages.PAGES` is this
   table; a test fails when the TV app or the guest page imports a file the
   table does not count as its source.
@@ -493,10 +499,11 @@ looks every 15 seconds and once at start:
 - **What a take can claim** is only a handover that carries its own id. The
   service makes the id with the attempt and sends it as `request_id`, and
   Spectra writes it into the `handover_begin` row. The time is a second bound:
-  it began within 30 seconds of the request (`take.BEGAN_WITHIN`; a real one
-  needs about 22 at the worst). By the time alone, somebody else's take right
-  after a request that was lost would be released as this service's. The time
-  the request goes out is written into the attempt just before it does
+  it began within 3 minutes of the request (`take.BEGAN_WITHIN`; a real one
+  needs about 50 seconds at the worst). By the time alone, somebody else's
+  take right after a request that was lost would be released as this
+  service's. The time the request goes out is written into the attempt just
+  before it does
   (`posted`). An attempt without it, left by a service that died before it
   asked, claims nothing.
 - **A yes** is judged by the record it carries, so a hold that began right

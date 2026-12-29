@@ -48,11 +48,12 @@ AGAIN = 3600
 LOCK = threading.Lock()
 
 #: Seconds from the request within which a handover of ours begins.  Before it
-#: writes the beginning down, Spectra looks the caller up and waits for Home
-#: Assistant's answer: about 22 seconds together at the worst
-#: (`pretake_ping`'s timeouts and `config.pretake_settle_ms`).  A longer
-#: `SPECTRA_PRETAKE_SETTLE_MS` on her unit, 30 seconds at most, outlasts this.
-BEGAN_WITHIN = 30
+#: writes the beginning down, Spectra looks the caller up, waits for Home
+#: Assistant's answer and then as long as `SPECTRA_PRETAKE_SETTLE_MS` says:
+#: about 50 seconds together at the worst (`pretake_ping`'s timeouts and
+#: `config.pretake_settle_ms`).  The id tells whose a handover is, so this has
+#: room to spare: too short a time would leave a take of ours held.
+BEGAN_WITHIN = 180
 
 ASKED = re.compile(r'handover: REQUESTED to=\S+ by (?P<who>.*)')
 
@@ -111,11 +112,11 @@ def began(ownership, attempt):
     """What came of `attempt`: the row it was committed in, the row it began
     in while it is still under way, or None.
 
-    Only a handover whose beginning carries the attempt's own id is ours, and
-    only one that began within `BEGAN_WITHIN` of the request: the time alone
-    cannot tell it from a stranger's that came right after a request that was
-    lost.  An attempt that was never `posted` asked for nothing.  One handover
-    runs at a time, so the next row that ends one ends ours.
+    Only a handover whose beginning carries the attempt's own id is ours: the
+    time alone cannot tell it from a stranger's that came right after a request
+    that was lost.  It must also have begun within `BEGAN_WITHIN` of the
+    request.  An attempt that was never `posted` asked for nothing.  One
+    handover runs at a time, so the next row that ends one ends ours.
     """
     posted, wanted, begin = attempt.get("posted"), attempt.get("request_id"), None
     if posted is None or not wanted:
@@ -188,7 +189,9 @@ def settle(service, attempt, code, body):
 
     A yes is Spectra's word that the hold in the record it carries is ours,
     however long she took to begin it.  The record read a moment later could
-    show a hold that somebody else has begun since.
+    show a hold that somebody else has begun since.  That is so of a 200.  A
+    202, which this service never asks for (`wait` is always true), carries
+    the record from before the handover.
     """
     said = body.get("record") if code in (200, 202) and isinstance(body, dict) else None
     ownership = said if isinstance(said, dict) else service.ownership()

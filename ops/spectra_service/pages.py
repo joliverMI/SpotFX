@@ -18,6 +18,7 @@ import time
 from typing import NamedTuple
 
 from .errors import Failed, Refused
+from .system import Result
 
 BUILD_WAIT = 1800
 KEPT = 5        # the newest copies of a page that stay, whoever names them
@@ -234,6 +235,7 @@ def build(service, page, installed):
         row["why"] = f"its folder could not be copied, so it was not built: {error}"
         return row
     before = written(service, page)
+    done = Result(1, "", "no build command is set for this page")
     for command in page.commands:
         done = service.system.run(list(command), cwd=inside(service, page.folder), timeout=BUILD_WAIT)
         if not done.ok:
