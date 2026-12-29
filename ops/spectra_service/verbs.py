@@ -73,6 +73,8 @@ def status(service, context, request):
         "two_writers": gates.two_writers(ownership, liveness),
         "busy": busy_because(service),
         "room_take": take.shown(service),
+        # The switch reads this to know a yes can be asked before its engine stops.
+        "come_back_ask": True,
         "held_deploys": sorted(held_list(service)),
     }
 
@@ -768,6 +770,7 @@ MENU = {
     "switch_state": (switch.switch_state, READ),
     "switch_export": (switch.switch_export, READ),
     "stand_down": (switch.stand_down, LIVE),
+    "come_back_ask": (switch.come_back_ask, LIVE),
     "come_back": (switch.come_back, LIVE),
 }
 

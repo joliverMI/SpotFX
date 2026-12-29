@@ -8,7 +8,8 @@ Three levels of permission, and every verb declares exactly one:
 
 * ``READ`` — nothing is changed.  The caller's account is the only gate.
 * ``LIVE`` — crew access on, plus either the House testing switch open or
-  his tap on this exact step, plus whatever the verb's own gates add.
+  his tap on this exact step (given at the call, or kept from one asked
+  just ahead of it: `KeptYes`), plus whatever the verb's own gates add.
 * ``TAP`` — crew access on and HIS TAP, always, whatever the testing switch
   says.  The held-deploy list, the emergency window, `emergency run`, the
   music actions, the kiosk and `script --apply` are all this level,
@@ -65,6 +66,48 @@ def read_token(path):
         return "", "it is not text"
 
 
+class KeptYes:
+    """The one yes asked ahead of its step (`switch.come_back_ask`).
+
+    It names one step, one task and one account, lasts a stated time and is
+    used once.  It lives in memory only: a service that restarts has lost it,
+    and the step asks again.  The time is the monotonic clock's, so a clock
+    that is set back cannot make a yes last longer.
+    """
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.held = None        # ((step, task, account), until, how it was given)
+
+    @staticmethod
+    def _names(context, step):
+        return step, context.task, context.user
+
+    def keep(self, context, step, seconds):
+        with self.lock:
+            self.held = self._names(context, step), self.clock() + seconds, context.how
+
+    def holds(self, context, step):
+        """How the kept yes for exactly this step was given, or None."""
+        with self.lock:
+            if self.held and self.held[0] == self._names(context, step) and self.clock() < self.held[1]:
+                return self.held[2]
+            return None
+
+    def use(self, context, step):
+        """Spend the yes kept for this step.  False when there was none to spend."""
+        with self.lock:
+            if not self.held or self.held[0] != self._names(context, step):
+                return False
+            until, self.held = self.held[1], None
+            return self.clock() < until
+
+    def drop(self):
+        with self.lock:
+            self.held = None
+
+
 class Service:
     def __init__(self, config, system=None, ha=None, records=None, tap=None):
         self.config = config
@@ -80,6 +123,7 @@ class Service:
         self.tap = tap if tap is not None else Tap(self.ha, config, self.records, self.system.now)
         self.run_lock = threading.Lock()
         self.asking_room = False     # true while Spectra has a take of ours to answer (take.py)
+        self.kept = KeptYes(self.system.monotonic)
 
     # What the world says right now.
 
@@ -144,6 +188,10 @@ class Service:
             raise Waiting(
                 f"{why}; the house is sleeping or cannot be read, so the phone is not asked. "
                 f"Ask in the testing panel with [{mark}] in the step.")
+        how = self.kept.holds(context, step)
+        if how:
+            context.how = f"kept yes ({how})"
+            return
         self.tap.ask(context, step, f"{context.task}: {words}")
         gates.require_access(self.crew_access())
 

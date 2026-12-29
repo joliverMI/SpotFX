@@ -109,7 +109,7 @@ Three permission levels, declared per verb in `verbs.MENU`:
 | Level | What it needs |
 |---|---|
 | `READ` | the caller's account, and nothing else |
-| `LIVE` | crew access on, plus the testing switch open **or** his tap on this exact step |
+| `LIVE` | crew access on, plus the testing switch open **or** his tap on this exact step (a come-back's may be asked ahead, see `come_back_ask`) |
 | `TAP` | crew access on and **his tap, always**, whatever the switch says |
 
 `TAP` holds `hold`, `music`, `kiosk`, `script --apply` and all of
@@ -144,11 +144,11 @@ config value is the only place that prefix needs to live.
 `house_plan_read`, `switch_state`, `switch_export` (read);
 `restart spectra|spotfx|spotfx-capture-lane|spotfx-jukebox-guest`, `deploy <commit>`, `rollback <run>`,
 `room take|release`, `api`, `script`, `stand_down <switch>`,
-`come_back <switch>` (live);
+`come_back_ask <switch>`, `come_back <switch>` (live);
 `music`, `kiosk`, `hold` (his tap);
 `emergency open|close|run|status` (his tap).
 
-The four switch calls are in their own module, `switch.py`, and have their
+The switch's calls are in their own module, `switch.py`, and have their
 own section below.
 
 **There is no `restart ledfx`** and there never was one here: the separate
@@ -392,20 +392,53 @@ through `System.look`, which sends a GET and can send nothing else.
 ## The engine switch's calls (`switch.py`)
 
 The crew's switch moves the lights between Disco Lights and the new engine
-and back. These are the four calls it makes here:
+and back. These are the calls it makes here, beside `status`, which answers
+`come_back_ask: true` so the switch knows the yes can be asked first:
 
 | Call | Level | What it does |
 |---|---|---|
 | `switch_state` | read | Owner, switch counter, whether a handover is in flight (and its block), `armed`, and the last stand-down report this service stored. Answers with the master switch off. |
 | `stand_down --switch N` | live | `POST /api/ownership/stand-down {"switch": N}`: the record names `engine` at N and Disco Lights stops drawing; the lights hold their last picture. Disco Lights' report is returned and kept as the last stand-down report. A 207 (something left open) is `done` with `verified: false`. |
+| `come_back_ask --switch N` | live | The yes for the come-back at N, asked while the new engine still draws. Sends Disco Lights nothing. Answers `asked: "come_back"`, `switch`, `how` (`tapped` or `testing open`) and `kept_for_s`. |
 | `come_back --switch N --other-side-stopped` | live | `POST /api/ownership/come-back {"switch": N, "other_side_stopped": true, "wait": true}`: Disco Lights takes the lights back from `engine` at exactly N. Its report on the strips, read just before the take (`live`, `lm`, `lip` and `fps` per strip, and a warning naming any strip that still looks written), is lifted to `strips` and `strip_warning` and ends the END line; its whole answer comes back in `answer`, redacted and otherwise as given. A refused take passes the strip warning on in its refusal. |
 | `switch_export` | read | Light settings, delays, roles, house modes, seasons and the allowed Hue bulbs for the copy step (below). |
 
-Order of the checks on both live calls, each before anything is announced or
+**The yes before anything stops.** `come_back` is the switch's last order on
+the way back, sent after the new engine has stopped, so a phone asked at that
+moment leaves the lights still or dark until the tap. `come_back_ask` makes
+every check below that a live `come_back` at that counter makes (it needs no
+`other_side_stopped`, the engine has not stopped), then puts that come-back's
+own step to the same gate, so the testing panel and the phone know one step
+whether it is asked early or late. The phone's question says the new engine
+goes on drawing until the answer.
+
+A yes is kept `switch.KEPT_S` (300 s) and in memory only (`core.KeptYes`):
+
+- It is for the come-back at that counter, asked and sent by the same task and
+  account, **once**. A call that found another run under way has not used it.
+  It does not cover the same order sent again, nor the stand-down that undoes
+  it. The switch's page (`docs/switch-service-calls.md` in its own
+  repository) asks for both as an extra it does not need; they are left out so
+  that one tap moves the lights once. A switch whose come-back fails therefore
+  has its reverse order ask the phone.
+- A later `come_back_ask`, answered or not, and a live `stand_down` drop it.
+- At the `come_back` the master switch, the record, the busy check, the night
+  rule and the secret are all read again, and a house that sleeps or cannot be
+  read answers `waiting`, kept yes or not. The testing switch may have closed
+  since: the yes holds.
+- A service restarted in between has lost it, and the come-back asks as it
+  would with none.
+
+No yes, whether refused, unanswered or a caller that went away, keeps nothing
+and sends nothing. A requested dry run asks and keeps nothing. In global
+dry-run mode the call is refused, because the switch stops the engine on any
+`done`.
+
+Order of the checks on the live calls, each before anything is announced or
 anyone is asked: the counter is a whole number from 1 (and `come_back` has
 `other_side_stopped: true`); the master switch; `gates.switch_refused` on
 the record; busy; the night rule; the shared secret is there. Then
-`Service.authorize` at `LIVE`, unchanged — the testing switch open or his
+`Service.authorize` at `LIVE` — the testing switch open, a kept yes, or his
 tap on this exact step, and `waiting` with the phone not asked while the
 house sleeps or the sleeping switch cannot be read. A dry run
 (`dry_run: true`, or the global mode) is held back by neither the night

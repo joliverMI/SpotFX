@@ -123,6 +123,9 @@ class System:
     def now(self):
         return time.time()
 
+    def monotonic(self):
+        return time.monotonic()
+
     def sleep(self, seconds):
         time.sleep(seconds)
 
