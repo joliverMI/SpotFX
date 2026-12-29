@@ -196,10 +196,10 @@ asks for it. A dash means the engine keeps it for a later part.
 | `Release` | `release.release_room` | `api/ownership.py:650` |
 | `RecoverHandover` | `light_ownership.recover_stale_handover` | `engine.py:1184`; `api/ownership.py:666` |
 | `GetLights` | `device_console.list_devices`, which also carries the light types and their fields (`device_schema`) and the applied delays | `api/devices.py`, `api/av_sync.py`, `api/rooms.py`, `av_sync_pattern.py` (the `lights` read) |
-| `SaveLight` | `device_console.create_device` (`light_type`) or `update_device` (`light`) | `api/devices.py:76, 103`; `device_console.py:601, 609, 615` (Sonic's operations) |
-| `SetLightOffset` | `device_console.set_timing_offset_ms` | `api/devices.py:94`; `device_console.py:621` |
-| `SetGroupCategories` | `device_console.set_virtual_categories` | `api/devices.py:85`; `device_console.py:627` |
-| `CreateCategory`, `RenameCategory`, `DeleteCategory` | `device_console.create_device_category`, `rename_device_category`, `delete_device_category` | `device_console.py:641, 648, 653` (Sonic's operations) |
+| `SaveLight` | `device_console.create_device` (`light_type`) or `update_device` (`light`) | `api/devices.py:103, 119`; `device_console.py:718, 726, 732` (Sonic's operations) |
+| `SetLightOffset` | `device_console.set_timing_offset_ms` | `api/devices.py:114`; `device_console.py:738` |
+| `SetGroupCategories` | `device_console.set_virtual_categories` | `api/devices.py:108`; `device_console.py:744` |
+| `CreateCategory`, `RenameCategory`, `DeleteCategory` | `device_console.create_device_category`, `rename_device_category`, `delete_device_category` | `device_console.py:758, 765, 770` (Sonic's operations) |
 | `GetCatalogue` | `device_model.list_categories`, `category_effect_options`, `effect_types`, `effect_params`, `pre_drop_looks` and the `*_EFFECTS` sets; each category's groups | `api/registry.py`; the category reads are immediate reads (below) |
 | `GetGroups` | `fx_seam.get_virtuals` (each group's effect and config) | - (`room_preview.py`, `room_effects.py`, `commissioning.py` call `fx_seam`) |
 | `GetFreshness` | `live.render_stall`, `live.liveness`; `RemoteEngine` answers it from this process too (below, "Immediate reads") | `api/ownership.py:674` |
@@ -448,8 +448,9 @@ browser reaches it, is read the same way (`house_page_problem`).
 - **What stays with this process.** The ownership record (take, release
   and the record's reads), the freshness of this process's own drawing
   stack (`GetFreshness`, which `GET /liveness` answers from), and today's
-  light settings, which the direct face writes. The Devices page saves to
-  the other engine through the reply face while it holds the lights.
+  light settings, which the direct face writes. The Devices page and
+  Sonic's device commands save to the other engine through the reply face
+  while it holds the lights.
 - **Today's own layers let go at the switch.** Once the record names the
   other engine every write goes there, the orders to let a light go among
   them: the supervisor's whole `ClearOutput` when the stack goes down,
@@ -549,6 +550,28 @@ request.
   the engine's reason. This process's stores keep today's settings
   untouched for the way back. `GET /api/av-sync/device-proposal` reads the
   offsets and names from the same list. Measuring a light is unchanged.
+- **Sonic's device commands** (`device_console.OPERATIONS`) keep their
+  names and arguments; each runs its namesake in
+  `device_engine_console.py` while the new system holds the lights
+  (`light_system.by_system`, which Sonic's house commands use too), so a
+  new operation needs its function there. Every one of them goes to the
+  other engine through the reply face, the category commands included,
+  answers with `system` `new` and a summary ending "on the new system", and
+  writes none of this process's stores. On today's system the answers carry
+  no `system`. Three rules are Sonic's own:
+  - The engine stores any setting name it is given and uses only its own,
+    which are not today's drivers' names (a WLED's address is `address`, a
+    Hue area's bridge `bridge`). So a setting that none of the engine's
+    lights of that type holds is refused before it is saved, and
+    `get_device_params` lists the names they hold. For a type the engine
+    has no light of yet, those are `name`, `pixel_count` and
+    `refresh_rate` only.
+  - The engine matches a category by its exact name, so a spoken name is
+    matched first against `RemoteEngine.own_catalogue()`: the engine's
+    catalogue or `LinkDown`, never `get_catalogue()`'s fallback, which may
+    be this process's own categories.
+  - The record is read again when the engine is fetched: a switch back in
+    between is a refusal, never a save in today's stores.
 - **The Hue area list** (`ambient.list_groups`, behind
   `GET /api/room-controls/ambient-groups`) is read from the system that
   holds the lights: the running room, the stored config while the lights
@@ -574,8 +597,7 @@ request.
   system holds the lights, which reads and saves through the program's API
   (a partial save of just the changed fields). Energy and the voice looks
   are refused there: the program keeps the settings it is given with each
-  copy and changes only its on/off switch. Sonic's device commands still
-  edit today's stores.
+  copy and changes only its on/off switch.
 - **The pages, pictured.** `scripts/render_two_systems.py` renders the
   real pages in a headless Chromium over the mocked API of
   `spectra/web/harness/twosystems.tsx` (build it with

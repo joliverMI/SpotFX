@@ -51,22 +51,19 @@ Sonic edit can never be a shape the page could not have saved.
 
 ON THE NEW SYSTEM every operation here goes to the house program instead
 (spectra/services/house_program_console.py, same names and arguments),
-because house lighting is then the program's: `_by_system` below picks
-the side on each call from the ownership record
-(spectra/services/light_system.py).
+because house lighting is then the program's: light_system.by_system picks
+the side on each call from the ownership record.
 """
 from __future__ import annotations
 
-import dataclasses
 import difflib
-import functools
 from typing import Any, Optional
 
 from pydantic import ValidationError
 
 from spectra.models.house_mode import (VOICE_STATES, ColorPick, FixtureHook, HouseMode,
                                        HouseTarget, HueLook, ScenePick)
-from spectra.services import house, house_store
+from spectra.services import house, house_store, light_system
 from spectra.services.sonic_ops import SonicOperation
 
 MUSIC_CHOICES = ("show", "calm", "ignore")
@@ -971,23 +968,9 @@ OPERATIONS: dict[str, SonicOperation] = {
 }
 
 
-def _by_system(today, name: str):
-    """Today's handler while today's system holds the lights, else the house
-    program's of the same name. Today's keeps its own signature and stays
-    sync where it was.
-
-    `run` itself is sync and returns a coroutine for an async handler, so
-    inspect.iscoroutinefunction(op.handler) is False for every operation
-    here: a caller awaits what a handler returns when it is awaitable, as
-    settings_agent._dispatch does, never by asking the handler's kind."""
-    @functools.wraps(today)
-    def run(*args, **kwargs):
-        from spectra.services import house_program_console, light_system
-        if light_system.new_holds():
-            return getattr(house_program_console, name)(*args, **kwargs)
-        return today(*args, **kwargs)
-    return run
+def _program_console():
+    from spectra.services import house_program_console
+    return house_program_console
 
 
-OPERATIONS = {name: dataclasses.replace(op, handler=_by_system(op.handler, name))
-              for name, op in OPERATIONS.items()}
+OPERATIONS = light_system.by_system(OPERATIONS, _program_console)

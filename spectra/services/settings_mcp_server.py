@@ -486,7 +486,9 @@ async def list_devices() -> dict:
     """Every device in the room -- type, full config, the virtuals it
     renders, their groupings, and its timing offset. `source` says whether
     the room is running ('live', edits reach the fixtures now) or not
-    ('stored', edits land at the next activation)."""
+    ('stored', edits land at the next activation). `system` is 'new' while
+    the new lighting system holds the lights: the list is then that
+    system's own, and every device tool reads and saves there."""
     return await _call("list_devices")
 
 
@@ -494,7 +496,8 @@ async def list_devices() -> dict:
 async def get_device_params(device_type: _DeviceTypeEnum) -> dict:
     """The full tunable parameter list for one device TYPE, read off the
     driver's own schema -- kind, required, default, bounds/choices and the
-    driver's own description for each."""
+    driver's own description for each. With `system` 'new', only the names
+    of the settings the new system keeps for its lights of that type."""
     return await _call("get_device_params", device_type=device_type)
 
 

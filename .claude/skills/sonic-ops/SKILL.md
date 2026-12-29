@@ -53,6 +53,12 @@ considered DONE, walk this checklist.
    (plain JSON Schema), `handler`.
 4. **Add it to the domain module's `OPERATIONS` dict.** That's the whole
    wiring into the API backend — `ALL_OPERATIONS`/`TOOLS` are derived.
+   **A `device` or `house` operation needs a second version:** while the
+   new system holds the lights, `light_system.by_system` runs the function
+   of the operation's name in `device_engine_console.py` or
+   `house_program_console.py` instead, with the same arguments, and its
+   answer says which system it changed (`docs/agents/engine-port.md`'s
+   "The pages on the two systems").
 5. **Add the MCP wrapper** in `settings_mcp_server.py` — ONE
    hand-written `@mcp.tool()` function per operation (the `mcp` package's
    `add_tool()` introspects a real Python signature; there is no
