@@ -929,7 +929,16 @@ the engine's carry (another fx_seam path, a new room mode), either move the
 baseline with it or gate/exclude it here — otherwise the watchdog will, after
 30s, correctly-by-its-own-lights undo it and log an orphan. (3) It stands down
 entirely while the engine is dark, the live stack is down, or `preview_pause`/
-`flare_preview_hold` is active. A restore that doesn't take is retried at most 3
+`flare_preview_hold` is active. (4) **While another engine holds the lights**
+(the ownership record names `engine`; `docs/agents/engine-port.md`, "The other
+engine") the same sweep runs against that engine: the live config is its own
+answer for its light groups (`RemoteEngine.group_settings`, read every second),
+"a tween in flight" is a glide or blend this side sent that has not ended by
+this side's clock (`RemoteEngine.in_flight`), and the restore goes out through
+the port in the music show's turn and is logged the same way. It stands down
+while the music show does not have the lights, until the music program is on
+that engine, and when that engine's word is older than `REMOTE_READ_STALE_S`
+(5 s); `tests/test_param_watchdog_remote.py`. A restore that doesn't take is retried at most 3
 times then given up on at CRITICAL (named in status) until the next scene fire —
 a "PARAM ORPHAN NOT TAKING" line means something keeps re-moving the param or the
 schema rejects the write; find that, don't tune the watchdog. Module-global state

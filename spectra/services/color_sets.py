@@ -109,7 +109,9 @@ def holding(cards: Iterable[ColorSetCard]) -> Iterator[None]:
     instead of reading and parsing the whole file again. For a caller that
     resolves many cards from one read (house_looks). A context variable, so
     every other task and thread keeps reading the file. The cards are the
-    caller's own objects: nothing in the block may change one in place."""
+    caller's own objects: nothing in the block may change one in place, nor
+    may anything change in place a card the block hands back, which the
+    caller goes on using after it."""
     token = _held.set(list(cards))
     try:
         yield

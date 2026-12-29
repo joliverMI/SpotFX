@@ -24,6 +24,16 @@ per-client fallback the proof selects — then the proof is read again. A
 room on the TTS stream is hearing one of River's announcements, not absorb,
 and is left alone (§6.2: announcements may be urgent).
 
+THE LIGHT ENGINE'S LISTENER IS LEFT OUT (ENGINE_LISTENER_ID). The engine
+that draws the lights from its own process hears the house through its own
+snapclient, which plays into a null sink as `Effects Host` does: no room
+hears it. The proof does not count it among the rooms, so the guard never
+mutes it and has nothing of it to put back; and because no capture depends
+on it, a window neither needs it connected nor refuses when it moves. If
+the house volume control reaches it, it follows the rooms down and back as
+on any other change of the house volume, and that engine hears silence
+meanwhile, in a window that holds the lights still anyway.
+
 THE ORDER 27 EXCEPTION (his Q5: "yes", for Absorb only). Absorb may run
 while `input_boolean.sleeping` is on, and ONLY while every one of these
 holds; any one failing STOPS the window — never a retry:
@@ -95,6 +105,9 @@ RETRY_PENDING_S = 15.0    # a restore that did not land is tried again this ofte
 VOLUME_TOLERANCE = 0.5    # snap_volume is a whole percent
 
 HARD_BLOCK_LABEL = "absorb"
+#: The Snapcast client id of the light engine's listener: the host id its
+#: snapclient is started with.
+ENGINE_LISTENER_ID = "house-lights-tap"
 CHECKS_KEPT = 200         # silence checks kept on a run (also bounded by the store)
 
 Refusal = tuple[str, str]
@@ -167,7 +180,8 @@ def judge(status: SnapStatus, capture_name: str, capture_pre: Optional[dict],
     """Is the house silent with the capture untouched? Pure — the whole rule.
 
     capture_pre None: before the write — the capture client must be there
-    and able to hear. Otherwise it must still be exactly as it was."""
+    and able to hear. Otherwise it must still be exactly as it was. The
+    light engine's listener is no room: it is not judged at all."""
     cap = status.find(capture_name)
     if cap is None or not cap.connected:
         return Proof(False, "capture_client_missing", capture_name)
@@ -182,7 +196,8 @@ def judge(status: SnapStatus, capture_name: str, capture_pre: Optional[dict],
                      f"{'muted' if capture_pre.get('muted') else 'unmuted'} to "
                      f"{cap.percent} % {'muted' if cap.muted else 'unmuted'}",
                      capture=cap)
-    others = [c for c in status.connected() if c.id != cap.id]
+    others = [c for c in status.connected()
+              if c.id != cap.id and c.id != ENGINE_LISTENER_ID]
     on_tts = [c for c in others if tts_stream and c.stream_id == tts_stream]
     audible = [c for c in others if c not in on_tts and not c.silent]
     detail = ", ".join(f"{c.name or c.id} {c.percent} %" for c in audible)

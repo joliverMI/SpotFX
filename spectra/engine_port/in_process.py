@@ -32,6 +32,7 @@ import base64
 import contextlib
 import copy
 import logging
+import os
 import time
 from collections import OrderedDict, deque
 from typing import Any, AsyncIterator, Awaitable, Callable, Optional
@@ -52,6 +53,11 @@ MARKS_KEPT = 4096
 RECENT_REFUSALS_KEPT = 50
 
 _UNTOLD = object()
+
+#: What this engine answers a base show request: it gives the lights to
+#: whoever the ownership record names, not to one show at a time.
+NO_BASE_SHOWS = ("this engine has no base shows; the ownership record says "
+                 "who holds its lights")
 
 
 class _Refused(Exception):
@@ -341,6 +347,13 @@ class InProcessEngine:
         self._marks_waiting: set[str] = set()
         self._refusals: deque[dict] = deque(maxlen=RECENT_REFUSALS_KEPT)
         self._looks: dict[str, m.Look] = {}
+        self._record_seen: object = _UNTOLD
+        self._record_names_engine = False
+        #: Told of each write this engine has taken: the message, what the
+        #: direct face returned for it, and `direct` for that face. None
+        #: for nobody. light_engine() points it at the kept state while
+        #: this engine holds the lights with no mirror.
+        self.taken: Optional[Callable[..., None]] = None
 
     @property
     def _executor(self):
@@ -447,10 +460,49 @@ class InProcessEngine:
         from fx import light_ownership
         return tuple(light_ownership.WORLDS)
 
+    def engine_holds(self) -> bool:
+        """Whether the ownership record names the other engine. Asked on
+        every reach for the lights, so the record is read again only when
+        its file has changed. A stale answer cannot make two writers: the
+        write seam reads the record itself before each write."""
+        from fx import light_ownership
+        path = light_ownership.OWNERSHIP_FILE
+        try:
+            stat = os.stat(path)
+            seen = (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns,
+                    stat.st_size)
+        except OSError:
+            seen = (str(path), None)
+        if seen != self._record_seen:
+            self._record_seen = seen
+            self._record_names_engine = (
+                light_ownership.load().owner == light_ownership.ENGINE)
+        return self._record_names_engine
+
+    def facts(self) -> dict:
+        from spectra.services.live_host import live
+        return {"kind": "in-process", "live": bool(live.active),
+                "starting": bool(live.assembling)}
+
     # ── direct writes ───────────────────────────────────────────────────────
+
+    def _took(self, msg: m.Message, written: Any = None, *, direct: bool = False) -> None:
+        if self.taken is None:
+            return
+        try:
+            self.taken(msg, written, direct=direct)
+        except Exception:                                # noqa: BLE001
+            # The copy is for a later switch of engines: failing to keep
+            # it must not cost today's show a write that has landed.
+            logger.exception("engine port: could not keep a copy of %s", msg.KIND)
 
     async def apply(self, msg: m.Message) -> Any:
         _refuse_planned(msg)
+        written = await self._apply(msg)
+        self._took(msg, written, direct=True)
+        return written
+
+    async def _apply(self, msg: m.Message) -> Any:
         if isinstance(msg, m.SetEffects):
             return await _set_effects(msg)
         if isinstance(msg, m.MoveSettings):
@@ -479,7 +531,9 @@ class InProcessEngine:
         call = _NOW.get(type(msg))
         if call is None:
             raise TypeError(f"{type(msg).__name__} has no immediate direct call")
-        return call(msg)
+        out = call(msg)
+        self._took(msg)
+        return out
 
     def follow_steady_scale(self, scale: Callable[[str], float]) -> None:
         from fx import device_output
@@ -536,7 +590,10 @@ class InProcessEngine:
     async def _write(self, msg: m.Message, timing: Optional[m.Timing],
                      apply: Callable[[], Any]) -> m.WriteResult:
         if timing is None:
-            return await self._land(apply)
+            result = await self._land(apply)
+            if result.ok:
+                self._took(msg)
+            return result
         refusal = self._timing_refusal(timing)
         if refusal is None and (timing.mark in self._marks
                                 or timing.mark in self._marks_waiting):
@@ -558,6 +615,7 @@ class InProcessEngine:
 
     async def now_playing(self, msg: m.NowPlaying) -> m.WriteResult:
         self._song, self._scene = msg.song, msg.scene
+        self._took(msg)
         return m.WriteResult(ok=True)
 
     async def wait_planned(self) -> list[m.WriteResult]:
@@ -642,6 +700,26 @@ class InProcessEngine:
 
     async def set_gain_masks(self, msg: m.SetGainMasks) -> m.WriteResult:
         return await self._write(msg, None, lambda: _set_gain_masks(msg))
+
+    async def set_frame_caps(self, msg: m.SetFrameCaps) -> m.WriteResult:
+        return m.WriteResult(ok=False, refusal=m.Refusal(
+            "invalid", "this engine takes its frame caps from house lighting "
+                       "in its own process, not from a message"))
+
+    # ── base shows ──────────────────────────────────────────────────────────
+
+    def _no_turn(self, show: str) -> m.BaseTurn:
+        return m.BaseTurn(ok=False, show=show, yours=False,
+                          refusal=m.Refusal("invalid", NO_BASE_SHOWS))
+
+    async def offer_base(self, msg: m.OfferBase) -> m.BaseTurn:
+        return self._no_turn(msg.show)
+
+    async def renew_base(self, msg: m.RenewBase) -> m.BaseTurn:
+        return self._no_turn(msg.show)
+
+    async def drop_base(self, msg: m.DropBase) -> m.BaseTurn:
+        return self._no_turn(msg.show)
 
     # ── take and release ────────────────────────────────────────────────────
 
@@ -863,3 +941,8 @@ class InProcessEngine:
                 await asyncio.sleep(av_sync_audio_ref.PUMP_INTERVAL_S)
         finally:
             hub.unsubscribe(sub)
+
+    async def watch_turn(self, msg: m.WatchTurn) -> AsyncIterator[m.BaseTurn]:
+        """No turns to watch: the feed ends at once (NO_BASE_SHOWS)."""
+        return
+        yield

@@ -85,6 +85,8 @@ REFUSAL_CODES = (
     "repeat-mark",    # a planned write whose mark is waiting or has landed
     "invalid",        # the engine refused the request's content
     "failed",         # the engine tried and the write did not land
+    "not-your-turn",  # a base write or offer outside this connection's turn
+    "lapsed",         # a renewal of an offer that has ended
 )
 
 
@@ -439,9 +441,12 @@ class SetEffects(Message):
 @dataclass(frozen=True)
 class MoveSettings(Message):
     """Glide (`glide_ms` > 0) or jump (`glide_ms` == 0) some settings of the
-    effect running on one light group. Only the settings named change. The
-    engine applies the room's brightness dimmer to `params` as it writes, so
-    they arrive unscaled. A jump is a 1 ms tween, landing on the next frame;
+    effect running on one light group. Only the settings named change. On
+    a socket `params` are final: an engine applies them as they arrive, so
+    the sender has applied the room's brightness dimmer already, each value
+    once (RemoteEngine and the mirror do). The engine in this process is the
+    one exception: it takes the authored values and applies the dimmer
+    itself as it writes. A jump is a 1 ms tween, landing on the next frame;
     `untweened` with `glide_ms` 0 writes with no tween at all, which is what
     a glide over no time does."""
     group: str
@@ -461,8 +466,9 @@ class MoveSettings(Message):
 class TellValues(Message):
     """The values an effect is told each tick (energy, the lull and drop
     keys, a word shape's keys). Only the values named change. Lands like a
-    jump; kept apart from MoveSettings so a transport may keep only the
-    newest per group."""
+    jump, and its values are final on a socket as MoveSettings' are; kept
+    apart from MoveSettings so a transport may keep only the newest per
+    group."""
     group: str
     effect_type: str
     values: dict[str, Any]
@@ -606,9 +612,9 @@ class SetSuspension(Message):
 class SetSteadyScale(Message):
     """The gain a steady colour is multiplied by, per light. This is a
     whole picture, not a setting: it replaces the last map, and lights not
-    named use `default`. Pushed whenever the room's dimmer or a room
-    effect's gain changes, in place of a callable the render threads would
-    call."""
+    named use `default`. For a sender to push whenever the room's dimmer
+    or a room effect's gain changes, in place of a callable the render
+    threads would call."""
     scales: dict[str, float]
     default: float = 1.0
 
@@ -939,6 +945,100 @@ class EngineStatus(Message):
     scene: Optional[str]
     planned_writes: int
     recent_refusals: tuple[dict[str, Any], ...]
+    #: Whose turn it is: holder, turn, on_the_lights, offers (seconds each
+    #: has left) and the frame caps in force.
+    base: Optional[dict[str, Any]] = None
+
+
+# ── base shows ──────────────────────────────────────────────────────────────
+#
+# A base show is "game", "music" or "house"; game wins over music and music
+# over house. A program offers its show under a lease and renews it, on the
+# one connection it also writes on. The engine lets base writes through only
+# from the offer whose turn it is.
+
+#: The base shows, highest first.
+BASE_SHOWS = ("game", "music", "house")
+
+
+def _check_show(show: str, where: str) -> None:
+    _require(show in BASE_SHOWS, where,
+             f"a base show is {', '.join(BASE_SHOWS)}, not {show!r}")
+
+
+@_kind("offer-base")
+@dataclass(frozen=True)
+class OfferBase(Message):
+    """Offer `show` for `lease_s` seconds from now. Offering again on the
+    same connection renews it."""
+    show: str
+    lease_s: float
+
+    def _check(self) -> None:
+        _check_show(self.show, "OfferBase.show")
+
+
+@_kind("renew-base")
+@dataclass(frozen=True)
+class RenewBase(Message):
+    """Carry this connection's offer on for another lease. Refused once it
+    has lapsed."""
+    show: str
+
+    def _check(self) -> None:
+        _check_show(self.show, "RenewBase.show")
+
+
+@_kind("drop-base")
+@dataclass(frozen=True)
+class DropBase(Message):
+    """End this connection's offer now. An offer that is simply not renewed
+    ends by itself when its lease runs out."""
+    show: str
+
+    def _check(self) -> None:
+        _check_show(self.show, "DropBase.show")
+
+
+@_kind("watch-turn")
+@dataclass(frozen=True)
+class WatchTurn(Message):
+    """Turns the connection into a feed of base-turn: where `show` stands,
+    then each start and end of its turn."""
+    show: str
+
+    def _check(self) -> None:
+        _check_show(self.show, "WatchTurn.show")
+
+
+@_kind("base-turn")
+@dataclass(frozen=True)
+class BaseTurn(Message):
+    """Where `show` stands. On the watch-turn feed every line with `yours`
+    true starts a turn, so the program sends its whole state. `holder` is the
+    show whose turn it is, `turn` rises at each change, and `lease_s` is this
+    connection's lease when it has an offer."""
+    ok: bool
+    show: str
+    yours: bool
+    holder: Optional[str] = None
+    turn: int = 0
+    lease_s: Optional[float] = None
+    refusal: Optional[Refusal] = None
+
+
+@_kind("set-frame-caps")
+@dataclass(frozen=True)
+class SetFrameCaps(Message):
+    """The house show's frame-rate ceilings, light id to frames a second,
+    replacing the last ones. They are lifted while a game or music show has
+    the turn. Empty lifts them."""
+    caps: dict[str, float]
+    timing: Optional[Timing] = None
+
+    def _check(self) -> None:
+        _require(all(fps > 0 for fps in self.caps.values()), "SetFrameCaps.caps",
+                 "a frame cap is above 0; leave a light out to lift its cap")
 
 
 # ── house looks ─────────────────────────────────────────────────────────────

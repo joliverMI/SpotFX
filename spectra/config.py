@@ -649,6 +649,11 @@ TV_LAUNCH_FILE = SPECTRA_STORAGE / "tv_launch.json"
 RECORDINGS_DIR = SPECTRA_STORAGE / "recordings"
 RECORDER_SETTINGS_FILE = SPECTRA_STORAGE / "recorder.json"
 
+# The other engine's address and the mirror switch
+# (spectra/engine_port/settings.py). No file means the default address and
+# the mirror off.
+ENGINE_LINK_FILE = SPECTRA_STORAGE / "engine_link.json"
+
 
 #: THE SHORT-EXPOSURE COMMISSIONING REGIME's one tunable — the fraction of
 #: one camera frame interval a commissioning-grade run may command as its

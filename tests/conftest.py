@@ -328,6 +328,27 @@ def _own_light_engine():
 
 
 @pytest.fixture(autouse=True)
+def _no_real_engine_socket(monkeypatch):
+    """NO TEST REACHES A REAL ENGINE. The remote engine and the mirror
+    connect to the address in the engine link settings, a loopback port
+    where an installed engine may be listening on the machine that runs the
+    tests. The one function that opens that connection refuses every
+    address but a stand-in's own (tests/engine_stand_in.py), which listens
+    on a port the system picked."""
+    import engine_stand_in
+    from spectra.engine_port import link
+    real = link.open_tcp
+
+    async def only_a_stand_in(host, port):
+        if (host, port) not in engine_stand_in.SERVING:
+            raise ConnectionRefusedError(
+                f"a test may not connect to {host}:{port}: only to a stand-in engine")
+        return await real(host, port)
+
+    monkeypatch.setattr(link, "open_tcp", only_a_stand_in)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_anthropic_key(tmp_path, monkeypatch):
     """HIS REAL API KEY IS OFF LIMITS TO THE TEST SUITE. Every Claude-calling
     feature now reads the key through config.settings_agent_api_key(), which

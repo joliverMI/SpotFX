@@ -50,7 +50,10 @@ The first look at them comes one WATCH_EVERY_S after the start, clear of
 the process coming up. refresh() reads each store once, however many looks
 it builds, rebuilds only the looks whose version changed and sends the
 engine what changed (KeepLooks), the whole set the first time and
-whenever the engine's reply shows its copy differs.
+whenever the engine's reply shows its copy differs. The watcher also
+refreshes, and sends the whole set, when the engine the looks go to is
+another one or has come back from a restart (_engine_life), and every
+RESEND_EVERY_S while that engine does not hold the set.
 
 What a look cannot carry, because the fire works it out at fire time or
 the engine re-works it every tick: docs/agents/engine-port.md, "House
@@ -80,6 +83,8 @@ WATCH_EVERY_S = 2.0
 #: How often the watcher refreshes with no file changed: catches a change
 #: to the light-group layout, which lives in the engine's own files.
 FULL_EVERY_S = 300.0
+#: How often the watcher sends the set again to an engine that did not keep it.
+RESEND_EVERY_S = 30.0
 #: Looks built on request kept (and rebuilt and sent to the engine), the
 #: oldest forgotten first.
 REQUESTED_KEPT = 64
@@ -161,13 +166,21 @@ class _CountingRandom(random.Random):
 
 # ── what the stores hold, read once per refresh ─────────────────────────────
 
+#: What of a category decides which groups a scene entry resolves to. Every
+#: engine's catalogue carries these, so a look keeps its version when the
+#: lights move to an engine with the same layout.
+_LAYOUT_KEYS = ("id", "name", "parent_id", "role", "virtuals")
+
+
 def _layout() -> str:
     """A digest of the light groups the scene and colour entries resolve
     against: the categories with their groups, and every group."""
     from spectra.engine_port import light_engine
     engine = light_engine()
+    categories = [{key: c.get(key) for key in _LAYOUT_KEYS} for c in engine.categories()]
     return hashlib.sha256(_canonical({
-        "categories": engine.categories(), "groups": engine.all_groups(),
+        "categories": sorted(categories, key=lambda c: str(c["id"])),
+        "groups": engine.all_groups(),
     })).hexdigest()
 
 
@@ -265,15 +278,14 @@ def pool_choices(snapshot: Optional[_Snapshot] = None) -> list[Choice]:
 
 # ── building one look ───────────────────────────────────────────────────────
 
-def _find_scene(ref: str):
-    """A scene by id, then by exact name ignoring case."""
-    from spectra.services import scene_store
-    scene = scene_store.get_by_id(ref)
-    if scene is not None:
-        return scene
+def _find_scene(ref: str, scenes: dict[str, dict]) -> Optional[str]:
+    """The id of one of `scenes`, as stored by id: by id, then by exact
+    name ignoring case."""
+    if ref in scenes:
+        return ref
     low = (ref or "").strip().lower()
-    hit = next((s for s in scene_store.list_all() if s.name.strip().lower() == low), None)
-    return None if hit is None else scene_store.get_by_id(hit.id)
+    return next((scene_id for scene_id, raw in scenes.items()
+                 if str(raw.get("name") or "").strip().lower() == low), None)
 
 
 def _find_card(ref: str, cards: list):
@@ -315,17 +327,16 @@ async def _build(choice: Choice, version: str, snap: _Snapshot):
 
 
 def _request_choice(scene: str, color_set: str, energy: float,
-                    member: Optional[str]) -> Choice:
-    """The Choice for a look asked for by id or name, or LookRefused
-    naming what is wrong."""
+                    member: Optional[str], snap: _Snapshot) -> Choice:
+    """The Choice for a look asked for by id or name, found in the stores
+    as `snap` read them, or LookRefused naming what is wrong."""
     if type(energy) not in (int, float) or not 0.0 <= energy <= 1.0:
         raise LookRefused(f"energy {energy!r} is not between 0 and 1")
     energy = m.look_energy(energy)
-    found_scene = _find_scene(scene)
-    if found_scene is None:
+    scene_id = _find_scene(scene, snap.scenes)
+    if scene_id is None:
         raise LookRefused(f"unknown scene {scene!r}", missing=True)
-    from spectra.services import color_sets
-    cards = color_sets.list_all()
+    cards = list(snap.cards.values())
     card = _find_card(color_set, cards)
     if card is None:
         raise LookRefused(f"unknown colour set {color_set!r}", missing=True)
@@ -333,8 +344,8 @@ def _request_choice(scene: str, color_set: str, energy: float,
         if member is not None:
             raise LookRefused(f"colour set {card.name!r} is not a group; "
                               "it has no members")
-        return Choice(found_scene.id, card.id, energy)
-    by_id = {c.id: c for c in cards}
+        return Choice(scene_id, card.id, energy)
+    by_id = snap.cards
     members = [by_id[mm.color_set_id] for mm in card.members
                if mm.color_set_id in by_id and by_id[mm.color_set_id].kind == "set"]
     if member is None:
@@ -344,7 +355,7 @@ def _request_choice(scene: str, color_set: str, energy: float,
     if worn is None:
         raise LookRefused(f"unknown member {member!r} of colour group {card.name!r}",
                           missing=True)
-    return Choice(found_scene.id, card.id, energy, worn.id)
+    return Choice(scene_id, card.id, energy, worn.id)
 
 
 # ── the kept looks ──────────────────────────────────────────────────────────
@@ -411,6 +422,9 @@ async def refresh() -> dict:
     Returns what changed."""
     async with _export.lock:
         snap = _Snapshot.read()
+        # Reading the stores and working out the pools are the two longest
+        # steps that build nothing: the house's own loop runs between them.
+        await asyncio.sleep(0)
         wanted: dict[str, Choice] = {c.key: c for c in pool_choices(snap)}
         for key, choice in list(_export.requested.items()):
             wanted.setdefault(key, choice)
@@ -454,8 +468,8 @@ async def build_look(scene: str, color_set: str, energy: float,
     the pools' looks and sent to the engine. LookRefused names an unknown
     scene, colour set or member."""
     async with _export.lock:
-        choice = _request_choice(scene, color_set, energy, member)
         snap = _Snapshot.read()
+        choice = _request_choice(scene, color_set, energy, member, snap)
         version = snap.version(choice)
         if version is None:
             raise LookRefused(f"{choice.key}: its scene or colour set is gone",
@@ -501,24 +515,49 @@ def signatures() -> tuple:
     return tuple(out)
 
 
+def _engine_life() -> Optional[tuple]:
+    """Which engine the looks go to and which of its lives this is, as far
+    as this side can tell: its kind, and for an engine on a socket the
+    count of times it has been connected to. None while that engine is not
+    answering. A change means its copy is not the one last sent."""
+    from spectra.engine_port import light_engine
+    facts = light_engine().facts()
+    if facts.get("connected") is False:
+        return None
+    return (facts.get("kind"), facts.get("connects"))
+
+
 @dataclass
 class Watcher:
-    """The stores' signatures at the last refresh, and when it ran."""
+    """The stores' signatures at the last refresh, when it ran, and the
+    engine it sent to."""
     seen: Optional[tuple] = None
     last_full: float = float("-inf")
+    engine: Optional[tuple] = None
 
     async def step(self) -> bool:
-        """Refresh when a store's file changed since the last refresh, or
-        FULL_EVERY_S has passed; True when it refreshed."""
+        """Refresh when a store's file changed since the last refresh, when
+        the engine is another one or back from a restart, when
+        FULL_EVERY_S has passed, or RESEND_EVERY_S after a refresh the
+        engine did not keep; True when it refreshed."""
         now = time.monotonic()
         # Read BEFORE the refresh reads the stores: a save landing
         # mid-refresh changes the signature again, so the next step
         # rebuilds it.
         current = signatures()
-        if current == self.seen and now - self.last_full < FULL_EVERY_S:
+        engine = _engine_life()
+        another = engine is not None and engine != self.engine
+        since = now - self.last_full
+        if (current == self.seen and not another and since < FULL_EVERY_S
+                and not (_export.engine_versions is None and engine is not None
+                         and since >= RESEND_EVERY_S)):
             return False
+        if another:
+            _export.engine_versions = None
         await refresh()
         self.seen, self.last_full = current, now
+        if engine is not None:
+            self.engine = engine
         return True
 
 

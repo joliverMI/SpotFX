@@ -10,6 +10,11 @@ acceptance: "Silence and restore are proven against a fake snapserver that
 can move Effects Host out from under the proof, and against one that drops
 a client in mid-window").
 
+The light engine's listener (the request for the engine on a socket: "The
+new engine's listener, host id house-lights-tap, plays into a silent sink,
+so leave it out as today's effects listener is treated") is a client the
+proof does not count and the guard never mutes.
+
 The light stand-down is proven from the SHOW side in
 tests/test_absorb_stand_down.py; here only the flag SpotFX publishes is
 checked, and its ORDER against the volume.
@@ -312,6 +317,30 @@ def test_the_proof_is_rerun_every_minute_and_a_room_joining_unsilenced_is_muted(
     _go(world.runner.stop())
     # unmuted; its level is whatever the house's own volume control now gives it
     assert h.clients["bed"]["muted"] is False and h.clients["bed"]["percent"] == 34
+
+
+def test_the_light_engines_listener_is_left_out_and_never_muted(world):
+    """It sits at 100 %, unmuted, on the music stream the whole window, as
+    the capture client does, and the house volume does not reach it. The
+    dining room, which the volume does not reach either, is still muted."""
+    h = _h(world)
+    tap = absorb_silence.ENGINE_LISTENER_ID
+    assert tap == "house-lights-tap"
+    h.groups["g-tap"] = False
+    h.group_stream["g-tap"] = "Spotify"
+    h.clients[tap] = dict(name="", connected=True, percent=100, muted=False, group="g-tap")
+    h.automation_skips = {"eh", tap, "din"}
+    assert _start(world)["status"] == "running"
+    assert world.run.silence_checks[0]["ok"] is True
+    assert [m["id"] for m in absorb_silence.load_snapshot()["muted"]] == ["din"]
+    world.advance(61)
+    _go(world.runner.tick())
+    assert world.run.state == "running" and world.run.silence_checks[-1]["detail"] == "silent"
+    _go(world.runner.stop())
+    assert absorb_silence.load_snapshot() is None
+    assert h.clients["din"]["muted"] is False
+    assert (h.clients[tap]["percent"], h.clients[tap]["muted"]) == (100, False)
+    assert [e for e in h.events if e[0] == "snap.set" and e[1] == tap] == []
 
 
 def test_a_room_that_cannot_be_muted_stops_the_window(world):
