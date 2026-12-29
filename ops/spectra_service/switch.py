@@ -23,14 +23,20 @@ that is asked, each is checked against the ownership record's own rules
 (`gates.switch_refused`), the busy check restarts share and the night
 rule: no switch runs between 22:30 and 08:30, either way, because a
 stand-down at night would leave the new engine holding the lights until a
-come-back is allowed again in the morning.
+come-back is allowed again in the morning.  A dry run sends nothing, so the
+night rule does not stop it; its plan says a live call would be refused.
 
 Disco Lights checks a shared secret on both routes (`SPECTRA_SWITCH_TOKEN`
 in its own environment), sent as `Authorization: Bearer`.  The service
-reads the same value at call time from `switch_token_file` and never writes
-it anywhere: `Service.switch_token` adds it to the secrets every record and
-answer is scrubbed with, and a missing file is a refusal before anyone is
-asked.
+reads the same value at call time from `switch_token_file`, only when that
+file is its own and mode 600 (`core.read_token`), and never writes it
+anywhere: `Service.switch_token` adds it to the secrets every record and
+answer is scrubbed with, and a missing or refused file is a refusal of a
+live call before anyone is asked.  A dry run needs no secret.
+
+A come-back that lands writes RELEASE after its END, as `room release`
+does: the stand-down's BEFORE opened an action in his room that lasts as
+long as the new engine holds the lights.
 """
 import json
 import os
@@ -123,10 +129,25 @@ def switch_export(service, context, request):
 
 # ---------------------------------------------------------------- the live calls
 
+def no_secret(service, why):
+    """Why there is no shared secret to send, in a plain clause."""
+    path = service.config["switch_token_file"]
+    if why:
+        return f"the shared secret in {path} is not used: {why}"
+    return (f"there is no shared secret in {path}, and Disco Lights refuses a stand-down or a "
+            "come-back without it")
+
+
 def ready(service, context, switch, coming_back):
     """Every check a live call makes before his yes is asked, in order: the
     master switch, the record's own rules, the busy check, the night rule,
-    and the shared secret.  Returns (ownership, the secret)."""
+    and the shared secret.  Returns (ownership, the secret, what a live call
+    sent now would be refused for).
+
+    A dry run sends nothing, so the last two do not stop it: it needs no
+    secret and rehearses at night too.  It still reads both, and its plan
+    says which of them a live call sent now would be refused for.
+    """
     gates.require_access(service.crew_access())
     ownership = service.ownership()
     refused = gates.switch_refused(ownership, switch, coming_back)
@@ -136,14 +157,18 @@ def ready(service, context, switch, coming_back):
     busy = verbs.busy_because(service)
     if busy:
         raise Refused(f"{busy}, so the lights do not change engine until it finishes")
+    dry = context.dry or service.dry
+    live_refused = []
     if gates.in_night(service.system.localtime()):
-        raise Refused(f"no switch between engines runs between {NIGHT}, so nothing is sent")
-    token = service.switch_token()
+        live_refused.append(f"no switch between engines runs between {NIGHT}")
+        if not dry:
+            raise Refused(f"{live_refused[-1]}, so nothing is sent")
+    token, why = service.switch_token()
     if not token:
-        raise Refused(
-            f"there is no shared secret in {service.config['switch_token_file']}, and Disco "
-            "Lights refuses a stand-down or a come-back without it, so nothing is sent")
-    return ownership, token
+        live_refused.append(no_secret(service, why))
+        if not dry:
+            raise Refused(f"{live_refused[-1]}, so nothing is sent")
+    return ownership, token, live_refused
 
 
 def unfinished(verb, code):
@@ -188,7 +213,7 @@ def strip_words(answer):
 
 def stand_down(service, context, request):
     switch = counter(request)
-    ownership, token = ready(service, context, switch, coming_back=False)
+    ownership, token, live_refused = ready(service, context, switch, coming_back=False)
     service.authorize(context, LIVE, f"stand down for the new engine at switch {switch}",
                       f"hand the lights to the new engine (switch {switch}): Disco Lights "
                       "stops drawing and holds its last picture")
@@ -200,6 +225,7 @@ def stand_down(service, context, request):
             "then": f"the record names engine at switch {switch} and Disco Lights stops drawing",
             "needs": NEEDS,
             "testing": gates.switch_word(*service.testing()),
+            "live_would_be_refused": live_refused,
             "keeps": LAST_STAND_DOWN}}
     with service.only_one():
         service.records.announce(
@@ -242,7 +268,7 @@ def come_back(service, context, request):
     if request.get("other_side_stopped") is not True:
         raise Refused("a come-back carries the switch's word that the new engine has stopped "
                       "(other_side_stopped: true)")
-    ownership, token = ready(service, context, switch, coming_back=True)
+    ownership, token, live_refused = ready(service, context, switch, coming_back=True)
     service.authorize(context, LIVE, f"come back from the new engine at switch {switch}",
                       f"take the lights back from the new engine (switch {switch}): Disco "
                       "Lights draws again")
@@ -254,7 +280,8 @@ def come_back(service, context, request):
             "from": {"owner": gates.room_owner(ownership), "switch": ownership.get("switch", 0)},
             "then": "Disco Lights takes the lights back and draws again",
             "needs": NEEDS,
-            "testing": gates.switch_word(*service.testing())}}
+            "testing": gates.switch_word(*service.testing()),
+            "live_would_be_refused": live_refused}}
     with service.only_one():
         service.records.announce(
             context, "BEFORE",
@@ -275,6 +302,11 @@ def come_back(service, context, request):
             service.records.announce(
                 context, "END", f"Disco Lights holds the lights again ({answer.get('result')})"
                 + (f"; {strip_words(answer)}" if "strips" in answer else ""))
+            # The stand-down's BEFORE opened an action in his room that runs
+            # for as long as the new engine holds the lights; `room release`
+            # closes its own the same way.  Only a come-back that landed
+            # writes it: after any other answer the room is not back.
+            service.records.announce(context, "RELEASE", "the room is back with Disco Lights")
         run = {"id": new_run_id(service.system.now()), "kind": "come back", "task": context.task,
                "user": context.user, "at": stamp(service.system.now()), "switch": switch,
                "result": answer.get("result"),

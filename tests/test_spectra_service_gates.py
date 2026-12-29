@@ -5,6 +5,7 @@ run against `ops.spectra_service.gates` directly, with no service and no
 machine, because a gate that only holds inside a running service is a gate
 nobody can check.
 """
+import os
 import time
 
 import pytest
@@ -107,6 +108,43 @@ def test_nothing_makes_a_sound_while_he_sleeps_or_when_it_cannot_be_told():
     with pytest.raises(Refused, match="cannot be read"):
         gates.require_awake(None, "music")
     gates.require_awake(False, "music")
+
+
+# A secret's file: `read_plain(private=True)`, which both token files are read through.
+
+def _secret(tmp_path, mode):
+    path = tmp_path / "token"
+    path.write_text("correct-horse-battery-staple\n")
+    path.chmod(mode)
+    return str(path)
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o400, 0o700], ids=oct)
+def test_a_secret_file_no_other_account_may_open_is_read(tmp_path, mode):
+    assert gates.read_plain(_secret(tmp_path, mode), private=True) == (
+        "correct-horse-battery-staple\n")
+
+
+@pytest.mark.parametrize("mode", [0o644, 0o640, 0o604, 0o620, 0o602, 0o660], ids=oct)
+def test_a_secret_file_another_account_may_open_is_refused(tmp_path, mode):
+    """A follow-up to the review of #637: mode 600 on a token file was written down
+    and not held.  Any group or other bit, read or write, is refused, and
+    an ordinary read of the same file is unchanged."""
+    path = _secret(tmp_path, mode)
+    with pytest.raises(gates.NotPrivate, match=rf"\(mode {mode:o}\); it must be mode 600"):
+        gates.read_plain(path, private=True)
+    assert gates.read_plain(path) == "correct-horse-battery-staple\n"
+
+
+def test_a_secret_file_another_account_owns_is_refused(tmp_path, monkeypatch):
+    """A follow-up to the review of #637: a file the service's own account does not
+    own is someone else's choice of secret.  The service is made to run as
+    the next uid along, since a test cannot hand the file to another."""
+    path = _secret(tmp_path, 0o600)
+    owner = os.stat(path).st_uid
+    monkeypatch.setattr(gates.os, "getuid", lambda: owner + 1)
+    with pytest.raises(gates.NotPrivate, match="belongs to another account"):
+        gates.read_plain(path, private=True)
 
 
 # The held-deploy list.
