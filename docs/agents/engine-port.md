@@ -360,6 +360,10 @@ files, so a change takes effect on the next write with no restart:
 | the same | on | `MirroringEngine` over it |
 | names `engine` | either | `RemoteEngine`; the mirror's sender stands down, since two connections cannot both offer `music` |
 
+`engine_port.engine_holds()` answers the first column's question alone, from
+the same stat-cached read, for a caller that only asks (house_program.py):
+it opens no connection and lets go of nothing, which `light_engine()` does.
+
 The address and the mirror switch are `storage/spectra/engine_link.json`
 (`settings.py`): `{"address": "127.0.0.1:8739", "mirror": false}`, both keys
 optional, no file meaning that default address and the mirror off.

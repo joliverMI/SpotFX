@@ -37,7 +37,6 @@ import asyncio
 import dataclasses
 import logging
 import math
-import os
 import time
 from typing import Any, Optional
 
@@ -167,42 +166,24 @@ class _Follow:
 
 _heard = _Heard()
 _follow = _Follow()
-_record_seen: object = None
-_record_names_engine = False
 #: run_supervised is asking the house program.
 _reading = False
 
 
 def reset() -> None:
     """Tests: forget what was heard."""
-    global _heard, _follow, _record_seen, _record_names_engine, _reading
+    global _heard, _follow, _reading
     _heard = _Heard()
     _follow = _Follow()
-    _record_seen = None
-    _record_names_engine = False
     _reading = False
 
 
 def in_charge() -> bool:
     """Whether the ownership record names the other engine, so the house
-    program's mode governs. Asked on every deferral, so the record is read
-    again only when its file has changed."""
-    global _record_seen, _record_names_engine
-    from fx import light_ownership
-    path = light_ownership.OWNERSHIP_FILE
-    try:
-        stat = os.stat(path)
-        seen = (str(path), stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
-    except OSError:
-        seen = (str(path), None)
-    if seen != _record_seen:
-        _record_seen = seen
-        try:
-            _record_names_engine = light_ownership.load().owner == light_ownership.ENGINE
-        except Exception:                                    # noqa: BLE001
-            logger.exception("house program: ownership record unreadable")
-            _record_names_engine = False
-    return _record_names_engine
+    program's mode governs. Asked on every deferral; the port reads the
+    record again only when its file has changed."""
+    from spectra.engine_port import engine_holds
+    return engine_holds()
 
 
 def acting_word() -> Optional[Word]:
