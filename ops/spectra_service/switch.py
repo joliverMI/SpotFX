@@ -1,13 +1,16 @@
-"""The four calls the crew's engine switch makes on Disco Lights.
+"""The calls the crew's engine switch makes on Disco Lights.
 
 The switch moves the lights between Disco Lights (the code under `spectra/`)
-and the new engine and back.  On this side it needs four things:
+and the new engine and back.  On this side it needs five things:
 
 * `switch_state` — who holds the lights, the switch counter, any handover in
   flight, and the last stand-down report this service stored.  A read, so
   it answers with the master switch off.
 * `stand_down` — `POST /api/ownership/stand-down {"switch": N}`: the record
   names `engine` at N and Disco Lights stops drawing.
+* `come_back_ask` — the yes for a switch back, asked while the new engine
+  still draws.  It passes the gate a live `come_back` passes, sends Disco
+  Lights nothing, and keeps the yes `KEPT_S` for the steps its question lists.
 * `come_back` — `POST /api/ownership/come-back {"switch": N,
   "other_side_stopped": true}`: Disco Lights takes the lights back from
   `engine` at exactly N.  Disco Lights' answer is passed through as it
@@ -16,10 +19,20 @@ and the new engine and back.  On this side it needs four things:
 * `switch_export` — light settings, delays, roles, house modes, seasons and
   the allowed Hue bulbs for the copy step, through `redact.scrub`.  A read.
 
-Both live calls sit under the gates every live verb has, unchanged: the
-master switch, then the House testing switch or his tap on this exact step,
-and waiting while the house sleeps (`Service.authorize`).  Before any of
-that is asked, each is checked against the ownership record's own rules
+`come_back` is the switch's last order on the way back, sent after the new
+engine has stopped, so a phone asked at that moment leaves the lights still
+or dark until the tap.  `come_back_ask` moves the question before the stop,
+and an Allow tapped on the phone covers what the question lists and nothing
+else, for that task and account: the come-back at that counter, that same order once more if
+it failed, one stand-down at the next counter (whether or not the come-back
+went), and that stand-down once more if its report leaves a sender open.  A later ask
+drops the whole yes, and so does a stand-down that goes through, but for that
+one repeat.  With the testing switch open nobody is asked, so nothing is kept.
+
+The three live calls sit under the gates every live verb has: the master
+switch, then the House testing switch or his tap on this exact step, and
+waiting while the house sleeps (`Service.authorize`).  Before any of that is
+asked, each is checked against the ownership record's own rules
 (`gates.switch_refused`), the busy check restarts share and the night
 rule: no switch runs between 22:30 and 08:30, either way, because a
 stand-down at night would leave the new engine holding the lights until a
@@ -44,10 +57,12 @@ import os
 from . import config as conf
 from . import gates, redact
 from .core import LIVE
-from .errors import Failed, Refused
+from .errors import Failed, Refused, Waiting
 from .records import new_run_id, stamp, write_json_whole
 
 LAST_STAND_DOWN = "last-stand-down.json"
+#: Seconds.  The switch stops and proves the new engine between its yes and its come-back.
+KEPT_S = 300
 NIGHT = "%02d:%02d and %02d:%02d" % (*conf.NIGHT_START, *conf.NIGHT_END)
 NEEDS = ("the House testing switch open or his tap, with the house awake, and not between "
          + NIGHT)
@@ -171,6 +186,52 @@ def ready(service, context, switch, coming_back):
     return ownership, token, live_refused
 
 
+def come_back_step(switch):
+    """The one name of a come-back at this counter, at his phone and in the
+    kept yes: asked ahead or at the order, it is the same step."""
+    return f"come back from the new engine at switch {switch}"
+
+
+def stand_down_step(switch):
+    return f"stand down for the new engine at switch {switch}"
+
+
+def covered_by_one_yes(switch):
+    """What the question of `come_back_ask` lists, as the steps it covers and
+    how many times each.  Its words and this table change together."""
+    return {come_back_step(switch): 2,           # the switch back, and once more if it failed
+            stand_down_step(switch + 1): 2}      # the lights back to the new engine, and once more for an open sender
+
+
+def covered_words(switch):
+    return (f"switch back from the new engine to Disco Lights (switch {switch}). For "
+            f"{KEPT_S // 60} minutes, Allow covers four things: (1) the switch back; (2) the same "
+            "order once more, if it fails; (3) one order giving the lights back to the new engine, "
+            "whether or not the switch back went through; (4) that order once more, if a sender "
+            "stays open. The new engine goes on drawing until you answer.")
+
+
+def spend(service, context, step):
+    """Spend this step's part of a kept yes, whatever let the call through, and
+    refuse a call that only a kept yes let through and finds none left.  True
+    when the yes covered this call."""
+    spent = service.kept.use(context, step)
+    if (context.how or "").startswith("kept yes") and not spent:
+        raise Waiting("the yes asked ahead has run out or was used; send this again")
+    return spent
+
+
+def after_stand_down(service, step, covered, code, landed):
+    """What is left of a kept yes once a stand-down was sent.  A step's second
+    time is listed for one thing only: its report left a sender open (207)."""
+    if landed and covered and code == 207:
+        service.kept.only(step)
+    elif landed:
+        service.kept.drop()      # the lights changed hands: nothing asked before this is left to do
+    elif covered:
+        service.kept.end(step)
+
+
 def unfinished(verb, code):
     """The END line for a call that did not land."""
     if code == 0:
@@ -214,7 +275,8 @@ def strip_words(answer):
 def stand_down(service, context, request):
     switch = counter(request)
     ownership, token, live_refused = ready(service, context, switch, coming_back=False)
-    service.authorize(context, LIVE, f"stand down for the new engine at switch {switch}",
+    step = stand_down_step(switch)
+    service.authorize(context, LIVE, step,
                       f"hand the lights to the new engine (switch {switch}): Disco Lights "
                       "stops drawing and holds its last picture")
     if context.dry:
@@ -228,6 +290,7 @@ def stand_down(service, context, request):
             "live_would_be_refused": live_refused,
             "keeps": LAST_STAND_DOWN}}
     with service.only_one():
+        covered = spend(service, context, step)
         service.records.announce(
             context, "BEFORE",
             f"standing Disco Lights down for the new engine at switch {switch}: the lights hold "
@@ -239,7 +302,9 @@ def stand_down(service, context, request):
                 {"switch": switch}, timeout=service.config["restart_wait"],
                 headers={"Authorization": f"Bearer {token}"})
             info["code"] = code
-            if code not in (200, 207) or not isinstance(body, dict):
+            landed = code in (200, 207) and isinstance(body, dict)
+            after_stand_down(service, step, covered, code, landed)
+            if not landed:
                 service.records.announce(context, "END", unfinished("stand-down", code))
                 raise refusal(service, "stand-down", code, body)
             verified = code == 200
@@ -263,13 +328,42 @@ def stand_down(service, context, request):
             "report": answer.get("report")}
 
 
+def come_back_ask(service, context, request):
+    switch = counter(request)
+    # A new question that gets no yes must not leave an older one standing.  Any caller's
+    # question clears it, which can only take authority away.
+    service.kept.drop()
+    ownership, _token, live_refused = ready(service, context, switch, coming_back=True)
+    step = come_back_step(switch)
+    # A dry service would answer the caller "done", and the switch stops the engine on that word.
+    if service.dry and not request.get("dry_run"):
+        raise Refused("the service is in dry-run mode, so no yes is asked or kept")
+    service.authorize(context, LIVE, step, covered_words(switch))
+    if context.dry:
+        return {"dry_run": True, "would": {
+            "ask": covered_words(switch), "covers": covered_by_one_yes(switch), "keeps_for_s": KEPT_S,
+            "from": {"owner": gates.room_owner(ownership), "switch": ownership.get("switch", 0)},
+            "then": "nothing is sent; the yes is kept for what the question lists",
+            "needs": NEEDS,
+            "testing": gates.switch_word(*service.testing()),
+            "live_would_be_refused": live_refused}}
+    # Only an Allow tapped on the phone is kept.  An open testing switch can close, or its
+    # panel go quiet, before the order, and each order is then judged as it stands.
+    kept_for = 0
+    if context.how == "tapped":
+        service.kept.keep(context, covered_by_one_yes(switch), KEPT_S)
+        kept_for = KEPT_S
+    return {"asked": "come_back", "switch": switch, "how": context.how, "kept_for_s": kept_for}
+
+
 def come_back(service, context, request):
     switch = counter(request)
     if request.get("other_side_stopped") is not True:
         raise Refused("a come-back carries the switch's word that the new engine has stopped "
                       "(other_side_stopped: true)")
     ownership, token, live_refused = ready(service, context, switch, coming_back=True)
-    service.authorize(context, LIVE, f"come back from the new engine at switch {switch}",
+    step = come_back_step(switch)
+    service.authorize(context, LIVE, step,
                       f"take the lights back from the new engine (switch {switch}): Disco "
                       "Lights draws again")
     if context.dry:
@@ -283,6 +377,8 @@ def come_back(service, context, request):
             "testing": gates.switch_word(*service.testing()),
             "live_would_be_refused": live_refused}}
     with service.only_one():
+        # Spent here and not in `authorize`, so a call that found another run under way keeps it.
+        spend(service, context, step)
         service.records.announce(
             context, "BEFORE",
             f"bringing Disco Lights back from the new engine at switch {switch}: lights change")
@@ -298,6 +394,7 @@ def come_back(service, context, request):
             if code != 200 or not isinstance(body, dict):
                 service.records.announce(context, "END", unfinished("come-back", code))
                 raise refusal(service, "come-back", code, body)
+            service.kept.end(step)      # it landed, so there is no failed order to send again
             answer = service.clean(body)
             service.records.announce(
                 context, "END", f"Disco Lights holds the lights again ({answer.get('result')})"

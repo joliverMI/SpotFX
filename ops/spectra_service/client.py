@@ -11,6 +11,7 @@ knows who is calling because the kernel told it.
     python3 client.py --task SPEC-12 restart --target spectra --dry-run
     python3 client.py --task SPEC-12 emergency --do open --hours 2 --reason "..."
     python3 client.py --task SPEC-12 stand_down --switch 4 --dry-run
+    python3 client.py --task SPEC-12 come_back_ask --switch 4
     python3 client.py --task SPEC-12 come_back --switch 4 --other-side-stopped
 
 Anything the service refuses comes back as `status` plus a plain sentence
@@ -59,7 +60,7 @@ def main(argv=None):
     parser.add_argument("--minutes", type=int)
     parser.add_argument("--hours", type=float)
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--switch", type=int, help="the switch counter, for stand_down and come_back")
+    parser.add_argument("--switch", type=int, help="the switch counter, for the switch's live calls")
     parser.add_argument("--other-side-stopped", action="store_true", default=None,
                         help="come_back: the switch's word that the new engine has stopped")
     parser.add_argument("--body", help="JSON body for the api verb")

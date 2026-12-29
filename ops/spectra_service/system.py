@@ -123,6 +123,10 @@ class System:
     def now(self):
         return time.time()
 
+    def monotonic(self):
+        # Not time.monotonic(): on Linux that one stands still while the host is suspended.
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+
     def sleep(self, seconds):
         time.sleep(seconds)
 

@@ -92,6 +92,9 @@ class FakeSystem:
     def now(self):
         return self.clock
 
+    def monotonic(self):
+        return self.slept     # moves with time passing only, never with the wall clock being set
+
     def sleep(self, seconds):
         self.slept += seconds
         self.clock += seconds
