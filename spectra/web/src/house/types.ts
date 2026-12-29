@@ -93,6 +93,10 @@ export interface LightingStatus {
   phase: HousePhase;
   reason: string;
   problems: string[];
+  /** While the new engine holds the lights: where the music does what it
+   * was built to do there but not what the same mode does here
+   * (spectra/services/house_program.py's notes). Not problems. */
+  notes?: string[];
   /** True while this mode is governing the room's own look right now —
    * the global Default/Dark/Light display mode does not apply to it
    * (spectra/services/house.py's house_overrides_display, 2026-10-06). */

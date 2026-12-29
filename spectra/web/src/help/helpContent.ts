@@ -3811,11 +3811,12 @@ export const HELP_SECTIONS: HelpSection[] = [
       {
         id: 'house-music',
         title: 'What music does in a mode',
-        keywords: 'music show calm ignore hue during music hold join room bright dark intensity media lighting',
+        keywords: 'music show calm ignore hue during music hold join room bright dark intensity media lighting new engine house program not answering waiting notes',
         body: [
           'THE FULL SHOW: when music starts the show takes the room as it always has; when it has stayed stopped for the quiet time, the room glides back to the mode. KEEP THIS LOOK: the mode keeps its scene, levels and colours; the music\'s scene and colour changes wait, its flares still play. NO SHOW: nothing music-driven fires at all.',
           'Hue during music: stay held at this mode\'s look, join the show\'s stream, or follow the Hue Hold switch (what Home Assistant\'s Bright/Dark buttons set). "Scenes resolved at intensity" is the intensity the mode\'s scenes are drawn at.',
           'What is picked here only runs while MEDIA LIGHTING is armed — Home Assistant\'s own button, off, reads every mode as NO SHOW and its Hue choice as held, whatever is picked here (see "What Home Assistant tells Disco Lights: the TV strip, buttons, the voice, restarts").',
+          'WHILE THE NEW ENGINE HOLDS THE LIGHTS (see "The new engine holds your lights"), house lighting runs in the house program beside it, and the music follows the mode the house program has set and its two music choices, not the mode on this page. THE FULL SHOW and NO SHOW work as above, the quiet time included. KEEP THIS LOOK keeps the mode\'s look and the music sends nothing under it there, flares included. Hue "follow the Hue Hold switch" acts as "join the show" there for now. Each time the lights go to the new engine, the music takes nothing until the house program has answered, so a mode that ignores music never sees the music come in first. If the house program stops answering after that, the music keeps to the mode it last gave. The problems list at the top of this page says when the music is waiting or keeping an old mode; plain notes under it say where the music does less there than here.',
         ],
       },
       {

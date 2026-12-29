@@ -894,3 +894,95 @@ binding statement for the mechanism. The facts that belong in this file:
   through on every change, so a file edit underneath it would simply be
   overwritten — the restore script prints the `curl` for the live route
   instead.
+
+## WHILE THE OTHER ENGINE HOLDS THE LIGHTS — the music follows the house program's mode
+
+While the ownership record names `engine`, house lighting runs in the house
+program beside the other engine, and the mode, with its "When music plays"
+and "Hue during music", is the house program's. This process's own layer is
+refused then (`gate()`), so its store's mode says nothing about the room.
+`spectra/services/house_program.py`'s docstring is the binding statement:
+
+- **One reader.** `GET /api/house/mode` once a second while the record
+  names `engine`, never otherwise, at the `house` key of
+  `storage/spectra/engine_link.json` (default `127.0.0.1:8738`). Started
+  first in the app's lifespan (`house_program.start()`). A `house` value
+  that cannot be read leaves the default address and every other setting
+  of the file as it has them, and `status_dict()` names it in `problems`.
+- **Nothing before a fresh first answer.** Each time the lights come to
+  the other engine, at a restart or at a switch, what the house program
+  said before counts for nothing (`house_program._forget()`): until it
+  answers again `waiting()` holds, the music show offers nothing
+  (`music_show_wanted()` is False, so an offer still standing lapses),
+  scene picks and responses are deferred, and `problems` says so. A
+  change of hands is told by the ownership record's `switch` counter
+  (`engine_port.engine_switch()`), so lights that left and came back
+  between two reads count too, and a read asked before the change is
+  dropped when it answers after it. The remote engine forgets its offer
+  when it goes down (`RemoteEngine._down()`). A mode that ignores music,
+  or a house that sleeps under one, never sees the music show take the
+  lights first.
+- **After a first answer**, a house program that stops answering leaves
+  the last mode it gave in force, and `problems` says so.
+- **An answer with no mode** (the house program before its first switch
+  sends `mode: null`, no `music`, `colour` or `scene` part, and its
+  `asleep`) runs the music show as house.py does with no mode: it follows
+  `deps.playing()`. `asleep` is shown in the status and changes nothing:
+  house.py's music show has no sleep rule with no mode set
+  (`_default_playing()`), and `house_sleep.asleep()` gates only the Light
+  Show's automatic fires. A mode set with no `music` part is refused as a
+  bad answer.
+- **The hooks ask it first.** `scene_deferral()`, `response_deferral()`
+  and `confirmed_wrong_device()` answer from the house program's mode while
+  `house_program.in_charge()`; `remote._song_plays()` asks
+  `house_program.music_show_wanted()`.
+- **show**: the music show offers while a song plays and keeps offering
+  through the mode's `music_debounce_s` (at once off for a player outside
+  the allowed list), as `_tick_locked`'s hand-out does. The house program
+  sends it as `music.debounce_s` in seconds; an answer without it keeps
+  house.py's default (`HouseTransitions.music_debounce_s`, 60 s) and the
+  status notes it. Only the remote engine's own look advances this hold;
+  the deferrals ask a copy. The mode's
+  `music_level`s (the status' `music.levels`, by light id) become the
+  music show's base levels through `show_output.set_base()`; `ShowState`
+  keeps them and they go out as `SetLevel` at each start of the music turn.
+  The house program cannot write them: its writes wait for its own turn.
+- **ignore**: no offer; scene picks and responses deferred.
+- **calm** ("keep this look (flares only)"): the house keeps its look and
+  the music sends nothing under it, flares included: no offer, scene picks
+  and responses deferred. Calm's response today is told into the house
+  scene's own effects, base writes the other engine takes only from the
+  show whose turn it is. `house_program.music_part()` is the one place that
+  decides it, and the status names it among its `notes`.
+- **Hue during music** asks nothing of the music show. The house program
+  holds the Hue areas for `hold` (set-house-hold); `join` streams them.
+  `room` (follow the Hue Hold switch) acts as `join` until SPEC-180, "Let
+  the house program follow the Hue Hold switch during music", teaches the
+  house program the switch; the status names it among its `notes`.
+  `effective_music_hue()` stays house.py's: what reads it (the Hue
+  directive, the take's frozen areas) is closed while the other engine
+  holds the lights.
+- **A mode change during a song** reaches the music show at the next read.
+  Into calm or ignore the offer lapses (`PAUSE_AFTER_S` and the lease), so
+  the house has the lights within about five seconds; back into show the
+  music's turn starts within about a second and a half, with its whole
+  state.
+- **Problems and notes.** `status_dict()`'s `problems` carries what keeps
+  the music from following a current answer (waiting, not answering, an
+  unreadable `house` address); its `notes` carries what the music does by
+  design on the other engine but not under the same mode here (calm,
+  `room`, a missing `debounce_s`). The House page lists notes under the
+  problems, unmarked.
+- **Deploy note.** The change is live once the `spectra` unit restarts;
+  spot-effects needs no restart. Before the first switch, set the `house`
+  key of `storage/spectra/engine_link.json` if the house program does not
+  listen at the default address. Do not turn the Hue Hold switch on while
+  the other engine holds the lights until SPEC-180, "Let the house program
+  follow the Hue Hold switch during music", lands: a mode whose "Hue during
+  music" is "follow the Hue Hold switch" acts as "join" there, so the music
+  show would stream the Hue areas the switch says to hold.
+- **Tests**: `tests/test_house_program.py`, against
+  `tests/house_program_stand_in.py` and the recording engine stand-in.
+  conftest's `_no_real_house_program` refuses every address but a
+  stand-in's. `_record_names()` raises the switch counter as a real switch
+  does.

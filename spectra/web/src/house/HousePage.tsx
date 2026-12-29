@@ -311,6 +311,7 @@ function NowPanel({ lighting, busy, areas, onClear, onSwitch }: {
             <li className="muted">Hue Hold: {hueLookLine(lighting.hue.looks, areaName)} <HelpLink topic="house-hue-left-alone" /></li>
           )}
           {lighting.problems.map((p) => <li key={p} className="house-problem">⚠ {p}</li>)}
+          {lighting.notes?.map((n) => <li key={n} className="muted">{n}</li>)}
           {lighting.clock_mode && lighting.mode && lighting.clock_mode.id !== lighting.mode.id && (
             <li className="muted">Underneath: {lighting.clock_mode.name} — it returns when the media centre stops.</li>
           )}

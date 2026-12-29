@@ -377,12 +377,23 @@ files, so a change takes effect on the next write with no restart:
 | the same | on | `MirroringEngine` over it |
 | names `engine` | either | `RemoteEngine`; the mirror's sender stands down, since two connections cannot both offer `music` |
 
+`engine_port.engine_holds()` answers the first column's question alone, from
+the same stat-cached read, for a caller that only asks (house_program.py):
+it opens no connection and lets go of nothing, which `light_engine()` does.
+`engine_port.engine_switch()` gives the record's `switch` counter from the
+same read while it names `engine` (None otherwise): each time the lights
+come to the other engine has its own number, so a caller tells a switch
+away and back that happened between two of its questions.
+
 The address and the mirror switch are `storage/spectra/engine_link.json`
 (`settings.py`): `{"address": "127.0.0.1:8739", "mirror": false}`, both keys
 optional, no file meaning that default address and the mirror off.
 `settings.save(mirror=True)` turns the mirror on and keeps the file's other
-key; a file that cannot be read as these two settings leaves the mirror off
-and logs why.
+keys; a file that cannot be read as these settings leaves the mirror off
+and logs why. Its `house` key, default `127.0.0.1:8738`, is where the house
+program answers (docs/agents/house-lighting.md); a `house` value that cannot
+be read leaves the default house address and the file's other settings, and
+`house_problem` says why.
 
 ### RemoteEngine
 
@@ -398,10 +409,14 @@ and logs why.
   looks, and a slow answer costs only the looks, never the music show's
   turn.
 - **The offer.** While a song plays on one of the house's own players
-  (`house.deps.playing()`) it offers `music` for `LEASE_S` 3 s and renews
-  every second. A reading that is not known changes nothing, and a stop
-  shorter than `PAUSE_AFTER_S` 0.5 s is still playing. When the song stops
-  it stops renewing: the offer lapses, the house show has the lights within
+  and the house program's mode lets music have the lights
+  (`house_program.music_show_wanted()`, docs/agents/house-lighting.md) it
+  offers `music` for `LEASE_S` 3 s and renews every second. A reading that
+  is not known changes nothing, and a stop shorter than `PAUSE_AFTER_S`
+  0.5 s is still playing. Going down (`_down()`) forgets the last reading,
+  so after a switch back nothing is offered on a reading from before it. When the song stops, and under the house
+  program's mode once its quiet time (`music_debounce_s`) has passed, it
+  stops renewing: the offer lapses, the house show has the lights within
   the lease, and from the moment it stops renewing this side sends no base
   write.
 - **The turn.** Each time the music show's turn starts, the whole of what
