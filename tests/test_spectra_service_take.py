@@ -18,6 +18,8 @@ from ops.spectra_service import config as conf
 from ops.spectra_service import take, verbs
 from ops.spectra_service.errors import Context, Failed
 from ops.spectra_service.system import Result
+from spectra.config import pretake_settle_ms
+from spectra.services import caller_identity, pretake_ping
 from spectra.services.caller_identity import Caller
 from tests.spectra_service_fakes import FakeHA, FakeSystem, build_service, write_testing
 
@@ -364,6 +366,16 @@ def test_a_service_that_died_while_asking_claims_only_its_own_take(spectra, monk
     spectra.our_take() if whose == "ours" else spectra.somebody_takes()
     spectra.later(40, service=again)
     assert spectra.owner == owner
+
+
+def test_a_take_begins_within_the_time_it_can_be_claimed_in(monkeypatch):
+    """Intent: the review of the deadline.  Spectra writes the beginning down
+    after it looked the caller up, told Home Assistant and waited, as long as
+    each is allowed to take."""
+    monkeypatch.delenv("SPECTRA_PRETAKE_SETTLE_MS", raising=False)
+    longest = (caller_identity.AWAIT_BUDGET_S + pretake_ping.POOL_TIMEOUT_S + pretake_ping.CONNECT_TIMEOUT_S
+               + pretake_ping.WRITE_TIMEOUT_S + pretake_ping.READ_TIMEOUT_S + pretake_settle_ms() / 1000)
+    assert longest < take.BEGAN_WITHIN
 
 
 @pytest.mark.parametrize("moment", ["BEFORE", "START"])

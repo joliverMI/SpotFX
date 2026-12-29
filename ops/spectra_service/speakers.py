@@ -8,10 +8,15 @@ reconnect, and read once more: `restored` counts what was read back as
 right, never what was sent.
 
 The settings are kept in the run record before the restart, so they are still
-there if this service stops half way.
+there if this service stops half way.  Until all of them have read back right,
+the run stays on file as open, and another restart is refused: it would read
+the loud values and keep them as the ones from before.
 """
+import json
+import os
+
 from .errors import Failed, Refused
-from .records import new_run_id, stamp
+from .records import new_run_id, stamp, write_json_whole
 
 RPC = "http://127.0.0.1:1780/jsonrpc"
 
@@ -131,9 +136,28 @@ CANNOT = ("the speaker server does not say what each speaker's volume, mute and 
           "could not be put back and nothing was restarted")
 
 
-def held_off(service):
+def open_run(service):
+    return os.path.join(service.config["state_dir"], "speakers-open-run.json")
+
+
+def still_open(service, set_right):
+    """Why the speakers may not be at settings worth keeping, or None.
+    `set_right` is the run a caller says they have been set right after."""
+    try:
+        with open(open_run(service)) as file:
+            run = json.load(file)["run"]
+    except FileNotFoundError:
+        return None
+    if run == set_right:
+        return None
+    return (f"the restart of run {run} did not put every speaker back, so what they are at now may be too loud "
+            "to keep, and nothing was restarted. Its record has the settings from before. Once the speakers are "
+            f"right, ask again and name that run (`--run {run}`)")
+
+
+def held_off(service, set_right=None):
     """Why the server is not restarted now, or None when it may be."""
-    return CANNOT if read(service) is None else None
+    return still_open(service, set_right) or (CANNOT if read(service) is None else None)
 
 
 def kept(was):
@@ -146,20 +170,23 @@ def kept(was):
             for group in was["groups"].values()]
 
 
-def restart(service, context, info):
-    was = read(service)
-    if was is None:
-        raise Refused(CANNOT)
+def restart(service, context, info, set_right=None):
+    why_not, was = still_open(service, set_right), read(service)
+    if why_not or was is None:
+        raise Refused(why_not or CANNOT)
     info["clients"] = len(was["speakers"])
     run = {"id": new_run_id(service.system.now()), "kind": "music snapserver-restart", "task": context.task,
            "user": context.user, "at": stamp(service.system.now()), "before": kept(was),
            "undo": {"action": "the settings under `before` are what was put back"}}
     service.records.save_run(run)
+    write_json_whole(open_run(service), {"run": run["id"]})
     done = service.system.run(service.system.docker + ["restart", "snapserver"], timeout=300)
     info["code"] = done.code
     # Also after a restart that reported a failure: the server may be up
     # again all the same, and then its speakers are at whatever it remembers.
     left, unknown = put_back(service, was)
+    if not left:
+        os.remove(open_run(service))
     info["restored"] = len(was["speakers"]) - len(left) - len(unknown)
     wrong = "; ".join(f"{was['speakers'][speaker]['name']}: {', '.join(what)}" for speaker, what in left.items())
     if not done.ok:

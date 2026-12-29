@@ -49,7 +49,9 @@ LOCK = threading.Lock()
 
 #: Seconds from the request within which a handover of ours begins.  Before it
 #: writes the beginning down, Spectra looks the caller up and waits for Home
-#: Assistant's answer: about 22 seconds together at the worst.
+#: Assistant's answer: about 22 seconds together at the worst
+#: (`pretake_ping`'s timeouts and `config.pretake_settle_ms`).  A longer
+#: `SPECTRA_PRETAKE_SETTLE_MS` on her unit, 30 seconds at most, outlasts this.
 BEGAN_WITHIN = 30
 
 ASKED = re.compile(r'handover: REQUESTED to=\S+ by (?P<who>.*)')
@@ -211,7 +213,9 @@ def promote(state, ownership, answered_yes=False):
     attempt, now_held = state.get("attempt"), hold(ownership)
     if not attempt or attempt.get("let_go") or not now_held:
         return False
-    if not (answered_yes and now_held["at"] >= attempt["posted"]) and began(ownership, attempt) != now_held:
+    posted = attempt.get("posted")
+    if (not (answered_yes and posted is not None and now_held["at"] >= posted)
+            and began(ownership, attempt) != now_held):
         return False
     state["take"] = {**attempt, "hold": now_held["at"]}
     state.pop("attempt")
