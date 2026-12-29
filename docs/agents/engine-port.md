@@ -709,16 +709,29 @@ scale a held picture by the house levels; the holder does.
   of a renewal or a draw ends the session with the engine's reason (what
   follows `ENDED_SAYS`, or the whole detail of a draw the engine answers
   "the hold ended before the picture left: ...").
-- **A change of the house's mode ends the hold.** The engine refuses the
-  house's writes while a hold stands, so its status keeps the old mode's
-  levels until the hold ends and a mode turned to during a preview, Night
-  light among them, would wait up to its 180 s. Before each renewal
+- **The house moving ends the hold.** The engine refuses the house's
+  writes while a hold stands, so its status keeps the old levels until the
+  hold ends, and a mode turned to during a preview, Night light among them,
+  would wait up to its 180 s. Before each renewal
   `PreviewHold._house_moved` compares what the house program last said
-  (`house_program.heard_word()`, read once a second) with what it said when
-  the hold opened, and ends the hold when the mode changed, was cleared, or
-  house lighting was switched on or off ("the house mode changed to Night
-  light"). A hold opened before the house program's first answer since
-  the lights came to the engine takes that answer as its mode.
+  (`house_program.heard_word()`, read once a second) with what it said
+  before the preview's levels were read (`engine_hold.house_now()`, which
+  `held_preview.start` and the AV Sync flash take before `house_levels`
+  and pass to `open_preview`, so a mode changed while the preview opens is
+  seen too). It ends the hold when the mode changed or was cleared, house
+  lighting was switched on or off, the season changed (a season lays its
+  own levels over the mode), or a held light's music level
+  (`music.levels`; a light it does not name is at full) went down ("the
+  house mode changed to Night light", "the house season changed to
+  Winter", "the house lowered the music level of tv-strip"). It ends it
+  also while the latest read of the house program got no answer it could
+  read (`house_program.unanswered()`: "the house program stopped
+  answering"), since a change would then go unheard; the follower keeps
+  the last mode it heard, so the mode alone would never say so. A hold
+  opened before the house program's first answer since the lights came to
+  the engine takes that answer as its house. What the house program's
+  status does not carry cannot end a hold: a mode whose resting levels are
+  edited in place, under the same mode, season and music levels.
 - **A first picture that fails ends the hold.** No session holds the hold
   until its first picture is drawn, so nothing else would end it before its
   end time: the colour preview ends it when its first `apply` fails, and

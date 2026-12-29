@@ -19,6 +19,10 @@ record names `engine`, keeps the last answer, and from it:
     The house program cannot set them, because its writes wait for its own
     turn; the remote engine keeps them and sends them at each start of the
     music show's turn.
+  * a preview's hold on the other engine ends when the mode, the season or
+    a held light's music level changes, or when the house program stops
+    answering (engine_hold.PreviewHold._house_moved): the house's writes
+    wait for the hold to end.
 
 Until the house program has answered since the lights came to the other
 engine, at a restart or at a switch, the music show offers nothing and
@@ -131,6 +135,22 @@ class Word:
     #: answer did not say. Shown, never acted on (module docstring).
     asleep: Optional[bool]
     read_ms: int
+    #: The season laid over the mode, as the answer's `season.season` names
+    #: it; None when none is on or the answer does not say.
+    season_id: Optional[str] = None
+    season_name: Optional[str] = None
+
+
+def _season(raw: dict) -> tuple[Optional[str], Optional[str]]:
+    """(id, name) of the season the answer says is on. A season part this
+    cannot read reads as no season rather than refusing the answer: the
+    music follows the mode alone, and only a preview's hold reads the
+    season (engine_hold)."""
+    part = raw.get("season")
+    season = part.get("season") if isinstance(part, dict) else None
+    if not isinstance(season, dict) or not isinstance(season.get("id"), str):
+        return None, None
+    return season["id"], str(season.get("name") or season["id"])
 
 
 def parse(raw: object, read_ms: int) -> Word:
@@ -150,7 +170,7 @@ def parse(raw: object, read_ms: int) -> Word:
     if mode is None:
         # The house program sends no music part at all with no mode set.
         return Word(None, None, enabled, None, None, None, None, media_lighting,
-                    DEFAULT_DEBOUNCE_S, False, {}, asleep, read_ms)
+                    DEFAULT_DEBOUNCE_S, False, {}, asleep, read_ms, *_season(raw))
     if not isinstance(mode, dict) or not isinstance(mode.get("id"), str):
         raise BadAnswer(f"mode is an object with an id, not {mode!r}")
     music = raw.get("music")
@@ -176,7 +196,7 @@ def parse(raw: object, read_ms: int) -> Word:
     return Word(mode["id"], str(mode.get("name") or mode["id"]), enabled, policy, hue,
                 music.get("mode_policy"), music.get("mode_hue"), media_lighting,
                 float(debounce), said, {k: float(v) for k, v in levels.items()}, asleep,
-                read_ms)
+                read_ms, *_season(raw))
 
 
 # ── calm, decided in one place ─────────────────────────────────────────────
@@ -301,6 +321,12 @@ def heard_word() -> Optional[Word]:
     none and house lighting on or off; None until it has answered since the
     lights came to the other engine."""
     return _heard.word if in_charge() else None
+
+
+def unanswered() -> bool:
+    """In charge, and the latest read of the house program got no answer
+    this module could read: a change of its mode would not be heard."""
+    return in_charge() and _heard.reachable is False
 
 
 def acting_word() -> Optional[Word]:

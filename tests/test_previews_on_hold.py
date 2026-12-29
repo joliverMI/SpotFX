@@ -242,7 +242,8 @@ def test_a_run_that_takes_the_lights_between_the_ask_and_the_open_keeps_them():
 
             remote.get_hold = a_camera_run_opens_after_the_answer
             with pytest.raises(engine_hold.HoldRefused) as refused:
-                await engine_hold.open_preview("the colour preview", ["tv-strip"])
+                await engine_hold.open_preview("the colour preview", ["tv-strip"],
+                                                house=engine_hold.house_now())
             return str(refused.value), engine
         finally:
             await _close(engine)
@@ -571,23 +572,50 @@ def test_the_flare_preview_ends_at_its_end_time(monkeypatch):
 # A bug in the previews on the hold (#675): a mode the house turns to while
 # a preview holds the lights, Night light among them, waited up to 180 s for
 # the preview. The engine refuses the house's writes while a hold stands, so
-# its status keeps the old mode's levels; the preview ends instead, at its
-# first renewal after the house program says so, and its page says why.
+# its status keeps the old levels; the preview ends instead, at its first
+# renewal after the house program says the house moved, and its page says
+# why. The review of that fix (#678) found three ways the house could still
+# move unseen: a new season or a lower music level inside one mode (F3), a
+# house program that stops answering (F1), and a mode change while the
+# preview opens (F2).
+
+def _house_answer() -> dict:
+    """The house program's status in its own shape, under Standard with no
+    season on and no music level set."""
+    return {"enabled": True, "mode": {"id": "standard", "name": "Standard"},
+            "season": {"season": None, "manual": False, "auto_enabled": True,
+                       "clock_season": None, "count": 10},
+            "music": {"policy": "show", "hue": "join", "levels": {}}}
+
+
+def _following(monkeypatch, said: dict) -> None:
+    """The follower reads `said`; with `said["silent"]` the house program
+    does not answer, as when nothing listens at its address."""
+    import httpx
+
+    async def fetch(host, port):
+        if said.get("silent"):
+            raise httpx.ConnectError("All connection attempts failed")
+        return json.loads(json.dumps(said))
+
+    monkeypatch.setattr(house_program, "fetch", fetch)
+
 
 @pytest.mark.parametrize("change, why", [
     ({"mode": {"id": "night-light", "name": "Night light"}},
      "the house mode changed to Night light"),
     ({"enabled": False}, "house lighting was switched off"),
+    ({"season": {"season": {"id": "season-winter", "name": "Winter"}, "manual": False,
+                 "auto_enabled": True, "clock_season": "season-winter", "count": 10}},
+     "the house season changed to Winter"),
+    ({"music": {"policy": "show", "hue": "join", "levels": {"tv-strip": 0.02}}},
+     "the house lowered the music level of tv-strip"),
+    ({"silent": True}, "the house program stopped answering"),
 ])
-def test_a_preview_ends_when_the_house_changes_mode_under_it(monkeypatch, change, why):
+def test_a_preview_ends_when_the_house_moves_under_it(monkeypatch, change, why):
     from spectra.api import preview as preview_api
-    said = {"enabled": True, "mode": {"id": "standard", "name": "Standard"},
-            "music": {"policy": "show", "hue": "join"}}
-
-    async def fetch(host, port):
-        return json.loads(json.dumps(said))
-
-    monkeypatch.setattr(house_program, "fetch", fetch)
+    said = _house_answer()
+    _following(monkeypatch, said)
 
     async def main():
         engine = await _showing_tv_mapper().serve()
@@ -616,11 +644,48 @@ def test_a_preview_ends_when_the_house_changes_mode_under_it(monkeypatch, change
             await _close(engine)
 
     (held, renewals), ended, heartbeat, engine = asyncio.run(main())
-    # The same mode read again keeps the preview going.
+    # The same answer read again keeps the preview going.
     assert held and renewals >= 3
     assert ended and engine.hold_now is None and len(_holds(engine, m.EndHold)) == 1
     assert heartbeat == {"active": False, "remaining_s": 0.0, "expired": True,
                          "reason": "engine_ended", "detail": why}
+
+
+def test_a_preview_ends_when_the_house_changes_mode_while_it_opens(monkeypatch):
+    """F2: the house turns to Night light after the preview's levels were
+    read and before its hold opens, while its renderer starts."""
+    said = _house_answer()
+    _following(monkeypatch, said)
+    read_levels = engine_hold.house_levels
+
+    async def levels_then_the_house_moves(engine, lights):
+        levels = await read_levels(engine, lights)
+        said["mode"] = {"id": "night-light", "name": "Night light"}
+        await house_program.step()
+        return levels
+
+    monkeypatch.setattr(engine_hold, "house_levels", levels_then_the_house_moves)
+
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            await house_program.step()
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            scene, kind = _scene_and_kind()
+            await flare_preview_hold.open_hold(scene, kind, 1.0, heartbeat_timeout_s=15.0)
+            renderer = flare_preview_hold._held.process
+            ended = await until(flare_preview_hold.locked_until_reopen, timeout_s=2.0)
+            if ended:
+                await asyncio.wait_for(renderer.wait(), 5.0)
+            from spectra.api import preview as preview_api
+            return ended, await preview_api.heartbeat_preview(), engine
+        finally:
+            await _close(engine)
+
+    ended, heartbeat, engine = asyncio.run(main())
+    assert ended and engine.hold_now is None and len(_holds(engine, m.OpenHold)) == 1
+    assert heartbeat["detail"] == "the house mode changed to Night light"
 
 
 def test_a_second_preview_replaces_the_first():

@@ -257,6 +257,7 @@ class PatternDriver:
         async with self._lock:
             if self._snapshot is not None or self._hold is not None:
                 await self._revert_locked("restart")
+            house = engine_hold.house_now()
             pixels = await held_lights(engine, device_id)
             if not pixels:
                 raise RuntimeError(
@@ -271,7 +272,8 @@ class PatternDriver:
                     if device_id is not None else
                     "The house has every light off or lent, so there is nothing to flash.")
             hold = await engine_hold.open_preview(
-                "the AV Sync flash", list(pixels), seconds=duration_s + PAUSE_MARGIN_S,
+                "the AV Sync flash", list(pixels), house=house,
+                seconds=duration_s + PAUSE_MARGIN_S,
                 engine=engine, clock=self._clock, sleep=self._sleep)
             self._hold = hold
             self._on_edge = on_edge

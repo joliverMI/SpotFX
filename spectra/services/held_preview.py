@@ -146,6 +146,7 @@ async def start(what: str, groups: list[str], *, seconds: float = engine_hold.PR
     if not isinstance(engine, RemoteEngine):
         raise HoldRefused("Today's engine has no hold.")
     await engine_hold.check_free(engine)
+    house = engine_hold.house_now()
     pixels = lights_for(await engine.lights(), groups)
     levels = await engine_hold.house_levels(engine, pixels)
     if not levels:
@@ -168,8 +169,8 @@ async def start(what: str, groups: list[str], *, seconds: float = engine_hold.PR
             ready = b""
         if not ready or not json.loads(ready).get("ready"):
             raise HoldRefused("The preview renderer did not start.")
-        hold = await engine_hold.open_preview(what, list(levels), seconds=seconds,
-                                              engine=engine)
+        hold = await engine_hold.open_preview(what, list(levels), house=house,
+                                              seconds=seconds, engine=engine)
         peer = engine.holds_peer()
         if peer is None:
             raise HoldRefused("The engine's hold connection has no address to draw on.")
