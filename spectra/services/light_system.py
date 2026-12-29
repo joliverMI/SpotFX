@@ -19,10 +19,10 @@ NEW = "new"
 
 
 def holder() -> str:
-    """Read from the ownership record itself, not from light_engine(), so
-    asking starts no connection to the other engine."""
-    from fx import light_ownership
-    return NEW if light_ownership.load().owner == light_ownership.ENGINE else TODAY
+    """Read from the ownership record through engine_holds(), not through
+    light_engine(), so asking opens no connection to the other engine."""
+    from spectra import engine_port
+    return NEW if engine_port.engine_holds() else TODAY
 
 
 def new_holds() -> bool:

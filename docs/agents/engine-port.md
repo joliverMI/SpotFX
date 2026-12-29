@@ -533,8 +533,11 @@ clock, so it is valid only while both programs run on one computer.
 
 `spectra/services/light_system.py` names the system that holds the lights
 from the ownership record alone: `new` while it names `engine`, `today`
-otherwise (Disco Lights driving them, released, or mid-handover). It opens
-no connection, so a page or Sonic can ask it on every request.
+otherwise (Disco Lights driving them, released, or mid-handover). It reads
+the record through `engine_port.engine_holds()`, which, unlike
+`light_engine()`, opens no connection and starts no mirror, and reads the
+file again only when it has changed, so a page or Sonic can ask it on every
+request.
 
 - **Devices and AV Sync's per-light timing.** While the new system holds
   the lights, `GET /api/devices` is the other engine's own list
