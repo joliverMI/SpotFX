@@ -418,7 +418,7 @@ One Allow covers what the question lists, and nothing else
 | Covered step | Times | What for |
 |---|---|---|
 | `come_back --switch N` | 2 | The switch back, and the same order once more if it failed. One that landed ends this part. |
-| `stand_down --switch N+1` | 1 | The order that undoes it, sent after a failed or a landed switch back, or before one when the new engine's stop is not proven. |
+| `stand_down --switch N+1` | 1, and 1 more | The order that undoes it, sent after a failed or a landed switch back, or before one when the new engine's stop is not proven. Once more only when its report leaves a sender open (207). |
 
 A yes is kept `switch.KEPT_S` (300 s), counted from when it was given, in
 memory only (`core.KeptYes`):
@@ -426,10 +426,11 @@ memory only (`core.KeptYes`):
 - It is for the task and account that asked. A call that found another run
   under way has spent nothing. An order Disco Lights refused or did not answer
   has spent its time.
-- A later `come_back_ask`, answered or not, and a `stand_down` that goes
-  through drop the whole yes. So a second try of the undo (the switch sends a
-  `stand_down` once more when its report leaves a sender open) asks the phone,
-  as does a `stand_down` at any other counter.
+- A later `come_back_ask`, answered or not, drops the whole yes. So does a
+  `stand_down` that goes through, but for the one repeat of the undo after a
+  207. A third try, and a `stand_down` at any other counter, ask the phone. So
+  does a second try after an undo Disco Lights refused or did not answer: no
+  report says a sender stayed open.
 - At each covered call the master switch, the record, the busy check, the
   night rule and the secret are all read again, and a house that sleeps or
   cannot be read answers `waiting`, kept yes or not. The testing switch may

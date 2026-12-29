@@ -113,6 +113,14 @@ class KeptYes:
             if self.held:
                 self.held[3].pop(step, None)
 
+    def only(self, step):
+        """Nothing but this step, with the times it has left, is still covered."""
+        with self.lock:
+            if self.held:
+                left = self.held[3].get(step, 0)
+                self.held[3].clear()
+                self.held[3][step] = left
+
     def drop(self):
         with self.lock:
             self.held = None

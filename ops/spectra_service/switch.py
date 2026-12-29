@@ -24,8 +24,10 @@ engine has stopped, so a phone asked at that moment leaves the lights still
 or dark until the tap.  `come_back_ask` moves the question before the stop,
 and its one Allow covers what the question lists and nothing else, for that
 task and account: the come-back at that counter, that same order once more if
-it failed, and the one stand-down that undoes it (at the next counter).  A
-later ask and a stand-down that goes through drop the whole yes.
+it failed, the one stand-down that undoes it (at the next counter), and
+that stand-down once more if its report leaves a sender open.  A later ask
+drops the whole yes, and so does a stand-down that goes through, but for that
+one repeat.
 
 The three live calls sit under the gates every live verb has: the master
 switch, then the House testing switch or his tap on this exact step, and
@@ -198,22 +200,36 @@ def covered_by_one_yes(switch):
     """What the question of `come_back_ask` lists, as the steps it covers and
     how many times each.  Its words and this table change together."""
     return {come_back_step(switch): 2,           # the switch back, and once more if it failed
-            stand_down_step(switch + 1): 1}      # the order that undoes it
+            stand_down_step(switch + 1): 2}      # the order that undoes it, and once more for an open sender
 
 
 def covered_words(switch):
     return (f"switch back from the new engine to Disco Lights (switch {switch}). For "
-            f"{KEPT_S // 60} minutes, Allow covers three things: (1) the switch back; (2) the same "
+            f"{KEPT_S // 60} minutes, Allow covers four things: (1) the switch back; (2) the same "
             "order once more, if it fails; (3) the one order that undoes it and gives the lights "
-            "back to the new engine. The new engine goes on drawing until you answer.")
+            "back to the new engine; (4) that undoing order once more, if a sender stays open. The "
+            "new engine goes on drawing until you answer.")
 
 
 def spend(service, context, step):
     """Spend this step's part of a kept yes, whatever let the call through, and
-    refuse a call that only a kept yes let through and finds none left."""
+    refuse a call that only a kept yes let through and finds none left.  True
+    when the yes covered this call."""
     spent = service.kept.use(context, step)
     if context.how.startswith("kept yes") and not spent:
         raise Waiting("the yes asked ahead has run out or was used; send this again")
+    return spent
+
+
+def after_stand_down(service, step, covered, code, landed):
+    """What is left of a kept yes once a stand-down was sent.  A step's second
+    time is listed for one thing only: its report left a sender open (207)."""
+    if landed and covered and code == 207:
+        service.kept.only(step)
+    elif landed:
+        service.kept.drop()      # the lights changed hands: nothing asked before this is left to do
+    elif covered:
+        service.kept.end(step)
 
 
 def unfinished(verb, code):
@@ -274,7 +290,7 @@ def stand_down(service, context, request):
             "live_would_be_refused": live_refused,
             "keeps": LAST_STAND_DOWN}}
     with service.only_one():
-        spend(service, context, step)
+        covered = spend(service, context, step)
         service.records.announce(
             context, "BEFORE",
             f"standing Disco Lights down for the new engine at switch {switch}: the lights hold "
@@ -286,10 +302,11 @@ def stand_down(service, context, request):
                 {"switch": switch}, timeout=service.config["restart_wait"],
                 headers={"Authorization": f"Bearer {token}"})
             info["code"] = code
-            if code not in (200, 207) or not isinstance(body, dict):
+            landed = code in (200, 207) and isinstance(body, dict)
+            after_stand_down(service, step, covered, code, landed)
+            if not landed:
                 service.records.announce(context, "END", unfinished("stand-down", code))
                 raise refusal(service, "stand-down", code, body)
-            service.kept.drop()      # the lights changed hands: nothing asked before this is left to do
             verified = code == 200
             service.records.announce(
                 context, "END",

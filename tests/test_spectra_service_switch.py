@@ -876,7 +876,8 @@ def test_a_source_too_large_to_read_whole_is_unreadable_not_cut(tmp_path, monkey
 # docs/switch-service-calls.md in the repository that holds the switch.  What one
 # Allow covers is his ruling on phone questions, "Once per change: one Allow covers
 # everything the question lists": the switch back, that order once more if it
-# fails, and the one stand-down that undoes it.
+# fails, the one stand-down that undoes it, and that stand-down once more if a
+# sender stays open.
 
 ASK = {"switch": 7}
 ORDER = {"switch": 7, "other_side_stopped": True}
@@ -934,9 +935,10 @@ def test_the_ask_puts_the_come_back_to_his_phone_and_sends_nothing(tmp_path):
     assert given == {"asked": "come_back", "switch": 7, "how": "tapped", "kept_for_s": 300}
     (_step, words), = tap.asked
     assert "switch 7" in words and "goes on drawing until you answer" in words
-    for listed in ("For 5 minutes, Allow covers three things", "(1) the switch back",
+    for listed in ("For 5 minutes, Allow covers four things", "(1) the switch back",
                    "(2) the same order once more, if it fails",
-                   "(3) the one order that undoes it and gives the lights back to the new engine"):
+                   "(3) the one order that undoes it and gives the lights back to the new engine",
+                   "(4) that undoing order once more, if a sender stays open"):
         assert listed in words
     assert posts(system) == []
     assert not os.path.exists(service.config["channel_status"])
@@ -1044,6 +1046,37 @@ def test_an_undo_disco_lights_refused_is_not_sent_again_on_the_same_yes(tmp_path
     with pytest.raises(Failed):
         order(service, "stand_down", 8)
     asked_again(service, system, tap, "stand_down", 8)
+
+
+def undo_leaving_a_sender_open(system, service):
+    """The undo lands and Disco Lights reports a strip it could not close."""
+    system.answer("POST", service.config["spectra_url"] + STAND_DOWN, 207,
+                  stood_down_answer(8, ok=False))
+    assert order(service, "stand_down", 8)["verified"] is False
+    disco(system, service, owner=light_ownership.ENGINE, switch=8)
+
+
+def test_an_undo_that_left_a_sender_open_is_sent_once_more_and_no_third_time(tmp_path):
+    system, service, tap = said_yes(tmp_path)
+    undo_leaving_a_sender_open(system, service)
+    assert order(service, "stand_down", 8)["verified"] is False
+    assert sent(system) == ["stand-down", "stand-down"] and len(tap.asked) == 1
+    asked_again(service, system, tap, "stand_down", 8)
+
+
+def test_the_repeat_of_the_undo_ends_with_the_same_300_seconds(tmp_path):
+    system, service, tap = said_yes(tmp_path)
+    system.sleep(200)
+    undo_leaving_a_sender_open(system, service)
+    system.sleep(100)
+    asked_again(service, system, tap, "stand_down", 8)
+
+
+def test_once_the_undo_has_landed_only_its_repeat_is_left(tmp_path):
+    system, service, tap = said_yes(tmp_path)
+    undo_leaving_a_sender_open(system, service)
+    disco(system, service, owner=light_ownership.ENGINE, switch=7)
+    asked_again(service, system, tap, "come_back", 7)
 
 
 @pytest.mark.parametrize("switch", [7, 9])
@@ -1166,6 +1199,17 @@ def test_a_kept_yes_does_not_outlast_the_master_switch(tmp_path, call, switch, f
     with pytest.raises(Off):
         order(service, call, switch)
     assert len(posts(system)) == failed
+
+
+@pytest.mark.parametrize("switch_off,error", [
+    ((conf.SLEEPING, "on"), Waiting), ((conf.CREW_ACCESS, "off"), Off)])
+def test_the_repeat_of_the_undo_stops_for_a_sleeping_house_and_the_master_switch(tmp_path, switch_off, error):
+    system, service, _tap = said_yes(tmp_path)
+    undo_leaving_a_sender_open(system, service)
+    service.ha.states.update([switch_off])
+    with pytest.raises(error):
+        order(service, "stand_down", 8)
+    assert sent(system) == ["stand-down"]
 
 
 @pytest.mark.parametrize("change,match", [
