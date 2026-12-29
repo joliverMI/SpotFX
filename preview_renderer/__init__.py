@@ -15,7 +15,8 @@ as it does in silence.
 
 Disco Lights speaks to it one JSON object a line:
 
-  stdin, first:  {"layout": the stored fx config's path,
+  stdin, first:  {"layout": {"devices", "virtuals"} the engine's own lights
+                  and light groups (held_preview.engine_layout),
                   "groups": {group: {"type", "config"}} what each runs now,
                   "lights": {light: level, or [level of each pixel]},
                   "fps": frames a second}
@@ -54,7 +55,12 @@ def scratch_config(layout: dict, groups: dict[str, dict]) -> dict:
     runs now, on dummy devices of the same ids and sizes: nothing built from
     it reaches a light."""
     from fx.consts import CONFIGURATION_VERSION
+    from fx.virtuals import Virtual
 
+    # The engine's group config is read from its own copy of the render
+    # pipeline, which may name a setting this copy has no place for, and fx
+    # refuses a virtual whose config names one.
+    known = {str(key) for key in Virtual.CONFIG_SCHEMA.schema}
     sizes = {d.get("id"): int((d.get("config") or {}).get("pixel_count") or 0)
              for d in layout.get("devices") or []}
     virtuals, named = [], []
@@ -63,6 +69,8 @@ def scratch_config(layout: dict, groups: dict[str, dict]) -> dict:
         if group not in groups:
             continue
         virtual = json.loads(json.dumps(virtual))
+        virtual["config"] = {k: v for k, v in (virtual.get("config") or {}).items()
+                             if k in known}
         virtual.setdefault("auto_generated", False)
         virtual.setdefault("is_device", None)
         effect = groups[group]
@@ -93,7 +101,7 @@ def picture(frame: np.ndarray, level: Any) -> list:
 
 class Renderer:
     def __init__(self, setup: dict, say: Callable[[dict], None]) -> None:
-        self.layout_path = Path(setup["layout"])
+        self.layout: dict = dict(setup.get("layout") or {})
         self.groups: dict[str, dict] = dict(setup.get("groups") or {})
         self.levels: dict[str, Any] = dict(setup.get("lights") or {})
         self.period_s = 1.0 / max(1.0, float(setup.get("fps") or 30.0))
@@ -117,8 +125,7 @@ class Renderer:
         # record, and this process's host has only dummy devices.
         lo.OWNERSHIP_FILE = folder / "ownership.json"
         lo._save(lo.OwnershipRecord(owner=lo.SPECTRA))
-        layout = json.loads(self.layout_path.read_text(encoding="utf-8"))
-        (folder / "config.json").write_text(json.dumps(scratch_config(layout, self.groups)))
+        (folder / "config.json").write_text(json.dumps(scratch_config(self.layout, self.groups)))
         headless.silence_audio()
         host = FxHost(str(folder))
         host.audio = headless.SyntheticAudioSource()

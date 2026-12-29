@@ -154,6 +154,16 @@ def _read_stored_config() -> dict:
     return raw
 
 
+def stored_settings() -> dict:
+    """Today's stored groups as the new engine's get-settings gives its own:
+    each virtual's id, config and segments."""
+    raw = _read_stored_config()
+    return {"bridges": {}, "roles": {}, "groups": [
+        {"id": v["id"], "config": dict(v.get("config") or {}),
+         "segments": list(v.get("segments") or [])}
+        for v in raw["virtuals"] if v.get("id")]}
+
+
 def _write_stored_config(raw: dict) -> None:
     path = _config_path()
     path.parent.mkdir(parents=True, exist_ok=True)

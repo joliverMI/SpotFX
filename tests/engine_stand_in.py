@@ -73,7 +73,7 @@ SERVING: set[tuple[str, int]] = set()
 
 _FEEDS = (m.WatchTurn, m.WatchSound, m.WatchPreview)
 _GATED = tuple(kind for kind in BASE_WRITES if kind is not m.NowPlaying) + (m.SetFrameCaps,)
-_SETTINGS = (m.GetLights, m.SaveLight, m.SetLightOffset, m.SetGroupCategories,
+_SETTINGS = (m.GetLights, m.GetSettings, m.SaveLight, m.SetLightOffset, m.SetGroupCategories,
              m.CreateCategory, m.RenameCategory, m.DeleteCategory)
 
 
@@ -202,6 +202,9 @@ class StandIn:
         #: change these as the engine does: a change merges its config, an
         #: offset is held to +-1000 ms, an unknown light is refused.
         self.lights: dict[str, dict] = {}
+        #: {group id: {"config", "segments"}} the light groups as get-settings
+        #: lists them, segments [[light, first, last, reversed], ...]
+        self.light_groups: dict[str, dict] = {}
         #: seconds it takes over each line
         self.delay_s = 0.0
         #: {message kind: seconds} it takes over a message of that kind
@@ -686,6 +689,9 @@ class StandIn:
     def _light_settings(self, message: m.Message) -> dict:
         if isinstance(message, m.GetLights):
             return {"source": "live", "devices": [self.lights[i] for i in sorted(self.lights)]}
+        if isinstance(message, m.GetSettings):
+            return {"bridges": {}, "roles": {}, "groups": [
+                {"id": group, **self.light_groups[group]} for group in sorted(self.light_groups)]}
         if isinstance(message, m.SaveLight):
             if message.light is None:
                 name = str(message.config.get("name") or "").strip()

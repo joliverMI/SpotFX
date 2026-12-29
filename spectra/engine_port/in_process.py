@@ -810,6 +810,10 @@ class InProcessEngine:
         from spectra.services import device_console
         return await self._settings(device_console.list_devices)
 
+    async def get_settings(self, msg: m.GetSettings) -> m.SettingsResult:
+        from spectra.services import device_console
+        return await self._settings(device_console.stored_settings)
+
     async def save_light(self, msg: m.SaveLight) -> m.SettingsResult:
         return await self._settings(lambda: _save_light(msg))
 

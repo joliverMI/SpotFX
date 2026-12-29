@@ -779,6 +779,14 @@ class GetLights(Message):
     """Every light with its config, groups, categories and timing offset."""
 
 
+@_kind("get-settings")
+@dataclass(frozen=True)
+class GetSettings(Message):
+    """The engine's stored light settings whole: `groups`, a list of {"id",
+    "config", "segments": [[light, first, last, reversed, offset?]]}, beside
+    its `bridges` and `roles`."""
+
+
 @_kind("save-light")
 @dataclass(frozen=True)
 class SaveLight(Message):

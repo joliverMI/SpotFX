@@ -208,6 +208,7 @@ asks for it. A dash means the engine keeps it for a later part.
 | `Release` | `release.release_room` | `api/ownership.py:650` |
 | `RecoverHandover` | `light_ownership.recover_stale_handover` | `engine.py:1184`; `api/ownership.py:666` |
 | `GetLights` | `device_console.list_devices`, which also carries the light types and their fields (`device_schema`) and the applied delays | `api/devices.py`, `api/av_sync.py`, `api/rooms.py`, `av_sync_pattern.py` (the `lights` read) |
+| `GetSettings` | `device_console.stored_settings`, today's stored groups with their config and segments | `held_preview.engine_layout` (a preview's layout on the hold), on the other engine's socket |
 | `SaveLight` | `device_console.create_device` (`light_type`) or `update_device` (`light`) | `api/devices.py:103, 119`; `device_console.py:718, 726, 732` (Sonic's operations) |
 | `SetLightOffset` | `device_console.set_timing_offset_ms` | `api/devices.py:114`; `device_console.py:738` |
 | `SetGroupCategories` | `device_console.set_virtual_categories` | `api/devices.py:108`; `device_console.py:744` |
@@ -762,6 +763,17 @@ scale a held picture by the house levels; the holder does.
   code the renderer passes on, means the engine has ended it already. The
   AV Sync flash draws its first picture in its own task, whose end ends
   the hold however it ends.
+- **The lights and their layout are the engine's.** A preview holds each
+  light a segment of one of its groups names, at the pixel count, and lays
+  out its groups, as the engine's own light settings have them
+  (`held_preview.engine_layout`: `GetLights` for the lights, `GetSettings`
+  for the groups' config and segments, asked for each preview), never as
+  this process's stored fx config does, so a light added, resized or
+  regrouped on the new system's Devices page previews as it is now. The
+  AV Sync flash holds each such light that backs a group the room drives
+  (`device_usage`'s rule) or the one light asked for. An engine that does
+  not list them refuses the preview before any hold opens ("The new engine
+  did not list its lights, so this preview cannot be drawn: ...").
 - **The house levels.** A preview keeps them (rule 1.74): it leaves out a
   light the engine's status shows lent (`withheld`) or off (`dark`, or level
   0), and draws the rest at the level the status gives
@@ -803,8 +815,9 @@ scale a held picture by the house levels; the holder does.
   loop: today's render pipeline on a scratch host whose devices are dummy
   devices with each held light's id and pixel count, whose groups are the
   session's groups running what the engine last said they run, and whose
-  ownership record lives in a temporary folder. It reads the live layout
-  without writing it, takes the session's writes on its standard input,
+  ownership record lives in a temporary folder. It takes the engine's
+  layout and the session's writes on its standard input, keeping of each
+  group's config only the settings its own pipeline has a place for,
   and draws on the hold on a connection of its own to the address
   `RemoteEngine.holds_peer()` reached, at up to 30 pictures a second,
   sending one only when it changed. It hears no sound

@@ -9,10 +9,11 @@ own with today's render pipeline on dummy devices), which draws each held
 light's frame on the hold this module opens through engine_hold. Nothing is
 written to the show, so closing the preview only ends the hold.
 
-The hold covers each light that backs one of the preview's groups, except
-a dummy device, which reaches no light, and a light the house has off or
-lent; the renderer scales each picture by the level the house gives the
-light (rule 1.74).
+The hold covers each light that backs one of the preview's groups as the
+other engine's own light settings have them, and the renderer lays the
+groups out as those settings do. A dummy device, which reaches no light,
+and a light the house has off or lent are left out; the renderer scales
+each picture by the level the house gives the light (rule 1.74).
 """
 from __future__ import annotations
 
@@ -23,8 +24,8 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from spectra import config
 from spectra.engine_port import light_engine
+from spectra.engine_port import messages as m
 from spectra.engine_port.remote import RemoteEngine
 from spectra.services import engine_hold
 from spectra.services.engine_hold import HoldRefused
@@ -40,21 +41,39 @@ STOP_WAIT_S = 3.0
 REPO = Path(__file__).resolve().parents[2]
 
 
-def lights_for(listing: dict, groups: list[str]) -> dict[str, int]:
-    """{light: pixel count} of each device that backs one of `groups`. A
-    dummy device reaches no light."""
-    wanted = set(groups)
+def lights_for(layout: dict, groups: list[str]) -> dict[str, int]:
+    """{light: pixel count} of each device a segment of one of `groups`
+    names in `layout` (engine_layout). A dummy device reaches no light."""
+    named = {segment[0] for virtual in layout.get("virtuals") or []
+             if virtual.get("id") in groups for segment in virtual.get("segments") or []}
     pixels: dict[str, int] = {}
-    for entry in listing.get("devices") or []:
+    for entry in layout.get("devices") or []:
         light = entry.get("id")
-        if not light or entry.get("type") == "dummy":
-            continue
-        if not wanted.intersection(entry.get("virtuals") or []):
+        if light not in named or entry.get("type") == "dummy":
             continue
         count = int((entry.get("config") or {}).get("pixel_count") or 0)
         if count > 0:
             pixels[light] = count
     return pixels
+
+
+async def engine_layout(engine: RemoteEngine) -> dict:
+    """The engine's lights and light groups as its own settings hold them,
+    shaped as an fx config's `devices` and `virtuals`: a light renamed,
+    resized or regrouped on the new system's Devices page is previewed as
+    it is now. Raises HoldRefused with the page's sentence when the engine
+    does not give them."""
+    lights = await engine.get_lights(m.GetLights())
+    stored = await engine.get_settings(m.GetSettings())
+    for what, answer in (("lights", lights), ("light groups", stored)):
+        if not answer.ok:
+            raise HoldRefused(f"The new engine did not list its {what}, so this preview "
+                              f"cannot be drawn: {answer.refusal.detail}.")
+    return {
+        "devices": [d for d in (lights.result or {}).get("devices") or [] if d.get("id")],
+        "virtuals": [{"id": g["id"], "config": dict(g.get("config") or {}),
+                      "segments": [list(seg) for seg in g.get("segments") or []]}
+                     for g in (stored.result or {}).get("groups") or [] if g.get("id")]}
 
 
 async def _spawn() -> asyncio.subprocess.Process:
@@ -138,7 +157,7 @@ class HeldPreview:
 
 
 async def start(what: str, groups: list[str], *, seconds: float = engine_hold.PREVIEW_MAX_S,
-                engine: Optional[RemoteEngine] = None, layout: Optional[Path] = None,
+                engine: Optional[RemoteEngine] = None,
                 spawn: Callable[[], Any] = _spawn) -> HeldPreview:
     """Hold the lights of `groups` for the preview `what` and start drawing
     what they run now. Raises HoldRefused with the page's sentence."""
@@ -147,7 +166,8 @@ async def start(what: str, groups: list[str], *, seconds: float = engine_hold.PR
         raise HoldRefused("Today's engine has no hold.")
     await engine_hold.check_free(engine)
     house = engine_hold.house_now()
-    pixels = lights_for(await engine.lights(), groups)
+    layout = await engine_layout(engine)
+    pixels = lights_for(layout, groups)
     levels = await engine_hold.house_levels(engine, pixels)
     if not levels:
         raise HoldRefused("The house has every light this preview would light off or lent.")
@@ -160,8 +180,7 @@ async def start(what: str, groups: list[str], *, seconds: float = engine_hold.PR
     hold: Optional[engine_hold.PreviewHold] = None
     try:
         process.stdin.write((json.dumps({
-            "layout": str(layout or config.FX_LIVE_CONFIG_DIR / "config.json"),
-            "groups": running, "lights": levels, "fps": FPS}) + "\n").encode())
+            "layout": layout, "groups": running, "lights": levels, "fps": FPS}) + "\n").encode())
         await process.stdin.drain()
         try:
             ready = await asyncio.wait_for(process.stdout.readline(), READY_TIMEOUT_S)

@@ -53,9 +53,11 @@ def _virtual(group: str, segments: list) -> dict:
             "config": {"name": group, "mapping": "span", "rows": 1}, "segments": segments}
 
 
-def _write_layout(hue_area: bool = False) -> None:
-    """The stored fx config the device list and the renderer read; with
-    `hue_area`, also a Hue area of three bulbs, one a pixel."""
+def _write_layout(engine: StandIn, hue_area: bool = False) -> None:
+    """The same lights and groups in this process's stored fx config and in
+    the engine's own light settings, as its get-lights and get-settings list
+    them, where a test has not set them otherwise; with `hue_area`, also a
+    Hue area of three bulbs, one a pixel."""
     layout = {
         "devices": [_device("crystal-mapper", "wled", 4), _device("gap-crystal-mapper", "dummy", 2),
                     _device("tv-strip", "wled", 3), _device("porch-rail", "wled", 2)],
@@ -72,6 +74,13 @@ def _write_layout(hue_area: bool = False) -> None:
         layout["virtuals"].append(_virtual("hues", [["hue-area", 0, 2, False]]))
     config.FX_LIVE_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     (config.FX_LIVE_CONFIG_DIR / "config.json").write_text(json.dumps(layout))
+    for device in layout["devices"]:
+        groups = [v["id"] for v in layout["virtuals"]
+                  if any(segment[0] == device["id"] for segment in v["segments"])]
+        engine.lights.setdefault(device["id"], {**device, "name": device["id"], "virtuals": groups})
+    for virtual in layout["virtuals"]:
+        engine.light_groups.setdefault(virtual["id"], {"config": virtual["config"],
+                                                       "segments": virtual["segments"]})
 
 
 @pytest.fixture(autouse=True)
@@ -96,7 +105,7 @@ async def _the_other_engine_holds_the_lights(engine: StandIn, *, house_look: boo
     if house_look:
         engine.on_the_lights = "house"
     settings.save(address=f"{HOST}:{engine.port}")
-    _write_layout(**layout)
+    _write_layout(engine, **layout)
     lo._save(lo.OwnershipRecord(owner=lo.ENGINE))
     remote = engine_port.light_engine()
     assert isinstance(remote, RemoteEngine)
@@ -908,6 +917,70 @@ def test_the_colour_preview_holds_its_lights_and_ends_the_hold_on_release():
     assert engine.writes() == []
 
 
+# ── a light changed on the new system ───────────────────────────────────────
+# The ask: "While the new engine holds the lights, a preview names its
+# lights, counts their pixels and lays out its groups as the engine's own
+# light settings do, so a light changed on the new system's Devices page
+# still previews." Here the engine's settings have the TV strip at five
+# pixels and a deck rail added to its group, while this process's stored fx
+# config still has the strip at three and no deck rail.
+
+def _a_strip_lengthened_and_a_rail_added_on_the_engine(engine: StandIn) -> StandIn:
+    engine.pixels.update({"tv-strip": 5, "deck-rail": 2})
+    for light, pixels in (("tv-strip", 5), ("deck-rail", 2)):
+        engine.lights[light] = {**_device(light, "wled", pixels), "name": light,
+                                "virtuals": ["tv-mapper"]}
+    engine.light_groups["tv-mapper"] = {
+        "config": {"name": "tv-mapper", "mapping": "span", "rows": 1},
+        "segments": [["tv-strip", 0, 4, False], ["deck-rail", 0, 1, False]]}
+    return engine
+
+
+def test_the_colour_preview_lays_out_its_lights_as_the_engine_settings_do():
+    async def main():
+        engine = _a_strip_lengthened_and_a_rail_added_on_the_engine(
+            _showing_tv_mapper("gradient", {"gradient": "#0000ff"}))
+        await engine.serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            await room_preview.start(_colour_card(), hold=False)
+            # The strip at the house's half level; the rail the engine's
+            # status says nothing of, at full.
+            drawn = await until(lambda: engine.hold_now is not None and engine.hold_now.pictures
+                                == {"tv-strip": [[128, 0, 0]] * 5,
+                                    "deck-rail": [[255, 0, 0]] * 2}, timeout_s=5.0)
+            await room_preview.release()
+            return drawn, engine
+        finally:
+            await _close(engine)
+
+    drawn, engine = asyncio.run(main())
+    assert drawn
+    assert [sorted(hold.lights) for hold in _holds(engine, m.OpenHold)] == [
+        ["deck-rail", "tv-strip"]]
+
+
+def test_the_av_sync_flash_holds_the_lights_as_the_engine_settings_do():
+    async def main():
+        engine = await _a_strip_lengthened_and_a_rail_added_on_the_engine(StandIn()).serve()
+        try:
+            await _the_other_engine_holds_the_lights(engine)
+            run = await av_sync_pattern.PatternDriver().start(duration_s=1.0, seed=7)
+            assert await until(lambda: run.done, timeout_s=5.0)
+            return engine
+        finally:
+            await _close(engine)
+
+    engine = asyncio.run(main())
+    assert [sorted(hold.lights) for hold in _holds(engine, m.OpenHold)] == [
+        ["crystal-mapper", "deck-rail", "porch-rail", "tv-strip"]]
+    lit = [draw.pictures for draw in _holds(engine, m.DrawHold) if draw.pictures]
+    assert lit and all({light: len(picture) for light, picture in pictures.items()}
+                       == {"crystal-mapper": 4, "deck-rail": 2, "porch-rail": 2, "tv-strip": 5}
+                       for pictures in lit)
+
+
 # ── a first picture that fails ──────────────────────────────────────────────
 # The review of this change, finding 2: when the first picture of a preview
 # fails, its hold is released, in the colour preview and in every other.
@@ -1090,11 +1163,11 @@ def test_the_renderer_only_draws_on_the_engine_this_process_holds_the_lights_on(
 
 
 def test_held_preview_lights_leave_out_a_dummy_device():
-    listing = {"devices": [
-        {"id": "crystal-mapper", "type": "wled", "config": {"pixel_count": 4},
-         "virtuals": ["crystal-mapper"]},
-        {"id": "gap-crystal-mapper", "type": "dummy", "config": {"pixel_count": 2},
-         "virtuals": ["crystal-mapper"]},
-        {"id": "tv-strip", "type": "wled", "config": {"pixel_count": 3},
-         "virtuals": ["tv-mapper"]}]}
-    assert held_preview.lights_for(listing, ["crystal-mapper"]) == {"crystal-mapper": 4}
+    layout = {"devices": [_device("crystal-mapper", "wled", 4),
+                          _device("gap-crystal-mapper", "dummy", 2),
+                          _device("tv-strip", "wled", 3)],
+              "virtuals": [_virtual("crystal-mapper", [["crystal-mapper", 0, 1, False],
+                                                       ["gap-crystal-mapper", 0, 1, False],
+                                                       ["crystal-mapper", 2, 3, False]]),
+                           _virtual("tv-mapper", [["tv-strip", 0, 2, False]])]}
+    assert held_preview.lights_for(layout, ["crystal-mapper"]) == {"crystal-mapper": 4}
