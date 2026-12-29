@@ -22,18 +22,20 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 
 import pytest
 from engine_stand_in import HOST, StandIn, until
 from fastapi import HTTPException
 
+import preview_renderer
 from fx import light_ownership as lo
 from spectra import config, engine_port
 from spectra.engine_port import messages as m
 from spectra.engine_port import settings
 from spectra.engine_port.remote import RemoteEngine
 from spectra.services import (av_sync_pattern, engine_hold, flare_preview_hold, held_preview,
-                              preview_pause, room_preview, scene_store)
+                              house_program, preview_pause, room_preview, scene_store)
 
 #: The lights of the layout below the stand-in also knows, with their
 #: pixels; the crystal's chain carries a dummy gap device, as a chain with a
@@ -268,6 +270,54 @@ def test_a_preview_leaves_out_the_lights_the_house_has_off_or_lent():
     assert asyncio.run(main()) == {"crystal-mapper": 0.25}
 
 
+# ── a light whose level is gliding ──────────────────────────────────────────
+# The review of the merged change, finding M1: a preview reads the levels once
+# and holds up to 180 s, so it takes the lower of a light's `level` (now) and
+# `level_target` (where its glide ends). The figures are the review's own.
+
+def test_a_preview_started_during_a_glide_takes_the_dimmer_level():
+    async def main():
+        engine = _showing_tv_mapper("gradient", {"gradient": "#0000ff"})
+        engine.output = {
+            "tv-strip": {"state": "show", "level": 0.85, "level_target": 0.1},
+            # Gliding up out of dim: the level it is leaving.
+            "crystal-mapper": {"state": "show", "level": 0.25, "level_target": 1.0}}
+        await engine.serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            levels = await engine_hold.house_levels(remote, LIGHTS)
+            await room_preview.start(_colour_card(), hold=True)
+            drawn = await until(lambda: engine.hold_now is not None and engine.hold_now.pictures
+                                == {"tv-strip": [[26, 0, 0]] * 3}, timeout_s=5.0)
+            return levels, drawn, engine.hold_now.pictures
+        finally:
+            await _close(engine)
+
+    levels, drawn, pictures = asyncio.run(main())
+    assert levels == {"crystal-mapper": 0.25, "porch-rail": 1.0, "tv-strip": 0.1}
+    assert drawn, pictures
+
+
+def test_the_av_sync_flash_leaves_out_a_light_that_is_going_dark():
+    async def main():
+        engine = StandIn()
+        engine.output = {"porch-rail": {"state": "show", "level": 0.7, "level_target": 0.0}}
+        await engine.serve()
+        try:
+            await _the_other_engine_holds_the_lights(engine)
+            run = await av_sync_pattern.PatternDriver().start(duration_s=1.0, seed=7)
+            assert await until(lambda: run.done, timeout_s=5.0)
+            return engine
+        finally:
+            await _close(engine)
+
+    engine = asyncio.run(main())
+    assert [o.lights for o in _holds(engine, m.OpenHold)] == [("crystal-mapper", "tv-strip")]
+    flashed = [d.pictures for d in _holds(engine, m.DrawHold) if d.pictures]
+    assert flashed and all("porch-rail" not in pictures for pictures in flashed)
+
+
 def test_a_preview_is_refused_until_the_engine_says_which_lights_the_house_leaves_on():
     """The review of this change, finding 1: before the new engine first
     reports its status, a preview refuses rather than take every light as
@@ -351,10 +401,32 @@ def test_a_preview_is_refused_until_a_show_has_put_its_look_on_the_lights():
 
     said, opened_before, started, engine = asyncio.run(main())
     assert said == ["The engine has not said which lights the house leaves on, so the "
-                    "preview cannot start: no show has put its look on the lights since "
-                    "the engine started."] * 4
+                    "preview cannot start: no show has its look on the lights."] * 4
     assert opened_before == 0
     assert started["applied"] and len(_holds(engine, m.OpenHold)) == 1
+
+
+def test_a_preview_refused_while_the_house_program_is_down_says_so():
+    """The review of the merged change, finding L1: with the house program
+    down and no look left on the lights, previews stay refused until it is
+    back, so the refusal names it rather than blame the engine's start."""
+    async def main():
+        engine = await StandIn().serve()
+        try:
+            await _the_other_engine_holds_the_lights(engine, house_look=False)
+            # No house program listens: conftest refuses the connection.
+            await house_program.step()
+            with pytest.raises(engine_hold.HoldRefused) as refused:
+                await av_sync_pattern.PatternDriver().start(duration_s=1.0)
+            return str(refused.value), engine
+        finally:
+            await _close(engine)
+
+    said, engine = asyncio.run(main())
+    assert said == ("The engine has not said which lights the house leaves on, so the "
+                    "preview cannot start: the house program is not answering and no show "
+                    "has its look on the lights.")
+    assert _holds(engine, m.OpenHold) == []
 
 
 def test_a_preview_keeps_a_bulb_the_house_has_off_dark():
@@ -402,6 +474,8 @@ def test_a_status_name_the_light_settings_do_not_place_is_logged(caplog):
         try:
             remote = await _the_other_engine_holds_the_lights(engine, hue_area=True)
             with caplog.at_level(logging.WARNING, logger=engine_hold.__name__):
+                # Once a process, however many previews start.
+                await engine_hold.house_levels(remote, {"hue-area": 3})
                 return await engine_hold.house_levels(remote, {"hue-area": 3})
         finally:
             await _close(engine)
@@ -722,6 +796,22 @@ def test_a_renderer_that_fails_to_draw_ends_the_preview_with_its_reason(monkeypa
     why, ended, standing = asyncio.run(main())
     assert why.startswith("the preview renderer failed: ")
     assert ended == 1 and standing is None
+
+
+def test_the_renderer_says_nothing_to_a_closed_pipe_without_raising(monkeypatch):
+    """The review of the merged change, nit N5: the renderer reports a
+    failure from its except clauses, and a pipe Disco Lights has closed must
+    not raise out of them."""
+    read, write = os.pipe()
+    os.close(read)
+    pipe = os.fdopen(write, "w")
+    monkeypatch.setattr(preview_renderer.sys, "stdout", pipe)
+    try:
+        preview_renderer._say({"ended": "the preview renderer failed: no pixels"})
+    finally:
+        monkeypatch.undo()
+        with pytest.raises(BrokenPipeError):
+            pipe.close()
 
 
 def test_the_renderer_only_draws_on_the_engine_this_process_holds_the_lights_on():

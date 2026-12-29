@@ -724,7 +724,12 @@ scale a held picture by the house levels; the holder does.
   or names no show in `base.on_the_lights`. The engine says `starting`
   false once it answers at all; `on_the_lights` stays none from its start
   until a show's first write lands in its turn, and until then `output`
-  names no light. Once a show's look is on, a light the status names no
+  names no light. It can also return to none later and stay there while
+  the house program is down, so the refusal names a house program that does
+  not answer. A light's level is read once for the whole hold, so it is the
+  lower of the status's `level` (now) and `level_target` (where a glide
+  ends): a mode gliding into Night light is not held at its earlier
+  brightness. Once a show's look is on, a light the status names no
   level for is at full: the house program sends only the levels its mode
   changes, so a light the mode leaves at full is never named, and a
   preview cannot instead wait for a level for every light. The AV Sync

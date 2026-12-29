@@ -28,6 +28,7 @@ from typing import Any, Callable, Optional
 from spectra.engine_port import light_engine
 from spectra.engine_port import messages as m
 from spectra.engine_port.remote import RemoteEngine
+from spectra.services import house_program
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,10 @@ LEASE_S = m.HOLD_MAX_LEASE_S
 #: Five renewals a lease, so a renewal the engine is slow to answer does
 #: not let the hold lapse.
 RENEW_EVERY_S = 3.0
+
+
+#: Status names already logged as placed nowhere in the light settings.
+_unplaced_logged: set[str] = set()
 
 
 class HoldRefused(RuntimeError):
@@ -90,7 +95,10 @@ async def house_levels(engine: RemoteEngine, lights: dict[str, int]) -> dict[str
     A place of a light the house holds on its own, such as one bulb of a Hue
     area, keeps its own level on its own pixels: that light's level is then
     a list, one a pixel. The engine draws a held picture as it is given it,
-    so a preview scales its pictures by these.
+    so a preview scales its pictures by these. The levels are read once for
+    the whole hold, so a light still gliding takes the lower of the level it
+    is at and the level it glides to (`level_target`): a preview may be
+    dimmer than the room, never brighter than where the house is taking it.
 
     The levels are asked of the engine for each preview, never read from
     RemoteEngine's copy of its status: before the first copy there is none,
@@ -108,10 +116,13 @@ async def house_levels(engine: RemoteEngine, lights: dict[str, int]) -> dict[str
             f"the engine has not said which lights the house leaves on, so the "
             f"preview cannot start: {exc}")) from None
     if status.starting or not (status.base or {}).get("on_the_lights"):
+        # With the house program down this can last until it is back, so
+        # the sentence names it.
+        down = ("" if house_program.status()["reachable"] is not False
+                else "the house program is not answering and ")
         raise HoldRefused(_sentence(
             "the engine has not said which lights the house leaves on, so the "
-            "preview cannot start: no show has put its look on the lights since "
-            "the engine started"))
+            f"preview cannot start: {down}no show has its look on the lights"))
     # The status's output also carries counters that are not lights.
     held = {name: state for name, state in status.output.items()
             if isinstance(state, dict) and "state" in state}
@@ -123,13 +134,17 @@ async def house_levels(engine: RemoteEngine, lights: dict[str, int]) -> dict[str
         state = held.get(name)
         if state is None:
             return otherwise
-        level = float(state.get("level", 1.0) if state.get("level") is not None else 1.0)
+        said = [float(state[key]) for key in ("level", "level_target")
+                if state.get(key) is not None]
+        level = min(said, default=1.0)
         return 0.0 if state.get("state") == "dark" or level <= 0.0 else min(1.0, level)
 
     others = [name for name in [*held, *lent] if name not in lights]
     places, known = await _places(engine) if others else ({}, set())
-    unplaced = sorted(name for name in others if name not in known)
+    unplaced = sorted(name for name in others
+                      if name not in known and name not in _unplaced_logged)
     if unplaced:
+        _unplaced_logged.update(unplaced)
         logger.warning("engine hold: the engine's status names %s, which its light settings "
                        "neither list nor place, so no preview keeps its level",
                        ", ".join(unplaced))
@@ -355,3 +370,4 @@ def reset() -> None:
         _current._renewer.cancel()
     _current = None
     _opening = None
+    _unplaced_logged.clear()
