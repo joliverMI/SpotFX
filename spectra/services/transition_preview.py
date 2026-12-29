@@ -223,6 +223,8 @@ class TransitionProgram(flare_preview_hold.PreviewProgram):
     transition), "fire" performs the transition being judged."""
 
     steps = ("rearm", "fire")
+    name = "the transition preview"
+    on_engine_hold = True
 
     def __init__(self, from_scene: SceneV2, to_scene: SceneV2) -> None:
         self.hold_scene = from_scene

@@ -38,6 +38,13 @@ so this side is the music show's program:
     read is given: on a connection of their own neither a music write nor
     the status read waits behind them, and a slow answer costs only the
     looks, never the music show's turn.
+  * the hold's messages (a preview covering lights with its own pictures)
+    go on a fifth, opened when a preview first asks. A draw is answered
+    only once its picture left for the lights, up to DRAW_WAIT_S later, so
+    neither a music write nor a read waits behind one. While a hold stands
+    the engine refuses the music show's writes `not-your-turn`; they are
+    kept like any write outside the turn, and go out again when the turn
+    starts after the hold.
 
 What stays with Disco Lights: its ownership record (take, release and the
 record's reads go to the engine in this process, which is dark while the
@@ -78,6 +85,11 @@ RETRY_S = 1.0
 COPIES_EVERY_S = 1.0
 CATALOGUE_EVERY_S = 30.0
 LOOKS_TIMEOUT_S = 10.0
+#: The engine answers a draw once every held light was sent its picture, and
+#: refuses it after five seconds. Replies come in order, so every hold
+#: message, a renewal too, may wait behind a draw: each is awaited this long.
+DRAW_WAIT_S = 5.0
+HOLD_TIMEOUT_S = DRAW_WAIT_S + link.REPLY_TIMEOUT_S
 #: Looks in one message: each is encoded on the music program's event loop.
 LOOKS_A_MESSAGE = 16
 REFUSAL_LOG_EVERY_S = 30.0
@@ -147,6 +159,8 @@ class RemoteEngine:
         self._reads = Link(self._connect)
         self._looks = Link(self._connect)
         self._looks_turn: Optional[asyncio.Lock] = None
+        self._holds = Link(self._connect)
+        self._holds_turn: Optional[asyncio.Lock] = None
         self._task: Optional[asyncio.Task] = None
         self._wake: Optional[asyncio.Event] = None
         # the offer
@@ -213,6 +227,7 @@ class RemoteEngine:
         self._writes.close()
         self._reads.close()
         self._looks.close()
+        self._holds.close()
         self._offered = self._turn = False
         self._holder = None
         self._turn_seen = -1
@@ -747,6 +762,62 @@ class RemoteEngine:
 
     async def get_looks(self, msg: m.GetLooks) -> m.Looks:
         return await self._on_looks(msg, m.Looks)
+
+    # ── the hold ────────────────────────────────────────────────────────────
+
+    async def _on_holds(self, msg: m.Message,
+                        timeout_s: float = HOLD_TIMEOUT_S) -> m.HoldResult:
+        """A hold message and its answer, on the hold's own connection:
+        opened when first needed, while the engine is connected to. An
+        engine that does not answer is a "not-ready" refusal."""
+        self.start()
+        try:
+            if not self.connected:
+                raise LinkDown("the engine's socket is not connected")
+            if self._holds_turn is None:
+                self._holds_turn = asyncio.Lock()
+            # One caller opens the connection; the others find it open.
+            async with self._holds_turn:
+                if not self._holds.up:
+                    await self._holds.open()
+                reply = self._holds.post(msg)
+            reply = await asyncio.wait_for(reply, timeout_s)
+        except asyncio.TimeoutError:
+            # Replies come in order: one that never comes leaves every later
+            # one matched to the wrong request.
+            self._holds.close()
+            return m.HoldResult(ok=False, refusal=m.Refusal(
+                "not-ready", f"the engine did not answer {msg.KIND} within {timeout_s:g} s"))
+        except (OSError, m.MessageError) as exc:
+            # LinkDown is an OSError.
+            return m.HoldResult(ok=False, refusal=m.Refusal("not-ready", str(exc)))
+        if not isinstance(reply, m.HoldResult):
+            refusal = getattr(reply, "refusal", None)
+            return m.HoldResult(ok=False, refusal=refusal or m.Refusal(
+                "failed", f"the engine answered {reply.KIND}, not hold-result"))
+        return reply
+
+    def holds_peer(self) -> Optional[tuple]:
+        """(host, port) the hold's connection reached, or None. A program
+        that draws on a hold this process opened connects there."""
+        return self._holds.peer
+
+    async def open_hold(self, msg: m.OpenHold) -> m.HoldResult:
+        return await self._on_holds(msg)
+
+    async def renew_hold(self, msg: m.RenewHold) -> m.HoldResult:
+        return await self._on_holds(msg)
+
+    async def draw_hold(self, msg: m.DrawHold) -> m.HoldResult:
+        return await self._on_holds(msg)
+
+    async def end_hold(self, msg: m.EndHold) -> m.HoldResult:
+        return await self._on_holds(msg)
+
+    async def get_hold(self, msg: m.GetHold) -> m.HoldResult:
+        return await self._on_holds(msg)
+
+    # ── feeds ───────────────────────────────────────────────────────────────
 
     def watch_preview(self, msg: m.WatchPreview) -> AsyncIterator[m.PreviewFrame]:
         return link.feed(self._connect, msg)

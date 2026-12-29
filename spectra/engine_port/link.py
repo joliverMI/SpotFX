@@ -63,6 +63,14 @@ class Link:
         return self._writer is not None and not self._writer.is_closing()
 
     @property
+    def peer(self) -> Optional[tuple]:
+        """The address this connection reached, or None while it is down
+        or has no address (a test's pipe)."""
+        if not self.up:
+            return None
+        return self._writer.get_extra_info("peername")
+
+    @property
     def unanswered(self) -> int:
         """How many lines written here the engine has not answered yet."""
         return len(self._waiting)

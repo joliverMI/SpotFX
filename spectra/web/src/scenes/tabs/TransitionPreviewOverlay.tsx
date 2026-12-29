@@ -32,6 +32,7 @@
  * outgoing scene at the top of the lap (so the next lap has something to
  * cross FROM), "fire" performs the transition being judged. */
 import { useEffect, useRef, useState } from 'react';
+import { previewError } from '../../api/client';
 import HelpLink from '../../help/HelpLink';
 import {
   closeFlarePreview, closeFlarePreviewBeacon, fireTransitionPreview, openTransitionPreview,
@@ -61,7 +62,7 @@ export default function TransitionPreviewOverlay({
   const [markS, setMarkS] = useState<number | null>(null);
   const markInitialized = useRef(false);
 
-  const { holdExpired, onHoldExpired, clearExpired } = useHeartbeat();
+  const { holdExpired, expiredWhy, onHoldExpired, clearExpired } = useHeartbeat();
 
   useEffect(() => {
     let cancelled = false;
@@ -86,8 +87,8 @@ export default function TransitionPreviewOverlay({
   const { playheadS, playing, setPlaying, scrubTo } = useCueLoop({
     timeline,
     fire: (step) => fireTransitionPreview(scene.id, fromSceneId, intensity, step)
-      .then((res) => { if (res.expired) onHoldExpired(); })
-      .catch((e) => setError(String(e))),
+      .then((res) => { if (res.expired) onHoldExpired(res.detail); })
+      .catch((e) => setError(previewError(e))),
   });
 
   useEffect(() => () => { void closeFlarePreview(); }, []);
@@ -148,9 +149,14 @@ export default function TransitionPreviewOverlay({
         {holdExpired && (
           <div style={{ fontSize: 12, padding: '6px 8px', borderRadius: 6, marginBottom: 4,
                         background: 'var(--accent)', color: '#1a1024' }}>
-            ⏱ This preview reached its maximum hold time and let go of your room on its
-            own — your show has resumed. Close and reopen — or nudge the intensity
-            slider — to look again.
+            {expiredWhy ? (
+              <>⏱ This preview let go of your room because {expiredWhy}. Close and
+              reopen — or nudge the intensity slider — to look again.</>
+            ) : (
+              <>⏱ This preview reached its maximum hold time and let go of your room on its
+              own — your show has resumed. Close and reopen — or nudge the intensity
+              slider — to look again.</>
+            )}
           </div>
         )}
         {error && <div style={{ color: 'var(--danger, #f66)', fontSize: 12 }}>{error}</div>}

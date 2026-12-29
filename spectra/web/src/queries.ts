@@ -266,11 +266,14 @@ export interface FlarePreviewFireResult {
   fire_record?: Record<string, unknown>;
   /** True once the server's absolute MAX_HOLD_DURATION_S ceiling has fired
    * (spectra/services/flare_preview_hold.py — heartbeats can never push
-   * this back out) and released the room on its own; reason is always
-   * "max_duration" when set. FlarePreviewOverlay surfaces this rather than
+   * this back out) and released the room on its own, reason
+   * "max_duration"; or once the new engine ended the preview's hold
+   * (another preview or a camera run took the lights), reason
+   * "engine_ended" with `detail` saying why. FlarePreviewOverlay surfaces this rather than
    * silently letting the loop keep calling a no-op /fire. */
   expired?: boolean;
   reason?: string;
+  detail?: string;
 }
 
 /** Computes the timeline ONLY — no live fire. Call on mount and whenever
@@ -301,7 +304,8 @@ export const fireFlarePreview = (sceneId: string, kindName: string, intensity: n
     { scene_id: sceneId, kind_name: kindName, intensity, shape: shape ?? null });
 
 export const heartbeatFlarePreview = () =>
-  apiPost<{ active: boolean; remaining_s: number; expired?: boolean; reason?: string }>(
+  apiPost<{ active: boolean; remaining_s: number; expired?: boolean; reason?: string;
+             detail?: string }>(
     '/flare-preview/heartbeat', {});
 
 export const closeFlarePreview = () =>

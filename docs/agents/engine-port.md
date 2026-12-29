@@ -28,12 +28,16 @@ and room-effect work.
 | `spectra/engine_port/show_state.py` | `ShowState`: what the music program last told the lights, sent whole when its turn starts. |
 | `spectra/engine_port/dimmer.py` | The room's brightness dimmer, applied once to a settings write bound for a socket. |
 | `spectra/engine_port/settings.py` | The other engine's address and the mirror switch, read from `config.ENGINE_LINK_FILE`. |
+| `spectra/services/engine_hold.py` | A preview's hold on the other engine: opening it after asking who holds the lights, renewing it, ending it, the house levels it keeps, and the refusal of a scene or test event fired by hand while a hold stands. |
+| `spectra/services/held_preview.py` | A flare, transition, drop or colour preview on that hold: the hold and the preview renderer drawing on it. |
+| `preview_renderer/` | The preview renderer, a program of its own outside `spectra/`: today's render pipeline on dummy devices, drawing a preview's lights on the hold. It hears no sound. |
 | `spectra/services/engine_link.py` | Twice a second: keeps the music program's executor on the engine the record names, keeps the connections up, and says a change of the engine's part on the live socket. |
 | `spectra/engine_port/fx_imports_allowed.txt` | The files under `spectra/` allowed to import `fx` directly. It may only shrink. |
 | `scripts/check_fx_imports.py` | The check that holds that list; `tests/test_fx_import_allowlist.py` runs it with the test gate. |
 | `tests/test_engine_port_messages.py`, `tests/test_engine_port_in_process.py` | The message rules, and every in-process write, read and feed, offline: a headless host, a temporary ownership record and temporary settings files. |
 | `tests/engine_stand_in.py` | The recording stand-in for the other engine: its line protocol, one base show at a time with leases, and a record of every line it was sent and whether it took it. No test reaches an installed engine (`tests/conftest.py`, `_no_real_engine_socket`). |
 | `tests/test_engine_remote*.py`, `tests/test_engine_mirror.py`, `tests/test_param_watchdog_remote.py` | `RemoteEngine`, the mirror and the orphan watchdog against the stand-in ("The other engine", "Checks"). |
+| `tests/test_previews_on_hold.py` | The previews and the AV Sync flash on the stand-in's hold, with the preview renderer running ("The hold, and previews on it"). |
 
 ## The rules every message follows
 
@@ -182,7 +186,7 @@ asks for it. A dash means the engine keeps it for a later part.
 
 | Message | Lands on (today's call) | Callers |
 |---|---|---|
-| `SetEffects` | `fx_seam.apply_writes`, inside `background_fade.fading()` when `background_fade_s` is set | `engine_port.apply_writes`, called by `scene_compiler.py:500, 503`; `flare_preview_hold.py:354, 362, 458, 700, 702, 933`; `room_preview.py:147, 196, 226`; `av_sync_pattern.py:143, 372`; `dark_light.py:329, 508, 570` |
+| `SetEffects` | `fx_seam.apply_writes`, inside `background_fade.fading()` when `background_fade_s` is set | `engine_port.apply_writes`, called by `scene_compiler.py:500, 503`; `flare_preview_hold.py:398` (`_apply`, every write of a preview session on today's engine), `513, 1032`; `room_preview.py:186, 250, 280`; `av_sync_pattern.py:173, 533`; `dark_light.py:329, 508, 570` |
 | `MoveSettings` | `FacadeExecutor.glide` when `glide_ms` > 0 or `untweened`, else `jump` | `fx_executor.PortExecutor`, the executor `drift_conductor.py`, `scene_response.py`, `param_watchdog.py` and `house.py`'s drift glides write through |
 | `TellValues` | `FacadeExecutor.jump`: the values effects are told each tick | `fx_executor.tell`, from `pulse_feed.py:333` and `scene_response.py:1877` (the flare punch) |
 | `SetGroupConfig` | `fx_seam.set_virtual_config` | `dark_light.py:296` |
@@ -198,6 +202,7 @@ asks for it. A dash means the engine keeps it for a later part.
 | `NowPlaying` | kept by the engine for the planned-write checks | - |
 | `SetFrameCaps` | refused `invalid`: today's engine takes its frame caps from house lighting in its own process | - (the house show's program on the other engine) |
 | `OfferBase`, `RenewBase`, `DropBase` → `BaseTurn` | refused `invalid`: today's engine has no base shows, the ownership record says who holds its lights | `remote.py` and `mirror.py`, on the other engine's socket |
+| `OpenHold`, `RenewHold`, `DrawHold`, `EndHold`, `GetHold` → `HoldResult` | refused `invalid`: today's engine has no hold; a preview there writes over the show and puts it back itself | `engine_hold.py` (a preview's hold, `check_free`, `refuse_while_held`), `av_sync_pattern.py` (the flash's draws), `preview_renderer/` (a preview's draws), on the other engine's socket ("The hold, and previews on it" below) |
 | `Take` | `handover.run_handover(to_owner, production_sides(...))`, refused `not-armed` unless the handover latch is armed | `api/ownership.py:469, 491` (`prepare_take`) |
 | `Release` | `release.release_room` | `api/ownership.py:650` |
 | `RecoverHandover` | `light_ownership.recover_stale_handover` | `engine.py:1184`; `api/ownership.py:666` |
@@ -410,10 +415,11 @@ browser reaches it, is read the same way (`house_page_problem`).
 
 `remote.py`'s docstring is the binding statement. In short:
 
-- **Four connections.** One offers `music` and writes; one watches the
+- **Five connections.** One offers `music` and writes; one watches the
   turn (`WatchTurn`); one reads the engine's status, light groups and
-  catalogue about once a second; the looks go on the fourth, opened when
-  there are looks to send, `LOOKS_A_MESSAGE` 16 a message. A hundred looks
+  catalogue about once a second; the hold's messages go on a fifth, opened
+  when a preview first asks ("The hold, and previews on it" below); the
+  looks go on the fourth, opened when there are looks to send, `LOOKS_A_MESSAGE` 16 a message. A hundred looks
   can take the engine longer than a read is given (`link.REPLY_TIMEOUT_S`
   2 s), and a read that is not answered closes its connection: on their
   own one, neither a music write nor the status read waits behind the
@@ -640,6 +646,122 @@ request.
   serves another build of the pages (a before picture) and `--only` takes
   some views.
 
+### The hold, and previews on it
+
+The other engine takes a base write only in a show's turn, and no show has
+a turn when no song plays, so a preview cannot write over the show there.
+It takes the engine's **hold** instead (`messages.py`, "the hold"): one
+hold at a time, opened by a `preview`, `camera` or `night` holder over the
+lights it names, for `seconds` (180 by default, 900 at most), and ended
+sooner when it is not renewed within its lease (15 s at most). While it
+stands the engine draws the held lights with the pictures the holder sends
+and refuses every other write `not-your-turn`, with a detail that names the
+holder ("A preview holds the lights; its hold ends in at most 180 s").
+When it ends the show's turn starts again, so the music program sends its
+whole state. A new open replaces any hold that stands, except that the
+engine refuses a preview's open `not-your-turn`, with the same detail,
+while a camera run or a night run holds the lights. The engine does not
+scale a held picture by the house levels; the holder does.
+
+| What | Lights it holds | What it draws | What ends it |
+|---|---|---|---|
+| The flare, transition and drop previews (`flare_preview_hold.py`, the programs whose `on_engine_hold` is true) | each light backing a group the session may write: the held scene's writes and the program's `extra_snapshot_writes` | the session's writes, run on the preview renderer, each light's frame times its house level | close, a lost page (the heartbeat sweep), the session's ceiling, the engine ending the hold, another preview |
+| The colour preview (`room_preview.py`) | each light backing a group the set's entries touch | the same | release, its timer (`TAP_HOLD_S` 5 s, `HOLD_HOLD_S` 60 s), the engine ending the hold, another preview |
+| The AV Sync flash (`av_sync_pattern.py`) | each device backing a virtual the room drives, or the one device a narrowed run names | white at `PATTERN_BRIGHTNESS`, or black, at each edge, not scaled | its end, a stop, the engine ending the hold, another preview |
+
+- **Today's engine keeps today's path.** `engine_hold.on_hold()` is true only
+  while `light_engine()` is `RemoteEngine`; otherwise every preview writes
+  over the show and puts it back as before, and the stored write and frame
+  records stay equal (`tests/test_engine_write_golden.py`,
+  `tests/test_engine_remote_golden.py`, `tests/test_stepped_scenes.py`).
+  The mapping, commissioning and room effect programs never use the hold,
+  and neither does the display mode (`dark_light.py`), which lasts longer
+  than any hold.
+- **One preview hold a process.** Opening one replaces the hold before it,
+  and the older session ends. A flare, transition or drop session the
+  engine ended stays locked until a fresh open, as at its ceiling, so its
+  page's next lap does not take the lights back: `/fire` and `/heartbeat`
+  answer `expired` with reason `engine_ended` and a `detail` such as "the
+  AV Sync flash replaced it", which the page shows. A camera run's or a night run's
+  hold is not replaced: `engine_hold.check_free` asks `GetHold` first and
+  raises `HoldRefused` with the page's sentence, for example "A camera run
+  holds the lights; its hold ends in at most 42 s." A run that opens
+  between the ask and the open is not replaced either: the engine refuses
+  the open, and `open_preview` raises the same sentence from its detail.
+- **Renewed every `RENEW_EVERY_S` 3 s**, five times a lease. A session ends
+  its hold at its own end time ("its time was up"), and a `lapsed` refusal
+  of a renewal or a draw ends the session with the engine's reason (what
+  follows `ENDED_SAYS`, or the whole detail of a draw the engine answers
+  "the hold ended before the picture left: ...").
+- **A first picture that fails ends the hold.** No session holds the hold
+  until its first picture is drawn, so nothing else would end it before its
+  end time: the colour preview ends it when its first `apply` fails, and
+  `open_program_hold` reverts the flare, transition or drop session when
+  its first step fails. A draw the engine refuses as `invalid`, the
+  renderer's own connection closing, or a failure in its own drawing ends
+  the hold on the engine with that reason (`HeldPreview._listen` sends
+  `EndHold`); only a `lapsed` refusal, whose
+  code the renderer passes on, means the engine has ended it already. The
+  AV Sync flash draws its first picture in its own task, whose end ends
+  the hold however it ends.
+- **The house levels.** A preview keeps them (rule 1.74): it leaves out a
+  light the engine's status shows lent (`withheld`) or off (`dark`, or level
+  0), and draws the rest at the level the status gives
+  (`engine_hold.house_levels`). A place the house holds under its own name,
+  such as one bulb of a Hue area (the status names it `area/bulb`), keeps
+  its own state on its own pixels, so that light's level is a list, one a
+  pixel; the place's pixels come from the engine's own light settings
+  (`GetLights`, each light's `places`), asked only when the status names
+  something that is not one of the preview's lights; a name those settings
+  neither list nor place is logged as a warning, since no preview can keep
+  its level. It asks `GetStatus`
+  for each preview and never reads `RemoteEngine`'s copy of the status:
+  before the first copy there is none, and every light would read as fully
+  on. An engine that does not answer refuses the preview before any hold
+  opens ("The engine has not said which lights the house leaves on, so the
+  preview cannot start: ..."), and so does one whose status says `starting`
+  or names no show in `base.on_the_lights`. The engine says `starting`
+  false once it answers at all; `on_the_lights` stays none from its start
+  until a show's first write lands in its turn, and until then `output`
+  names no light. Once a show's look is on, a light the status names no
+  level for is at full: the house program sends only the levels its mode
+  changes, so a light the mode leaves at full is never named, and a
+  preview cannot instead wait for a level for every light. The AV Sync
+  flash leaves out the same lights and draws every pixel the house leaves
+  lit at full, since it measures the lights as today's engine draws them.
+  A dummy device reaches no light and is never held.
+- **Nothing is written to the show,** so a session on the hold keeps no
+  snapshot and stores nothing; after a restart there is nothing to land
+  back, and the engine ends a hold nobody renews within its lease.
+- **The preview renderer** (`preview_renderer/`, started by
+  `held_preview.start` as `python -m preview_renderer`). A process of its
+  own, so a preview's rendering never runs on the music program's event
+  loop: today's render pipeline on a scratch host whose devices are dummy
+  devices with each held light's id and pixel count, whose groups are the
+  session's groups running what the engine last said they run, and whose
+  ownership record lives in a temporary folder. It reads the live layout
+  without writing it, takes the session's writes on its standard input,
+  and draws on the hold on a connection of its own to the address
+  `RemoteEngine.holds_peer()` reached, at up to 30 pictures a second,
+  sending one only when it changed. It hears no sound
+  (`headless.silence_audio()`), so the parts of an effect that move with
+  the music stand still in a preview. It ends when its standard input
+  closes. `spectra/` never imports it, so it does not touch the import list.
+- **The AV Sync flash's edge.** On today's engine an edge is the middle of
+  its write and the write's half width is kept; on the hold it is the
+  moment the picture was asked for, and `engine_wait_s` keeps how long the
+  engine took to send it (the draw's `sent_steady_s` less the ask). If the
+  hold is lost the run stops and `stopped_because` says why; the page shows
+  it. Its sound reference comes from the engine that holds the lights ("The
+  feeds" above).
+- **A scene or a test event fired by hand** (`POST /api/scenes/{id}/fire`
+  that is not a dry run, `POST /api/engine/event`) asks `GetHold` first and
+  is refused 409 with the same sentence while any hold stands (rule 1.125,
+  `engine_hold.refuse_while_held`).
+- **A refused hold reaches the page.** The preview routes answer
+  `HoldRefused` 409 with its sentence; the AV Sync page shows "pattern
+  refused: " and the sentence.
+
 ### Checks
 
 All against `tests/engine_stand_in.py`; the check against the real engine
@@ -686,6 +808,17 @@ lives in that engine's repository.
   are back; and each time the other engine gets the lights its turn starts
   with the dimmer today's engine was last given. The stand-in draws only
   this: a held colour times the steady scale.
+- **The hold** (`tests/test_previews_on_hold.py`, with the preview
+  renderer running): the AV Sync flash opens one hold over its lights,
+  renews it, draws black and then each edge, and ends it, also when
+  stopped early; when a camera run takes the lights the flash stops, says
+  why and leaves that hold standing; a refused hold says who holds the
+  lights; the house levels leave out lent and dark lights; the flare
+  preview draws its scene at the house level, renews, and ends its hold on
+  close, on a lost page and at its end time; a second preview replaces the
+  first; a scene fired by hand during a preview is refused with the reason;
+  the colour preview holds its lights and ends the hold on release; none
+  of them writes over the show.
 - **The way back** (`tests/test_engine_way_back.py`,
   `tests/test_engine_remote_feeds.py`): after a stand-down and a come-back
   into another base, a light that was dimmed or dark before is neither and
@@ -1007,12 +1140,12 @@ Imports at lines 248, 249, 273, 274, 297, 298.
 
 #### `spectra/services/flare_preview_hold.py`
 
-Imports at line 221.
+Imports at line 238.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 331 | `effects.word_shape_keys.KEYS` | type only | music |
-| 333 | `effects.word_shape_keys.NOT_TOLD` | type only | music |
+| 357 | `effects.word_shape_keys.KEYS` | type only | music |
+| 359 | `effects.word_shape_keys.NOT_TOLD` | type only | music |
 
 #### `spectra/services/frame_watchdog.py`
 
@@ -1037,19 +1170,19 @@ Imports at line 128.
 
 #### `spectra/services/fx_seam.py`
 
-Imports at lines 44, 157, 237, 249, 279, 294, 409.
+Imports at lines 44, 157, 253, 265, 295, 310, 425.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 159, 426 | `facade` | read | music |
+| 159, 442 | `facade` | read | music |
 | 177 | `light_ownership.load` | read | music |
 | 178 | `light_ownership.SPECTRA` | type only | music |
 | 184 | `light_ownership.RELEASED` | type only | music |
 | 188 | `light_ownership.ENGINE` | type only | music |
-| 238 | `facade.handle` | read | music |
-| 250, 280, 295, 437, 443 | `facade.handle` | write | music |
-| 345 | `device_model.round_int_params` | read | music |
-| 416 | `facade.out_of_scope` | read | music |
+| 254 | `facade.handle` | read | music |
+| 266, 296, 311, 453, 459 | `facade.handle` | write | music |
+| 361 | `device_model.round_int_params` | read | music |
+| 432 | `facade.out_of_scope` | read | music |
 
 #### `spectra/services/handover.py`
 

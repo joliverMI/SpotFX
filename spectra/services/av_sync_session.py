@@ -683,6 +683,7 @@ class Session:
         self.applied_delay_ms = None
         try:
             await self.send({"type": "measure_done", "mode": "pattern", "aborted": run.aborted,
+                             "stopped_because": run.stopped_because,
                              "estimate": est.as_dict(), "measurement": record})
         except Exception:
             logger.exception("av_sync session %s: measure_done send failed", self.id)

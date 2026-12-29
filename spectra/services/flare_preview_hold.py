@@ -208,6 +208,22 @@ has them) with NOT_TOLD, which is the CLEARING write every shape effect
 already honours — a shape still standing from the preview releases from its
 own fraction, and nothing new forms. Everything else is restored byte for
 byte, and the same function builds `recover_stale_hold()`'s landing.
+
+ON THE OTHER ENGINE'S HOLD. While the ownership record names `engine`,
+that engine takes no write outside a show's turn, so a program that says
+`on_engine_hold` (the flare, transition and drop previews) draws there
+instead (spectra/services/held_preview.py): the first open of a session
+holds the lights of every group the session may write, and every write of
+the session goes to the preview renderer, which draws those lights on the
+hold. Nothing reaches the show, so the session's snapshot is empty and
+nothing is persisted; ending the session ends the hold. The deadline, the
+sweep and the ceiling stay as they are, and a hold the engine ends (its
+end time, a lease nobody renewed, another preview or a camera run taking
+the lights) ends the session and locks it as the ceiling does, so the
+page's next lap cannot take the lights straight back; /fire and
+/heartbeat answer `expired()`, with the engine's reason. Today's engine
+keeps today's path, byte for byte. The mapping, commissioning and room
+effect programs never draw on the hold.
 """
 from __future__ import annotations
 
@@ -222,7 +238,8 @@ from typing import Any
 from fx.effects import word_shape_keys
 from spectra import config, engine_port
 from spectra.models.scene import FlareKind, SceneV2
-from spectra.services import flare_preview, fx_seam, room_controls, show_mods
+from spectra.services import (engine_hold, flare_preview, fx_seam, held_preview,
+                              room_controls, show_mods)
 
 logger = logging.getLogger(__name__)
 
@@ -273,10 +290,16 @@ _session_started_at: float | None = None
 # inherits the previous one's ceiling. A preview passes nothing and is
 # byte-identical to before this existed.
 _session_max_duration_s: float | None = None
-# Sticky once the ceiling fires (_revert_locked(reason="max_duration"));
+# Sticky once the ceiling fires (_revert_locked(reason="max_duration")) or
+# the other engine ends the session's hold ("engine_ended");
 # only clear_ceiling_lock() — called from a genuine POST /open, never a
 # heartbeat or a re-fire — clears it. See "MAXIMUM HOLD CEILING" above.
 _locked_until_reopen: bool = False
+# Set with the lock when the other engine ended the session's hold (another
+# preview or a camera run took the lights): the engine's reason, for the
+# page. Locking then keeps the replaced page's next lap from taking the
+# lights straight back.
+_locked_why: str | None = None
 _release_tasks: list["asyncio.Task"] = []
 # The STEP the pending release tasks above belong to. Cancelling a pending
 # release exists to stop a RE-FIRE of the same thing from racing its own
@@ -286,6 +309,8 @@ _release_tasks: list["asyncio.Task"] = []
 # spike from the previous phase whose authored hold outlives the gap to
 # the next one. Cleared on every revert with the rest of the session.
 _release_step: str | None = None
+#: The session's preview on the other engine's hold, while it draws there.
+_held: "held_preview.HeldPreview | None" = None
 
 # A revert must NOT use transition_ms=0: fx/effects/__init__.py's
 # start_param_transitions only cancels/replaces an in-flight tween on a
@@ -351,7 +376,7 @@ class _SeamExecutor:
                     params: dict[str, Any], duration_ms: int) -> None:
         if not params:
             return
-        await engine_port.apply_writes(
+        await _apply(
             [{"virtual_id": virtual_id, "effect_type": effect_type,
               "config": dict(params)}], transition_ms=duration_ms)
 
@@ -359,9 +384,31 @@ class _SeamExecutor:
                    params: dict[str, Any]) -> None:
         if not params:
             return
-        await engine_port.apply_writes(
+        await _apply(
             [{"virtual_id": virtual_id, "effect_type": effect_type,
               "config": dict(params)}], transition_ms=0)
+
+
+async def _apply(writes: list[dict], **how: Any) -> None:
+    """Where a session's writes go: the preview renderer while the session
+    draws on the other engine's hold, else the lights."""
+    if _held is not None:
+        await _held.apply(writes, **how)
+    else:
+        await engine_port.apply_writes(writes, **how)
+
+
+def _ended_by_engine(held: "held_preview.HeldPreview", why: str) -> None:
+    """The engine ended the session's hold: end the session too, as its
+    ceiling would, and lock it until a fresh open."""
+    async def end() -> None:
+        async with _lock:
+            if _held is held:
+                if why == "its time was up":
+                    await _revert_locked("max_duration")
+                else:
+                    await _revert_locked("engine_ended", why=why)
+    asyncio.get_running_loop().create_task(end())
 
 
 def _load_snapshot() -> dict | None:
@@ -423,7 +470,7 @@ def seconds_since_held() -> float:
     return float("inf") if ended is None else time.monotonic() - ended
 
 
-async def _revert_locked(reason: str = "explicit_close") -> None:
+async def _revert_locked(reason: str = "explicit_close", *, why: str | None = None) -> None:
     """Caller must hold _lock. Writes the snapshot back and clears every
     piece of session state (in-memory and persisted) — safe to call with
     no active hold (idempotent, mirroring room_preview._revert_locked).
@@ -436,7 +483,7 @@ async def _revert_locked(reason: str = "explicit_close") -> None:
     The writes come from `_revert_writes()`, which hands the room back with
     NO WORD SHAPE TOLD — see its own docstring for the ghost that closes."""
     global _snapshot, _deadline, _session_started_at, _locked_until_reopen
-    global _release_step, _session_max_duration_s, _released_at
+    global _release_step, _session_max_duration_s, _released_at, _held, _locked_why
     if _snapshot is not None and _deadline is not None:
         _released_at = min(time.monotonic(), _deadline)
     for task in _release_tasks:
@@ -449,7 +496,15 @@ async def _revert_locked(reason: str = "explicit_close") -> None:
     _session_started_at = None
     ceiling_s = _session_max_duration_s or MAX_HOLD_DURATION_S
     _session_max_duration_s = None
-    _locked_until_reopen = (reason == "max_duration")
+    _locked_until_reopen = reason in ("max_duration", "engine_ended")
+    _locked_why = why if reason == "engine_ended" else None
+    held, _held = _held, None
+    if held is not None:
+        # Nothing was written to the show: ending the hold shows it again.
+        await held.end("its time was up" if reason == "max_duration" else
+                       "its page stopped answering" if reason == "heartbeat_lapsed" else
+                       "it was closed")
+        return
     _clear_snapshot_file()
     if not snap:
         return
@@ -504,13 +559,22 @@ def locked_until_reopen() -> bool:
     return _locked_until_reopen
 
 
+def expired() -> dict:
+    """What /fire and /heartbeat answer while the session is locked: the
+    ceiling, or the other engine having ended its hold, with why."""
+    if _locked_why is None:
+        return {"expired": True, "reason": "max_duration"}
+    return {"expired": True, "reason": "engine_ended", "detail": _locked_why}
+
+
 def clear_ceiling_lock() -> None:
     """Called from a genuine POST /open — a real mount, or him moving the
     intensity slider — never from /fire or /heartbeat. A fresh open is a
     deliberate new look, not a passive heartbeat, so it's allowed to start
     a new session even if the ceiling just fired on the previous one."""
-    global _locked_until_reopen
+    global _locked_until_reopen, _locked_why
     _locked_until_reopen = False
+    _locked_why = None
 
 
 def capped_pause_s(requested_s: float) -> float:
@@ -697,9 +761,9 @@ class PreviewContext:
             if request is not None:
                 kw["program"] = request
         if cut:
-            await engine_port.apply_writes(payload, transition_ms=0, cut=True, **kw)
+            await _apply(payload, transition_ms=0, cut=True, **kw)
         else:
-            await engine_port.apply_writes(payload, transition_ms=ramp, **kw)
+            await _apply(payload, transition_ms=ramp, **kw)
 
 
 class PreviewProgram:
@@ -731,6 +795,10 @@ class PreviewProgram:
     hold_scene: SceneV2
     #: the cue names execute() accepts, in ruler order
     steps: tuple[str, ...] = ("fire",)
+    #: what the page calls it; a program that says `on_engine_hold` draws on
+    #: the other engine's hold while that engine holds the lights
+    name = "a preview"
+    on_engine_hold = False
 
     def extra_snapshot_writes(self, intensity: float) -> list[dict]:
         """Writes this program may land on virtuals the held scene never
@@ -761,6 +829,8 @@ class FlareKindProgram(PreviewProgram):
     which is the one thing this whole preview stack exists to prevent."""
 
     steps = ("fire",)
+    name = "the flare preview"
+    on_engine_hold = True
 
     def __init__(self, scene: SceneV2, kind: FlareKind,
                  shape: str | None = None) -> None:
@@ -819,10 +889,10 @@ async def open_program_hold(program: PreviewProgram, intensity: float, *,
     wrong bound on a twenty-two-emitter capture that must not release his
     room in the middle."""
     global _snapshot, _session_started_at, _release_step
-    global _session_max_duration_s
+    global _session_max_duration_s, _held
     async with _lock:
         if _locked_until_reopen:
-            return {"held": False, "expired": True, "reason": "max_duration"}
+            return {"held": False, **expired()}
         # Only a RE-FIRE of the SAME step cancels its own pending releases —
         # see _release_step's own comment for why a different step of one
         # lap must not.
@@ -835,7 +905,8 @@ async def open_program_hold(program: PreviewProgram, intensity: float, *,
         _release_step = step
         scene = program.hold_scene
         first_open = _snapshot is None
-        live = await fx_seam.get_virtuals() if first_open else None
+        on_hold = first_open and program.on_engine_hold and engine_hold.on_hold()
+        live = await fx_seam.get_virtuals() if first_open and not on_hold else None
         clock = time.monotonic
         executor = _SeamExecutor()
         # This pair's writes reach real lights, so its flares, lulls and
@@ -847,7 +918,23 @@ async def open_program_hold(program: PreviewProgram, intensity: float, *,
         if not writes:
             _rearm(heartbeat_timeout_s)
             return {"held": False, "fire_record": {"result": "no_writes"}}
-        if first_open:
+        if on_hold:
+            groups = [w["virtual_id"] for w in
+                      list(writes) + program.extra_snapshot_writes(intensity)]
+            ceiling_s = (float(max_duration_s) if max_duration_s and max_duration_s > 0
+                         else MAX_HOLD_DURATION_S)
+            held = await held_preview.start(
+                program.name, list(dict.fromkeys(groups)),
+                seconds=min(ceiling_s, engine_hold.PREVIEW_MAX_S))
+            _held = held
+            held.hold.when_ended(lambda why: _ended_by_engine(held, why))
+            # Nothing to put back: the show underneath was never written.
+            _snapshot = {}
+            _session_started_at = time.monotonic()
+            _session_max_duration_s = (
+                float(max_duration_s) if max_duration_s and max_duration_s > 0
+                else None)
+        elif first_open:
             snapshot: dict[str, dict] = {}
             # The held scene's own writes PLUS anything else the program
             # may land (a transition's incoming scene can reach virtuals
@@ -870,13 +957,21 @@ async def open_program_hold(program: PreviewProgram, intensity: float, *,
                 float(max_duration_s) if max_duration_s and max_duration_s > 0
                 else None)
             _save_snapshot(snapshot)
-        room = room_controls.load_room_controls()
-        entry_ramp_ms = (scene.entry_ramp_ms or room.global_transition_ms
-                        or room_controls.scene_transition_ms(room, intensity))
-        ctx = PreviewContext(conductor=conductor, responder=responder,
-                             writes=writes, intensity=intensity,
-                             entry_ramp_ms=entry_ramp_ms, first_open=first_open)
-        fire_record = await program.execute(step, ctx)
+        try:
+            room = room_controls.load_room_controls()
+            entry_ramp_ms = (scene.entry_ramp_ms or room.global_transition_ms
+                            or room_controls.scene_transition_ms(room, intensity))
+            ctx = PreviewContext(conductor=conductor, responder=responder,
+                                 writes=writes, intensity=intensity,
+                                 entry_ramp_ms=entry_ramp_ms, first_open=first_open)
+            fire_record = await program.execute(step, ctx)
+        except BaseException:
+            if on_hold:
+                # The session's deadline is armed only after its first
+                # picture, so nothing else would end this hold before its
+                # end time.
+                await _revert_locked()
+            raise
         _schedule_responder_tail(responder)
         _rearm(heartbeat_timeout_s)
         return {"held": True, "first_open": first_open, "step": step,

@@ -25,6 +25,7 @@
  * convenience, not part of this gap). Drafts live locally until Save,
  * matching the Scenes page's own convention. */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { previewError } from '../api/client';
 import CurveAttachmentEditor from '../components/CurveAttachmentEditor';
 import ModeAvailabilityToggle from '../components/ModeAvailabilityToggle';
 import RainbowToggle from '../components/RainbowToggle';
@@ -124,7 +125,7 @@ export default function ColorSetsPage() {
       clearPreviewTimer();
       previewTimerRef.current = setTimeout(() => setPreviewingId(null), result.expires_in_s * 1000);
     } catch (e) {
-      toast(`Preview failed: ${e}`, 'error');
+      toast(`Preview failed: ${previewError(e)}`, 'error');
     }
   };
 

@@ -33,6 +33,8 @@ export interface CueTimeline {
  * time (spectra/services/flare_preview_hold.py MAX_HOLD_DURATION_S). */
 export function useHeartbeat() {
   const [holdExpired, setHoldExpired] = useState(false);
+  // Why the new engine ended the hold; null for the ceiling.
+  const [expiredWhy, setExpiredWhy] = useState<string | null>(null);
   const expiredRef = useRef(false);
 
   useEffect(() => {
@@ -41,21 +43,24 @@ export function useHeartbeat() {
         if (res.expired) {
           expiredRef.current = true;
           setHoldExpired(true);
+          setExpiredWhy(res.detail ?? null);
         }
       });
     }, HEARTBEAT_MS);
     return () => clearInterval(iv);
   }, []);
 
-  const onHoldExpired = useCallback(() => {
+  const onHoldExpired = useCallback((why?: string) => {
     expiredRef.current = true;
     setHoldExpired(true);
+    setExpiredWhy(why ?? null);
   }, []);
   const clearExpired = useCallback(() => {
     expiredRef.current = false;
     setHoldExpired(false);
+    setExpiredWhy(null);
   }, []);
-  return { holdExpired, expiredRef, onHoldExpired, clearExpired };
+  return { holdExpired, expiredWhy, expiredRef, onHoldExpired, clearExpired };
 }
 
 export function useCueLoop({ timeline, fire }: {

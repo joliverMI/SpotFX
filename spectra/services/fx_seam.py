@@ -227,6 +227,22 @@ async def apply_writes(writes: list[dict], *, transition_ms: int = 0,
                                 cut=cut)
 
 
+async def apply_on_scratch_host(writes: list[dict], *, transition_ms: int = 0,
+                                cut: bool = False,
+                                program: Optional[dict] = None) -> None:
+    """apply_writes' in-process path with no ownership check, for a process
+    whose facade host has dummy devices only: the preview renderer
+    (preview_renderer/), which draws a preview on the other engine's hold
+    with today's render pipeline. In the music program the ownership record
+    decides where a write goes, so it never calls this."""
+    if program is not None:
+        await _apply_via_facade(writes, 0 if cut else transition_ms,
+                                cut=cut, program=program)
+    else:
+        await _apply_via_facade(writes, 0 if cut else transition_ms,
+                                cut=cut)
+
+
 async def get_virtuals() -> dict:
     """GET the live virtuals map ({id: {config, effect: {type, config},
     ...}}) over the transport the ownership record grants — same routing as

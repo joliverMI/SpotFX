@@ -24,6 +24,17 @@ What it keeps to, as the engine does:
   * a light held on a steady colour is drawn in that colour times the
     steady scale SetSteadyScale last gave it (1 before any), each channel
     unrounded
+  * one hold at a time, as the engine's cover keeps it: open-hold names
+    lights from `pixels` and replaces any hold that stands, except that a
+    preview's open is refused `not-your-turn`, with the detail below, while
+    a camera run or a night run holds the lights; the hold ends at its end
+    time, when not renewed within its lease,
+    or on end-hold. While it stands every base write is refused
+    `not-your-turn` with a detail that names the holder and says
+    `HELD_SAYS`; when it ends the turn starts again with the next number,
+    so the show sends its whole state. A draw names only held lights, one
+    [r, g, b] per pixel, a held light it leaves out is black, and it is
+    answered at once with `sent_steady_s` the stand-in's clock
 
 `records` holds every message read, in order, with the stand-in's clock, the
 connection it came on and how it was answered.
@@ -81,6 +92,24 @@ class _Offer:
     owner: Any
     lease_s: float
     until: float
+
+
+@dataclasses.dataclass(eq=False)
+class Hold:
+    id: str
+    holder: str
+    lights: tuple[str, ...]
+    ends: float
+    lease_s: float
+    lapses: float
+    #: the last picture drawn, {light: [[r, g, b] for each pixel]}
+    pictures: dict = dataclasses.field(default_factory=dict)
+    draws: int = 0
+
+    def over(self, now: float) -> Optional[str]:
+        if now >= self.ends:
+            return "its time was up"
+        return "it was not renewed" if now >= self.lapses else None
 
 
 class _End:
@@ -157,6 +186,15 @@ class StandIn:
         self.catalogue: Optional[m.Catalogue] = None
         self.light_delays_ms: dict[str, int] = {}
         self.audio: dict = {"source": "stand-in"}
+        #: what get-status says of each light's output, and the lights it
+        #: has lent: {light: why}
+        self.output: dict = {}
+        self.withheld: dict[str, str] = {}
+        #: The show whose look is on the lights, as get-status's `base`
+        #: names it: none from the engine's start until a show's first write
+        #: lands in its turn. `starting` is what get-status says of it.
+        self.on_the_lights: Optional[str] = None
+        self.starting = False
         #: {message kind: Refusal} the stand-in answers that kind with
         self.refusing: dict[str, m.Refusal] = {}
         #: {light id: entry} the lights' settings, each entry shaped as the
@@ -171,6 +209,13 @@ class StandIn:
         #: whether it listens to the room's sound; an engine that does not
         #: refuses watch-sound
         self.hears = True
+        #: {light: pixels} the lights a hold may name
+        self.pixels: dict[str, int] = {"crystal-mapper": 4, "tv-strip": 3, "porch-rail": 2,
+                                       "hue-area/bulb-1": 1}
+        #: the hold that stands, and (at_s, hold id, why) for each that ended
+        self.hold_now: Optional[Hold] = None
+        self.holds_ended: list[tuple[float, str, str]] = []
+        self._holds = 0
         self.port: Optional[int] = None
         self._offers: dict[str, _Offer] = {}
         self._turn_show: Optional[str] = None
@@ -411,13 +456,18 @@ class StandIn:
         while True:
             self._changed.clear()
             self._expire()
-            lapse = min((offer.until for offer in self._offers.values()), default=None)
+            self._hold_tick()
+            hold = self.hold_now
+            lapse = min([offer.until for offer in self._offers.values()]
+                        + ([min(hold.ends, hold.lapses)] if hold is not None else []),
+                        default=None)
             wait = None if lapse is None else max(0.0, lapse - self.clock())
             try:
                 await asyncio.wait_for(self._changed.wait(), wait)
             except asyncio.TimeoutError:
                 pass
             self._settle()
+            self._hold_tick()
 
     def _turn_message(self, show: str, yours: bool, refusal: Optional[m.Refusal] = None,
                       lease_s: Optional[float] = None) -> m.BaseTurn:
@@ -459,10 +509,122 @@ class StandIn:
         return self._turn_message(show, mine and offer is self._turn_offer, wrong,
                                   offer.lease_s if mine else None)
 
+    # ── the hold ────────────────────────────────────────────────────────────
+
+    def _restart_turn(self) -> None:
+        """A turn that starts again with the next number, for the show that
+        has it, so its program sends its whole state."""
+        self._settle()
+        self.turn_number += 1
+        self.turns.append((self.clock(), self.turn_number, self._turn_show))
+        for kind, watched, queue in self._watchers:
+            if kind is m.WatchTurn and watched == self._turn_show:
+                queue.put_nowait(self._turn_message(watched, True))
+
+    def _end_hold(self, why: str) -> None:
+        hold, self.hold_now = self.hold_now, None
+        self.holds_ended.append((self.clock(), hold.id, why))
+        self._restart_turn()
+
+    def _hold_tick(self) -> None:
+        hold = self.hold_now
+        if hold is not None:
+            why = hold.over(self.clock())
+            if why is not None:
+                self._end_hold(why)
+
+    def _describe(self) -> dict:
+        self._hold_tick()
+        hold, now = self.hold_now, self.clock()
+        if hold is None:
+            return {"held": False}
+        return {"held": True, "hold": hold.id, "holder": hold.holder,
+                "lights": list(hold.lights), "ends_in_s": round(hold.ends - now, 3),
+                "lapses_in_s": round(min(hold.lapses, hold.ends) - now, 3), "warnings": []}
+
+    def _gone(self, name: str) -> Optional[m.Refusal]:
+        self._hold_tick()
+        if self.hold_now is not None and self.hold_now.id == name:
+            return None
+        why = next((w for _at, ended, w in self.holds_ended if ended == name), None)
+        return m.Refusal("lapsed", m.ENDED_SAYS + why if why else "there is no such hold")
+
+    def held_refusal(self) -> Optional[m.Refusal]:
+        """Why a write is refused for the hold now, or None."""
+        self._hold_tick()
+        hold = self.hold_now
+        if hold is None:
+            return None
+        return m.Refusal("not-your-turn",
+                         f"{m.HOLDER_NAMES[hold.holder]} {m.HELD_SAYS}; its hold ends in "
+                         f"at most {hold.ends - self.clock():.0f} s")
+
+    def _on_hold(self, message: m.Message) -> m.HoldResult:
+        now = self.clock()
+        if isinstance(message, m.OpenHold):
+            unknown = [light for light in message.lights if light not in self.pixels]
+            if unknown:
+                return m.HoldResult(ok=False, refusal=m.Refusal(
+                    "invalid", f"the engine has no light {unknown[0]!r}"))
+            self._hold_tick()
+            old = self.hold_now
+            if message.holder == "preview" and old is not None and old.holder != "preview":
+                return m.HoldResult(ok=False, refusal=self.held_refusal())
+            self._holds += 1
+            self.hold_now = Hold(f"hold-{self._holds}", message.holder, message.lights,
+                                 now + message.seconds, message.lease_s,
+                                 now + message.lease_s)
+            if old is not None:
+                self.holds_ended.append(
+                    (now, old.id, f"{m.HOLDER_NAMES[message.holder]}'s hold replaced it"))
+            if self._changed is not None:
+                self._changed.set()
+            return m.HoldResult(ok=True, result=self._describe())
+        if isinstance(message, m.RenewHold):
+            refusal = self._gone(message.hold)
+            if refusal is not None:
+                return m.HoldResult(ok=False, refusal=refusal)
+            self.hold_now.lapses = now + self.hold_now.lease_s
+            if self._changed is not None:
+                self._changed.set()
+            return m.HoldResult(ok=True, result=self._describe())
+        if isinstance(message, m.DrawHold):
+            refusal = self._gone(message.hold)
+            if refusal is not None:
+                return m.HoldResult(ok=False, refusal=refusal)
+            hold = self.hold_now
+            pictures = {light: [[0, 0, 0]] * self.pixels[light] for light in hold.lights}
+            for light, picture in message.pictures.items():
+                if light not in hold.lights:
+                    return m.HoldResult(ok=False, refusal=m.Refusal(
+                        "invalid", f"the hold does not name {light!r}"))
+                if len(picture) != self.pixels[light]:
+                    return m.HoldResult(ok=False, refusal=m.Refusal(
+                        "invalid", f"{light} has {self.pixels[light]} pixels, and its "
+                                   f"picture {len(picture)}"))
+                pictures[light] = [list(pixel) for pixel in picture]
+            hold.pictures = pictures
+            hold.draws += 1
+            return m.HoldResult(ok=True, result={**self._describe(), "sent_steady_s": now})
+        if isinstance(message, m.EndHold):
+            self._hold_tick()
+            hold = self.hold_now
+            ended = hold is not None and message.hold in (None, hold.id)
+            if ended:
+                self._end_hold("it was ended")
+            return m.HoldResult(ok=True, result={**self._describe(), "ended": ended})
+        return m.HoldResult(ok=True, result=self._describe())
+
     # ── answers ─────────────────────────────────────────────────────────────
 
     def _answer(self, writer: Any, connection: int, message: m.Message) -> m.Message:
         now = self.clock()
+        if isinstance(message, (m.OpenHold, m.RenewHold, m.DrawHold, m.EndHold, m.GetHold)):
+            self.records.append(Record(now, connection, message))
+            refusal = self.refusing.get(message.KIND)
+            if refusal is not None:
+                return m.HoldResult(ok=False, refusal=refusal)
+            return self._on_hold(message)
         if isinstance(message, (m.OfferBase, m.RenewBase, m.DropBase)):
             reply = self._offer(message, writer)
             self.records.append(Record(now, connection, message))
@@ -473,6 +635,7 @@ class StandIn:
                                        refusal.code if refusal else None))
             if refusal is not None:
                 return m.WriteResult(ok=False, refusal=refusal)
+            self.on_the_lights = self._turn_show
             self._tell(message)
             timing = getattr(message, "timing", None)
             return m.WriteResult(
@@ -481,6 +644,9 @@ class StandIn:
         if isinstance(message, m.NowPlaying):
             return m.WriteResult(ok=True)
         if isinstance(message, m.GetStatus):
+            refusal = self.refusing.get(message.KIND)
+            if refusal is not None:
+                return _refused(refusal.code, refusal.detail)
             return self._status()
         if isinstance(message, m.GetGroups):
             named = self.groups if message.groups is None else {
@@ -611,6 +777,9 @@ class StandIn:
                              f"{why}; offer a base show and write in its turn")
         if isinstance(message, m.SetFrameCaps) and show != "house":
             return m.Refusal("invalid", "only the house show caps frame rates")
+        held = self.held_refusal()
+        if held is not None:
+            return held
         return self.refusing.get(message.KIND)
 
     def _tell(self, message: m.Message) -> None:
@@ -649,12 +818,15 @@ class StandIn:
         now = self.clock()
         return m.EngineStatus(
             ownership=m.Ownership(owner="engine", updated_wall_s=0.0), live=True,
-            starting=False, scope=None, audio=dict(self.audio), output={}, withheld={},
+            starting=self.starting, scope=None, audio=dict(self.audio),
+            output=m.plain_copy(self.output),
+            withheld=dict(self.withheld),
             suspended=False, suspended_lights=None, pulse_mods={},
             light_delays_ms=dict(self.light_delays_ms), background_fade_s=1.0, gain_masks={},
             write_seam={"writes": len(self.writes())}, activation=None, song=None, scene=None,
             planned_writes=0, recent_refusals=(),
             base={"holder": self._turn_show, "turn": self.turn_number,
+                  "on_the_lights": self.on_the_lights,
                   "offers": {show: round(max(0.0, offer.until - now), 3)
                              for show, offer in self._offers.items()}})
 

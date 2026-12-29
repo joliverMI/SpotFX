@@ -48,6 +48,14 @@ mode's resting levels, so his Standard mode's crystal went from 12% to full
 for every preview, and streamed fixtures the mode has switched off; (2) the
 writes here take the room dimmer and display mode exactly as a real landing
 of the set does (drift_conductor.apply_color_set).
+
+ON THE OTHER ENGINE'S HOLD. While the ownership record names `engine`,
+that engine takes no write outside a show's turn, so the preview draws on
+its hold instead (spectra/services/held_preview.py): what each group runs
+is what that engine last said, the writes go to the preview renderer, and
+the house levels scale its pictures. Nothing reaches the show, so there is
+nothing to put back: releasing the preview, its timer, or the engine
+ending the hold (its end time, another preview opening) ends the hold.
 """
 from __future__ import annotations
 
@@ -55,6 +63,7 @@ import asyncio
 import logging
 
 from spectra import engine_port
+from spectra.services import engine_hold, held_preview
 from spectra.services.color_sets import ColorSetCard
 
 logger = logging.getLogger(__name__)
@@ -66,6 +75,8 @@ _lock = asyncio.Lock()
 _snapshot: dict[str, dict] | None = None
 _hold: bool = False
 _revert_task: "asyncio.Task | None" = None
+#: The preview on the other engine's hold, while it draws there.
+_held: "held_preview.HeldPreview | None" = None
 
 
 def active() -> bool:
@@ -127,10 +138,33 @@ async def _writes_for(card: ColorSetCard, live: dict) -> tuple[list[dict], dict[
     return writes, snapshot
 
 
+async def _live() -> dict:
+    """What each group runs now, as fx_seam.get_virtuals() reads it; on the
+    other engine's hold, what that engine last said."""
+    from spectra.services import fx_seam
+    if not engine_hold.on_hold():
+        return await fx_seam.get_virtuals()
+    engine = engine_port.light_engine()
+    live = {}
+    for group in engine.running_effects() or {}:
+        settings = engine.group_settings(group)
+        if settings is not None:
+            live[group] = {"effect": {"type": settings[0], "config": settings[1]}}
+    return live
+
+
+def _ended_by_engine(held: "held_preview.HeldPreview") -> None:
+    async def end() -> None:
+        async with _lock:
+            if _held is held:
+                await _revert_locked()
+    asyncio.get_running_loop().create_task(end())
+
+
 async def _revert_locked() -> None:
     """Caller must hold _lock. Writes the held snapshot back and clears all
     session state — safe to call with an empty/already-cleared snapshot."""
-    global _snapshot, _hold, _revert_task
+    global _snapshot, _hold, _revert_task, _held
     from spectra.services import preview_pause
     snap = _snapshot
     _snapshot = None
@@ -139,6 +173,11 @@ async def _revert_locked() -> None:
         _revert_task.cancel()
     _revert_task = None
     preview_pause.clear()
+    held, _held = _held, None
+    if held is not None:
+        # Nothing was written to the show: ending the hold shows it again.
+        await held.end("it was released")
+        return
     if not snap:
         return
     writes = [{"virtual_id": vid, "effect_type": s["type"], "config": s["config"]}
@@ -181,10 +220,11 @@ async def start(card: ColorSetCard, *, hold: bool) -> dict:
     including this one — but `overrode_force_color: <pinned id>` rides on
     the response so the contradiction is visible, and the pin (untouched)
     governs again the moment the preview reverts."""
-    from spectra.services import force_color, fx_seam, preview_pause
+    from spectra.services import force_color, preview_pause
+    global _snapshot, _hold, _revert_task, _held
     async with _lock:
         await _revert_locked()   # a prior session (if any) reverts first
-        live = await fx_seam.get_virtuals()
+        live = await _live()
         writes, snapshot = await _writes_for(card, live)
         overrode_disabled = bool(getattr(card, "disabled", False))
         overrode_force_color = force_color.pinned_id()
@@ -193,11 +233,23 @@ async def start(card: ColorSetCard, *, hold: bool) -> dict:
                     "expires_in_s": 0,
                     "overrode_disabled": overrode_disabled,
                     "overrode_force_color": overrode_force_color}
-        await engine_port.apply_writes(writes, transition_ms=0)
-        global _snapshot, _hold, _revert_task
+        duration = HOLD_HOLD_S if hold else TAP_HOLD_S
+        if engine_hold.on_hold():
+            held = await held_preview.start(
+                "the colour preview", [w["virtual_id"] for w in writes], seconds=duration)
+            try:
+                await held.apply(writes, transition_ms=0)
+            except BaseException:
+                # No session holds it yet, so nothing else would end the
+                # hold before its end time.
+                await held.end("its first picture was not drawn")
+                raise
+            _held = held
+            held.hold.when_ended(lambda _why: _ended_by_engine(held))
+        else:
+            await engine_port.apply_writes(writes, transition_ms=0)
         _snapshot = snapshot
         _hold = hold
-        duration = HOLD_HOLD_S if hold else TAP_HOLD_S
         preview_pause.start(duration)
         _revert_task = asyncio.create_task(_auto_revert(duration))
         return {"applied": True, "virtuals": sorted(snapshot), "hold": hold,
@@ -212,18 +264,20 @@ async def update(card: ColorSetCard) -> dict:
     session has already ended (timer fired / released) so a straggling
     drag tick from just before that can't resurrect a dead session or
     silently write to an unpaused room."""
-    from spectra.services import fx_seam
     async with _lock:
         # Locked against _revert_locked (release/timer/a fresh start): a
         # drag tick landing on the far side of a revert must never write
         # colours back onto a room that just reverted out from under it.
         if not active():
             return {"applied": False, "virtuals": []}
-        live = await fx_seam.get_virtuals()
+        live = await _live()
         writes, _ = await _writes_for(card, live)
         if not writes:
             return {"applied": False, "virtuals": []}
-        await engine_port.apply_writes(writes, transition_ms=0)
+        if _held is not None:
+            await _held.apply(writes, transition_ms=0)
+        else:
+            await engine_port.apply_writes(writes, transition_ms=0)
         return {"applied": True, "virtuals": sorted(w["virtual_id"] for w in writes)}
 
 

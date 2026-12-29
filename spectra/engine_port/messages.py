@@ -1041,6 +1041,123 @@ class SetFrameCaps(Message):
                  "a frame cap is above 0; leave a light out to lift its cap")
 
 
+# ── the hold ────────────────────────────────────────────────────────────────
+#
+# The one hold a preview, a camera run or a night run takes in the other
+# engine: a cover over the lights it names, put on where each frame leaves
+# for its light, with pictures the holder draws. While it stands the engine
+# refuses every other write with "not-your-turn" and a detail that says
+# HELD_SAYS; when it ends the show's turn starts again, so the show sends its
+# whole state. Nothing of a hold is stored. A new open replaces the hold that
+# stands, except that a preview's open is refused "not-your-turn", with the
+# same detail, while a camera run or a night run holds the lights.
+#
+#   open-hold  {holder, lights, seconds?, lease_s?}  -> hold-result
+#   renew-hold {hold}                                -> hold-result
+#   draw-hold  {hold, pictures: {light: [[r, g, b] for each pixel]}}
+#                                                    -> hold-result
+#   end-hold   {hold?}                               -> hold-result
+#   get-hold   {}                                    -> hold-result
+#
+# A light is named as the light settings name it: a strip, one bulb of a Hue
+# area, or a device's own id. A named light a draw leaves out is black. The
+# engine does not scale a held picture by the house levels; the holder does.
+# Kinds, fields and checks are the other engine's own: both sides read
+# a hold message the same way.
+
+#: Who may hold the lights.
+HOLDERS = ("preview", "camera", "night")
+#: A hold's length unless the holder names one, and the longest it may name.
+HOLD_DEFAULT_S = 180.0
+HOLD_MAX_S = 900.0
+#: A hold not renewed within its lease ends.
+HOLD_MAX_LEASE_S = 15.0
+HOLD_MIN_LEASE_S = 0.5
+#: In the detail of every write refused for a hold.
+HELD_SAYS = "holds the lights"
+#: How the `lapsed` refusal of a renew or draw for a hold that has ended
+#: starts; the reason it ended follows.
+ENDED_SAYS = "that hold has ended: "
+#: How each holder is named in that detail.
+HOLDER_NAMES = {"preview": "a preview", "camera": "a camera run", "night": "a night run"}
+
+
+@_kind("open-hold")
+@dataclass(frozen=True)
+class OpenHold(Message):
+    """Hold `lights` for `seconds` from now, ending sooner when not renewed
+    within `lease_s`. Replaces any hold that stands, except a camera run's
+    or a night run's when the holder is a preview."""
+    holder: str
+    lights: Names
+    seconds: float = HOLD_DEFAULT_S
+    lease_s: float = HOLD_MAX_LEASE_S
+
+    def _check(self) -> None:
+        _require(self.holder in HOLDERS, "OpenHold.holder",
+                 f"{self.holder!r} is not one of {', '.join(HOLDERS)}")
+        _require(len(self.lights) > 0, "OpenHold.lights",
+                 "a hold names at least one light")
+        _require(0.0 < self.seconds <= HOLD_MAX_S, "OpenHold.seconds",
+                 f"a hold lasts up to {HOLD_MAX_S:g} s")
+        _require(HOLD_MIN_LEASE_S <= self.lease_s <= HOLD_MAX_LEASE_S, "OpenHold.lease_s",
+                 f"{HOLD_MIN_LEASE_S:g} to {HOLD_MAX_LEASE_S:g} s")
+
+
+@_kind("renew-hold")
+@dataclass(frozen=True)
+class RenewHold(Message):
+    """Carry the hold on for another lease. Refused "lapsed" once it ended."""
+    hold: str
+
+
+@_kind("draw-hold")
+@dataclass(frozen=True)
+class DrawHold(Message):
+    """The held lights' next picture: one [r, g, b] of 0 to 255 for each
+    pixel of each light. Answered once every held light was sent it, with
+    `sent_steady_s` in the result."""
+    hold: str
+    pictures: dict[str, Any]
+
+    def _check(self) -> None:
+        for name, picture in self.pictures.items():
+            _require(isinstance(picture, (list, tuple)) and all(
+                isinstance(pixel, (list, tuple)) and len(pixel) == 3
+                and all(type(c) in (int, float) and 0 <= c <= 255 for c in pixel)
+                for pixel in picture), f"DrawHold.pictures[{name}]",
+                "one [r, g, b] of 0 to 255 for each pixel")
+
+
+@_kind("end-hold")
+@dataclass(frozen=True)
+class EndHold(Message):
+    """End the hold named, or with no name whatever is held."""
+    hold: Optional[str] = None
+
+
+@_kind("get-hold")
+@dataclass(frozen=True)
+class GetHold(Message):
+    """Whether a hold stands, and whose."""
+
+
+@_kind("hold-result")
+@dataclass(frozen=True)
+class HoldResult(Message):
+    """`result` of a hold that stands: {"held": true, "hold", "holder",
+    "lights", "ends_in_s", "lapses_in_s", "warnings"}, and after a draw
+    "sent_steady_s". With no hold it is {"held": false}; an end adds
+    "ended"."""
+    ok: bool
+    refusal: Optional[Refusal] = None
+    result: Optional[dict[str, Any]] = None
+
+    def _check(self) -> None:
+        _require(self.ok == (self.refusal is None), "HoldResult",
+                 "a reply is ok or carries a refusal, never both")
+
+
 # ── house looks ─────────────────────────────────────────────────────────────
 
 #: A look's energy is kept to this many decimals, in its key and its field,

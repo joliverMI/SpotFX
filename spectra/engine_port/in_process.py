@@ -60,6 +60,10 @@ _UNTOLD = object()
 NO_BASE_SHOWS = ("this engine has no base shows; the ownership record says "
                  "who holds its lights")
 
+#: What this engine answers a hold request. A preview on this engine writes
+#: its effects over the show and puts them back itself.
+NO_HOLD = "this engine has no hold; a preview here writes over the show"
+
 
 class _Refused(Exception):
     def __init__(self, code: str, detail: str) -> None:
@@ -741,6 +745,26 @@ class InProcessEngine:
 
     async def drop_base(self, msg: m.DropBase) -> m.BaseTurn:
         return self._no_turn(msg.show)
+
+    # ── the hold ────────────────────────────────────────────────────────────
+
+    def _no_hold(self) -> m.HoldResult:
+        return m.HoldResult(ok=False, refusal=m.Refusal("invalid", NO_HOLD))
+
+    async def open_hold(self, msg: m.OpenHold) -> m.HoldResult:
+        return self._no_hold()
+
+    async def renew_hold(self, msg: m.RenewHold) -> m.HoldResult:
+        return self._no_hold()
+
+    async def draw_hold(self, msg: m.DrawHold) -> m.HoldResult:
+        return self._no_hold()
+
+    async def end_hold(self, msg: m.EndHold) -> m.HoldResult:
+        return self._no_hold()
+
+    async def get_hold(self, msg: m.GetHold) -> m.HoldResult:
+        return self._no_hold()
 
     # ── take and release ────────────────────────────────────────────────────
 

@@ -122,6 +122,18 @@ EXAMPLES: dict[str, m.Message] = {
     "base-turn": m.BaseTurn(ok=True, show="music", yours=True, holder="music", turn=7,
                             lease_s=3.0),
     "set-frame-caps": m.SetFrameCaps({"porch-rail": 20.0}),
+    # A flare preview holding the strip and one Hue bulb while no song plays.
+    "open-hold": m.OpenHold("preview", ["strip-2", "hue-area/lamp-1"], seconds=180.0,
+                            lease_s=15.0),
+    "renew-hold": m.RenewHold("5f1c2a9e0b7d"),
+    "draw-hold": m.DrawHold("5f1c2a9e0b7d", {"strip-2": [[255, 64, 0], [216.75, 54.4, 0]],
+                                             "hue-area/lamp-1": [[0, 0, 0]]}),
+    "end-hold": m.EndHold("5f1c2a9e0b7d"),
+    "get-hold": m.GetHold(),
+    "hold-result": m.HoldResult(ok=True, result={
+        "held": True, "hold": "5f1c2a9e0b7d", "holder": "preview",
+        "lights": ["strip-2", "hue-area/lamp-1"], "ends_in_s": 172.4,
+        "lapses_in_s": 14.2, "warnings": [], "sent_steady_s": 5123.4}),
     "keep-looks": m.KeepLooks(looks=[_LOOK], drop=[m.look_key(_STAR, "p", 0.25)]),
     "looks-held": m.LooksHeld(ok=True, versions={_LOOK.key: _LOOK.version}),
     "get-looks": m.GetLooks(keys=[_LOOK.key]),

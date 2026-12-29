@@ -41,6 +41,7 @@ from spectra.models.scene import (PreDropIntroWindow, PreDropLooks,
                                   PreDropSpikeWindow, SceneV2)
 from spectra.services import (flare_preview_hold, phase_preview, preview_pause,
                               scene_store, transition_preview)
+from spectra.services.engine_hold import HoldRefused
 
 router = APIRouter(prefix="/api/preview", tags=["spectra-preview"])
 
@@ -180,6 +181,10 @@ async def _fire(program, intensity: float, step: str):
         hold = await flare_preview_hold.open_program_hold(
             program, intensity, step=step,
             heartbeat_timeout_s=HEARTBEAT_TIMEOUT_S)
+    except HoldRefused as exc:
+        # The other engine would not give the preview the lights; the
+        # sentence says who holds them.
+        raise HTTPException(409, str(exc))
     except Exception as exc:
         raise HTTPException(502, f"live preview fire failed: {exc}")
     if hold.get("expired"):
@@ -195,8 +200,7 @@ async def heartbeat_preview():
     """Shared by every preview — the HOLD is shared, so its keep-alive is
     too. Identical semantics to the flare route this was factored out of."""
     if flare_preview_hold.locked_until_reopen():
-        return {"active": False, "remaining_s": 0.0,
-                "expired": True, "reason": "max_duration"}
+        return {"active": False, "remaining_s": 0.0, **flare_preview_hold.expired()}
     capped = flare_preview_hold.capped_pause_s(HEARTBEAT_TIMEOUT_S)
     if capped <= 0:
         return {"active": False, "remaining_s": 0.0,
