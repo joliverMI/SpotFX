@@ -13,8 +13,8 @@ One preview hold at a time in this process. Opening one ends the one
 before it (the engine replaces it), and the older session is told so. A
 camera run's or a night run's hold is never replaced: opening a preview
 then is refused with a sentence that says who holds the lights. A preview
-ends when the house program's mode changes under it, since the house's
-writes wait for the hold to end.
+ends when the house program says the house moved under it, or stops
+answering, since the house's writes wait for the hold to end.
 
 Today's engine has no hold; callers ask `on_hold()` and keep today's path
 when it answers False.
@@ -102,8 +102,9 @@ async def house_levels(engine: RemoteEngine, lights: dict[str, int]) -> dict[str
     is at and the level it glides to (`level_target`): a preview may be
     dimmer than the room, never brighter than where the house is taking it.
     A glide the house starts later cannot reach the lights while the hold
-    stands, so a change of the house's mode ends the hold instead
-    (PreviewHold._house_moved).
+    stands, so the house program's word that the house moved ends the hold
+    instead (PreviewHold._house_moved), measured from the word taken before
+    these levels are read (house_now).
 
     The levels are asked of the engine for each preview, never read from
     RemoteEngine's copy of its status: before the first copy there is none,
@@ -195,11 +196,13 @@ async def _places(
     return places, known
 
 
-def _house_mode() -> Optional[tuple[Optional[str], bool, Optional[str]]]:
-    """(mode id, house lighting on, mode name) as the house program last
-    said them, or None before it has."""
-    word = house_program.heard_word()
-    return None if word is None else (word.mode_id, word.enabled, word.mode_name)
+def house_now() -> Optional[house_program.Word]:
+    """The house program's word a preview is opened under, or None before
+    its first answer. Take it before the preview's levels are read: a word
+    taken after them could already name a mode the levels are not from, and
+    the hold would then never see that mode change
+    (PreviewHold._house_moved)."""
+    return house_program.heard_word()
 
 
 def pixel_levels(level: Any, count: int) -> list[float]:
@@ -212,7 +215,8 @@ class PreviewHold:
     time and whether it has ended, and why."""
 
     def __init__(self, engine: RemoteEngine, what: str, hold: str, lights: tuple[str, ...],
-                 seconds: float, clock: Callable[[], float]) -> None:
+                 seconds: float, clock: Callable[[], float],
+                 house: Optional[house_program.Word]) -> None:
         self.engine = engine
         self.what = what
         self.id = hold
@@ -223,7 +227,7 @@ class PreviewHold:
         self.draws = 0
         self._told: list[Callable[[str], Any]] = []
         self._renewer: Optional[asyncio.Task] = None
-        self._house = _house_mode()
+        self._house = house
 
     @property
     def active(self) -> bool:
@@ -279,25 +283,40 @@ class PreviewHold:
         self._told.clear()
 
     def _house_moved(self) -> Optional[str]:
-        """Why this hold ends because the house program's mode changed since
-        it opened, or None. The engine refuses the house's writes while the
-        hold stands, so its status keeps the old mode's levels until the hold
-        ends: the house program is the only one that says the mode changed."""
-        now = _house_mode()
+        """Why this hold ends because the house moved since its levels were
+        read, or None. The engine refuses the house's writes while the hold
+        stands, so its status keeps the old levels until the hold ends: the
+        house program is the only one that says the house moved. It says so
+        by a new mode, house lighting switched on or off, a new season,
+        which lays its own levels over the mode, or a lower music level for
+        a held light. A house program that stops answering could say none
+        of these."""
+        if house_program.unanswered():
+            return "the house program stopped answering"
+        now = house_program.heard_word()
         if now is None:
             return None
-        if self._house is None:
+        was = self._house
+        if was is None:
             # Opened before the house program's first answer since the lights
             # came to the engine, which comes within house_program.EVERY_S:
-            # that answer is the mode the preview was opened under.
+            # that answer is the house the preview was opened under.
             self._house = now
             return None
-        (was_mode, was_on, _), (mode, on, name) = self._house, now
-        if on != was_on:
-            return f"house lighting was switched {'on' if on else 'off'}"
-        if mode == was_mode:
-            return None
-        return "the house mode was cleared" if mode is None else f"the house mode changed to {name}"
+        if now.enabled != was.enabled:
+            return f"house lighting was switched {'on' if now.enabled else 'off'}"
+        if now.mode_id != was.mode_id:
+            return ("the house mode was cleared" if now.mode_id is None
+                    else f"the house mode changed to {now.mode_name}")
+        if now.season_id != was.season_id:
+            return ("the house season ended" if now.season_id is None
+                    else f"the house season changed to {now.season_name}")
+        # A light no music level names is at full.
+        lowered = [light for light in self.lights
+                   if now.levels.get(light, 1.0) < was.levels.get(light, 1.0)]
+        if lowered:
+            return f"the house lowered the music level of {', '.join(lowered)}"
+        return None
 
     async def _renew(self, sleep: Callable[[float], Any]) -> None:
         while self.ended is None:
@@ -347,11 +366,13 @@ def current() -> Optional[PreviewHold]:
     return _current if _current is not None and _current.active else None
 
 
-async def open_preview(what: str, lights: list[str], *, seconds: float = PREVIEW_MAX_S,
+async def open_preview(what: str, lights: list[str], *, house: Optional[house_program.Word],
+                       seconds: float = PREVIEW_MAX_S,
                        engine: Optional[RemoteEngine] = None,
                        clock: Callable[[], float] = time.monotonic,
                        sleep: Callable[[float], Any] = asyncio.sleep) -> PreviewHold:
-    """Hold `lights` for the preview `what` for `seconds`, 180 at most.
+    """Hold `lights` for the preview `what` for `seconds`, 180 at most,
+    under `house`, the word house_now() gave before their levels were read.
     Ends this process's open preview hold first. Raises HoldRefused, with
     the sentence for the page, when a camera or a night run holds the
     lights or the engine refuses."""
@@ -372,7 +393,7 @@ async def open_preview(what: str, lights: list[str], *, seconds: float = PREVIEW
         if not reply.ok:
             raise HoldRefused(refused(reply.refusal, "hold the lights"))
         hold = PreviewHold(engine, what, str((reply.result or {})["hold"]), tuple(lights),
-                           seconds, clock)
+                           seconds, clock, house)
         before, _current = _current, hold
         if before is not None:
             # The engine has replaced it already: nothing to end there.
