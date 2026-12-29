@@ -1083,10 +1083,12 @@ def test_the_seq_is_one_clock_seeded_source_for_the_whole_process():
     # A clock that has moved on re-seeds forward rather than crawling.
     ahead = wsk._seq + 10_000
     import unittest.mock as mock
-    with mock.patch.object(wsk.time, "time", lambda: (ahead + 1) / 1000.0):
+    # Pinned to the middle of its millisecond: for some counts the whole one
+    # comes back from seconds as a hair less, and is cut to the one before.
+    with mock.patch.object(wsk.time, "time", lambda: (ahead + 1.5) / 1000.0):
         assert wsk.next_seq() == ahead + 1
     # ... and a clock that has NOT moved still never repeats itself.
-    with mock.patch.object(wsk.time, "time", lambda: (ahead + 1) / 1000.0):
+    with mock.patch.object(wsk.time, "time", lambda: (ahead + 1.5) / 1000.0):
         assert wsk.next_seq() == ahead + 2
 
 

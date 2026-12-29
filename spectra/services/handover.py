@@ -281,6 +281,7 @@ async def run_handover(
     quiet: bool = False,
     pretake: bool = True,
     switch: Optional[int] = None,
+    request_id: Optional[str] = None,
 ) -> light_ownership.OwnershipRecord:
     """The two-step switch. Raises HandoverRefused when the to-side's go-day
     preparation is missing — BEFORE the record moves and before any quiesce,
@@ -338,7 +339,7 @@ async def run_handover(
     # (the armed API route reads `pretake_ping.last()`), never enforced.
     if pretake and to_world == light_ownership.SPECTRA:
         await pretake_ping.before_take()
-    handover = light_ownership.begin_handover(to_world, switch)
+    handover = light_ownership.begin_handover(to_world, switch, request_id)
     # The way back from the panic release, or from the other engine: neither
     # is one of this process's worlds — there is no side to look up, nothing
     # here was writing, and (on activation failure) nothing to restore, so

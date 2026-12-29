@@ -318,7 +318,9 @@ def deploy(service, context, request):
 #: `key.py` files.  All four units run from one environment, and a deploy
 #: installs `requirements.txt` into it and no other list.
 #: Left out: `config.py` for spectra, which `fx/facade.py` reads only when no
-#: host was handed to it, and spectra hands it one when it takes the room.
+#: host was handed to it.  Spectra hands it one while it holds the room; after
+#: a release it may read that file, as it was when spectra started.
+REQUIREMENTS = "requirements.txt"
 RUNS = (
     (r"spectra/", ("spectra",)),
     (r"fx/", ("spectra", "spotfx", "spotfx-capture-lane")),
@@ -328,7 +330,7 @@ RUNS = (
     (r"capture_lane/key\.py$", ("spotfx",)),
     (r"jukebox_guest/", ("spotfx-jukebox-guest",)),
     (r"jukebox_guest/key\.py$", ("spotfx", "spotfx-capture-lane")),
-    (r"requirements\.txt$", conf.RESTARTABLE),
+    (re.escape(REQUIREMENTS) + "$", conf.RESTARTABLE),
 )
 
 
@@ -358,9 +360,9 @@ def build(service, context, before, commit):
     changed = [name for name in done.out.splitlines() if name]
     steps_done, failures, built_pages = [], [], []
     repo = service.config["repo"]
-    if any(name.startswith("requirements") for name in changed):
+    if REQUIREMENTS in changed:
         pip = service.system.run([os.path.join(repo, ".venv/bin/pip"), "install", "-r",
-                                  "requirements.txt"], cwd=repo, timeout=1800)
+                                  REQUIREMENTS], cwd=repo, timeout=1800)
         steps_done.append("pip")
         if not pip.ok:
             failures.append(f"pip: {service.clean(pip.err)[:200]}")
@@ -388,9 +390,12 @@ def rollback(service, context, request):
     # `"units": []` meaning "restarted nothing", and `or` would read that
     # empty-but-present list the same as a missing key and restart both units.
     units = run.get("units") if run.get("units") is not None else list(conf.RESTARTABLE)
+    # The record is a file: a name in it that is retired by now, or was put
+    # there by hand, is not one to start.
+    units = [unit for unit in units if unit in conf.RESTARTABLE]
     # And whatever else goes back with the checkout: a deploy made after this
     # run is undone too, and its unit would go on running code that is gone.
-    units = list(units) + [unit for unit in units_for(service, previous, "HEAD") if unit not in units]
+    units += [unit for unit in units_for(service, previous, "HEAD") if unit not in units]
     require_restart_safe(service, units, "rolled back")
     way_back = pages.way_back(service, run, previous)
     service.authorize(context, LIVE, f"rollback {run['id']}",
@@ -411,6 +416,7 @@ def rollback(service, context, request):
                 raise Failed(f"the checkout would not go back: {service.clean(back_out.err)[:200]}")
             service.records.announce(context, "START", f"rollback to {previous[:12]} has begun")
             served = pages.go_back(service, way_back, previous)
+            cleared = info["cleared"] = pages.prune(service, run)
             info["pages"] = {name: row["did"] for name, row in served.items()}
             was, since = readback.before(service) if units else None, service.system.now()
             # As deploy does: a rollback that restarts nothing (the deploy it
@@ -435,7 +441,7 @@ def rollback(service, context, request):
         raise Failed(f"the code is back at {previous[:12]} and {', '.join(units) or 'nothing'} was "
                      f"restarted, health {'good' if back['healthy'] else 'NOT good'}, but "
                      + "; ".join(stuck))
-    return {"rolled_back_to": previous, "units": units, "pages": served, "health": back}
+    return {"rolled_back_to": previous, "units": units, "pages": served, "cleared": cleared, "health": back}
 
 
 def room(service, context, request):
@@ -506,9 +512,10 @@ def room(service, context, request):
                     raise
                 code, body = service.system.http(
                     "POST", service.app_url("spectra") + "/api/ownership/handover",
-                    {"to": "spectra", "reason": f"spectra service: {reason}", "wait": True},
+                    {"to": "spectra", "reason": f"spectra service: {reason}", "wait": True,
+                     "request_id": attempt["request_id"]},
                     timeout=service.config["restart_wait"])
-                until = take.settle(service, attempt, code)
+                until = take.settle(service, attempt, code, body)
             info["code"] = code
             if until is None and 400 <= code < 500:
                 service.records.announce(context, "END", f"the take FAILED: {service.clean(body)}")

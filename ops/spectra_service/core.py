@@ -29,7 +29,7 @@ import threading
 
 from . import config as conf
 from . import gates, records as records_mod, redact
-from .errors import Refused, Waiting
+from .errors import Busy, Refused, Waiting
 from .ha import HA
 from .system import System
 from .tap import Tap
@@ -153,7 +153,7 @@ class Service:
         left waiting, because whatever allowed it would be stale by the time
         it ran."""
         if not self.run_lock.acquire(blocking=False):
-            raise Refused("another run is under way; send this again when it has finished")
+            raise Busy("another run is under way; send this again when it has finished")
         try:
             yield
         finally:

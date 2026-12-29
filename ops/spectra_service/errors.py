@@ -19,6 +19,10 @@ class Waiting(Refused):
     status = "waiting"
 
 
+class Busy(Refused):
+    """Another run is under way (`Service.only_one`)."""
+
+
 class Off(Refused):
     """`input_boolean.spectra_crew_access` is off, missing or unreadable.
 

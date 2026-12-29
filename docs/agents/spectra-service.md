@@ -211,7 +211,8 @@ Notable refusals, each one a test:
   So a deploy that moves `fx/` or `requirements.txt` is refused while Spectra
   owns the room, as every spotfx restart is: release the room first.
 - **A rollback restarts the run's units and every other unit whose code goes
-  back with the checkout**, such as one a later deploy moved.
+  back with the checkout**, such as one a later deploy moved. A unit the record
+  names and the service may not restart is left alone.
 
 **`music spotify-recreate`** (`player.py`) is the runbook's step for a
 player that says playing without sound: it runs the watchdog program's
@@ -235,7 +236,12 @@ its log (`player_watchdog_log`) and from the saves it takes just before
 (`player_watchdog_saves`), once before the phone is asked and once more just
 before the recreate. One of the two is enough to go by; when neither can be
 read the call refuses. A save made by hand, this call's own included, is not a
-recreate of the watchdog's.
+recreate of the watchdog's. A record counts as read only when all of it was:
+a rolled-over log longer than the call reads, a line whose date is no date, or
+a save that is cut short leaves it to the other record. The log's times carry
+no offset, so in the hour that comes twice when summer time ends a line counts
+as either. The watchdog keeps its ten newest saves; more than ten within the
+ten minutes, with a log that cannot be read, could hide a recreate.
 
 **`music snapserver-restart`** (`speakers.py`) reads every speaker's volume,
 mute and group first, and refuses when it cannot: with nothing to put back, a
@@ -281,19 +287,23 @@ the new page. So:
   |---|---|---|---|
   | `web` | `web/dist` | `web/` | `npm run build` |
   | `spectra` | `spectra/web/dist` | `spectra/web/`, except the TV app, the guest page and the harness | `npm run build` |
-  | `tv` | `spectra/web/tv-dist` | `tv/`, `src/tv/`, `src/lib/` | `npx vite build -c vite.tv.config.ts` |
-  | `guest` | `spectra/web/guest-dist` | `guest/`, `src/guest/` | `npx vite build -c vite.guest.config.ts` |
+  | `tv` | `spectra/web/tv-dist` | `tv/`, `src/tv/`, `src/lib/` | `npx tsc --noEmit`, then `npx vite build -c vite.tv.config.ts` |
+  | `guest` | `spectra/web/guest-dist` | `guest/`, `src/guest/` | `npx tsc --noEmit`, then `npx vite build -c vite.guest.config.ts` |
 
   The package files and `tsconfig.json` in `spectra/web` belong to all three
-  pages there. `npm install` runs once in a folder before its first build. The
+  pages there. `npm ci` runs once in a folder before its first build: it
+  refuses a lock file that disagrees with `package.json`, where `npm install`
+  would rewrite it in the live checkout and stop the next deploy's
+  fast-forward. All four check the types first. The
   harness is a development tool and is never built. `pages.PAGES` is this
   table; a test fails when the TV app or the guest page imports a file the
   table does not count as its source.
 - **A build is judged by the page it wrote**, not by its exit code: one that
   ended well and wrote nothing stops the deploy like one that failed. The
   answer gives each page's short hash `before` and `after`, and `status`
-  gives all four under `dist`. The `spectra` page's type check and build need
-  about 600 MB of memory, so a memory limit on the unit must leave room for it.
+  gives all four under `dist`. The type check, which reads all of
+  `spectra/web/src` for any of the three pages there, needs about 600 MB of
+  memory, so a memory limit on the unit must leave room for it.
 - **Before a build**, each page folder that will be built is copied beside
   itself under its own name, as `dist.bak-YYYYmmdd-HHMMSS` or
   `tv-dist.bak-YYYYmmdd-HHMMSS`. git ignores the copies. A page whose source
@@ -310,13 +320,13 @@ the new page. So:
   after it, so a deploy whose restart failed can still be rolled back.
 
 A copy stays after a rollback used it. **Old copies go after a deploy that
-finished**, and its answer names them under `cleared`. What stays, per page:
-the newest five (`pages.KEPT`), and every copy named by a run the `runs` call
-still lists, which is the newest fifty of any kind. An older run can still be
-rolled back, and its pages are then rebuilt. While one of those records will
-not open, nothing is cleared. A copy made by hand counts too when its name is
-exactly `dist.bak-YYYYmmdd-HHMMSS`; any other name is left alone. Both
-`.gitignore` files beside the pages cover the copies.
+finished and after a rollback**, and the answer names them under `cleared`.
+What stays, per page: the newest five (`pages.KEPT`), and every copy named by a
+run the `runs` call still lists, which is the newest fifty of any kind. An
+older run can still be rolled back, and its pages are then rebuilt. While one
+of those records will not open, nothing is cleared. A copy made by hand counts
+too when its name is exactly `dist.bak-YYYYmmdd-HHMMSS`; any other name is left
+alone. Both `.gitignore` files beside the pages cover the copies.
 
 **A restore cut short** (the service stopping between the two renames of
 `put_back`) leaves the page's folder set aside as `dist.going` and nothing
@@ -464,14 +474,27 @@ looks every 15 seconds and once at start:
   back and taken again by somebody else is therefore never released at this
   service's deadline.
 - **A take that did not answer yes** stays this service's only when the record,
-  read right after, shows a handover that began with it, landed or still under
+  read right after, shows a handover that carries its id, landed or still under
   way. One that shows nothing, or a record that cannot be read, is let go and
-  said (`nothing here releases it`): the next take is somebody else's.
-- **What a take can claim** is only a handover that began within 30 seconds
-  of the request (`take.BEGAN_WITHIN`; a real one needs about 22 at the
-  worst). The time the request goes out is written into the attempt just
-  before it does (`posted`). An attempt without it, left by a service that
-  died before it asked, claims nothing.
+  said (`nothing here releases it`): the next take is somebody else's. If the
+  record later shows a hold that carries its id, the NOTE on that hold
+  says that it may be this one. An attempt nobody settled and that came to
+  nothing gets a NOTE (`was cut short`) after 3 minutes, and is forgotten.
+- **What a take can claim** is only a handover that carries its own id. The
+  service makes the id with the attempt and sends it as `request_id`, and
+  Spectra writes it into the `handover_begin` row. The time is a second bound:
+  it began within 30 seconds of the request (`take.BEGAN_WITHIN`; a real one
+  needs about 22 at the worst). By the time alone, somebody else's take right
+  after a request that was lost would be released as this service's. The time
+  the request goes out is written into the attempt just before it does
+  (`posted`). An attempt without it, left by a service that died before it
+  asked, claims nothing.
+- **A yes** is judged by the record it carries, so a hold that began right
+  after it is never taken for this one. It needs no id: a take that a Spectra
+  from before the ids said yes to is released at its deadline too. A take
+  that such a Spectra gave no answer to is never claimed; it is reported and
+  held until `room release`. So Spectra is deployed with the ids before this
+  service is installed.
 - **At the deadline** the room is released, with a steps line and RELEASE,
   under the same one-run-at-a-time lock as every live call. While another run
   holds it, such as a deploy that restarts Spectra, the next look tries again.
@@ -483,9 +506,10 @@ looks every 15 seconds and once at start:
   (`GET /api/test-session`, kinds `run` and `auto`). A *declared* test is not
   a run; it outlives the work it names. What cannot be read is not counted.
 - **Four hours past the first deadline** (`take.LONGEST`) nothing more is
-  added. The run that still says it is active is named in one last NOTE, and
-  the room is released when it ends, or by `room release`. It is not released
-  under the run: the run may be real, and the lights would change under it.
+  added. The run that still says it is active is named in a NOTE every hour,
+  and the room is released when it ends, or by `room release`. It is not
+  released under the run: the run may be real, and the lights would change
+  under it.
 - **A release may fall in the night.** The deadline is kept at any hour, and
   a release puts the lights back as they were before the take. For a take
   begun in the evening that can mean lights that come on at night.
@@ -494,9 +518,10 @@ looks every 15 seconds and once at start:
   browser, a program), and is never touched. While a run is active it is
   that run's take and nothing is written; it is looked at again after.
 - **A room that will not be released** (Spectra does not answer, refuses, or
-  has a handover part way through) is said once, 3 minutes past the deadline,
-  and tried again until it is. The same goes for a take whose
-  `handover_commit` the record no longer shows: it keeps its last fifty rows.
+  has a handover part way through) is said 3 minutes past the deadline and
+  every hour after that, and tried again until it is. The same goes for a take
+  whose `handover_commit` the record no longer shows: it keeps its last fifty
+  rows.
 
 Spectra answers a release 207 when the room was given back and a device did
 not confirm it. `room release` and the deadline both count that as released,

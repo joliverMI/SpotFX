@@ -35,6 +35,7 @@ unit, and with it the proof that handing BACK refused on a missing unit.
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import sys
 import time
@@ -702,6 +703,35 @@ def test_quiet_defaults_to_the_old_byte_identical_call(tmp_path, monkeypatch):
     _run(post_handover(HandoverRequest(to=lo.SPECTRA)))
     assert calls["production_sides_called"]
     assert calls["run_handover"] == {"quiet": False}
+
+
+def test_the_requests_own_id_lands_on_the_row_the_handover_began_in(
+        tmp_path, monkeypatch):
+    """Intent: the review of the Spectra service's take deadline. A caller
+    whose answer was lost tells its own take from somebody else's by this
+    row, in the answer's record and in the next read of it alike."""
+    from spectra.api.ownership import (HandoverRequest, get_ownership,
+                                       post_handover)
+    from spectra.services import handover as handover_svc
+
+    _own_file(tmp_path)
+    monkeypatch.setenv("SPECTRA_HANDOVER_ARMED", "1")
+    monkeypatch.setattr(handover_svc, "production_sides", lambda **kw: {
+        world: RecordedSide(world) for world in (OTHER_WORLD, lo.SPECTRA)})
+    monkeypatch.setattr(handover_svc, "run_handover", functools.partial(
+        handover_svc.run_handover, grace_s=0))
+
+    def began(record):
+        return [row.get("request_id") for row in record["history"]
+                if row["event"] == "handover_begin"]
+
+    named = _run(post_handover(HandoverRequest.model_validate(
+        {"to": lo.SPECTRA, "request_id": "9f2c41d07b6ae358"})))
+    assert began(named["record"]) == ["9f2c41d07b6ae358"]
+    lo.release("given back")
+    unnamed = _run(post_handover(HandoverRequest(to=lo.SPECTRA)))
+    assert began(unnamed["record"]) == ["9f2c41d07b6ae358", None]
+    assert began(_run(get_ownership())) == ["9f2c41d07b6ae358", None]
 
 
 # ── proof 9: `wait: false` — answer fast while the handover carries on ─────

@@ -14,7 +14,9 @@ from a thread of its own in `server.py`) keeps it:
 WHOSE TAKE IT IS comes from the ownership record's own history and nothing
 else.  A hold is named by the stamp of the `handover_commit` that began it,
 so a room that was given back and taken again by somebody else is never
-mistaken for this service's, however the deadline file reads.
+mistaken for this service's, however the deadline file reads.  Which hold a
+request became is told by the id the request carried: Spectra writes it into
+the `handover_begin` row.
 
 The deadline is this service closing its own loop, not a call from the crew:
 crew access, the testing switch and the sleeping switch gate the take, and
@@ -24,22 +26,23 @@ import contextlib
 import json
 import os
 import re
+import secrets
 import sys
 import threading
 
 from . import gates
-from .errors import Context, Failed, Refused
+from .errors import Busy, Context, Failed
 from .records import stamp, write_json_whole
 
 #: Seconds.  How often a deadline is looked at, what a run that is really
-#: active past one adds, the most that such runs add in all, and how long
-#: past one a room may stay held before that is said: long enough for a
-#: restart or a handover to finish, and so also for the handover that was
-#: asked for to begin.
+#: active past one adds, the most that such runs add in all, how long past
+#: one a room may stay held before that is said (long enough for a restart or
+#: a handover to finish), and how often it is said again while it is.
 CHECK = 15
 LONGER = 600
 LONGEST = 4 * 3600
 LATE = 180
+AGAIN = 3600
 
 #: The deadline file is read, changed and written back under this.
 LOCK = threading.Lock()
@@ -106,20 +109,20 @@ def began(ownership, attempt):
     """What came of `attempt`: the row it was committed in, the row it began
     in while it is still under way, or None.
 
-    One handover runs at a time, so the first one begun after the request
-    went out is ours, unless the request never arrived.  One that begins more
-    than `BEGAN_WITHIN` later answers somebody else, and an attempt that was
-    never `posted` asked for nothing.
+    Only a handover whose beginning carries the attempt's own id is ours, and
+    only one that began within `BEGAN_WITHIN` of the request: the time alone
+    cannot tell it from a stranger's that came right after a request that was
+    lost.  An attempt that was never `posted` asked for nothing.  One handover
+    runs at a time, so the next row that ends one ends ours.
     """
-    posted, begin = attempt.get("posted"), None
-    if posted is None:
+    posted, wanted, begin = attempt.get("posted"), attempt.get("request_id"), None
+    if posted is None or not wanted:
         return None
     for row in history(ownership):
         event = row.get("event")
         if begin is None:
-            if event == "handover_begin" and row["at"] >= posted:
-                if row["at"] > posted + BEGAN_WITHIN:
-                    return None
+            if (event == "handover_begin" and row.get("request_id") == wanted
+                    and posted <= row["at"] <= posted + BEGAN_WITHIN):
                 begin = row
         elif event == "handover_commit":
             return row
@@ -135,7 +138,7 @@ def arm(service, context, reason, minutes):
     `settle` needs.  A deadline that cannot be written means no take."""
     now = service.system.now()
     attempt = {"asked": now, "until": now + minutes * 60, "minutes": minutes, "reason": reason,
-               "task": context.task, "user": context.user}
+               "task": context.task, "user": context.user, "request_id": secrets.token_hex(8)}
     write_down(service, attempt)
     return attempt
 
@@ -170,7 +173,7 @@ def asking(service):
         service.asking_room = False
 
 
-def settle(service, attempt, code):
+def settle(service, attempt, code, body):
     """After the take's answer: the deadline it is held to, or None when the
     room was not taken.
 
@@ -179,29 +182,34 @@ def settle(service, attempt, code):
     now: a take that shows there may still land, and its deadline stands.
     One that does not show, or a record that cannot be read, is let go,
     because the next take could be anybody's and would be released as ours.
+    It stays on file marked `let_go`, for `report_other` to know it by.
 
-    A yes is Spectra's word that the hold she is under now is ours, however
-    long she took to begin it.
+    A yes is Spectra's word that the hold in the record it carries is ours,
+    however long she took to begin it.  The record read a moment later could
+    show a hold that somebody else has begun since.
     """
-    ownership = service.ownership()
+    said = body.get("record") if code in (200, 202) and isinstance(body, dict) else None
+    ownership = said if isinstance(said, dict) else service.ownership()
     with LOCK:
         state = load(service)
         if code in (200, 202):
             attempt["until"] = service.system.now() + attempt["minutes"] * 60
         state["attempt"] = attempt
-        if code in (200, 202) or (not 400 <= code < 500 and began(ownership, attempt)):
+        held = code in (200, 202) or (not 400 <= code < 500 and began(ownership, attempt))
+        if held:
             promote(state, ownership, answered_yes=code in (200, 202))
-        else:
+        elif 400 <= code < 500:
             state.pop("attempt")
-            attempt = None
+        else:
+            attempt["let_go"] = True
         keep(service, state)
-        return attempt and attempt["until"]
+        return attempt["until"] if held else None
 
 
 def promote(state, ownership, answered_yes=False):
     """Turn an attempt into the take it became.  True when it did."""
     attempt, now_held = state.get("attempt"), hold(ownership)
-    if not attempt or not now_held:
+    if not attempt or attempt.get("let_go") or not now_held:
         return False
     if not (answered_yes and now_held["at"] >= attempt["posted"]) and began(ownership, attempt) != now_held:
         return False
@@ -301,13 +309,21 @@ def check(service):
         promote(state, ownership)
         if state.get("take") and not still_ours(state["take"], ownership):
             state.pop("take")
+        unreported = commit and not state.get("take") and state.get("reported") != commit["at"]
+        attempt = state.get("attempt")
+        # Kept until the hold it may have become is reported (`report_other`).
+        ended = attempt and not unreported and now > attempt["asked"] + LATE and state.pop("attempt")
         if json.dumps(state, sort_keys=True) != before:
             keep(service, state)
+    if ended and not ended.get("let_go"):
+        service.records.announce(
+            deadline_context(ended), "NOTE", f"the take asked for at {stamp(ended['asked'])} was cut short: it "
+            "does not hold the room, and its deadline is dropped")
     if state.get("take"):
         if now >= state["take"]["until"]:
             at_deadline(service, state["take"])
-    elif commit and state.get("reported") != commit["at"]:
-        report_other(service, ownership, commit)
+    elif unreported:
+        report_other(service, ownership, commit, attempt)
 
 
 def deadline_context(take):
@@ -328,7 +344,7 @@ def at_deadline(service, take):
                 "it by hand")
         return
     if reasons:
-        change(service, take, until=until, first=first, said=False)
+        change(service, take, until=until, first=first, said=None)
         service.records.step(context, "extend room take", start, service.system.now(),
                              because=reasons, until=stamp(until), result="done")
         service.records.announce(
@@ -342,7 +358,7 @@ def at_deadline(service, take):
             if not still_ours(take, service.ownership()):
                 return
             released, unconfirmed, code, body = give_back(service, "spectra service: deadline")
-    except Refused:
+    except Busy:
         # Not in the middle of a deploy that is restarting Spectra.
         overdue(service, take, "another run of this service is under way")
         return
@@ -358,12 +374,12 @@ def at_deadline(service, take):
 
 
 def overdue(service, take, why):
-    """Say once that a take is held past its deadline, and what stands in the
-    way.  `check` goes on trying."""
+    """Say that a take is held past its deadline, and what stands in the way,
+    and again every `AGAIN` seconds that it still is.  `check` goes on trying."""
     now = service.system.now()
-    if not take or take.get("said") or now < take["until"] + LATE:
+    if not take or now < max(take["until"] + LATE, (take.get("said") or 0) + AGAIN):
         return
-    change(service, take, said=True)
+    change(service, take, said=now)
     context = deadline_context(take)
     service.records.step(context, "release room at its deadline", take["until"], now,
                          result="failed: not released", why=why)
@@ -385,17 +401,21 @@ def change(service, take, **more):
             keep(service, state)
 
 
-def report_other(service, ownership, commit):
-    """Say once that the room is held by a take this service did not make."""
+def report_other(service, ownership, commit, attempt):
+    """Say once that the room is held by a take this service did not make, or
+    by one it cannot be sure of: its own `attempt` that was let go."""
     # The switch's own come-back begins a hold too.  It is asked for through
     # this service, announced as it happens, and names no deadline.
     if "(from engine)" not in str(commit.get("detail")):
         if running(service):
             return          # a run's own take is given back by the run; looked at again after it
-        context = Context("spectra service", "-")
+        whose = f"a take this service did not make ({who_asked(service, ownership, commit)}). It is left alone"
+        if attempt and began(ownership, attempt) == commit:
+            whose = (f"what may be the take {attempt['task']} asked for at {stamp(attempt['asked'])}, which "
+                     "got no answer. Nothing here releases it; `room release` does")
         service.records.announce(
-            context, "NOTE", f"Disco Lights has held the room since {stamp(commit['at'])} by a take this "
-            f"service did not make ({who_asked(service, ownership, commit)}). It is left alone")
+            Context("spectra service", "-"), "NOTE",
+            f"Disco Lights has held the room since {stamp(commit['at'])} by {whose}")
     with LOCK:
         state = load(service)
         state["reported"] = commit["at"]

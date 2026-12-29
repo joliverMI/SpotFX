@@ -215,8 +215,9 @@ def _save(record: OwnershipRecord) -> None:
     os.replace(tmp, OWNERSHIP_FILE)
 
 
-def _note(record: OwnershipRecord, event: str, detail: str) -> None:
-    record.history.append({"at": time.time(), "event": event, "detail": detail})
+def _note(record: OwnershipRecord, event: str, detail: str, **more) -> None:
+    record.history.append({"at": time.time(), "event": event, "detail": detail,
+                           **more})
     logger.warning("light ownership: %s — %s", event, detail)
 
 
@@ -371,10 +372,15 @@ def check_can_begin(to_world: str, switch: Optional[int] = None) -> None:
     _require_counter(record, switch)
 
 
-def begin_handover(to_world: str, switch: Optional[int] = None) -> Handover:
+def begin_handover(to_world: str, switch: Optional[int] = None,
+                   request_id: Optional[str] = None) -> Handover:
     """owner=<from> → handing-over(step=quiescing). Refuses if `to_world`
     already owns or a handover is in flight — the two-step always starts
-    from a settled single owner."""
+    from a settled single owner.
+
+    `request_id` is the caller's own name for its request. It is kept on the
+    `handover_begin` row and nowhere else, so a caller that never got its
+    answer can still tell whether this hold came of its request."""
     if to_world not in WORLDS:
         raise ValueError(f"unknown world {to_world!r}")
     box: list[Handover] = []
@@ -389,7 +395,8 @@ def begin_handover(to_world: str, switch: Optional[int] = None) -> Handover:
                             step=STEP_QUIESCING, started_at=time.time(),
                             token=secrets.token_hex(8))
         _note(record, "handover_begin",
-              f"{handover.from_world} → {handover.to_world} (quiescing)")
+              f"{handover.from_world} → {handover.to_world} (quiescing)",
+              **({} if request_id is None else {"request_id": request_id}))
         record.owner = HANDING_OVER
         record.handover = handover
         box.append(handover)

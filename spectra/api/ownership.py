@@ -54,6 +54,10 @@
       activate, verify, commit) moves to the background, and a poller
       reads GET /ownership (its "handover" block while in flight, then
       "owner"/"activation" once it lands) for the outcome.
+      "request_id" (optional; letters, digits, `_` and `-`, at most 64) is
+      the caller's own name for this take. It is written into the record's
+      `handover_begin` row, so a caller that never got its answer finds its
+      own take in `history` and never mistakes somebody else's for it.
   POST /api/ownership/release  — THE PANIC HANDLE (spectra/services/
       release.py): one press, no body, no confirmation — the press is the
       consent. NOT gated by SPECTRA_HANDOVER_ARMED (going to no-writer is
@@ -165,7 +169,7 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from spectra.engine_port import light_engine
 from spectra.engine_port import messages as port_messages
@@ -237,6 +241,11 @@ class HandoverRequest(BaseModel):
     #: The ownership record's counter. Only come-back's own take carries it:
     #: while the record names `engine` this route refuses every take.
     switch: Optional[int] = None
+    #: The caller's own name for this request. It lands on the record's
+    #: `handover_begin` row, which is how a caller whose answer was lost
+    #: tells its own take from somebody else's.
+    request_id: Optional[str] = Field(
+        None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
 
 
 def _record_json() -> dict:
@@ -446,7 +455,8 @@ async def _handover(body: HandoverRequest, request: Optional[Request], *,
     wanted = port_messages.Take(
         groups=(port_messages.plain_copy(sorted(scope.scope.virtual_ids))
                 if scope is not None else None),
-        quiet=quiet, to_owner=body.to, switch=body.switch)
+        quiet=quiet, to_owner=body.to, switch=body.switch,
+        request_id=body.request_id)
     if not body.wait:
         # THE 500 THIS EXISTS FOR: a slow activation (two unreachable
         # sconces' own retries, ~50 s in the field) outran Home Assistant's
