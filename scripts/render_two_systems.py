@@ -332,7 +332,7 @@ def views(after: bool) -> list[View]:
              shows="The new system — its engine, with the house program" if after else None,
              links=[("a[data-house-switch]", switch)] if after else []),
         View("new-status-program-down", "page=/status&owner=engine&program=down", status_ready,
-             shows="the house program is not answering" if after else None),
+             shows="the house program did not answer: connection refused" if after else None),
         View("new-devices", "page=/devices&owner=engine", loaded("Timing offset (ms)"),
              act=set_timing if after else None,
              expect=[("PUT", "/devices/hue-area-one/timing", {"timing_offset_ms": -60})] if after else []),

@@ -26,10 +26,11 @@ function SystemRow() {
         : system === 'new' ? 'The new system — its engine, with the house program'
           : "Today's system — Disco Lights"}
       {' · '}<HousePageLink tab="switch">switch on the house page</HousePageLink>
-      {program?.reachable === false && (
-        <span style={{ opacity: 0.7 }}> (the house program is not answering)</span>
-      )}
-      {program?.error && <div data-house-program-error style={{ opacity: 0.7 }}>{program.error}</div>}
+      {/* The server's error already says so when the program does not answer. */}
+      {program?.error ? <div style={{ opacity: 0.7 }}>{program.error}</div>
+        : program?.reachable === false && (
+          <span style={{ opacity: 0.7 }}> (the house program is not answering)</span>
+        )}
     </div>
   );
 }
