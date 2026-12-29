@@ -266,6 +266,10 @@ did not live to finish included. Another one is refused while it is: it would
 read the loud values and keep them as the settings from before. Once the
 speakers are right, by hand or because one came back, `music --do
 snapserver-restart --run <that run>` goes ahead from what they are at then.
+A `speakers-open-run.json` that cannot be read names no run: the restart is
+refused with the file's path, and deleting it, once the speakers are right, is
+the way on. When every speaker is back but the file cannot be removed, the
+restart is answered as done, with a `warning` that says so.
 
 **`kiosk update-client`** (`camera.py`) first asks the camera computer, read
 only, how the client runs: one status of `spectra-capture-client` from the
@@ -304,7 +308,9 @@ the new page. So:
   pages there. `npm ci` runs once in a folder before its first build: it
   refuses a lock file that disagrees with `package.json`, where `npm install`
   would rewrite it in the live checkout and stop the next deploy's
-  fast-forward. All four check the types first. The
+  fast-forward. All four check the types first; that check does not read
+  `vite.tv.config.ts`, which uses Node's modules and `@types/node` is not
+  installed. The
   harness is a development tool and is never built. `pages.PAGES` is this
   table; a test fails when the TV app or the guest page imports a file the
   table does not count as its source.
@@ -393,7 +399,7 @@ and back. These are the four calls it makes here:
 | `switch_state` | read | Owner, switch counter, whether a handover is in flight (and its block), `armed`, and the last stand-down report this service stored. Answers with the master switch off. |
 | `stand_down --switch N` | live | `POST /api/ownership/stand-down {"switch": N}`: the record names `engine` at N and Disco Lights stops drawing; the lights hold their last picture. Disco Lights' report is returned and kept as the last stand-down report. A 207 (something left open) is `done` with `verified: false`. |
 | `come_back --switch N --other-side-stopped` | live | `POST /api/ownership/come-back {"switch": N, "other_side_stopped": true, "wait": true}`: Disco Lights takes the lights back from `engine` at exactly N. Its report on the strips, read just before the take (`live`, `lm`, `lip` and `fps` per strip, and a warning naming any strip that still looks written), is lifted to `strips` and `strip_warning` and ends the END line; its whole answer comes back in `answer`, redacted and otherwise as given. A refused take passes the strip warning on in its refusal. |
-| `switch_export` | read | Light settings, delays, roles, house modes and seasons for the copy step (below). |
+| `switch_export` | read | Light settings, delays, roles, house modes, seasons and the allowed Hue bulbs for the copy step (below). |
 
 Order of the checks on both live calls, each before anything is announced or
 anyone is asked: the counter is a whole number from 1 (and `come_back` has
@@ -453,17 +459,19 @@ so a fixed file needs a restart of the service.
 all is `failed` and says to read `switch_state`, because the record may
 have moved; anything else is `failed`.
 
-**The export.** `config.EXPORT_SOURCES` names the five files below the live
+**The export.** `config.EXPORT_SOURCES` names the six files below the live
 checkout: `storage/spectra/fx-live/config.json` (its `devices` and
 `virtuals` only — the rest is LedFX's own state, integrations included),
 `storage/spectra/device_settings.json` (delays),
-`storage/device_categories.json` (roles), `storage/spectra/house_modes.json`
-and `storage/spectra/seasons.json`. Each comes back as `{"source",
+`storage/device_categories.json` (roles), `storage/spectra/house_modes.json`,
+`storage/spectra/seasons.json` and `storage/spectra/hue_scope.json` (its
+`lights` only: the Hue bulbs Disco Lights may write, id to name; with the
+file missing nothing allows a bulb). Each comes back as `{"source",
 "present", "data", "hidden"}`, or with `error`; a missing file is named in
 `absent`, one that will not read, parse or fit `EXPORT_MOST` (16 MB, never
-cut) in `unreadable`, and `complete` is true only when all five were read.
+cut) in `unreadable`, and `complete` is true only when all six were read.
 Everything goes through `redact.scrub` with three additions for this call:
-the values held under a secret name anywhere in the five files are hidden by
+the values held under a secret name anywhere in the six files are hidden by
 value too (`redact.named_secrets`); a canonical UUID under an id name
 (`id`, `scene_id`, `parent_id`, `card_ids`, ...) is kept, so the copy can
 follow scene, colour set, category and entertainment-area ids
@@ -493,10 +501,11 @@ looks every 15 seconds and once at start:
 - **What a take can claim** is only a handover that carries its own id. The
   service makes the id with the attempt and sends it as `request_id`, and
   Spectra writes it into the `handover_begin` row. The time is a second bound:
-  it began within 30 seconds of the request (`take.BEGAN_WITHIN`; a real one
-  needs about 22 at the worst). By the time alone, somebody else's take right
-  after a request that was lost would be released as this service's. The time
-  the request goes out is written into the attempt just before it does
+  it began within 3 minutes of the request (`take.BEGAN_WITHIN`; a real one
+  needs about 50 seconds at the worst). By the time alone, somebody else's
+  take right after a request that was lost would be released as this
+  service's. The time the request goes out is written into the attempt just
+  before it does
   (`posted`). An attempt without it, left by a service that died before it
   asked, claims nothing.
 - **A yes** is judged by the record it carries, so a hold that began right

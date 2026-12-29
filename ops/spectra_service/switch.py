@@ -13,8 +13,8 @@ and the new engine and back.  On this side it needs four things:
   `engine` at exactly N.  Disco Lights' answer is passed through as it
   came, redacted, with its report on the strips (read just before the
   take) also lifted to `strips` and `strip_warning`.
-* `switch_export` — light settings, delays, roles, house modes and seasons
-  for the copy step, through `redact.scrub`.  A read.
+* `switch_export` — light settings, delays, roles, house modes, seasons and
+  the allowed Hue bulbs for the copy step, through `redact.scrub`.  A read.
 
 Both live calls sit under the gates every live verb has, unchanged: the
 master switch, then the House testing switch or his tap on this exact step,

@@ -354,13 +354,12 @@ def killed_at(spectra, monkeypatch, moment):
 
 
 @pytest.mark.parametrize("whose,seconds,owner", [
-    ("ours", 25, "released"), ("ours", 35, "spectra"),
+    ("ours", 25, "released"), ("ours", 170, "released"), ("ours", 190, "spectra"),
     ("somebody's", 1, "spectra"), ("somebody's", 25, "spectra"), ("somebody's", 170, "spectra"),
 ])
 def test_a_service_that_died_while_asking_claims_only_its_own_take(spectra, monkeypatch, whose, seconds, owner):
     """Intent: the reviews of the deadline.  Nothing settled this attempt, so
-    its id tells whose take it is, and the time bounds that: one of ours
-    begins within about 22 seconds."""
+    its id tells whose take it is, and `take.BEGAN_WITHIN` bounds that."""
     again = killed_at(spectra, monkeypatch, "request")
     spectra.system.clock += seconds
     spectra.our_take() if whose == "ours" else spectra.somebody_takes()
@@ -371,8 +370,8 @@ def test_a_service_that_died_while_asking_claims_only_its_own_take(spectra, monk
 def test_a_take_begins_within_the_time_it_can_be_claimed_in(monkeypatch):
     """Intent: the review of the deadline.  Spectra writes the beginning down
     after it looked the caller up, told Home Assistant and waited, as long as
-    each is allowed to take."""
-    monkeypatch.delenv("SPECTRA_PRETAKE_SETTLE_MS", raising=False)
+    each is allowed to take, at the longest wait that can be set."""
+    monkeypatch.setenv("SPECTRA_PRETAKE_SETTLE_MS", "3600000")
     longest = (caller_identity.AWAIT_BUDGET_S + pretake_ping.POOL_TIMEOUT_S + pretake_ping.CONNECT_TIMEOUT_S
                + pretake_ping.WRITE_TIMEOUT_S + pretake_ping.READ_TIMEOUT_S + pretake_settle_ms() / 1000)
     assert longest < take.BEGAN_WITHIN

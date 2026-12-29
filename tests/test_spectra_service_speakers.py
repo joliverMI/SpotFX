@@ -4,6 +4,9 @@ Intent, from the ask: the speaker restart saves and restores volume, mute and
 group, and refuses when it cannot read them.
 """
 import copy
+import os
+import pathlib
+import re
 
 import pytest
 
@@ -146,6 +149,53 @@ def test_once_the_speakers_are_right_the_server_is_restarted_again(system, servi
     assert restart(service, run=run)["restored"] == 5
     assert heard(system)["shelf"] == (30, False)
     assert restart(service)["restored"] == 5
+
+
+@pytest.mark.parametrize("spoil", [
+    lambda path: path.write_text(""),
+    lambda path: path.write_text("{}"),
+    lambda path: path.write_text("[]"),
+    lambda path: path.write_text('{"run": null}'),
+    lambda path: path.mkdir(),
+], ids=["empty", "no-run", "not-an-object", "null-run", "cannot-be-opened"])
+def test_an_open_run_file_that_cannot_be_read_stops_the_restart_and_names_itself(system, service, spoil):
+    """Intent: the review of the second-restart refusal.  Naming a run cannot
+    clear a file that names none, so the refusal says which file to delete."""
+    path = pathlib.Path(service.config["state_dir"]) / "speakers-open-run.json"
+    spoil(path)
+    for named in ({}, {"run": "r-0"}):
+        with pytest.raises(Refused, match=f"delete `{re.escape(str(path))}`"):
+            restart(service, **named)
+    assert system.commands == [] and service.tap.asked == []
+    path.rmdir() if path.is_dir() else path.unlink()
+    assert restart(service)["restored"] == 5
+
+
+@pytest.mark.parametrize("command_fails", [False, True])
+def test_an_open_run_that_cannot_be_removed_does_not_fail_the_restart(system, service, monkeypatch, command_fails):
+    """Intent: the same review.  Every speaker is back, so the answer says what
+    happened, and what stands in the way of the next restart."""
+    remove = os.remove
+
+    def refused(path):
+        if str(path).endswith("speakers-open-run.json"):
+            raise PermissionError(13, "Permission denied")
+        remove(path)
+    monkeypatch.setattr(os, "remove", refused)
+    if command_fails:
+        system.reply(["docker", "restart"], Result(124, "", "timed out after 300s"))
+        with pytest.raises(Failed, match="would not restart.*could not be removed") as failed:
+            restart(service)
+        said = str(failed.value)
+    else:
+        answer = restart(service)
+        assert answer["restored"] == 5
+        said = answer["warning"]
+    [run] = service.records.list_runs()
+    assert f"--run {run}" in said and "speakers-open-run.json" in said
+    monkeypatch.undo()
+    with pytest.raises(Refused, match=f"--run {run}"):
+        restart(service)
 
 
 def test_a_restart_that_failed_while_the_phone_was_asked_stops_this_one(system, service, monkeypatch):

@@ -150,6 +150,8 @@ EXPORT_SOURCES = (
     ("roles", "storage/device_categories.json", None),
     ("house_modes", "storage/spectra/house_modes.json", None),
     ("seasons", "storage/spectra/seasons.json", None),
+    # `fx/hue_scope.py`'s allow-list, without which no Hue bulb may be written.
+    ("hue_allowed", "storage/spectra/hue_scope.json", ("lights",)),
 )
 #: Bytes: a source longer than this is named as unreadable, never cut.
 EXPORT_MOST = 16_000_000
