@@ -25,8 +25,10 @@ What it keeps to, as the engine does:
     steady scale SetSteadyScale last gave it (1 before any), each channel
     unrounded
   * one hold at a time, as the engine's cover keeps it: open-hold names
-    lights from `lights` and replaces any hold that stands, whoever holds
-    it; the hold ends at its end time, when not renewed within its lease,
+    lights from `lights` and replaces any hold that stands, except that a
+    preview's open is refused `not-your-turn`, with the detail below, while
+    a camera run or a night run holds the lights; the hold ends at its end
+    time, when not renewed within its lease,
     or on end-hold. While it stands every base write is refused
     `not-your-turn` with a detail that names the holder and says
     `HELD_SAYS`; when it ends the turn starts again with the next number,
@@ -557,6 +559,8 @@ class StandIn:
                     "invalid", f"the engine has no light {unknown[0]!r}"))
             self._hold_tick()
             old = self.hold_now
+            if message.holder == "preview" and old is not None and old.holder != "preview":
+                return m.HoldResult(ok=False, refusal=self.held_refusal())
             self._holds += 1
             self.hold_now = Hold(f"hold-{self._holds}", message.holder, message.lights,
                                  now + message.seconds, message.lease_s,

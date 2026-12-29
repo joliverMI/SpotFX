@@ -648,7 +648,9 @@ stands the engine draws the held lights with the pictures the holder sends
 and refuses every other write `not-your-turn`, with a detail that names the
 holder ("A preview holds the lights; its hold ends in at most 180 s").
 When it ends the show's turn starts again, so the music program sends its
-whole state. A new open replaces any hold that stands. The engine does not
+whole state. A new open replaces any hold that stands, except that the
+engine refuses a preview's open `not-your-turn`, with the same detail,
+while a camera run or a night run holds the lights. The engine does not
 scale a held picture by the house levels; the holder does.
 
 | What | Lights it holds | What it draws | What ends it |
@@ -673,8 +675,9 @@ scale a held picture by the house levels; the holder does.
   AV Sync flash replaced it", which the page shows. A camera run's or a night run's
   hold is not replaced: `engine_hold.check_free` asks `GetHold` first and
   raises `HoldRefused` with the page's sentence, for example "A camera run
-  holds the lights; its hold ends in at most 42 s." The ask and the open
-  are two messages, so a camera run that opens between them is replaced.
+  holds the lights; its hold ends in at most 42 s." A run that opens
+  between the ask and the open is not replaced either: the engine refuses
+  the open, and `open_preview` raises the same sentence from its detail.
 - **Renewed every `RENEW_EVERY_S` 3 s**, five times a lease. A session ends
   its hold at its own end time ("its time was up"), and a `lapsed` refusal
   of a renewal or a draw ends the session with the engine's reason (what

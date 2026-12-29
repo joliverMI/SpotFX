@@ -214,6 +214,33 @@ def test_a_refused_hold_says_who_holds_the_lights():
     assert _holds(engine, m.OpenHold) == [] and engine.hold_now.holder == "camera"
 
 
+def test_a_run_that_takes_the_lights_between_the_ask_and_the_open_keeps_them():
+    """The engine refuses a preview's open while a camera or a night run
+    holds the lights; the page then says who holds them, as above."""
+    async def main():
+        engine = await StandIn().serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            asked = remote.get_hold
+
+            async def a_camera_run_opens_after_the_answer(message):
+                answer = await asked(message)
+                engine._on_hold(m.OpenHold("camera", ["tv-strip"], seconds=42.0))
+                return answer
+
+            remote.get_hold = a_camera_run_opens_after_the_answer
+            with pytest.raises(engine_hold.HoldRefused) as refused:
+                await engine_hold.open_preview("the colour preview", ["tv-strip"])
+            return str(refused.value), engine
+        finally:
+            await _close(engine)
+
+    said, engine = asyncio.run(main())
+    assert said == "A camera run holds the lights; its hold ends in at most 42 s."
+    assert [h.holder for h in _holds(engine, m.OpenHold)] == ["preview"]
+    assert engine.hold_now.holder == "camera" and engine_hold.current() is None
+
+
 def test_a_preview_leaves_out_the_lights_the_house_has_off_or_lent():
     """Rule 1.74: a preview keeps the house levels."""
     async def main():

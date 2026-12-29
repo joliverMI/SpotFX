@@ -1049,7 +1049,8 @@ class SetFrameCaps(Message):
 # refuses every other write with "not-your-turn" and a detail that says
 # HELD_SAYS; when it ends the show's turn starts again, so the show sends its
 # whole state. Nothing of a hold is stored. A new open replaces the hold that
-# stands, whoever holds it, so a holder asks get-hold first.
+# stands, except that a preview's open is refused "not-your-turn", with the
+# same detail, while a camera run or a night run holds the lights.
 #
 #   open-hold  {holder, lights, seconds?, lease_s?}  -> hold-result
 #   renew-hold {hold}                                -> hold-result
@@ -1085,7 +1086,8 @@ HOLDER_NAMES = {"preview": "a preview", "camera": "a camera run", "night": "a ni
 @dataclass(frozen=True)
 class OpenHold(Message):
     """Hold `lights` for `seconds` from now, ending sooner when not renewed
-    within `lease_s`. Replaces any hold that stands."""
+    within `lease_s`. Replaces any hold that stands, except a camera run's
+    or a night run's when the holder is a preview."""
     holder: str
     lights: Names
     seconds: float = HOLD_DEFAULT_S
