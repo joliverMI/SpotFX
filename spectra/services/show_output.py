@@ -1009,8 +1009,8 @@ def tick() -> None:
         show_playlists.tick()
     except Exception:                                    # noqa: BLE001
         logger.exception("light show: playlist pass failed")
+    _safe_refresh()
     if is_live and not _was_live:
-        _safe_refresh()
         try:
             repush()
         except Exception:                                # noqa: BLE001
@@ -1018,7 +1018,6 @@ def tick() -> None:
     elif not is_live and _was_live:
         _clear_output()
     _was_live = is_live
-    _safe_refresh()
     if not is_live:
         return
     st = show_store.state()
