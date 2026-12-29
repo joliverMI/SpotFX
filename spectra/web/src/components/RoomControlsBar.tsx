@@ -436,6 +436,14 @@ export default function RoomControlsBar() {
                 waits for music
               </span>
             )}
+            {(darkLightResult?.unknown_shield_categories?.length ?? 0) > 0 && (
+              <span
+                className="badge badge-amber"
+                title={`The new engine has no category named ${(darkLightResult!.unknown_shield_categories ?? []).join(', ')}. Dark and Light still leave alone the lights Disco Lights lists under that name.`}
+              >
+                unknown shield — {(darkLightResult!.unknown_shield_categories ?? []).join(', ')}
+              </span>
+            )}
             {darkLightResult?.status === 'default' && darkLightResult.repaint_skipped === 'music_playing' && (
               <span
                 className="badge badge-gray"

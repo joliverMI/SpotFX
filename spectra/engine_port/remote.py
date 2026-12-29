@@ -869,6 +869,11 @@ class RemoteEngine:
             return self._local.category_groups(category)
         return list((self._catalogue.categories.get(category) or {}).get("all_groups") or [])
 
+    def own_category_groups(self, category: str) -> list[str]:
+        """The groups this process's own device model lists under a
+        category, whatever the engine's catalogue says."""
+        return self._local.category_groups(category)
+
     def all_groups(self) -> list[str]:
         if self._catalogue is None:
             return self._local.all_groups()

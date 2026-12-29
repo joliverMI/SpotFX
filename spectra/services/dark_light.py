@@ -666,11 +666,32 @@ async def _reconcile_impl(mode: str, shield_categories: list[str],
 #   * the result is the engine's own answer to each write, in place of
 #     today's read-back: `unconfirmed` names the groups whose write it
 #     refused for any other reason.
+#   * the shield's categories are the engine's catalogue's names. One it
+#     does not know is named in `unknown_shield_categories` and spares the
+#     groups this process's own device model lists under it (_engine_shield).
+#   * a scoped take's `live.scope` is not consulted, as _reconcile_impl
+#     does: it narrows this process's own render stack, which drives no
+#     light while the other engine holds them.
 
 
 def _on_other_engine(engine) -> bool:
     from spectra.engine_port.remote import RemoteEngine
     return isinstance(engine, RemoteEngine)
+
+
+def _engine_shield(shield_categories: list[str], shield_virtuals: list[str],
+                   engine) -> tuple[set[str], list[str]]:
+    """The groups Dark and Light leave alone on the new engine, and the
+    shield categories its catalogue does not know. Such a category, a
+    Singles the engine names otherwise, keeps the groups this process's own
+    device model lists under it: a name the two catalogues disagree on
+    never darkens the lights it was set to spare."""
+    known = {str(c.get("name")) for c in engine.categories()}
+    unknown = [str(n) for n in shield_categories if str(n) not in known]
+    shielded = _shielded_set(shield_categories, shield_virtuals, engine)
+    for name in unknown:
+        shielded.update(engine.own_category_groups(name))
+    return shielded, unknown
 
 
 def _lock_writes(engine, groups: list[str], want_locked: set[str],
@@ -764,8 +785,12 @@ def turn_start_writes(engine) -> list:
     if mode not in ("dark", "light"):
         return []
     groups = list(engine.all_groups())
-    shielded = _shielded_set(controls.dark_light_shield_categories,
-                             controls.dark_light_shield_virtuals, engine)
+    shielded, unknown = _engine_shield(controls.dark_light_shield_categories,
+                                       controls.dark_light_shield_virtuals, engine)
+    if unknown:
+        logger.warning("dark/light: the new engine has no shield category named %s; "
+                       "%s spares the groups this process lists under it",
+                       ", ".join(unknown), mode)
     want_locked = {g for g in groups if g not in shielded} if mode == "dark" else set()
     out: list = []
     locks, _lifted = _lock_writes(engine, groups, want_locked, None, only_changes=True)
@@ -792,7 +817,7 @@ async def _reconcile_on_engine(mode: str, shield_categories: list[str],
     groups = list(engine.all_groups())
     if not groups:
         return {"status": "no-devices"}
-    shielded = _shielded_set(shield_categories, shield_virtuals, engine)
+    shielded, unknown = _engine_shield(shield_categories, shield_virtuals, engine)
     want_locked = {g for g in groups if g not in shielded} if mode == "dark" else set()
 
     # Planned whole before anything is sent: a turn start between two
@@ -862,4 +887,9 @@ async def _reconcile_on_engine(mode: str, shield_categories: list[str],
         result["unconfirmed"] = sorted(refused)
         logger.error("dark/light: %d group(s) not confirmed for mode=%s: %s",
                      len(refused), mode, sorted(refused))
+    if unknown:
+        result["unknown_shield_categories"] = unknown
+        logger.warning("dark/light: the new engine has no shield category named %s; "
+                       "%s spares the groups this process lists under it",
+                       ", ".join(unknown), mode)
     return result

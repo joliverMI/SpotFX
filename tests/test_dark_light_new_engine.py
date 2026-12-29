@@ -18,6 +18,7 @@ which the mode leaves alone by default (dark_light_shield_categories).
 from __future__ import annotations
 
 import asyncio
+import json
 
 from engine_stand_in import StandIn, run_stepped
 
@@ -51,8 +52,8 @@ class Room:
     """The stand-in engine and the music show's program on it, reached as
     light_engine() while the record names the new engine."""
 
-    def __init__(self, clock, monkeypatch) -> None:
-        self.engine = StandIn(clock=clock.seconds)
+    def __init__(self, clock, monkeypatch, categories=None) -> None:
+        self.engine = StandIn(clock=clock.seconds, categories=categories)
         self.song_plays = False
         self.remote = RemoteEngine(InProcessEngine(), connect=self.engine.connect,
                                    playing=lambda: self.song_plays, clock=clock.seconds,
@@ -252,3 +253,52 @@ def test_a_write_the_engine_refuses_is_named_unconfirmed(monkeypatch):
     assert result["unconfirmed"] == ["crystal-mapper", "hues", "single-color-effect",
                                      "tv-mapper"]
     assert "waits_for_music" not in result
+
+
+# Since the Mode reached the new engine (#677), the shield's categories are
+# the engine's catalogue's names: a Singles the engine names otherwise left
+# nothing shielded, and Dark clamped the singles. The ask: say so by name,
+# and spare those lights.
+
+def test_a_shield_category_the_engine_does_not_know_is_named_and_still_spared(
+        monkeypatch, tmp_path):
+    from fx import device_model
+    # This process's own device model, as storage/device_categories.json
+    # lists the room: the singles under Singles.
+    own = tmp_path / "device_categories.json"
+    own.write_text(json.dumps({"singles": {
+        "id": "singles", "name": "Singles", "parent_id": None,
+        "virtuals": ["hues", "single-color-effect"], "effects": ["pulse"],
+        "sort_order": 3, "role": None}}), encoding="utf-8")
+    monkeypatch.setattr(device_model, "CATEGORIES_FILE", own)
+    # The engine's catalogue calls them something else.
+    renamed = {"Matrix": ["crystal-mapper"], "Strips": ["tv-mapper"],
+               "Single lights": ["hues", "single-color-effect"]}
+
+    async def pressed(clock):
+        room = Room(clock, monkeypatch, categories=renamed)
+        room.song_plays = True
+        await room.start()
+        await room.fire()
+        await asyncio.sleep(0.5)
+        before = len(room.taken())
+        return await _mode("dark"), room.taken(before)
+
+    async def stored(clock):
+        save_room_controls(RoomControlState(display_mode="dark"))
+        room = Room(clock, monkeypatch, categories=renamed)
+        await room.start()
+        await room.fire()
+        room.song_plays = True
+        await asyncio.sleep(1.5)
+        return room.taken()
+
+    result, writes = run_stepped(pressed)
+    assert result["unknown_shield_categories"] == ["Singles"]
+    assert result["shielded"] == ["hues", "single-color-effect"]
+    assert result["locked"] == ["crystal-mapper", "tv-mapper"]
+    assert _locks(writes) == {"crystal-mapper": True, "tv-mapper": True,
+                              "hues": False, "single-color-effect": False}
+    # A Dark stored before the turn starts spares them too.
+    assert _locks(run_stepped(stored)) == {"crystal-mapper": True, "tv-mapper": True,
+                                           "hues": False, "single-color-effect": False}
