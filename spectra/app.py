@@ -244,6 +244,14 @@ async def _standalone_lifespan(app):
                                    flare_preview_hold, frame_watchdog,
                                    handover, known_buffer, night_run,
                                    ownership_reconciler, param_watchdog)
+    # THE HOUSE PROGRAM'S MODE (spectra/services/house_program.py): while
+    # the record names the other engine, the house mode the music follows
+    # is the house program's, read from it once a second. Started before
+    # anything can reach the lights, because from here the music show
+    # waits for its first answer before it takes them. Asks nothing while
+    # this process holds the lights.
+    from spectra.services import house_program
+    house_program_task = house_program.start()
     await engine.start()
     await device_preview.start()
     # A SELF-TAKEN NIGHT ORPHANED BY A CRASH, and this MUST run before the
@@ -509,7 +517,8 @@ async def _standalone_lifespan(app):
                 known_buffer_poll_task, known_buffer_sse_task,
                 player_clock_task, speaker_clock_task,
                 light_show_task, light_show_lease_task, house_sleep_task, house_task,
-                house_looks_task, engine_link_task, house_fixtures_task,
+                house_looks_task, engine_link_task, house_program_task,
+                house_fixtures_task,
                 media_lighting_pull_task,
                 clock_push_task, tv_auto_open_task, lyric_reading_task)
     for task in all_tasks:

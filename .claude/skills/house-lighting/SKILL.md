@@ -18,7 +18,7 @@ description: >
 # House lighting engine
 
 `spectra/services/house.py`'s module docstring (and docs/agents/house-lighting.md's "HOUSE
-LIGHTING" sections, phases 1-4) are the binding statements. Fourteen things
+LIGHTING" sections, phases 1-4) are the binding statements. Fifteen things
 worth knowing cold:
 
 1. **INERT UNLESS THREE THINGS ARE ALL TRUE**: a mode is set, SPECTRA
@@ -329,6 +329,18 @@ worth knowing cold:
     whole fixture, not of its power alone. A field sent in the same body
     still wins. When you touch this, test the body the panel really sends —
     passing `color=None` alongside only ever proves the colour-null path.
+15. **WHILE THE OTHER ENGINE HOLDS THE LIGHTS, THE MODE IS THE HOUSE
+    PROGRAM'S** — `gate()` is refused then, so `scene_deferral()`,
+    `response_deferral()` and `confirmed_wrong_device()` ask
+    `house_program.in_charge()` first and answer from the house program's
+    mode, read from its `GET /api/house/mode` once a second
+    (`spectra/services/house_program.py`); the remote engine offers the
+    music show from `house_program.music_show_wanted()`, which keeps
+    house.py's debounce. Calm sends nothing on that engine (`music_part()`
+    is the one place that decides it), `room` acts as `join` until SPEC-180,
+    and the mode's music levels are the music show's base levels. A new
+    music-driven path that reads a mode needs the same `in_charge()`
+    question. docs/agents/house-lighting.md's last section.
 
 ## Sonic reach
 
@@ -365,6 +377,7 @@ walking the real model.
 `tests/test_house_energy.py`, `tests/test_house_voice.py`,
 `tests/test_house_console.py`, `tests/test_house_seam_api.py`,
 `tests/test_house_media_lighting.py`, `tests/test_house_lighting.py`,
+`tests/test_house_program.py`,
 `tests/test_enable_house_colour_reroll.py`,
 `tests/test_seasons_window.py`, `tests/test_seasons_overlay.py`,
 `tests/test_seasons_api.py`, `tests/test_season_console.py`,

@@ -349,6 +349,28 @@ def _no_real_engine_socket(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_house_program(monkeypatch):
+    """NO TEST REACHES A REAL HOUSE PROGRAM. While the ownership record
+    names the other engine, spectra/services/house_program.py asks the house
+    program beside it for its mode, at a loopback port where an installed
+    one may be listening on the machine that runs the tests. The one
+    function that asks refuses every address but a stand-in's own
+    (tests/house_program_stand_in.py), which listens on a port the system
+    picked."""
+    import house_program_stand_in
+    from spectra.services import house_program
+    real = house_program.fetch
+
+    async def only_a_stand_in(host, port):
+        if (host, port) not in house_program_stand_in.SERVING:
+            raise ConnectionRefusedError(
+                f"a test may not ask {host}:{port}: only a stand-in house program")
+        return await real(host, port)
+
+    monkeypatch.setattr(house_program, "fetch", only_a_stand_in)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_anthropic_key(tmp_path, monkeypatch):
     """HIS REAL API KEY IS OFF LIMITS TO THE TEST SUITE. Every Claude-calling
     feature now reads the key through config.settings_agent_api_key(), which
@@ -640,12 +662,13 @@ def _isolated_house(tmp_path_factory, monkeypatch):
     # storage/spectra/seasons.json (AGENTS.md: "No live access from tests,
     # ever").
     monkeypatch.setattr(scfg, "SEASONS_FILE", house_dir / "seasons.json")
-    from spectra.services import (house_energy, house_fixtures, house_restart,
-                                  house_voice, season_clock)
+    from spectra.services import (house_energy, house_fixtures, house_program,
+                                  house_restart, house_voice, season_clock)
     from fx import device_output
     from fx import hue_freeze
     house_store.reset_memory()
     house.reset()
+    house_program.reset()
     house_fixtures.reset()
     house_voice.reset()
     house_restart.reset()
@@ -664,6 +687,7 @@ def _isolated_house(tmp_path_factory, monkeypatch):
     yield
     house_store.reset_memory()
     house.reset()
+    house_program.reset()
     house_fixtures.reset()
     house_voice.reset()
     house_restart.reset()

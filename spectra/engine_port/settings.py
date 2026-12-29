@@ -1,15 +1,15 @@
-"""Disco Lights' settings for the other engine: where it listens and
-whether the mirror is on.
+"""Disco Lights' settings for the other engine: where it listens, whether
+the mirror is on, and where the house program beside it answers.
 
 One small file, config.ENGINE_LINK_FILE:
 
-    {"address": "127.0.0.1:8739", "mirror": false}
+    {"address": "127.0.0.1:8739", "mirror": false, "house": "127.0.0.1:8738"}
 
-Both keys are optional. `load()` is asked on every reach for the lights, so
+Every key is optional. `load()` is asked on every reach for the lights, so
 it reads the file again only when the file has changed; a switch of the
 mirror takes effect on the next write with no restart. A file that cannot
-be read as these two settings counts as no file, which leaves the mirror
-off, and `problem` says why.
+be read as these settings counts as no file, which leaves the mirror off,
+and `problem` says why.
 """
 from __future__ import annotations
 
@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8739
+#: The house program's own port (spectra/services/house_program.py).
+DEFAULT_HOUSE_PORT = 8738
 
 
 @dataclass(frozen=True)
@@ -33,10 +35,16 @@ class EngineLink:
     port: int = DEFAULT_PORT
     mirror: bool = False
     problem: Optional[str] = None
+    house_host: str = DEFAULT_HOST
+    house_port: int = DEFAULT_HOUSE_PORT
 
     @property
     def address(self) -> str:
         return f"{self.host}:{self.port}"
+
+    @property
+    def house_address(self) -> str:
+        return f"{self.house_host}:{self.house_port}"
 
 
 class BadSetting(ValueError):
@@ -60,7 +68,9 @@ def _parse(raw: object) -> EngineLink:
     mirror = raw.get("mirror", False)
     if not isinstance(mirror, bool):
         raise BadSetting(f"mirror is true or false, not {mirror!r}")
-    return EngineLink(host, port, mirror)
+    house_host, house_port = (_address(raw["house"]) if "house" in raw
+                              else (DEFAULT_HOST, DEFAULT_HOUSE_PORT))
+    return EngineLink(host, port, mirror, house_host=house_host, house_port=house_port)
 
 
 _seen: object = None
@@ -91,7 +101,8 @@ def load() -> EngineLink:
     return _loaded
 
 
-def save(*, address: Optional[str] = None, mirror: Optional[bool] = None) -> EngineLink:
+def save(*, address: Optional[str] = None, mirror: Optional[bool] = None,
+         house: Optional[str] = None) -> EngineLink:
     """Change the settings named and keep every other key in the file."""
     path = config.ENGINE_LINK_FILE
     try:
@@ -105,6 +116,9 @@ def save(*, address: Optional[str] = None, mirror: Optional[bool] = None) -> Eng
         raw["address"] = address
     if mirror is not None:
         raw["mirror"] = bool(mirror)
+    if house is not None:
+        _address(house)
+        raw["house"] = house
     _parse(raw)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")

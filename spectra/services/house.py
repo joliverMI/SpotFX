@@ -306,7 +306,7 @@ from pydantic import ValidationError
 
 from spectra.models.house_mode import (EVERY_AREA, MEDIA_ACTIVE_STATES, MEDIA_STATES,
                                        SKIP_LOOK, HouseMode, now_ms)
-from spectra.services import house_store
+from spectra.services import house_program, house_store
 
 logger = logging.getLogger(__name__)
 
@@ -891,8 +891,11 @@ def _resting_now(mode: HouseMode, playing: Optional[bool]) -> bool:
 def scene_deferral() -> Optional[str]:
     """Why an AUTOMATIC scene (or colour) pick must wait, or None. A
     resting mode owns the scene; a calm/ignore mode keeps it through
-    music."""
+    music. While the other engine holds the lights the house program's
+    mode answers (house_program.py)."""
     try:
+        if house_program.in_charge():
+            return house_program.scene_deferral()
         mode = _live_mode()
         if mode is None:
             return None
@@ -920,9 +923,13 @@ def confirmed_wrong_device() -> bool:
     `_default_playing` above answers a narrower question (is the "show"
     policy's hand-in/out condition true) — this one applies regardless of
     policy, which is why it is a function of its own rather than folded
-    into that one."""
+    into that one. While the other engine holds the lights, the house
+    program's mode stands in for `_live_mode()` (house_program.py)."""
     try:
-        if _live_mode() is None:
+        if house_program.in_charge():
+            if house_program.acting_word() is None:
+                return False
+        elif _live_mode() is None:
             return False
         from spectra.services.engine import bridge
         if bridge.is_playing() is not True:
@@ -939,8 +946,12 @@ def response_deferral() -> Optional[str]:
     silences them unconditionally; ANY mode also silences them while
     `confirmed_wrong_device()` — playback is real, just not on an allowed
     device, so it must read the same as "ignored" regardless of what the
-    mode's own policy says about music otherwise (its own docstring)."""
+    mode's own policy says about music otherwise (its own docstring).
+    While the other engine holds the lights the house program's mode
+    answers, and "calm" silences them too (house_program.music_part)."""
     try:
+        if house_program.in_charge():
+            return house_program.response_deferral()
         mode = _live_mode()
         if mode is None:
             return None
@@ -2642,6 +2653,17 @@ def status_dict() -> dict:
     }
     if st.manual and st.ha_value:
         out["manual_until"] = (f"Home Assistant's value changes from {st.ha_value!r}")
+    # While the other engine holds the lights the house program's mode is
+    # the one the music follows (house_program.py): what it last said, and
+    # where the music does less under it than under the same mode here.
+    try:
+        program = house_program.status()
+        out["house_program"] = program
+        if program["problem"]:
+            out["problems"].append(program["problem"])
+        out["problems"].extend(program["notes"])
+    except Exception:                                    # noqa: BLE001
+        logger.exception("house: house program status failed")
     # ── phase 2: the Home Assistant seam ──
     clock = clock_mode()
     out["clock_mode"] = ({"id": clock.id, "name": clock.name}

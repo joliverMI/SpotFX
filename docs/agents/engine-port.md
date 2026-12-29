@@ -364,8 +364,9 @@ The address and the mirror switch are `storage/spectra/engine_link.json`
 (`settings.py`): `{"address": "127.0.0.1:8739", "mirror": false}`, both keys
 optional, no file meaning that default address and the mirror off.
 `settings.save(mirror=True)` turns the mirror on and keeps the file's other
-key; a file that cannot be read as these two settings leaves the mirror off
-and logs why.
+keys; a file that cannot be read as these settings leaves the mirror off
+and logs why. Its `house` key, default `127.0.0.1:8738`, is where the house
+program answers (docs/agents/house-lighting.md).
 
 ### RemoteEngine
 
@@ -381,10 +382,13 @@ and logs why.
   looks, and a slow answer costs only the looks, never the music show's
   turn.
 - **The offer.** While a song plays on one of the house's own players
-  (`house.deps.playing()`) it offers `music` for `LEASE_S` 3 s and renews
-  every second. A reading that is not known changes nothing, and a stop
-  shorter than `PAUSE_AFTER_S` 0.5 s is still playing. When the song stops
-  it stops renewing: the offer lapses, the house show has the lights within
+  and the house program's mode lets music have the lights
+  (`house_program.music_show_wanted()`, docs/agents/house-lighting.md) it
+  offers `music` for `LEASE_S` 3 s and renews every second. A reading that
+  is not known changes nothing, and a stop shorter than `PAUSE_AFTER_S`
+  0.5 s is still playing. When the song stops, and under the house
+  program's mode once its quiet time (`music_debounce_s`) has passed, it
+  stops renewing: the offer lapses, the house show has the lights within
   the lease, and from the moment it stops renewing this side sends no base
   write.
 - **The turn.** Each time the music show's turn starts, the whole of what

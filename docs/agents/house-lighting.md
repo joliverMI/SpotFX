@@ -894,3 +894,57 @@ binding statement for the mechanism. The facts that belong in this file:
   through on every change, so a file edit underneath it would simply be
   overwritten — the restore script prints the `curl` for the live route
   instead.
+
+## WHILE THE OTHER ENGINE HOLDS THE LIGHTS — the music follows the house program's mode
+
+While the ownership record names `engine`, house lighting runs in the house
+program beside the other engine, and the mode, with its "When music plays"
+and "Hue during music", is the house program's. This process's own layer is
+refused then (`gate()`), so its store's mode says nothing about the room.
+`spectra/services/house_program.py`'s docstring is the binding statement:
+
+- **One reader.** `GET /api/house/mode` once a second while the record
+  names `engine`, never otherwise, at the `house` key of
+  `storage/spectra/engine_link.json` (default `127.0.0.1:8738`). Started
+  first in the app's lifespan (`house_program.start()`). It keeps the last
+  answer: a house program that stops answering leaves that mode in force,
+  and `status_dict()` says so in `problems` and in its `house_program`
+  part. One never reached gives no mode, so the music show runs as with
+  none. Until the first answer after a switch or a restart the remote
+  engine's offer question answers "not known", so a mode that ignores
+  music never sees the music show take the lights first.
+- **The hooks ask it first.** `scene_deferral()`, `response_deferral()`
+  and `confirmed_wrong_device()` answer from the house program's mode while
+  `house_program.in_charge()`; `remote._song_plays()` asks
+  `house_program.music_show_wanted()`.
+- **show**: the music show offers while a song plays and keeps offering
+  through the mode's `music_debounce_s` (at once off for a player outside
+  the allowed list), as `_tick_locked`'s hand-out does. The mode's
+  `music_level`s (the status' `music.levels`, by light id) become the
+  music show's base levels through `show_output.set_base()`; `ShowState`
+  keeps them and they go out as `SetLevel` at each start of the music turn.
+  The house program cannot write them: its writes wait for its own turn.
+- **ignore**: no offer; scene picks and responses deferred.
+- **calm** ("keep this look (flares only)"): the house keeps its look and
+  the music sends nothing under it, flares included: no offer, scene picks
+  and responses deferred. Calm's response today is told into the house
+  scene's own effects, base writes the other engine takes only from the
+  show whose turn it is. `house_program.music_part()` is the one place that
+  decides it, and the status names it among `problems`.
+- **Hue during music** asks nothing of the music show. The house program
+  holds the Hue areas for `hold` (set-house-hold); `join` streams them.
+  `room` (follow the Hue Hold switch) acts as `join` until SPEC-180, "Let
+  the house program follow the Hue Hold switch during music", teaches the
+  house program the switch; the status names it among `problems`.
+  `effective_music_hue()` stays house.py's: what reads it (the Hue
+  directive, the take's frozen areas) is closed while the other engine
+  holds the lights.
+- **A mode change during a song** reaches the music show at the next read.
+  Into calm or ignore the offer lapses (`PAUSE_AFTER_S` and the lease), so
+  the house has the lights within about five seconds; back into show the
+  music's turn starts within about a second and a half, with its whole
+  state.
+- **Tests**: `tests/test_house_program.py`, against
+  `tests/house_program_stand_in.py` and the recording engine stand-in.
+  conftest's `_no_real_house_program` refuses every address but a
+  stand-in's.

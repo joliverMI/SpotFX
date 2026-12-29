@@ -100,9 +100,10 @@ NO_ANSWER = ("not shown: the engine is not answering; kept and sent when the "
 def _song_plays() -> Optional[bool]:
     """House lighting's own answer to "is music the thing that should have
     the room": a song on a player outside the allowed list, or one Absorb
-    plays to a silent house, reads as no song."""
-    from spectra.services import house
-    return house.deps.playing()
+    plays to a silent house, reads as no song, and the house program's mode
+    decides whether music has the lights at all (house_program.py)."""
+    from spectra.services import house_program
+    return house_program.music_show_wanted()
 
 
 async def _settings_connect() -> tuple:
