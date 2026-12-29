@@ -756,6 +756,17 @@ def test_the_chip_reads_the_programs_mode_and_which_system_holds_the_lights(
     assert body["port"] == program.port
 
 
+def test_on_todays_system_the_page_read_asks_the_program_nothing(program):
+    """DJ's review of the first version (B2): the Status page asked the
+    house program every few seconds on today's system too, where it need
+    not be installed yet."""
+    from spectra.api import house_program as api
+    program.enabled, program.current_mode_id = True, "mode-evening"
+    body = asyncio.run(api.get_house_program())
+    assert (body["system"], body["reachable"], body["status"]) == ("today", None, None)
+    assert program.requests == []
+
+
 def test_the_chip_says_so_when_the_program_does_not_answer(new_system):
     from spectra.api import house_program as api
     body = asyncio.run(api.get_house_program())

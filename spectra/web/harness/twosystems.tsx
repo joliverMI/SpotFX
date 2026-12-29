@@ -133,10 +133,12 @@ const lighting = (enabled: boolean, name: string) => ({
 let programEnabled = true;
 // Another mode than today's, so a page showing it says whose it is.
 const programStatus = () => lighting(programEnabled, 'Night light');
+// As spectra/api/house_program.py answers: the program is asked only on the
+// new system.
 const houseProgram = () => ({
   system: NEW ? 'new' : 'today', address: '127.0.0.1:8738', port: 8738, page_url: null,
-  reachable: PROGRAM_UP, status: PROGRAM_UP ? programStatus() : null,
-  error: PROGRAM_UP ? null : 'the house program did not answer: connection refused',
+  reachable: NEW ? PROGRAM_UP : null, status: NEW && PROGRAM_UP ? programStatus() : null,
+  error: NEW && !PROGRAM_UP ? 'the house program did not answer: connection refused' : null,
 });
 
 const MODE = {

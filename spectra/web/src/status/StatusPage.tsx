@@ -26,7 +26,7 @@ function SystemRow() {
         : system === 'new' ? 'The new system — its engine, with the house program'
           : "Today's system — Disco Lights"}
       {' · '}<HousePageLink tab="switch">switch on the house page</HousePageLink>
-      {program && !program.reachable && (
+      {program?.reachable === false && (
         <span style={{ opacity: 0.7 }}> (the house program is not answering)</span>
       )}
     </div>

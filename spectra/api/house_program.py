@@ -5,7 +5,10 @@ is the client and says what the program answers).
                                    house program and its page are, and the
                                    program's own status when it answers:
                                    {system, address, port, page_url,
-                                    reachable, status, error}
+                                    reachable, status, error}. The program
+                                   is asked only while the new system holds
+                                   the lights; on today's system
+                                   `reachable` and `status` are null.
   PUT /api/house-program/settings  {"enabled": bool}: the program's own
                                    switch, which the House chip's hold and
                                    double tap flip while the new system
@@ -36,12 +39,18 @@ class EnabledBody(BaseModel):
 
 @router.get("")
 async def get_house_program() -> dict:
+    system = light_system.holder()
+    if system != light_system.NEW:
+        # Today's system runs its own house lighting, and the Status page
+        # asks every few seconds: the house program, which need not be
+        # installed yet, is not asked then.
+        return {"system": system, **house_program.summary_for_page(None, None, asked=False)}
     found, error = None, None
     try:
         found = await house_program.read_status()
     except (house_program.Unreachable, house_program.Refused) as exc:
         error = str(exc)
-    return {"system": light_system.holder(), **house_program.summary_for_page(found, error)}
+    return {"system": system, **house_program.summary_for_page(found, error)}
 
 
 @router.put("/settings")

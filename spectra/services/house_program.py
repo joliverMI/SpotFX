@@ -651,9 +651,12 @@ async def set_enabled(on: bool) -> dict:
     return await post("settings", {"enabled": bool(on)})
 
 
-def summary_for_page(found: Optional[dict], error: Optional[str]) -> dict[str, Any]:
+def summary_for_page(found: Optional[dict], error: Optional[str], *,
+                     asked: bool = True) -> dict[str, Any]:
+    """Where the house program and its page are, and what it answered.
+    `asked` False: nobody asked it, so whether it answers is not known."""
     link = settings.load()
     problems = [p for p in (error, link.house_problem, link.house_page_problem) if p]
     return {"address": link.house_address, "port": link.house_port,
-            "page_url": link.house_page, "reachable": found is not None, "status": found,
-            "error": "; ".join(problems) or None}
+            "page_url": link.house_page, "reachable": (found is not None) if asked else None,
+            "status": found, "error": "; ".join(problems) or None}

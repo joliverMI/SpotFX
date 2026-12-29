@@ -563,7 +563,9 @@ request.
   address when the browser cannot reach it at the app's own host name and
   the house program's port.
   `GET /api/house-program` is the House chip's and the Status page's read:
-  the system, the page's address and the program's status.
+  the system, the page's address and the program's status, asked only
+  while the new system holds the lights (on today's system `reachable` and
+  `status` are null and nothing is asked).
   `PUT /api/house-program/settings {"enabled"}` is the chip's switch on the
   new system, refused 409 on today's, where the chip keeps switching today's
   house lighting.
