@@ -272,7 +272,7 @@ class PatternDriver:
                     if device_id is not None else
                     "The house has every light off or lent, so there is nothing to flash.")
             hold = await engine_hold.open_preview(
-                "the AV Sync flash", list(pixels), house=house,
+                "the AV Sync flash", list(pixels), house=house, at_full=True,
                 seconds=duration_s + PAUSE_MARGIN_S,
                 engine=engine, clock=self._clock, sleep=self._sleep)
             self._hold = hold
