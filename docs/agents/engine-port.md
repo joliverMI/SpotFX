@@ -594,7 +594,9 @@ request.
   type can be given its address, and the rest are learnt from the lights
   that hold them. A name only today's drivers use is never learnt, because
   a light can carry one from a save made before the check, nor one that
-  holds a list (a Hue area's bulbs), which pairing writes.
+  holds a list (a Hue area's bulbs), which pairing writes. For a type
+  today's drivers do not have, no name any of them uses is learnt, so
+  today's `ip_address` on such a light is refused too.
 - **A changed address waits.** The engine reads where a light is
   (`_ENGINE_WHERE`) when it starts on it and keeps that until its next
   start, so the summary of such a save says so (`_kept_until_start`).
