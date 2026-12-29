@@ -180,7 +180,7 @@ asks for it. A dash means the engine keeps it for a later part.
 
 | Message | Lands on (today's call) | Callers |
 |---|---|---|
-| `SetEffects` | `fx_seam.apply_writes`, inside `background_fade.fading()` when `background_fade_s` is set | `engine_port.apply_writes`, called by `scene_compiler.py:500, 503`; `flare_preview_hold.py:389` (`_apply`, every write of a preview session on today's engine), `501, 1003`; `room_preview.py:186, 244, 274`; `av_sync_pattern.py:172, 532`; `dark_light.py:329, 508, 570` |
+| `SetEffects` | `fx_seam.apply_writes`, inside `background_fade.fading()` when `background_fade_s` is set | `engine_port.apply_writes`, called by `scene_compiler.py:500, 503`; `flare_preview_hold.py:398` (`_apply`, every write of a preview session on today's engine), `513, 1024`; `room_preview.py:186, 244, 274`; `av_sync_pattern.py:173, 533`; `dark_light.py:329, 508, 570` |
 | `MoveSettings` | `FacadeExecutor.glide` when `glide_ms` > 0 or `untweened`, else `jump` | `fx_executor.PortExecutor`, the executor `drift_conductor.py`, `scene_response.py`, `param_watchdog.py` and `house.py`'s drift glides write through |
 | `TellValues` | `FacadeExecutor.jump`: the values effects are told each tick | `fx_executor.tell`, from `pulse_feed.py:333` and `scene_response.py:1877` (the flare punch) |
 | `SetGroupConfig` | `fx_seam.set_virtual_config` | `dark_light.py:296` |
@@ -1096,12 +1096,12 @@ Imports at lines 248, 249, 273, 274, 297, 298.
 
 #### `spectra/services/flare_preview_hold.py`
 
-Imports at line 235.
+Imports at line 238.
 
 | Lines | fx name | Kind | Program |
 |---|---|---|---|
-| 348 | `effects.word_shape_keys.KEYS` | type only | music |
-| 350 | `effects.word_shape_keys.NOT_TOLD` | type only | music |
+| 357 | `effects.word_shape_keys.KEYS` | type only | music |
+| 359 | `effects.word_shape_keys.NOT_TOLD` | type only | music |
 
 #### `spectra/services/frame_watchdog.py`
 
