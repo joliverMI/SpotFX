@@ -68,9 +68,15 @@ renaming into a name already in use is refused, never a silent second
 category with the same name. `set_virtual_categories` is still the one
 function that adds/removes devices (virtuals) to/from a category; these
 three only create the container itself.
+
+ON THE NEW SYSTEM every Sonic operation here runs its namesake in
+spectra/services/device_engine_console.py instead, because the lights'
+settings are then the other engine's: light_system.by_system picks the
+side on each call from the ownership record.
 """
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -82,7 +88,7 @@ from fx import device_model, device_schema
 from spectra.engine_port import light_engine
 from spectra.engine_port import messages as port
 from spectra.models.device_settings import OFFSET_LIMIT_MS, DeviceSettings
-from spectra.services import device_settings, device_usage, name_resolve
+from spectra.services import device_settings, device_usage, light_system, name_resolve
 from spectra.services.sonic_ops import SonicOperation
 
 logger = logging.getLogger(__name__)
@@ -236,16 +242,21 @@ def set_virtual_categories(virtual_id: str, names: list[str]) -> dict:
                        f"{', '.join(wanted) if wanted else 'no category'}"}
 
 
-def _resolve_category_name(name: str) -> tuple[str, dict]:
-    """Exact id, exact/close name match, or a refusal naming the close
-    candidates -- never a guess between two plausible ones."""
-    raw = _categories_raw()
-    candidates = [(cid, cat.get("name", "")) for cid, cat in raw.items()]
+def match_category(name: str, candidates: list[tuple[str, str]]) -> name_resolve.NameMatch:
+    """The one of these (id, name) categories a spoken name means: exact id,
+    exact/close name match, or a refusal naming the close candidates --
+    never a guess between two plausible ones."""
     match, rejection = name_resolve.resolve_name(name, candidates, noun="category")
     if rejection is not None:
         raise DeviceOpError(rejection["reason"],
                             **{k: v for k, v in rejection.items()
                                if k not in ("status", "reason")})
+    return match
+
+
+def _resolve_category_name(name: str) -> tuple[str, dict]:
+    raw = _categories_raw()
+    match = match_category(name, [(cid, cat.get("name", "")) for cid, cat in raw.items()])
     return match.id, raw[match.id]
 
 
@@ -418,30 +429,37 @@ def _catalogue() -> dict:
 #
 # While the new system holds the lights (spectra/services/light_system.py),
 # their settings are the other engine's, kept in its own settings: the
-# Devices page and the AV Sync page's per-light timing read and save them
-# there, through the engine port's reply face. This process's stores keep
-# today's system's settings untouched for when it takes the lights back.
-# The driver fields and the in-use rule are still this process's: the other
-# engine runs the same vendored drivers, and the scenes that decide what is
-# in use are kept here.
+# Devices page, the AV Sync page's per-light timing and Sonic's device
+# operations (device_engine_console.py) read and save them there, through
+# the engine port's reply face. This process's stores keep today's system's
+# settings untouched for when it takes the lights back. The in-use rule is
+# still this process's, because the scenes that decide what is in use are
+# kept here. `fields` in the listing is this process's too, read off its own
+# drivers: the other engine names some settings differently (a light's
+# address among them) and stores a name it does not know without using it.
 
-def _engine_refused(what: str, answer: port.SettingsResult) -> DeviceOpError:
+def engine_refused(what: str, answer: port.SettingsResult) -> DeviceOpError:
     refusal = answer.refusal
     detail = refusal.detail if refusal is not None else "no reason given"
     return DeviceOpError(f"the new system's engine did not {what}: {detail}")
 
 
+async def engine_lights(engine) -> dict:
+    """The engine's GetLights answer: `source` and its `devices`."""
+    answer = await engine.get_lights(port.GetLights())
+    if not answer.ok:
+        raise engine_refused("list its lights", answer)
+    result = dict(answer.result or {})
+    result["devices"] = [d for d in result.get("devices") or [] if d.get("id")]
+    return result
+
+
 async def engine_listing(engine) -> dict:
     """list_devices' answer for the new system's lights, from the engine's
     own GetLights entries."""
-    answer = await engine.get_lights(port.GetLights())
-    if not answer.ok:
-        raise _engine_refused("list its lights", answer)
-    result = answer.result or {}
+    result = await engine_lights(engine)
     entries = []
-    for device in result.get("devices") or []:
-        if not device.get("id"):
-            continue
+    for device in result["devices"]:
         entry = dict(device)
         entry["name"] = entry.get("name") or (entry.get("config") or {}).get("name") or entry["id"]
         entry["timing_offset_ms"] = int(entry.get("timing_offset_ms") or 0)
@@ -450,7 +468,7 @@ async def engine_listing(engine) -> dict:
     listing = _listing(str(result.get("source") or "live"),
                        sorted(entries, key=lambda e: e["id"]))
     try:
-        catalogue = await engine.get_catalogue(port.GetCatalogue())
+        catalogue = await engine.own_catalogue()
         listing["category_names"] = sorted(n for n in catalogue.categories if n)
     except (OSError, port.MessageError):
         # LinkDown is an OSError: the names each light carries still show.
@@ -490,7 +508,7 @@ async def save_on_engine(engine, msg: port.Message) -> dict:
     else:
         raise DeviceOpError(f"{msg.KIND} is not a Devices-page save")
     if not answer.ok:
-        raise _engine_refused(what, answer)
+        raise engine_refused(what, answer)
     out = dict(answer.result or {})
     out.update(status="applied", applied="live", system="new")
     if isinstance(msg, port.SaveLight):
@@ -525,15 +543,19 @@ def _validated(device_type: str, config: dict) -> dict:
                             f"schema: {exc}")
 
 
+def check_device_type(device_type: str) -> None:
+    if device_type not in device_schema.device_types():
+        raise DeviceOpError(f"unknown device type {device_type!r}",
+                            known_types=device_schema.device_types())
+
+
 async def create_device(device_type: str, config: dict) -> dict:
     """Create a device (and the virtual that renders onto it). Live: the
     vendored Devices.add_new_device, the same call the fork's own create
     endpoint makes. Stored: the same validated entry appended to the
     fx-live config, with the matching span virtual, so the next activation
     brings it up."""
-    if device_type not in device_schema.device_types():
-        raise DeviceOpError(f"unknown device type {device_type!r}",
-                            known_types=device_schema.device_types())
+    check_device_type(device_type)
     name = (config or {}).get("name")
     if not name:
         raise DeviceOpError("a device needs a name")
@@ -655,6 +677,7 @@ def set_timing_offset_ms(device_id: str, value: int) -> dict:
 # ── Sonic operations (the device domain) ────────────────────────────────────
 
 def _guarded(fn):
+    @functools.wraps(fn)
     def run(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
@@ -664,6 +687,7 @@ def _guarded(fn):
 
 
 def _guarded_async(fn):
+    @functools.wraps(fn)
     async def run(*args, **kwargs):
         try:
             return await fn(*args, **kwargs)
@@ -759,7 +783,13 @@ OPERATIONS: dict[str, SonicOperation] = {
             "list for every device type. `source` is 'live' when the room is "
             "running (edits reach the fixtures immediately) or 'stored' when "
             "it is not (edits are written to the fx-live config and land at "
-            "the next activation) — say which one when reporting back."),
+            "the next activation) — say which one when reporting back. "
+            "`system` is 'new' while the new lighting system holds the "
+            "lights: the list is then that system's own, and every device "
+            "operation reads and saves there and says so in its summary — "
+            "pass that on. If its engine did not answer a save in time, "
+            "call list_devices again before trying twice: the save may "
+            "have landed."),
         input_schema={"type": "object", "properties": {},
                       "additionalProperties": False},
         handler=_op_list_devices),
@@ -772,7 +802,10 @@ OPERATIONS: dict[str, SonicOperation] = {
             "udp, dummy). Each field comes back with its kind, whether it is "
             "required, its default, its bounds or choices, and the driver's "
             "own description. This is read from the real validator, so a "
-            "value it accepts here is a value the device will accept."),
+            "value it accepts here is a value the device will accept. With "
+            "`system` 'new' each field is only the name of a setting the "
+            "new system keeps for its lights of that type; list_devices "
+            "shows the values they hold."),
         input_schema={
             "type": "object",
             "properties": {"device_type": {
@@ -881,7 +914,8 @@ OPERATIONS: dict[str, SonicOperation] = {
             "so a name can be matched against what already exists. "
             "list_devices already shows each device's own categories; this "
             "is the category-first view, for managing the categories "
-            "themselves."),
+            "themselves. With `system` 'new' they are the new system's own, "
+            "and `effects` is every effect the category may run."),
         input_schema={"type": "object", "properties": {},
                       "additionalProperties": False},
         handler=_op_list_device_categories),
@@ -949,3 +983,11 @@ OPERATIONS: dict[str, SonicOperation] = {
             "required": ["name"], "additionalProperties": False},
         handler=_op_delete_device_category),
 }
+
+
+def _engine_console():
+    from spectra.services import device_engine_console
+    return device_engine_console
+
+
+OPERATIONS = light_system.by_system(OPERATIONS, _engine_console)

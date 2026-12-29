@@ -1223,18 +1223,18 @@ export const HELP_SECTIONS: HelpSection[] = [
         body: [
           'There are two systems that can drive your lights. TODAY\'S SYSTEM is Disco Lights driving them itself (or having released them to Home Assistant). THE NEW SYSTEM is the new engine holding them, with the house program running house lighting. The Status page says which one holds the lights right now, and links to the switch between them on the house program\'s own page.',
           'ON TODAY\'S SYSTEM every page works as it always has.',
-          'ON THE NEW SYSTEM: the Devices page and AV Sync\'s per-device timing edit the new system\'s lights and save there; the House chip shows the house program\'s mode and switches the house program; Hue Hold\'s "When music pauses" is the house program\'s job; the House page points to the house program\'s page; mapping a room, room effects and night runs wait for today\'s system; and Sonic\'s house commands go to the house program. The recorder works the same on both: it never touches a light.',
+          'ON THE NEW SYSTEM: the Devices page and AV Sync\'s per-device timing edit the new system\'s lights and save there; the House chip shows the house program\'s mode and switches the house program; Hue Hold\'s "When music pauses" is the house program\'s job; the House page points to the house program\'s page; mapping a room, room effects and night runs wait for today\'s system; Sonic\'s house commands go to the house program; and Sonic\'s device commands edit the new system\'s lights. The recorder works the same on both: it never touches a light.',
           'The house program\'s page is on the computer Disco Lights is served from, at the house program\'s port (8738 unless set otherwise). If, while the new system holds the lights, the Status page says the house program is not answering, the link still points there, but the page will not open until the program runs. While today\'s system holds them, Disco Lights does not ask the house program, so the Status page says nothing about whether it answers.',
         ],
       },
       {
         id: 'devices-two-systems',
         title: 'Editing the new system\'s lights',
-        keywords: 'devices new system engine timing offset save edit which system lights av sync per device apply',
+        keywords: 'devices new system engine timing offset save edit which system lights av sync per device apply sonic',
         body: [
           'While the new system holds the lights, the Devices page lists the new engine\'s own lights and settings, and says so in a line at the top. Every save — a setting, a grouping, a timing offset — goes to the new engine, and so does Apply on AV Sync\'s per-device panel. The answer says "on the new system".',
           'Today\'s system keeps its own settings for the same lights, untouched, for when it takes them back. So an offset set on one system is not set on the other.',
-          'Sonic\'s device commands still change today\'s system\'s settings, not the new system\'s.',
+          'Sonic\'s device commands work the same way: they read and save the new system\'s lights, timing and groupings, and Sonic\'s answer says "on the new system".',
         ],
       },
       {
@@ -3499,7 +3499,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         title: 'Talking to Sonic about devices',
         keywords: 'sonic agent chat voice device rename timing offset grouping create settings console category categories add new delete rename single wled',
         body: [
-          'ON THE NEW SYSTEM Sonic still changes today\'s system\'s settings, not the new system\'s; use the page for the new system\'s lights. See "Editing the new system\'s lights".',
+          'ON THE NEW SYSTEM all of this reads and saves the new system\'s own lights, and Sonic says "on the new system" when it reports back. The new system names some settings differently (a WLED\'s address is "address"), so Sonic works from the names its lights already carry and refuses one they do not have rather than saving it unused. See "Editing the new system\'s lights".',
           'Everything this page can set, Sonic can set too — "make the hue lights fire 80 ms earlier", "rename the back strip to Sofa", "put the tv mapper in Strips", "what parameters does a wled device have". Sonic reads the same driver definitions and writes through the same checks, and reports back whether the change reached the running room or was stored for the next activation.',
           'This covers the CATEGORY ITSELF too, not only a device\'s membership in one that already exists — "add a device category called Single WLED and put the porch rail and dining table in it" creates the category and puts those two devices\' virtual in it in one go. Sonic can also rename or delete a whole category, and will refuse (and say so) rather than invent a second category under a name already in use, or guess between two similarly-named categories.',
         ],

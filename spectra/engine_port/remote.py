@@ -42,8 +42,10 @@ so this side is the music show's program:
 What stays with Disco Lights: its ownership record (take, release and the
 record's reads go to the engine in this process, which is dark while the
 record names `engine`), the health read (GetFreshness), which says whether
-this process's own stack draws, and the light settings the Devices page
-edits through the direct face, which are still its own stores.
+this process's own stack draws, and today's light settings, which the direct
+face writes. The other engine's are read and saved through the reply face
+(`get_lights`, `save_light` and the rest), as the Devices page and Sonic's
+device commands do while it holds the lights.
 """
 from __future__ import annotations
 
@@ -671,6 +673,11 @@ class RemoteEngine:
             raise LinkDown(f"the engine did not answer {msg.KIND}: "
                            f"{refusal.detail if refusal else reply.KIND}")
         return reply
+
+    async def own_catalogue(self) -> m.Catalogue:
+        """The engine's catalogue as it is now, or LinkDown: for an answer
+        that says whose categories it holds."""
+        return await self._read(m.GetCatalogue(), m.Catalogue)
 
     async def get_catalogue(self, msg: m.GetCatalogue) -> m.Catalogue:
         """The engine's catalogue; when it does not answer, what the

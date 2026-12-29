@@ -371,7 +371,7 @@ the media dashboard's button. `house_status` reports it.
 
 ON THE NEW SYSTEM (the ownership record's owner is `engine`) every one of
 these operations goes to the house program instead of `house_store`:
-`house_console._by_system` wraps each `OPERATIONS` handler and calls the
+`light_system.by_system` wraps each `OPERATIONS` handler and calls the
 same-named handler in `spectra/services/house_program_console.py`, which
 reads and writes the house program over its HTTP API
 (`spectra/services/house_program.py`, the one client, which also follows

@@ -180,7 +180,10 @@ merged into `settings_agent.ALL_OPERATIONS` — remember the hand-written
 (`tests/fixtures/cli_transcript_synthetic_*.json`), where the three
 `_scene_*` and the three original real captures are DELIBERATELY STALE
 (tests assert they are refused) and must not be "fixed". Help:
-`devices-page` (+ `device-timing-offset`, linked from the page).
+`devices-page` (+ `device-timing-offset`, linked from the page). While the
+new system holds the lights these commands read and save its engine's
+lights instead (`device_engine_console.py`; `docs/agents/engine-port.md`'s
+"The pages on the two systems").
 
 **Category CRUD was a real gap until 2026-10-09** (the Admiral asked
 Sonic to "add a device category called 'Single WLED' and put the porch

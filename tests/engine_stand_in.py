@@ -131,8 +131,15 @@ class StandIn:
         self.records: list[Record] = []
         #: (at_s, turn number, show or None) for every turn that started
         self.turns: list[tuple[float, int, Optional[str]]] = []
+        #: {name: its groups}, as GetCatalogue lists them; the category
+        #: messages read and change these as the engine does: one is matched
+        #: by its exact name or id only, and a name is used once, whatever
+        #: its capitals.
         self.categories = categories or {"Matrix": ["crystal-mapper"], "Strips": ["tv-mapper"],
                                          "Singles": ["hues", "single-color-effect"]}
+        #: {name: the rest of its catalogue entry} where that is more than
+        #: an id made from the name.
+        self.category_details: dict[str, dict] = {}
         #: what each group was last told in the turn that is on
         self.groups: dict[str, dict] = {}
         #: each light's output state in the turn that is on
@@ -529,12 +536,61 @@ class StandIn:
             return {"status": "applied", "light": message.light,
                     "timing_offset_ms": entry["timing_offset_ms"]}
         if isinstance(message, m.SetGroupCategories):
-            for entry in self.lights.values():
-                if message.group in entry["virtuals"]:
-                    entry["categories"][message.group] = list(message.categories)
+            if not any(message.group in entry["virtuals"] for entry in self.lights.values()):
+                raise LookupError(f"the engine has no light group named {message.group!r}")
+            wanted = [self._category(name) for name in message.categories]
+            for name, groups in self.categories.items():
+                self.categories[name] = [g for g in groups if g != message.group] + (
+                    [message.group] if name in wanted else [])
+            self._regroup()
             return {"status": "applied", "group": message.group,
                     "categories": list(message.categories)}
-        return {"source": "stand-in", "asked": message.KIND}
+        return self._change_categories(message)
+
+    def _change_categories(self, message: m.Message) -> dict:
+        if isinstance(message, m.CreateCategory):
+            name = self._free_name(message.name)
+            category = self._category_id(name)
+            self.category_details[name] = {
+                "parent_id": self._category_id(self._category(message.parent))
+                if message.parent else None,
+                "role": message.role, "effects": list(message.effects or ())}
+            self.categories[name] = list(message.groups or ())
+        elif isinstance(message, m.RenameCategory):
+            old = self._category(message.name)
+            name, category = self._free_name(message.new_name, but=old), self._category_id(old)
+            self.category_details[name] = {**self.category_details.pop(old, {}), "id": category}
+            self.categories[name] = self.categories.pop(old)
+        else:
+            name = self._category(message.name)
+            category = self._category_id(name)
+            self.category_details.pop(name, None)
+            del self.categories[name]
+            for details in self.category_details.values():
+                if details.get("parent_id") == category:
+                    details["parent_id"] = None
+        self._regroup()
+        return {"status": "applied", "id": category, "name": name}
+
+    def _category_id(self, name: str) -> str:
+        return (self.category_details.get(name) or {}).get("id") or f"id-of-{name}"
+
+    def _category(self, name: str) -> str:
+        for known in self.categories:
+            if name in (known, self._category_id(known)):
+                return known
+        raise LookupError(f"there is no category named {name!r}")
+
+    def _free_name(self, name: str, but: Optional[str] = None) -> str:
+        if any(known.lower() == name.lower() for known in self.categories if known != but):
+            raise LookupError(f"a category named {name!r} already exists")
+        return name
+
+    def _regroup(self) -> None:
+        for entry in self.lights.values():
+            entry["categories"] = {
+                group: [name for name, groups in self.categories.items() if group in groups]
+                for group in entry["virtuals"]}
 
     def _light(self, light: str) -> dict:
         if light not in self.lights:
@@ -601,9 +657,10 @@ class StandIn:
     def _catalogue(self) -> m.Catalogue:
         if self.catalogue is not None:
             return self.catalogue
-        categories = {name: {"id": name, "parent_id": None, "role": None,
-                             "groups": list(groups), "all_groups": list(groups),
-                             "effects": []}
+        categories = {name: {"parent_id": None, "role": None, "effects": [],
+                             **self.category_details.get(name, {}),
+                             "id": self._category_id(name), "groups": list(groups),
+                             "all_groups": list(groups)}
                       for name, groups in self.categories.items()}
         return m.Catalogue(categories=categories, effects={}, effect_sets={},
                            all_groups=tuple(g for groups in self.categories.values()
