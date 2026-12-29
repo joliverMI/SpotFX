@@ -27,6 +27,7 @@ from models.device_category import DeviceCategory
 from ops.spectra_service import config as conf
 from ops.spectra_service import peer, server, verbs
 from ops.spectra_service.errors import Context, Failed, Off, Refused, Waiting
+from ops.spectra_service.switch import come_back_step
 from ops.spectra_service.system import System
 from spectra.models.device_settings import DeviceSettings
 from spectra.models.house_mode import (ColorPick, FixtureHook, HouseLibrary, HouseMode,
@@ -1263,8 +1264,12 @@ def test_a_dry_run_of_the_ask_leaves_a_standing_yes_as_it_is(tmp_path):
     verbs.handle(service, ctx(), "come_back_ask", ASK)
     held = service.kept.held
     assert held is not None
+    service.kept.use(ctx(), come_back_step(7))      # one of the Allow's orders is spent
+    assert held[3][come_back_step(7)] == 1
+    budget = dict(held[3])
     verbs.handle(service, ctx(dry=True), "come_back_ask", {**ASK, "dry_run": True})
     assert service.kept.held is held
+    assert held[3] == budget                        # a rehearsal does not top the budget back up
 
 
 def test_a_service_in_dry_run_mode_gives_the_switch_no_yes(tmp_path):

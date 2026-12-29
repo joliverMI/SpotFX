@@ -516,7 +516,9 @@ async def run_supervised() -> None:
             await asyncio.sleep(EVERY_S)
     finally:
         # Nothing hears a change of mode from here on, so the mode last heard
-        # counts for nothing.
+        # counts for nothing. The base levels pushed stay set: sync_levels runs
+        # only from step(), which has stopped, and _forget keeps _heard.pushed
+        # so a later sync_levels can still take them back.
         _reading = False
         _forget()
 
@@ -643,7 +645,7 @@ async def _request(method: str, path: str, body: Optional[dict] = None) -> dict:
                 resp = await client.request(method, PREFIX + path)
             else:
                 resp = await client.request(method, PREFIX + path, json=body)
-    except (httpx.HTTPError, OSError) as exc:
+    except (httpx.HTTPError, httpx.InvalidURL, OSError) as exc:
         raise Unreachable(f"the house program at {link.house_address} did not answer "
                           f"({type(exc).__name__}: {exc})") from None
     try:

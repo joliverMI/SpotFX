@@ -500,7 +500,9 @@ class HueDevice(NetworkedDevice):
                 # the last flight into its buffer again. The wrapper sends from
                 # its buffer on WantWrite, never on the WantRead path where that
                 # flight lands, so send it here. A send refused now stays in the
-                # buffer and the next attempt sends it again.
+                # buffer and the next attempt sends it again. Every OSError is
+                # passed over here, not only a full buffer, so a refusal of
+                # another kind ends as the timeout below, unnamed.
                 held = wrapped._buffer.peek_outgoing(wrapped.CHUNK_SIZE)
                 if held:
                     try:

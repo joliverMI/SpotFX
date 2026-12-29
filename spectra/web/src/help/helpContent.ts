@@ -1247,7 +1247,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         keywords: 'hue hold ambient when music pauses new system house lighting takes over house program music stops',
         body: [
           'On the new system, whenever music is not playing the new engine gives the lights to the house program, so house lighting takes over by itself. Hue Hold\'s "When music pauses" switch therefore has nothing to do there, and the panel says "house lighting takes over" instead of showing it. The switch keeps its setting for today\'s system.',
-          'THE HUE HOLD TOGGLE STILL COUNTS in a house mode whose Hue during music is "follow the Hue Hold switch": while music plays and Hue Hold is on, the house program holds the Hue areas the toggle names at its colour, and they join the show while it is off.',
+          'THE HUE HOLD TOGGLE STILL COUNTS in a house mode whose Hue during music is "follow the Hue Hold switch": while music plays and Hue Hold is on, the house program holds the Hue areas the toggle names at its colour, and they join the show while it is off. An older house program lets them join either way.',
         ],
       },
       {

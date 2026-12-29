@@ -719,6 +719,27 @@ def test_the_music_levels_go_out_at_each_start_of_the_music_turn(world, monkeypa
     assert second == LEVELS
 
 
+def test_leaving_charge_hands_back_the_base_levels_the_music_show_set(world, monkeypatch):
+    """The music show's base levels go back when the lights leave the other
+    engine: sync_levels takes off the levels it set, so none stay on the
+    lights after they are no longer the music show's."""
+    show = _mode(world, "Standard", fixtures=MUSIC_LEVELS,
+                 transitions={"music_debounce_s": 0})
+
+    async def scenario(clock):
+        world.state["playing"] = True
+        room = Room(clock, world, monkeypatch, status_of(show, levels=LEVELS))
+        await room.start()
+        during = show_output.base_snapshot()["levels"]
+        _record_names(SPECTRA)
+        await asyncio.sleep(house_program.EVERY_S + 1.0)
+        return during, show_output.base_snapshot()["levels"]
+
+    during, after = run_stepped(scenario)
+    assert during == LEVELS
+    assert after == {}
+
+
 def test_on_todays_system_the_house_program_is_never_asked(world, monkeypatch):
     standard = _mode(world, "Standard", fixtures=MUSIC_LEVELS)
     house_side = HouseStandIn(status_of(standard, levels=LEVELS))

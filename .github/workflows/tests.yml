@@ -93,7 +93,7 @@ jobs:
           test ! -e storage/fx
 
       - name: The run left the checkout's files as it found them
-        if: always() && steps.tests.outcome != 'skipped'
+        if: always() && (steps.tests.conclusion == 'success' || steps.tests.conclusion == 'failure')
         run: |
           # the test step writes this listing before pytest; none means it was lost
           test -f "$RUNNER_TEMP/status-before.txt" || { echo "The test step left no listing of the checkout."; exit 1; }
