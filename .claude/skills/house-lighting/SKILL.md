@@ -374,7 +374,8 @@ these operations goes to the house program instead of `house_store`:
 `house_console._by_system` wraps each `OPERATIONS` handler and calls the
 same-named handler in `spectra/services/house_program_console.py`, which
 reads and writes the house program over its HTTP API
-(`spectra/services/house_program.py`, the one client). Same names, same
+(`spectra/services/house_program.py`, the one client, which also follows
+the house program's mode for the music show). Same names, same
 input schemas, so Sonic's tool list does not change with the system.
 `set_house_energy` and `set_house_voice_look` are refused there, with the
 reason: the house program takes those only with each copy from Disco
@@ -392,8 +393,7 @@ walking the real model.
 
 `tests/test_house_engine_hooks.py`, `tests/test_house_fixtures.py`,
 `tests/test_house_energy.py`, `tests/test_house_voice.py`,
-`tests/test_house_console.py`, `tests/test_house_program.py`,
-`tests/test_house_seam_api.py`,
+`tests/test_house_console.py`, `tests/test_house_seam_api.py`,
 `tests/test_house_media_lighting.py`, `tests/test_house_lighting.py`,
 `tests/test_house_program.py`,
 `tests/test_enable_house_colour_reroll.py`,
