@@ -250,7 +250,7 @@ async def open_preview(what: str, lights: list[str], *, seconds: float = PREVIEW
             # The engine has replaced it already: nothing to end there.
             before._close(f"{hold.what} replaced it")
         hold._renewer = asyncio.create_task(hold._renew(sleep),
-                                            name=f"spectra-preview-hold-{hold.id}")
+                                            name=f"preview-hold-{hold.id}")
         return hold
 
 

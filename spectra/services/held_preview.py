@@ -178,6 +178,6 @@ async def start(what: str, groups: list[str], *, seconds: float = engine_hold.PR
             await process.wait()
         raise
     preview._listening = asyncio.create_task(preview._listen(),
-                                             name=f"spectra-held-preview-{hold.id}")
+                                             name=f"held-preview-{hold.id}")
     hold.when_ended(lambda _why: asyncio.get_running_loop().create_task(preview._stop()))
     return preview
