@@ -695,6 +695,35 @@ def test_a_picture_the_engine_refuses_as_lapsed_ends_the_preview_without_ending_
     assert end_holds == 0
 
 
+def test_a_renderer_that_fails_to_draw_ends_the_preview_with_its_reason(monkeypatch):
+    """The second review of this change, finding N3: a failure in the
+    renderer's drawing, here a level list one pixel short of its light,
+    ends the preview with that failure as its reason, not only "its renderer
+    stopped"."""
+    async def short_levels(_engine, lights):
+        return {light: [1.0] * (count - 1) for light, count in lights.items()}
+
+    monkeypatch.setattr(engine_hold, "house_levels", short_levels)
+
+    async def main():
+        engine = _showing_tv_mapper("gradient", {"gradient": "#0000ff"})
+        await engine.serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            await room_preview.start(_colour_card(), hold=True)
+            held = room_preview._held
+            await asyncio.wait_for(held.process.wait(), 10.0)
+            assert await until(lambda: held.hold.ended is not None)
+            return held.hold.ended, len(_holds(engine, m.EndHold)), engine.hold_now
+        finally:
+            await _close(engine)
+
+    why, ended, standing = asyncio.run(main())
+    assert why.startswith("the preview renderer failed: ")
+    assert ended == 1 and standing is None
+
+
 def test_the_renderer_only_draws_on_the_engine_this_process_holds_the_lights_on():
     """The renderer connects where the hold's own connection reached, so a
     test's renderer reaches the stand-in and nothing else."""

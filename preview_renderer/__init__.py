@@ -174,6 +174,9 @@ class Renderer:
         except (OSError, m.MessageError) as exc:
             # LinkDown is an OSError.
             self.say({"ended": f"the engine's connection closed: {exc}"})
+        except Exception as exc:
+            logger.exception("preview renderer: drawing failed")
+            self.say({"ended": f"the preview renderer failed: {exc}"})
         finally:
             to_engine.close()
             self.done.set()

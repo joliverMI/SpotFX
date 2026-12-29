@@ -687,9 +687,10 @@ scale a held picture by the house levels; the holder does.
   until its first picture is drawn, so nothing else would end it before its
   end time: the colour preview ends it when its first `apply` fails, and
   `open_program_hold` reverts the flare, transition or drop session when
-  its first step fails. A draw the engine refuses as `invalid`, or the
-  renderer's own connection closing, ends the hold on the engine
-  (`HeldPreview._listen` sends `EndHold`); only a `lapsed` refusal, whose
+  its first step fails. A draw the engine refuses as `invalid`, the
+  renderer's own connection closing, or a failure in its own drawing ends
+  the hold on the engine with that reason (`HeldPreview._listen` sends
+  `EndHold`); only a `lapsed` refusal, whose
   code the renderer passes on, means the engine has ended it already. The
   AV Sync flash draws its first picture in its own task, whose end ends
   the hold however it ends.
