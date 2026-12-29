@@ -98,6 +98,15 @@ class EnginePort(EngineReads, Protocol):
     async def renew_base(self, msg: m.RenewBase) -> m.BaseTurn: ...
     async def drop_base(self, msg: m.DropBase) -> m.BaseTurn: ...
 
+    # the hold: a preview, camera run or night run covering named lights
+    # with pictures it draws. Today's engine has none and refuses each
+    # "invalid".
+    async def open_hold(self, msg: m.OpenHold) -> m.HoldResult: ...
+    async def renew_hold(self, msg: m.RenewHold) -> m.HoldResult: ...
+    async def draw_hold(self, msg: m.DrawHold) -> m.HoldResult: ...
+    async def end_hold(self, msg: m.EndHold) -> m.HoldResult: ...
+    async def get_hold(self, msg: m.GetHold) -> m.HoldResult: ...
+
     # the same writes with today's failures: what the engine raises reaches
     # the caller, and a light it silently skips stays silent. Untimed only.
     async def apply(self, msg: m.Message) -> Any: ...
@@ -162,6 +171,11 @@ REQUESTS: dict[str, tuple[str, type[m.Message]]] = {
     m.OfferBase.KIND: ("offer_base", m.BaseTurn),
     m.RenewBase.KIND: ("renew_base", m.BaseTurn),
     m.DropBase.KIND: ("drop_base", m.BaseTurn),
+    m.OpenHold.KIND: ("open_hold", m.HoldResult),
+    m.RenewHold.KIND: ("renew_hold", m.HoldResult),
+    m.DrawHold.KIND: ("draw_hold", m.HoldResult),
+    m.EndHold.KIND: ("end_hold", m.HoldResult),
+    m.GetHold.KIND: ("get_hold", m.HoldResult),
     m.Take.KIND: ("take", m.OwnershipReply),
     m.Release.KIND: ("release", m.ReleaseReply),
     m.RecoverHandover.KIND: ("recover_handover", m.OwnershipReply),

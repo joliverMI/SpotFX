@@ -30,7 +30,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from spectra.models.scene import TRIGGER_RESPONSE_CLASSES
-from spectra.services import engine, scene_compiler, scene_store
+from spectra.services import engine, engine_hold, scene_compiler, scene_store
 from spectra.services.binding_resolver import FireContext
 
 router = APIRouter(prefix="/api/engine", tags=["spectra-engine"])
@@ -66,6 +66,10 @@ async def get_status():
 async def post_event(body: EventRequest):
     if body.event_class not in EVENT_CLASSES:
         raise HTTPException(422, f"class must be one of {EVENT_CLASSES}")
+    try:
+        await engine_hold.refuse_while_held()
+    except engine_hold.HoldRefused as exc:
+        raise HTTPException(409, str(exc))
     if body.event_class == "update":
         record = await engine.responses.on_update(body.intensity)
     else:

@@ -538,6 +538,8 @@ class PhaseSequenceProgram(flare_preview_hold.PreviewProgram):
     write, not a queue, so it adds nothing more to schedule."""
 
     steps = SEQUENCE + ("switch", "release")
+    name = "the drop preview"
+    on_engine_hold = True
 
     def __init__(self, scene: SceneV2, gaps: Optional[dict[str, int]] = None,
                  switch: Optional[tuple[Any, Optional[SceneV2]]] = None,

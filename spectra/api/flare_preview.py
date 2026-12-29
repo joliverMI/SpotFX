@@ -81,6 +81,7 @@ from pydantic import BaseModel, Field
 from spectra.models.scene import FlareKind, SceneV2
 from spectra.services import (flare_preview, flare_preview_hold,
                               preview_pause, scene_store, show_mods)
+from spectra.services.engine_hold import HoldRefused
 
 router = APIRouter(prefix="/api/flare-preview", tags=["spectra-flare-preview"])
 
@@ -143,6 +144,10 @@ async def fire_preview(body: OpenRequest):
         hold = await flare_preview_hold.open_hold(
             scene, kind, body.intensity, heartbeat_timeout_s=HEARTBEAT_TIMEOUT_S,
             shape=body.shape)
+    except HoldRefused as exc:
+        # The other engine would not give the preview the lights; the
+        # sentence says who holds them.
+        raise HTTPException(409, str(exc))
     except Exception as exc:
         raise HTTPException(502, f"live preview fire failed: {exc}")
     if hold.get("expired"):

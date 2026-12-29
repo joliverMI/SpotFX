@@ -41,6 +41,13 @@ export class ApiError extends Error {
   }
 }
 
+/** A preview's failure as its panel shows it. A 409 is the server's
+ * sentence for a person, such as who holds the lights while the new engine
+ * is held (spectra/services/engine_hold.py), so it is shown alone. */
+export function previewError(e: unknown): string {
+  return e instanceof ApiError && e.status === 409 && e.detail ? e.detail : String(e);
+}
+
 async function errorDetail(res: Response): Promise<string> {
   const data = (await res.json().catch(() => null)) as
     { detail?: unknown; error?: unknown } | null;

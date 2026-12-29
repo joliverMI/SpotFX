@@ -100,6 +100,7 @@
  * itself and shows exactly why, rather than silently continuing to poll
  * a room that has already released itself. */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { previewError } from '../../api/client';
 import HelpLink from '../../help/HelpLink';
 import {
   closeFlarePreview, closeFlarePreviewBeacon, fireFlarePreview, heartbeatFlarePreview,
@@ -189,9 +190,12 @@ export default function FlarePreviewOverlay({ sceneId, kind, onClose, onTriggerO
   // by his own ⏸ Pause (leave it paused — an intensity change while
   // deliberately paused must never restart the live firing).
   const holdExpiredRef = useRef(false);
-  const onHoldExpired = () => {
+  // Why the new engine ended the hold; null for the ceiling.
+  const [expiredWhy, setExpiredWhy] = useState<string | null>(null);
+  const onHoldExpired = (why?: string) => {
     holdExpiredRef.current = true;
     setHoldExpired(true);
+    setExpiredWhy(why ?? null);
     setPlaying(false);
   };
   const [durationS, setDurationS] = useState(6.0);
@@ -251,6 +255,7 @@ export default function FlarePreviewOverlay({ sceneId, kind, onClose, onTriggerO
             setPlaying(true);
           }
           setHoldExpired(false);
+          setExpiredWhy(null);
           setAnimAnchorS(tl.animation_anchor_s);
           setFireAtS(tl.fire_at_s);
           // A word shape's envelope can run past the server's own
@@ -279,7 +284,7 @@ export default function FlarePreviewOverlay({ sceneId, kind, onClose, onTriggerO
   useEffect(() => {
     const iv = setInterval(() => {
       void heartbeatFlarePreview().then((res) => {
-        if (res.expired) onHoldExpired();
+        if (res.expired) onHoldExpired(res.detail);
       });
     }, HEARTBEAT_MS);
     const onBeforeUnload = () => closeFlarePreviewBeacon();
@@ -317,8 +322,8 @@ export default function FlarePreviewOverlay({ sceneId, kind, onClose, onTriggerO
     const fireLive = () => {
       const { sceneId: sid, kindName, intensity: it, shape: sh } = fireParamsRef.current;
       fireFlarePreview(sid, kindName, it, sh)
-        .then((res) => { if (res.expired) onHoldExpired(); })
-        .catch((e) => setError(String(e)));
+        .then((res) => { if (res.expired) onHoldExpired(res.detail); })
+        .catch((e) => setError(previewError(e)));
     };
     const step = (now: number) => {
       if (lastFrameRef.current != null) {
@@ -456,9 +461,14 @@ export default function FlarePreviewOverlay({ sceneId, kind, onClose, onTriggerO
         {holdExpired && (
           <div style={{ fontSize: 12, padding: '6px 8px', borderRadius: 6, marginBottom: 4,
                         background: 'var(--accent)', color: '#1a1024' }}>
-            ⏱ This preview reached its maximum hold time and let go of your room on its
-            own — your show has resumed. Close and reopen — or nudge the intensity
-            slider — to look again.
+            {expiredWhy ? (
+              <>⏱ This preview let go of your room because {expiredWhy}. Close and
+              reopen — or nudge the intensity slider — to look again.</>
+            ) : (
+              <>⏱ This preview reached its maximum hold time and let go of your room on its
+              own — your show has resumed. Close and reopen — or nudge the intensity
+              slider — to look again.</>
+            )}
           </div>
         )}
         {error && <div style={{ color: 'var(--danger, #f66)', fontSize: 12 }}>{error}</div>}

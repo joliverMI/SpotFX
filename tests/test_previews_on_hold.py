@@ -1,0 +1,422 @@
+"""Previews and the AV Sync flash on the other engine's hold.
+
+Intent (the request this part was built to): "While the new engine holds
+the lights, these use its hold: the flare, transition and drop previews,
+the room and colour previews ... and the AV Sync flash", because that
+engine "refuses every write outside a show's turn, so without this none of
+them works when no song plays". "A preview keeps the house levels (rule
+1.74) and holds 180 s at most. A refused hold says on the page who holds
+the lights." Checks asked for: "against the stand-in engine each preview
+opens one hold, renews it, and ends it on close, on a lost page and at its
+end time; a second preview replaces the first; a scene fired by hand during
+a preview is refused with the reason". The project's own rule: no test
+reaches a real engine.
+
+Every test runs against the recording stand-in (tests/engine_stand_in.py)
+on a loopback port the system picks, with no song playing: no show has the
+turn, so a write over the show would be refused. The effect previews run
+the real preview renderer (preview_renderer/) as its own process.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+from engine_stand_in import HOST, StandIn, until
+from fastapi import HTTPException
+
+from fx import light_ownership as lo
+from spectra import config, engine_port
+from spectra.engine_port import messages as m
+from spectra.engine_port import settings
+from spectra.engine_port.remote import RemoteEngine
+from spectra.services import (av_sync_pattern, engine_hold, flare_preview_hold, held_preview,
+                              preview_pause, room_preview, scene_store)
+
+#: The lights of the layout below the stand-in also knows, with their
+#: pixels; the crystal's chain carries a dummy gap device, as a chain with a
+#: gap in it does.
+LIGHTS = {"crystal-mapper": 4, "porch-rail": 2, "tv-strip": 3}
+RED = "#ff0000"
+
+
+def _device(light: str, kind: str, pixels: int) -> dict:
+    return {"id": light, "type": kind, "config": {"name": light, "pixel_count": pixels}}
+
+
+def _virtual(group: str, segments: list) -> dict:
+    return {"id": group, "is_device": None, "auto_generated": False,
+            "config": {"name": group, "mapping": "span", "rows": 1}, "segments": segments}
+
+
+def _write_layout() -> None:
+    """The stored fx config the device list and the renderer read."""
+    layout = {
+        "devices": [_device("crystal-mapper", "wled", 4), _device("gap-crystal-mapper", "dummy", 2),
+                    _device("tv-strip", "wled", 3), _device("porch-rail", "wled", 2)],
+        "virtuals": [
+            _virtual("crystal-mapper", [["crystal-mapper", 0, 1, False],
+                                        ["gap-crystal-mapper", 0, 1, False],
+                                        ["crystal-mapper", 2, 3, False]]),
+            _virtual("tv-mapper", [["tv-strip", 0, 2, False]]),
+            _virtual("single-color-effect", [["porch-rail", 0, 1, False]]),
+        ],
+    }
+    config.FX_LIVE_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    (config.FX_LIVE_CONFIG_DIR / "config.json").write_text(json.dumps(layout))
+
+
+@pytest.fixture(autouse=True)
+def _quick_renewals(monkeypatch):
+    monkeypatch.setattr(engine_hold, "RENEW_EVERY_S", 0.1)
+    yield
+    engine_hold.reset()
+    flare_preview_hold._snapshot = None
+    flare_preview_hold._deadline = None
+    flare_preview_hold._session_started_at = None
+    flare_preview_hold.clear_ceiling_lock()
+    flare_preview_hold._held = None
+    room_preview._snapshot = None
+    room_preview._held = None
+    preview_pause.clear()
+
+
+async def _the_other_engine_holds_the_lights(engine: StandIn) -> RemoteEngine:
+    settings.save(address=f"{HOST}:{engine.port}")
+    _write_layout()
+    lo._save(lo.OwnershipRecord(owner=lo.ENGINE))
+    remote = engine_port.light_engine()
+    assert isinstance(remote, RemoteEngine)
+    assert await until(lambda: remote.connected)
+    return remote
+
+
+async def _close(engine: StandIn) -> None:
+    held = flare_preview_hold._held or room_preview._held
+    if held is not None:
+        await held.end("the test ended")
+    engine_port.close_links()
+    await engine.close()
+
+
+def _holds(engine: StandIn, kind: type) -> list:
+    return [r.message for r in engine.of(kind)]
+
+
+def _scene_and_kind():
+    from spectra.models.scene import FlareKind, ParamTarget, SceneDeviceConfig, SceneV2
+    scene = SceneV2(
+        name="Hold Check Scene",
+        devices=[SceneDeviceConfig(id="dev1", target_kind="virtual", target="tv-mapper",
+                                   effect_type="singleColor",
+                                   params={"color": RED, "brightness": 1.0})])
+    kind = FlareKind(name="steady-flare", type="momentary",
+                     params={"brightness": ParamTarget(mode="absolute", value=1.0)})
+    return scene, kind
+
+
+def _colour_card():
+    from spectra.services.color_sets import ColorSetCard, ColorSetEntry, SetScope
+    entry = ColorSetEntry(scope=SetScope(virtual_ids=["tv-mapper"]), color_kind="solid",
+                          color_value=RED, bg_color="#000000")
+    return ColorSetCard(id="preview-set", name="preview-set", kind="set", entries=[entry])
+
+
+# ── the AV Sync flash ───────────────────────────────────────────────────────
+
+def test_the_av_sync_flash_holds_the_lights_flashes_them_and_ends_the_hold():
+    async def main():
+        engine = await StandIn().serve()
+        try:
+            await _the_other_engine_holds_the_lights(engine)
+            driver = av_sync_pattern.PatternDriver()
+            run = await driver.start(duration_s=1.0, seed=7)
+            assert await until(lambda: run.done, timeout_s=5.0)
+            await asyncio.sleep(0.05)
+            return run, engine, driver.active
+        finally:
+            await _close(engine)
+
+    run, engine, still_active = asyncio.run(main())
+    opened = _holds(engine, m.OpenHold)
+    assert opened == [m.OpenHold("preview", ["crystal-mapper", "porch-rail", "tv-strip"],
+                                 seconds=1.0 + av_sync_pattern.PAUSE_MARGIN_S, lease_s=15.0)]
+    hold = engine.holds_ended[0][1]
+    assert len(_holds(engine, m.RenewHold)) >= 3
+    assert all(r.hold == hold for r in _holds(engine, m.RenewHold))
+    draws = _holds(engine, m.DrawHold)
+    # One black picture first, then one each edge, all on the one hold.
+    assert len(draws) == 1 + len(run.edges) and len(run.edges) >= 2
+    assert draws[0].pictures == {}
+    white = {light: [[217, 217, 217]] * pixels for light, pixels in LIGHTS.items()}
+    for (_at, state), draw in zip(run.edges, draws[1:]):
+        assert draw.pictures == (white if state else {})
+    assert _holds(engine, m.EndHold) == [m.EndHold(hold)]
+    assert engine.hold_now is None and not still_active and not run.aborted
+    # Nothing was written over the show.
+    assert engine.writes() == []
+
+
+def test_an_av_sync_flash_stopped_early_ends_its_hold():
+    async def main():
+        engine = await StandIn().serve()
+        try:
+            await _the_other_engine_holds_the_lights(engine)
+            driver = av_sync_pattern.PatternDriver()
+            run = await driver.start(duration_s=10.0, seed=7)
+            await asyncio.sleep(0.3)
+            await driver.stop()
+            return run, engine
+        finally:
+            await _close(engine)
+
+    run, engine = asyncio.run(main())
+    assert len(_holds(engine, m.OpenHold)) == 1
+    assert len(_holds(engine, m.EndHold)) == 1 and engine.hold_now is None
+    assert run.aborted
+
+
+def test_an_av_sync_flash_whose_hold_a_camera_run_takes_stops_and_says_why():
+    async def main():
+        engine = await StandIn().serve()
+        try:
+            await _the_other_engine_holds_the_lights(engine)
+            run = await av_sync_pattern.PatternDriver().start(duration_s=10.0, seed=7)
+            await asyncio.sleep(0.3)
+            engine._on_hold(m.OpenHold("camera", ["tv-strip"], seconds=42.0))
+            assert await until(lambda: run.done, timeout_s=5.0)
+            return run, engine
+        finally:
+            await _close(engine)
+
+    run, engine = asyncio.run(main())
+    assert run.aborted
+    assert run.stopped_because == "That hold has ended: a camera run's hold replaced it."
+    # The camera run's hold is left standing.
+    assert _holds(engine, m.EndHold) == [] and engine.hold_now.holder == "camera"
+
+
+def test_a_refused_hold_says_who_holds_the_lights():
+    async def main():
+        engine = await StandIn().serve()
+        try:
+            await _the_other_engine_holds_the_lights(engine)
+            engine._on_hold(m.OpenHold("camera", ["tv-strip"], seconds=42.0))
+            with pytest.raises(engine_hold.HoldRefused) as refused:
+                await av_sync_pattern.PatternDriver().start(duration_s=1.0)
+            return str(refused.value), engine
+        finally:
+            await _close(engine)
+
+    said, engine = asyncio.run(main())
+    assert said == "A camera run holds the lights; its hold ends in at most 42 s."
+    assert _holds(engine, m.OpenHold) == [] and engine.hold_now.holder == "camera"
+
+
+def test_a_preview_leaves_out_the_lights_the_house_has_off_or_lent():
+    """Rule 1.74: a preview keeps the house levels."""
+    async def main():
+        engine = StandIn()
+        engine.output = {"crystal-mapper": {"state": "show", "level": 0.25},
+                         "tv-strip": {"state": "dark", "level": 0.0}}
+        engine.withheld = {"porch-rail": "lent"}
+        await engine.serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            assert await until(lambda: remote.withheld_lights() == ["porch-rail"])
+            return engine_hold.house_levels(remote, list(LIGHTS))
+        finally:
+            await _close(engine)
+
+    assert asyncio.run(main()) == {"crystal-mapper": 0.25}
+
+
+# ── the flare, transition and drop previews ─────────────────────────────────
+
+async def _open_flare_preview(engine: StandIn, **how) -> dict:
+    remote = await _the_other_engine_holds_the_lights(engine)
+    assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+    scene, kind = _scene_and_kind()
+    return await flare_preview_hold.open_hold(scene, kind, 1.0,
+                                              heartbeat_timeout_s=how.get("heartbeat_s", 15.0))
+
+
+def _showing_tv_mapper(effect: str = "singleColor", config: dict | None = None) -> StandIn:
+    engine = StandIn()
+    config = config or {"color": "#0000ff", "brightness": 1.0}
+    engine.groups = {"tv-mapper": {"id": "tv-mapper", "active": True, "config": {},
+                                   "effect": {"type": effect, "config": config}}}
+    engine.output = {"tv-strip": {"state": "show", "level": 0.5}}
+    return engine
+
+
+def test_the_flare_preview_draws_on_the_hold_at_the_house_level_and_ends_it_on_close():
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            opened = await _open_flare_preview(engine)
+            # The scene's red, at the house's half level for the strip.
+            drawn = await until(lambda: engine.hold_now is not None and engine.hold_now.pictures
+                                == {"tv-strip": [[128, 0, 0]] * 3}, timeout_s=5.0)
+            await asyncio.sleep(0.3)
+            renewed = len(_holds(engine, m.RenewHold))
+            process = flare_preview_hold._held.process
+            closed = await flare_preview_hold.close_hold()
+            await asyncio.wait_for(process.wait(), 5.0)
+            return opened, drawn, renewed, closed, engine
+        finally:
+            await _close(engine)
+
+    opened, drawn, renewed, closed, engine = asyncio.run(main())
+    assert opened["held"] and opened["first_open"] and drawn
+    assert _holds(engine, m.OpenHold) == [m.OpenHold("preview", ["tv-strip"], seconds=180.0,
+                                                     lease_s=15.0)]
+    assert renewed >= 2
+    assert closed == {"reverted": True}
+    assert len(_holds(engine, m.EndHold)) == 1 and engine.hold_now is None
+    assert engine.writes() == [] and not flare_preview_hold.active()
+
+
+def test_the_flare_preview_ends_its_hold_when_its_page_stops_answering():
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            await _open_flare_preview(engine, heartbeat_s=0.2)
+            await asyncio.sleep(0.3)
+            swept = await flare_preview_hold.sweep_once()
+            return swept, engine
+        finally:
+            await _close(engine)
+
+    swept, engine = asyncio.run(main())
+    assert swept and not flare_preview_hold.active()
+    assert len(_holds(engine, m.EndHold)) == 1 and engine.hold_now is None
+
+
+def test_the_flare_preview_ends_at_its_end_time(monkeypatch):
+    monkeypatch.setattr(flare_preview_hold, "MAX_HOLD_DURATION_S", 0.5)
+
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            await _open_flare_preview(engine)
+            renderer = flare_preview_hold._held.process
+            ended = await until(lambda: flare_preview_hold._snapshot is None, timeout_s=3.0)
+            await asyncio.wait_for(renderer.wait(), 5.0)
+            return ended, flare_preview_hold.locked_until_reopen(), engine
+        finally:
+            await _close(engine)
+
+    ended, locked, engine = asyncio.run(main())
+    assert _holds(engine, m.OpenHold)[0].seconds == 0.5
+    assert ended and locked and engine.hold_now is None
+
+
+def test_a_second_preview_replaces_the_first():
+    from spectra.api import preview as preview_api
+
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            await _open_flare_preview(engine)
+            first = engine.hold_now.id
+            renderer = flare_preview_hold._held.process
+            run = await av_sync_pattern.PatternDriver().start(duration_s=1.0, seed=3)
+            flare_ended = await until(lambda: flare_preview_hold._snapshot is None)
+            await asyncio.wait_for(renderer.wait(), 5.0)
+            second = engine.hold_now.id
+            # The flare page's next lap and heartbeat, while the flash runs.
+            scene, kind = _scene_and_kind()
+            next_lap = await flare_preview_hold.open_hold(scene, kind, 1.0, heartbeat_timeout_s=15.0)
+            heartbeat = await preview_api.heartbeat_preview()
+            assert await until(lambda: run.done, timeout_s=5.0)
+            return first, second, flare_ended, next_lap, heartbeat, run, engine
+        finally:
+            await _close(engine)
+
+    first, second, flare_ended, next_lap, heartbeat, run, engine = asyncio.run(main())
+    assert first != second and flare_ended
+    assert (first, "a preview's hold replaced it") in [(h, why) for _at, h, why in engine.holds_ended]
+    # The replaced preview does not take the lights back.
+    said = {"expired": True, "reason": "engine_ended", "detail": "the AV Sync flash replaced it"}
+    assert next_lap == {"held": False, **said}
+    assert heartbeat == {"active": False, "remaining_s": 0.0, **said}
+    assert [o.holder for o in _holds(engine, m.OpenHold)] == ["preview", "preview"]
+    assert not run.aborted
+
+
+def test_a_scene_fired_by_hand_during_a_preview_is_refused_with_the_reason():
+    from spectra.api import scenes as scenes_api
+
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            await _open_flare_preview(engine)
+            scene, _kind = _scene_and_kind()
+            scene_store.save(scene)
+            with pytest.raises(HTTPException) as refused:
+                await scenes_api.fire_scene(scene.id, scenes_api.FireRequest(dry_run=False))
+            return refused.value, engine
+        finally:
+            await _close(engine)
+
+    refused, engine = asyncio.run(main())
+    assert refused.status_code == 409
+    assert refused.detail == "A preview holds the lights; its hold ends in at most 180 s."
+    assert engine.writes() == []
+
+
+# ── the colour preview ──────────────────────────────────────────────────────
+
+def test_the_colour_preview_holds_its_lights_and_ends_the_hold_on_release():
+    async def main():
+        # A colour set writes an effect's `gradient`; Gradient without roll or
+        # modulation draws it as one steady colour.
+        engine = await _showing_tv_mapper("gradient", {"gradient": "#0000ff"}).serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            started = await room_preview.start(_colour_card(), hold=False)
+            drawn = await until(lambda: engine.hold_now is not None and engine.hold_now.pictures
+                                == {"tv-strip": [[128, 0, 0]] * 3}, timeout_s=5.0)
+            released = await room_preview.release()
+            return started, drawn, released, engine
+        finally:
+            await _close(engine)
+
+    started, drawn, released, engine = asyncio.run(main())
+    assert started["applied"] and started["virtuals"] == ["tv-mapper"] and drawn
+    assert _holds(engine, m.OpenHold) == [m.OpenHold("preview", ["tv-strip"],
+                                                     seconds=room_preview.TAP_HOLD_S,
+                                                     lease_s=15.0)]
+    assert released == {"reverted": True}
+    assert len(_holds(engine, m.EndHold)) == 1 and engine.hold_now is None
+    assert engine.writes() == []
+
+
+def test_the_renderer_only_draws_on_the_engine_this_process_holds_the_lights_on():
+    """The renderer connects where the hold's own connection reached, so a
+    test's renderer reaches the stand-in and nothing else."""
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            await remote.get_hold(m.GetHold())
+            return remote.holds_peer(), engine.port
+        finally:
+            await _close(engine)
+
+    peer, port = asyncio.run(main())
+    assert peer[:2] == (HOST, port)
+
+
+def test_held_preview_lights_leave_out_a_dummy_device():
+    listing = {"devices": [
+        {"id": "crystal-mapper", "type": "wled", "config": {"pixel_count": 4},
+         "virtuals": ["crystal-mapper"]},
+        {"id": "gap-crystal-mapper", "type": "dummy", "config": {"pixel_count": 2},
+         "virtuals": ["crystal-mapper"]},
+        {"id": "tv-strip", "type": "wled", "config": {"pixel_count": 3},
+         "virtuals": ["tv-mapper"]}]}
+    assert held_preview.lights_for(listing, ["crystal-mapper"]) == {"crystal-mapper": 4}

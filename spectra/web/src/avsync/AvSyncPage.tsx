@@ -121,7 +121,10 @@ export default function AvSyncPage() {
         setEstimate(est);
         const rec = m.measurement as Measurement | null;
         if (rec) setResults((r) => [rec, ...r]);
-        if (m.aborted) toast('Pattern stopped early — room restored', 'info');
+        // On the new engine's hold the server says why a flash stopped, such as
+        // another hold taking the lights.
+        if (m.aborted && typeof m.stopped_because === 'string') toast(`Pattern stopped early. ${m.stopped_because}`, 'info');
+        else if (m.aborted) toast('Pattern stopped early — room restored', 'info');
         else if (est.ok) toast(`Measured: lights ${fmtOffset(est.av_offset_ms)}`, 'success');
         else toast(`No number this time — ${est.reason}`, 'info');
         break;

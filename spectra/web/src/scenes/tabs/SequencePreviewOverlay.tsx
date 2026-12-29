@@ -57,6 +57,7 @@
  * Every time here is server-computed (marks[].mark_s / fire_at_s /
  * ramp_*_s, cues[].at_s); this file derives none of them. */
 import { useEffect, useState } from 'react';
+import { previewError } from '../../api/client';
 import Icon from '../../components/Icon';
 import HelpLink from '../../help/HelpLink';
 import {
@@ -101,7 +102,7 @@ export default function SequencePreviewOverlay({ scene, onClose, onDropOffsetCha
   const [dropSwitch, setDropSwitch] = useState(true);
   const [timeline, setTimeline] = useState<PhasePreviewTimeline | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { holdExpired, onHoldExpired, clearExpired } = useHeartbeat();
+  const { holdExpired, expiredWhy, onHoldExpired, clearExpired } = useHeartbeat();
   // THE PRE-DROP to try: its kind (null = none) and, per kind, the gap the
   // slider last set — always read back clamped into the draft's window.
   const { data: registry } = useRegistry();
@@ -132,8 +133,8 @@ export default function SequencePreviewOverlay({ scene, onClose, onDropOffsetCha
     timeline,
     fire: (step) => fireSequencePreview(scene.id, intensity, chargeGapMs, lullGapMs, step,
       dropSwitch, draftDropMs, preDrop)
-      .then((res) => { if (res.expired) onHoldExpired(); })
-      .catch((e) => setError(String(e))),
+      .then((res) => { if (res.expired) onHoldExpired(res.detail); })
+      .catch((e) => setError(previewError(e))),
   });
 
   useEffect(() => () => { void closeFlarePreview(); }, []);
@@ -307,8 +308,13 @@ export default function SequencePreviewOverlay({ scene, onClose, onDropOffsetCha
         {holdExpired && (
           <div style={{ fontSize: 12, padding: '6px 8px', borderRadius: 6, marginBottom: 4,
                         background: 'var(--accent)', color: '#1a1024' }}>
-            ⏱ This preview reached its maximum hold time and let go of your room on its
-            own — your show has resumed. Close and reopen — or nudge a slider — to look again.
+            {expiredWhy ? (
+              <>⏱ This preview let go of your room because {expiredWhy}. Close and
+              reopen — or nudge a slider — to look again.</>
+            ) : (
+              <>⏱ This preview reached its maximum hold time and let go of your room on its
+              own — your show has resumed. Close and reopen — or nudge a slider — to look again.</>
+            )}
           </div>
         )}
         {error && <div style={{ color: 'var(--danger, #f66)', fontSize: 12 }}>{error}</div>}

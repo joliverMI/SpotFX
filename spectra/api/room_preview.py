@@ -16,11 +16,12 @@ spectra.services.color_sets.ColorSetCard (extra="ignore"), so an unsaved
 draft previews without ever touching storage/color_sets.json."""
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from spectra.services import room_preview
 from spectra.services.color_sets import ColorSetCard
+from spectra.services.engine_hold import HoldRefused
 
 router = APIRouter(prefix="/api/room-preview", tags=["spectra-room-preview"])
 
@@ -36,12 +37,20 @@ class PreviewUpdateRequest(BaseModel):
 
 @router.post("/start")
 async def start_preview(body: PreviewStartRequest):
-    return await room_preview.start(body.card, hold=body.hold)
+    try:
+        return await room_preview.start(body.card, hold=body.hold)
+    except HoldRefused as exc:
+        # The other engine would not give the preview the lights; the
+        # sentence says who holds them.
+        raise HTTPException(409, str(exc))
 
 
 @router.post("/update")
 async def update_preview(body: PreviewUpdateRequest):
-    return await room_preview.update(body.card)
+    try:
+        return await room_preview.update(body.card)
+    except HoldRefused as exc:
+        raise HTTPException(409, str(exc))
 
 
 @router.post("/release")

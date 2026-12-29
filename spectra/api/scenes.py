@@ -20,7 +20,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from spectra.models.scene import SceneV2
-from spectra.services import color_sets, color_wheel, scene_compiler, scene_store
+from spectra.services import color_sets, color_wheel, engine_hold, scene_compiler, scene_store
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +81,11 @@ async def fire_scene(scene_id: str, body: FireRequest | None = None):
     if scene is None:
         raise HTTPException(404, "scene not found")
     body = body or FireRequest()
+    if not body.dry_run:
+        try:
+            await engine_hold.refuse_while_held()
+        except engine_hold.HoldRefused as exc:
+            raise HTTPException(409, str(exc))
     try:
         return await scene_compiler.fire_scene(
             scene, intensity=body.intensity, dry_run=body.dry_run)
