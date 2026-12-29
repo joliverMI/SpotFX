@@ -30,9 +30,10 @@ down is reported as `applied: "stored"`, never claimed as live.
 TWO SYSTEMS (spectra/services/light_system.py). Every answer carries
 `system`: "today" while this process's stores keep the lights' settings,
 "new" while the other engine holds the lights. Then the listing is the
-engine's own and every save is made in the engine
-(device_console.engine_listing / save_on_engine); this process's stores
-are left as they were for when today's system takes the lights back.
+engine's own, `fields` included, and every save is made in the engine
+(device_console.engine_listing / save_on_engine), which refuses a setting
+that engine does not use; this process's stores are left as they were for
+when today's system takes the lights back.
 """
 from __future__ import annotations
 
@@ -40,7 +41,6 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from spectra.engine_port import light_engine
 from spectra.engine_port import messages as port
 from spectra.services import device_console, light_system
 
@@ -74,14 +74,10 @@ def _on_today(out):
 
 
 async def _save(msg: port.Message, *, now: bool = False):
-    # new_holds() and light_engine() each read the ownership record, so a
-    # switch between the two reads can label the answer with the system the
-    # lights just left. It cannot make two writers: today's write seam reads
-    # the record again before each write (fx_seam._require_owner).
     try:
-        if light_system.new_holds():
-            return await device_console.save_on_engine(light_engine(), msg)
-        engine = light_engine()
+        system, engine = light_system.reach()
+        if system == light_system.NEW:
+            return await device_console.save_on_engine(engine, msg)
         return _on_today(engine.apply_now(msg) if now else await engine.apply(msg))
     except device_console.DeviceOpError as exc:
         return _refused(exc)
@@ -90,10 +86,10 @@ async def _save(msg: port.Message, *, now: bool = False):
 @router.get("")
 async def get_devices():
     try:
-        if light_system.new_holds():
-            return {**await device_console.engine_listing(light_engine()),
-                    "system": light_system.NEW}
-        return _on_today(await light_engine().lights())
+        system, engine = light_system.reach()
+        if system == light_system.NEW:
+            return {**await device_console.engine_listing(engine), "system": system}
+        return _on_today(await engine.lights())
     except device_console.DeviceOpError as exc:
         return _refused(exc)
 

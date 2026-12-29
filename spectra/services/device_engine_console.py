@@ -12,28 +12,26 @@ What the operations keep to:
 
   * a save the engine refuses, or does not answer, is a stated rejection in
     its words;
-  * a light's settings are named as the engine names them. It stores any
-    name it is given and uses only the ones it knows, so a wrong name would
-    look saved and change nothing: a setting that none of its lights of that
-    type holds is refused here, with the names they do hold;
-  * the engine matches a category by its exact name only, so a spoken one is
-    matched here first, against the engine's own list and by the rule
-    today's system uses (device_console.match_category).
+  * a light's settings are named as the engine names them, and one it does
+    not use is refused with the names it does (device_console.engine_fields
+    and save_on_engine, which the Devices page's saves go through too);
+  * the engine matches a category by its exact name only, so a category
+    command's spoken name is matched here first, against the engine's own
+    list and by the rule today's system uses (device_console.match_category).
+    set_device_categories passes its names on as they are, as it does on
+    today's system, and the engine refuses one it does not have.
 """
 from __future__ import annotations
 
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 
 from spectra.engine_port import RemoteEngine, light_engine
 from spectra.engine_port import messages as port
 from spectra.services import light_system
 from spectra.services.device_console import (DeviceOpError, _device_name, _guarded_async,
-                                             _whole_ms, check_device_type, engine_lights,
-                                             engine_listing, engine_refused, match_category,
-                                             save_on_engine)
-
-#: The settings every light of the engine has, whatever its type.
-EVERY_LIGHT = ("name", "pixel_count", "refresh_rate")
+                                             _whole_ms, check_device_type, engine_fields,
+                                             engine_lights, engine_listing, engine_refused,
+                                             match_category, save_on_engine)
 
 
 def _engine() -> RemoteEngine:
@@ -49,31 +47,9 @@ def _engine() -> RemoteEngine:
 
 # ── the lights ──────────────────────────────────────────────────────────────
 
-def _setting_names(device_type: str, devices: Iterable[dict]) -> list[str]:
-    """The settings the engine keeps for a light of this type, as far as its
-    own lights show: it has no list of them to ask for. A setting that holds
-    a table (a Hue light's bulbs) is left out, since pairing writes those."""
-    held = {name for device in devices if device.get("type") == device_type
-            for name, value in (device.get("config") or {}).items()
-            if not isinstance(value, (dict, list))}
-    return sorted(held.union(EVERY_LIGHT))
-
-
-def _refuse_unknown_settings(device_type: str, config: dict, devices: list[dict]) -> None:
-    known = _setting_names(device_type, devices)
-    unknown = sorted(set(config).difference(known))
-    if unknown:
-        raise DeviceOpError(
-            f"the new system's {device_type} lights have no setting named "
-            f"{', '.join(unknown)}, so nothing was saved", known_settings=known)
-
-
 @_guarded_async
 async def list_devices() -> dict:
-    listing = await engine_listing(_engine())
-    listing["fields"] = {kind: [{"name": name} for name in _setting_names(kind, listing["devices"])]
-                         for kind in listing["types"]}
-    return {**listing, "system": light_system.NEW}
+    return {**await engine_listing(_engine()), "system": light_system.NEW}
 
 
 @_guarded_async
@@ -81,7 +57,7 @@ async def get_device_params(device_type: str) -> dict:
     check_device_type(device_type)
     devices = (await engine_lights(_engine()))["devices"]
     return {"type": device_type, "system": light_system.NEW,
-            "fields": [{"name": name} for name in _setting_names(device_type, devices)]}
+            "fields": engine_fields(device_type, devices)}
 
 
 @_guarded_async
@@ -89,21 +65,15 @@ async def create_device(type: str, config: dict) -> dict:  # noqa: A002
     config = port.plain_copy(config or {})
     check_device_type(type)
     _device_name(config.get("name"))
-    engine = _engine()
-    _refuse_unknown_settings(type, config, (await engine_lights(engine))["devices"])
-    return await save_on_engine(engine, port.SaveLight(config, light_type=type))
+    return await save_on_engine(_engine(), port.SaveLight(config, light_type=type))
 
 
 @_guarded_async
 async def update_device(device_id: str, config: dict) -> dict:
     if not isinstance(config, dict) or not config:
         raise DeviceOpError("nothing to change")
-    engine = _engine()
-    devices = (await engine_lights(engine))["devices"]
-    device = next((d for d in devices if d["id"] == device_id), None)
-    if device is not None:
-        _refuse_unknown_settings(device["type"], config, devices)
-    return await save_on_engine(engine, port.SaveLight(port.plain_copy(config), light=device_id))
+    return await save_on_engine(_engine(), port.SaveLight(port.plain_copy(config),
+                                                          light=device_id))
 
 
 @_guarded_async

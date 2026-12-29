@@ -1233,6 +1233,8 @@ export const HELP_SECTIONS: HelpSection[] = [
         keywords: 'devices new system engine timing offset save edit which system lights av sync per device apply sonic',
         body: [
           'While the new system holds the lights, the Devices page lists the new engine\'s own lights and settings, and says so in a line at the top. Every save — a setting, a grouping, a timing offset — goes to the new engine, and so does Apply on AV Sync\'s per-device panel. The answer says "on the new system".',
+          'THE SETTINGS ARE THE NEW SYSTEM\'S, under its own names, and there are fewer of them: every light has name, pixel_count and refresh_rate; a WLED adds address and hardware_id; a Hue area adds bridge and area. A setting its lights hold beyond these is listed too. A name it does not use, such as today\'s ip_address, is refused and nothing is saved, on this page and by Sonic alike.',
+          'WHERE A LIGHT IS takes effect later. The new system reads a WLED\'s address and hardware ID, and a Hue area\'s bridge and area, when it starts on the light. A change to one is saved at once, but a light that is already lit stays on the old one until the new system next takes the lights, and the page says so when you save. A name, pixel count or refresh rate is used straight away.',
           'Today\'s system keeps its own settings for the same lights, untouched, for when it takes them back. So an offset set on one system is not set on the other.',
           'Sonic\'s device commands work the same way: they read and save the new system\'s lights, timing and groupings, and Sonic\'s answer says "on the new system".',
         ],
@@ -3422,8 +3424,9 @@ export const HELP_SECTIONS: HelpSection[] = [
         title: 'Read the banner first: is the room running?',
         keywords: 'live stored running not running activation applies now later ownership handover',
         body: [
-          'The banner at the top of the page says one of two things, and it changes what a save does.',
+          'The banner at the top of the page says one of three things, and it changes what a save does.',
           'THE ROOM IS RUNNING — Disco Lights owns the lights and the light stack is up. A save goes straight through to the running device AND is written to the config in one step; the fixture follows immediately.',
+          'THE NEW SYSTEM IS RUNNING — the other engine holds the lights, and a save goes to it. See "Editing the new system\'s lights" for what changes at once and what waits.',
           'THE ROOM IS NOT RUNNING — nothing is driving the lights right now. A save is still kept: it is validated the same way and written into Disco Lights\' own light config, and it comes up the next time the room is taken back. The page says so on every save. An edit made while the room is dark is never lost, and never claimed to have reached a fixture when it did not.',
         ],
       },
@@ -3448,6 +3451,7 @@ export const HELP_SECTIONS: HelpSection[] = [
           'BASE is what every device type shares: name, icon, centre offset, refresh rate and (for networked devices) the IP address or hostname. The section under it is what THAT type adds — a WLED\'s sync mode and timeout, a Hue\'s entertainment group name and port, an E1.31\'s universe and priority, a DDP\'s destination id, a UDP device\'s packet type. A field marked * is required.',
           'Six device types are offered: wled, hue, e131, ddp, udp and dummy. Those are the drivers this app actually ships. LedFX has more; their code is not here, so a device of one of those types could never come up — offering it would be offering something that cannot work. Serial devices (com port, baud rate) are absent for the same reason.',
           'A save sends only the fields you changed; everything else is left exactly as it was. If the driver refuses a value, the page shows the driver\'s own reason rather than a generic failure.',
+          'ON THE NEW SYSTEM the fields are the ones its engine uses, under its own names, not the drivers\' described here. See "Editing the new system\'s lights".',
         ],
       },
       {
@@ -3491,6 +3495,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         body: [
           'Press "+ New", pick a type, and fill in the fields; the required ones are marked *. Every type needs a name; networked types need an address; most need a pixel count.',
           'Creating a device also creates the virtual that renders onto it, covering the whole device, so it is usable straight away. With the room running the device comes up immediately; with the room down it comes up the next time the room is taken back.',
+          'ON THE NEW SYSTEM the form asks for that system\'s own settings. It lights only WLED and Hue: a WLED needs its address and hardware_id, and a Hue area its bridge and area, and then its bulbs read from the bridge, which the new system\'s pairing does. A device of another type is kept there and sent nothing.',
           'There is no delete. Removing a device would tear down its virtuals and rewrite the scenes that address them, which is a bigger and less reversible action than this page is for.',
         ],
       },
@@ -3499,7 +3504,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         title: 'Talking to Sonic about devices',
         keywords: 'sonic agent chat voice device rename timing offset grouping create settings console category categories add new delete rename single wled',
         body: [
-          'ON THE NEW SYSTEM all of this reads and saves the new system\'s own lights, and Sonic says "on the new system" when it reports back. The new system names some settings differently (a WLED\'s address is "address"), so Sonic works from the names its lights already carry and refuses one they do not have rather than saving it unused. See "Editing the new system\'s lights".',
+          'ON THE NEW SYSTEM all of this reads and saves the new system\'s own lights, and Sonic says "on the new system" when it reports back. The new system names some settings differently (a WLED\'s address is "address"), so Sonic works from the same list of settings this page shows there and refuses a name that is not on it rather than saving it unused. See "Editing the new system\'s lights".',
           'Everything this page can set, Sonic can set too — "make the hue lights fire 80 ms earlier", "rename the back strip to Sofa", "put the tv mapper in Strips", "what parameters does a wled device have". Sonic reads the same driver definitions and writes through the same checks, and reports back whether the change reached the running room or was stored for the next activation.',
           'This covers the CATEGORY ITSELF too, not only a device\'s membership in one that already exists — "add a device category called Single WLED and put the porch rail and dining table in it" creates the category and puts those two devices\' virtual in it in one go. Sonic can also rename or delete a whole category, and will refuse (and say so) rather than invent a second category under a name already in use, or guess between two similarly-named categories.',
         ],
