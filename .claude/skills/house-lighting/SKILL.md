@@ -338,9 +338,13 @@ worth knowing cold:
     music show from `house_program.music_show_wanted()`, which keeps
     house.py's debounce. Calm sends nothing on that engine (`music_part()`
     is the one place that decides it), `room` acts as `join` until SPEC-180,
-    and the mode's music levels are the music show's base levels. A new
-    music-driven path that reads a mode needs the same `in_charge()`
-    question. docs/agents/house-lighting.md's last section.
+    and the mode's music levels are the music show's base levels. Until
+    the house program answers after a restart or a switch (`waiting()`,
+    keyed on the record's `switch` counter) the music show offers nothing
+    and music changes nothing; an answer with no mode runs the music as
+    with no mode, `asleep` or not. A new music-driven path that reads a
+    mode needs the same `in_charge()` and `waiting()` questions.
+    docs/agents/house-lighting.md's last section.
 
 ## Sonic reach
 
