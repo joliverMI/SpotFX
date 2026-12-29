@@ -609,6 +609,29 @@ incoming `"eye"` snapshot it names `"sauron"` alongside it (`TRANSITION_ADOPTERS
 the two together: a new `"eye"` special case here needs `"sauron"` too
 (sauron-effect skill).
 
+## A ONE-ROW (or one-column) group is FLAT, never a divide by zero (HOUS-435-111, 2026-12-29)
+
+`do_once` projects the normalized position space onto the panel with one
+half-span per axis (`sx`, `sy`). A strip bound as a matrix has only one row,
+so that axis's half-span `(r_height - 1) / 2` is **0** — and this effect
+divides by `sx`/`sy` in a dozen places (the body trail, the swim step, the
+per-frame position integration). The zeros seeded NaNs that reached an
+index cast in `_sample_field`, the drawing thread ENDED, and the service
+restarted up to 90 s later.
+
+So `do_once` treats a degenerate axis as flat: it gets the half-span of a
+2-cell axis (`radius_scale * 0.5`), which keeps every division finite and
+keeps the fish bounded around the single row/column, while `s_min` — the
+isotropic SCREEN-space scale behind body size, turn radius and cruise speed
+— is taken from the axis that is really there, so a flat panel still swims
+at a sane speed instead of freezing at the old `1e-3` floor. A panel with
+both axes keeps exactly the original formulas: `tests/test_fish.py`'s
+`test_a_two_dimensional_group_keeps_its_original_projection` pins that, and
+`test_a_flat_group_renders_instead_of_ending_the_drawing_thread` runs the
+whole arc at 1x72, 37x1 and 1x1 under `np.errstate(divide="raise",
+invalid="raise")`. If you add a new `/ self.sx` anywhere, it is already
+safe; do not instead re-floor `sx`/`sy` at the call site.
+
 ## Everything else worth knowing before a change
 
 - **Body follows the RECORDED PATH, not a bend model**: the front half of

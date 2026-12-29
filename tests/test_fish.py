@@ -2147,3 +2147,90 @@ def test_rear_body_rides_the_water_while_the_school_is_clamped(tmp_path):
             "length behind the centre"
         )
     _run(main())
+
+
+# ── a one-row or one-column group is FLAT, never a divide by zero ───────
+async def _shaped_room(tmp_path, name, rows, cols, config=None, seed=5):
+    """A room at any panel shape, including the degenerate ones a strip
+    bound as a matrix has (`_room` above is his crystal-mapper's 72x37)."""
+    steady_random.reseed(seed)
+    host = await headless.start_headless_host(
+        str(tmp_path / name), pixel_count=rows * cols, rows=rows,
+        device_id=name,
+    )
+    virtual = host.virtuals.get(name)
+    cm = headless.fake_clock()
+    clock = cm.__enter__()
+    effect = headless.attach_effect(
+        host, virtual, "fish", dict(config or HIS_MATRIX)
+    )
+    return _Room(host, virtual, clock, effect, cm)
+
+
+@pytest.mark.parametrize("rows,cols", [(1, 72), (37, 1), (1, 1)])
+def test_a_flat_group_renders_instead_of_ending_the_drawing_thread(
+    tmp_path, rows, cols
+):
+    """HOUS-435-111. A one-row group — the TV strip bound as a matrix —
+    has no span on that axis, so its half-span was 0 and every `px /
+    self.sy` was a divide by zero: the NaNs it seeded reached an index
+    cast, the drawing thread ended, and the service restarted up to 90s
+    later. The whole arc must run with no zero division and no NaN, and
+    the one row (or column) there is must actually light."""
+    async def main():
+        room = await _shaped_room(tmp_path, f"flat-{rows}x{cols}", rows, cols)
+        eff = room.effect
+        lit = 0
+        with np.errstate(divide="raise", invalid="raise"):
+            room.step(4)
+            assert eff.sx > 0.0 and eff.sy > 0.0 and eff.s_min > 0.0, (
+                f"a {rows}x{cols} group left a zero scale: sx={eff.sx} "
+                f"sy={eff.sy} s_min={eff.s_min}"
+            )
+            for phase, secs, beats in (
+                (None, 2.0, None), ("charge", 3.0, 12), ("lull", 3.0, None),
+                ("drop", 4.0, None), ("none", 2.0, None),
+            ):
+                if phase is None:
+                    room.step(int(secs / DT))
+                else:
+                    room.ramp(phase, secs, beats)
+                assert np.all(np.isfinite(eff.p_x[: eff.n])), (
+                    f"a fish's x went non-finite in {phase or 'rest'}"
+                )
+                assert np.all(np.isfinite(eff.p_y[: eff.n])), (
+                    f"a fish's y went non-finite in {phase or 'rest'}"
+                )
+                assert np.all(np.isfinite(room.frame)), (
+                    f"the rendered frame went non-finite in "
+                    f"{phase or 'rest'}"
+                )
+                lit = max(lit, int(np.count_nonzero(
+                    room.frame.astype(float).max(axis=1) > 6.0
+                )))
+        assert lit > 0, (
+            f"nothing was ever drawn on a {rows}x{cols} group"
+        )
+        await _close(room)
+    _run(main())
+
+
+@pytest.mark.parametrize("rows,cols", [(2, 2), (8, 16), (37, 2), (ROWS, COLS)])
+def test_a_two_dimensional_group_keeps_its_original_projection(
+    tmp_path, rows, cols
+):
+    """The flat-axis guard above may not move a panel that has both axes:
+    every 2D shape must still get exactly the projection and the
+    screen-space scale the original formulas gave it."""
+    async def main():
+        room = await _shaped_room(tmp_path, f"2d-{rows}x{cols}", rows, cols)
+        eff = room.effect
+        room.step(4)
+        rs = eff.radius_scale
+        assert eff.sx == pytest.approx(rs * (cols - 1) / 2.0)
+        assert eff.sy == pytest.approx(rs * (rows - 1) / 2.0)
+        assert eff.s_min == pytest.approx(max(
+            rs * min((cols - 1) / 2.0, (rows - 1) / 2.0), 1e-3
+        ))
+        await _close(room)
+    _run(main())
