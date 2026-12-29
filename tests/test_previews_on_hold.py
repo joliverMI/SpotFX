@@ -567,6 +567,62 @@ def test_the_flare_preview_ends_at_its_end_time(monkeypatch):
     assert ended and locked and engine.hold_now is None
 
 
+# ── a house mode that changes during a preview ──────────────────────────────
+# A bug in the previews on the hold (#675): a mode the house turns to while
+# a preview holds the lights, Night light among them, waited up to 180 s for
+# the preview. The engine refuses the house's writes while a hold stands, so
+# its status keeps the old mode's levels; the preview ends instead, at its
+# first renewal after the house program says so, and its page says why.
+
+@pytest.mark.parametrize("change, why", [
+    ({"mode": {"id": "night-light", "name": "Night light"}},
+     "the house mode changed to Night light"),
+    ({"enabled": False}, "house lighting was switched off"),
+])
+def test_a_preview_ends_when_the_house_changes_mode_under_it(monkeypatch, change, why):
+    from spectra.api import preview as preview_api
+    said = {"enabled": True, "mode": {"id": "standard", "name": "Standard"},
+            "music": {"policy": "show", "hue": "join"}}
+
+    async def fetch(host, port):
+        return json.loads(json.dumps(said))
+
+    monkeypatch.setattr(house_program, "fetch", fetch)
+
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            # The follower's read, which the app makes once a second.
+            await house_program.step()
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            scene, kind = _scene_and_kind()
+            await flare_preview_hold.open_hold(scene, kind, 1.0, heartbeat_timeout_s=15.0)
+            assert await until(lambda: engine.hold_now is not None
+                               and engine.hold_now.pictures, timeout_s=5.0)
+            renderer = flare_preview_hold._held.process
+            renewed = len(_holds(engine, m.RenewHold))
+            for _ in range(3):
+                await house_program.step()
+                await asyncio.sleep(0.15)
+            kept = (engine.hold_now is not None, len(_holds(engine, m.RenewHold)) - renewed)
+            said.update(change)
+            await house_program.step()
+            ended = await until(flare_preview_hold.locked_until_reopen, timeout_s=1.0)
+            if ended:
+                await asyncio.wait_for(renderer.wait(), 5.0)
+            return kept, ended, await preview_api.heartbeat_preview(), engine
+        finally:
+            await _close(engine)
+
+    (held, renewals), ended, heartbeat, engine = asyncio.run(main())
+    # The same mode read again keeps the preview going.
+    assert held and renewals >= 3
+    assert ended and engine.hold_now is None and len(_holds(engine, m.EndHold)) == 1
+    assert heartbeat == {"active": False, "remaining_s": 0.0, "expired": True,
+                         "reason": "engine_ended", "detail": why}
+
+
 def test_a_second_preview_replaces_the_first():
     from spectra.api import preview as preview_api
 
