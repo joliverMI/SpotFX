@@ -450,6 +450,100 @@ def test_the_colour_preview_holds_its_lights_and_ends_the_hold_on_release():
     assert engine.writes() == []
 
 
+# ── a first picture that fails ──────────────────────────────────────────────
+# The review of this change, finding 2: when the first picture of a preview
+# fails, its hold is released, in the colour preview and in every other.
+
+def _first_picture_fails(monkeypatch) -> list:
+    failed = []
+
+    async def apply(self, writes, **how):
+        failed.append(self)
+        raise engine_hold.HoldRefused("The preview renderer has stopped.")
+
+    monkeypatch.setattr(held_preview.HeldPreview, "apply", apply)
+    return failed
+
+
+def test_a_colour_preview_whose_first_picture_fails_ends_its_hold(monkeypatch):
+    failed = _first_picture_fails(monkeypatch)
+
+    async def main():
+        engine = await _showing_tv_mapper("gradient", {"gradient": "#0000ff"}).serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            with pytest.raises(engine_hold.HoldRefused) as refused:
+                await room_preview.start(_colour_card(), hold=False)
+            # Read before the test's own cleanup ends what is left open.
+            return (str(refused.value), len(_holds(engine, m.EndHold)), engine.hold_now,
+                    engine_hold.current(), room_preview.active(), engine)
+        finally:
+            await _close(engine)
+
+    said, ends, standing, current, active, engine = asyncio.run(main())
+    assert said == "The preview renderer has stopped."
+    assert len(_holds(engine, m.OpenHold)) == 1
+    assert ends == 1 and standing is None and current is None and not active
+    assert failed[0].process.returncode is not None
+
+
+def test_a_flare_preview_whose_first_picture_fails_ends_its_hold(monkeypatch):
+    """The transition and drop previews open their hold on the same path."""
+    failed = _first_picture_fails(monkeypatch)
+
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            with pytest.raises(engine_hold.HoldRefused) as refused:
+                await _open_flare_preview(engine)
+            # Read before the test's own cleanup ends what is left open.
+            return (str(refused.value), len(_holds(engine, m.EndHold)), engine.hold_now,
+                    engine_hold.current(), flare_preview_hold._held, engine)
+        finally:
+            await _close(engine)
+
+    said, ends, standing, current, session, engine = asyncio.run(main())
+    assert said == "The preview renderer has stopped."
+    assert len(_holds(engine, m.OpenHold)) == 1
+    assert ends == 1 and standing is None and current is None and session is None
+    assert not flare_preview_hold.active() and failed[0].process.returncode is not None
+
+
+def test_a_first_picture_the_engine_refuses_ends_the_hold():
+    """A draw the engine refuses as invalid leaves its hold standing on the
+    engine until the hold's lease runs out (15 s), unless the preview ends
+    it. The colour preview draws from its renderer; the AV Sync flash draws
+    itself, and its first draw is a black picture."""
+    async def main():
+        engine = _showing_tv_mapper("gradient", {"gradient": "#0000ff"})
+        engine.refusing["draw-hold"] = m.Refusal(
+            "invalid", "the picture of tv-strip has 4 pixels, and the light 3")
+        await engine.serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            await room_preview.start(_colour_card(), hold=True)
+            process = room_preview._held.process
+            colour_ended = await until(lambda: engine.hold_now is None, timeout_s=5.0)
+            await asyncio.wait_for(process.wait(), 5.0)
+            run = await av_sync_pattern.PatternDriver().start(duration_s=1.0, seed=7)
+            flash_ended = await until(lambda: run.done and engine.hold_now is None,
+                                      timeout_s=5.0)
+            return colour_ended, flash_ended, run, engine
+        finally:
+            await _close(engine)
+
+    colour_ended, flash_ended, run, engine = asyncio.run(main())
+    assert colour_ended and flash_ended
+    opened = [r.hold for r in _holds(engine, m.DrawHold)]
+    ended = [r.hold for r in _holds(engine, m.EndHold)]
+    assert len(_holds(engine, m.OpenHold)) == 2 and ended == list(dict.fromkeys(opened))
+    assert not room_preview.active() and engine_hold.current() is None
+    assert run.aborted and run.stopped_because == (
+        "The picture of tv-strip has 4 pixels, and the light 3.")
+
+
 def test_the_renderer_only_draws_on_the_engine_this_process_holds_the_lights_on():
     """The renderer connects where the hold's own connection reached, so a
     test's renderer reaches the stand-in and nothing else."""

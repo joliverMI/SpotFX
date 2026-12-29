@@ -957,13 +957,21 @@ async def open_program_hold(program: PreviewProgram, intensity: float, *,
                 float(max_duration_s) if max_duration_s and max_duration_s > 0
                 else None)
             _save_snapshot(snapshot)
-        room = room_controls.load_room_controls()
-        entry_ramp_ms = (scene.entry_ramp_ms or room.global_transition_ms
-                        or room_controls.scene_transition_ms(room, intensity))
-        ctx = PreviewContext(conductor=conductor, responder=responder,
-                             writes=writes, intensity=intensity,
-                             entry_ramp_ms=entry_ramp_ms, first_open=first_open)
-        fire_record = await program.execute(step, ctx)
+        try:
+            room = room_controls.load_room_controls()
+            entry_ramp_ms = (scene.entry_ramp_ms or room.global_transition_ms
+                            or room_controls.scene_transition_ms(room, intensity))
+            ctx = PreviewContext(conductor=conductor, responder=responder,
+                                 writes=writes, intensity=intensity,
+                                 entry_ramp_ms=entry_ramp_ms, first_open=first_open)
+            fire_record = await program.execute(step, ctx)
+        except BaseException:
+            if on_hold:
+                # The session's deadline is armed only after its first
+                # picture, so nothing else would end this hold before its
+                # end time.
+                await _revert_locked()
+            raise
         _schedule_responder_tail(responder)
         _rearm(heartbeat_timeout_s)
         return {"held": True, "first_open": first_open, "step": step,

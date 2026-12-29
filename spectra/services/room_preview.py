@@ -237,7 +237,13 @@ async def start(card: ColorSetCard, *, hold: bool) -> dict:
         if engine_hold.on_hold():
             held = await held_preview.start(
                 "the colour preview", [w["virtual_id"] for w in writes], seconds=duration)
-            await held.apply(writes, transition_ms=0)
+            try:
+                await held.apply(writes, transition_ms=0)
+            except BaseException:
+                # No session holds it yet, so nothing else would end the
+                # hold before its end time.
+                await held.end("its first picture was not drawn")
+                raise
             _held = held
             held.hold.when_ended(lambda _why: _ended_by_engine(held))
         else:
