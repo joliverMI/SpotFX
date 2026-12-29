@@ -217,7 +217,9 @@ methods beside the messages. They return plain data and raise what today's
 call raises. `RemoteEngine` answers the ones about the lights from the
 copies it reads from the other engine every second (status, light groups,
 catalogue) and falls back to this process's stores until the first read; the
-ownership record's reads and the Devices list stay with this process.
+ownership record's reads and the `lights` read stay with this process. The
+Devices page does not use `lights` while the other engine holds the lights:
+it asks that engine ("The pages on the two systems" below).
 `facts()` says which engine this process reaches the lights through, for
 engine status.
 `GET /liveness` reads freshness with the `GetFreshness` message. It is this
@@ -393,7 +395,8 @@ keys; a file that cannot be read as these settings leaves the mirror off
 and logs why. Its `house` key, default `127.0.0.1:8738`, is where the house
 program answers (docs/agents/house-lighting.md); a `house` value that cannot
 be read leaves the default house address and the file's other settings, and
-`house_problem` says why.
+`house_problem` says why. Its `house_page` key, the house program's page as a
+browser reaches it, is read the same way (`house_page_problem`).
 
 ### RemoteEngine
 
@@ -444,8 +447,9 @@ be read leaves the default house address and the file's other settings, and
   answer and return it.
 - **What stays with this process.** The ownership record (take, release
   and the record's reads), the freshness of this process's own drawing
-  stack (`GetFreshness`, which `GET /liveness` answers from), and the light
-  settings the Devices page edits through the direct face.
+  stack (`GetFreshness`, which `GET /liveness` answers from), and today's
+  light settings, which the direct face writes. The Devices page saves to
+  the other engine through the reply face while it holds the lights.
 - **Today's own layers let go at the switch.** Once the record names the
   other engine every write goes there, the orders to let a light go among
   them: the supervisor's whole `ClearOutput` when the stack goes down,
@@ -524,6 +528,69 @@ answers that engine's value. The AV Sync sound reference fills from that
 engine's `WatchSound` feed; an engine that hears nothing refuses the feed
 and the reference says so. Its moments are on the engine host's steady
 clock, so it is valid only while both programs run on one computer.
+
+### The pages on the two systems
+
+`spectra/services/light_system.py` names the system that holds the lights
+from the ownership record alone: `new` while it names `engine`, `today`
+otherwise (Disco Lights driving them, released, or mid-handover). It reads
+the record through `engine_port.engine_holds()`, which, unlike
+`light_engine()`, opens no connection and starts no mirror, and reads the
+file again only when it has changed, so a page or Sonic can ask it on every
+request.
+
+- **Devices and AV Sync's per-light timing.** While the new system holds
+  the lights, `GET /api/devices` is the other engine's own list
+  (`GetLights`, through `device_console.engine_listing`), and every Devices
+  save and AV Sync's Apply (`PUT /api/devices/{id}/timing`) goes to that
+  engine through the reply face (`device_console.save_on_engine`:
+  `SaveLight`, `SetLightOffset`, `SetGroupCategories`). The answer carries
+  `system` (`today` or `new`), and a refusal is the page's error, naming
+  the engine's reason. This process's stores keep today's settings
+  untouched for the way back. `GET /api/av-sync/device-proposal` reads the
+  offsets and names from the same list. Measuring a light is unchanged.
+- **The Hue area list** (`ambient.list_groups`, behind
+  `GET /api/room-controls/ambient-groups`) is read from the system that
+  holds the lights: the running room, the stored config while the lights
+  are released or the room is starting, the other engine's Hue lights on
+  the new system.
+- **The house program** is a separate HTTP program (default
+  `127.0.0.1:8738`, its API under `/api/house/`, its page at its root with
+  a `#switch` tab). `spectra/services/house_program.py` is its one client:
+  the music show's mode follower and the pages' and Sonic's requests open
+  their connections in its `_client`, at the engine link settings' `house`
+  address above. The same file's optional `house_page` is the page's
+  address when the browser cannot reach it at the app's own host name and
+  the house program's port.
+  `GET /api/house-program` is the House chip's and the Status page's read:
+  the system, the page's address and the program's status, asked only
+  while the new system holds the lights (on today's system `reachable` and
+  `status` are null and nothing is asked).
+  `PUT /api/house-program/settings {"enabled"}` is the chip's switch on the
+  new system, refused 409 on today's, where the chip keeps switching today's
+  house lighting.
+- **Sonic's house commands** (`house_console.OPERATIONS`) keep their names
+  and arguments; each runs `house_program_console`'s version while the new
+  system holds the lights, which reads and saves through the program's API
+  (a partial save of just the changed fields). Energy and the voice looks
+  are refused there: the program keeps the settings it is given with each
+  copy and changes only its on/off switch. Sonic's device commands still
+  edit today's stores.
+- **The pages, pictured.** `scripts/render_two_systems.py` renders the
+  real pages in a headless Chromium over the mocked API of
+  `spectra/web/harness/twosystems.tsx` (build it with
+  `npx vite build --config vite.harness.config.ts` first), on both
+  systems, and presses each changed control: the Devices and AV Sync
+  saves, the House chip's tap, hold and double tap. It fails on missing
+  words or a missing link, an unmocked request, a page error, or a press
+  that sends other than the one request expected. `--out` saves one
+  picture per view; without it the script runs only the checks, which is
+  what `tests/test_two_systems_pages.py` does on every full test run. With
+  no harness build, a stale one or no Chromium the script exits
+  `SKIPPED` (3), saying why; the test shows that as a skip, and in CI
+  (`CI` set) as a failure, never as a pass. `--dist`
+  serves another build of the pages (a before picture) and `--only` takes
+  some views.
 
 ### Checks
 

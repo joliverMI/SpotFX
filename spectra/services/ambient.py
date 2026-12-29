@@ -1104,20 +1104,49 @@ def _hue_devices(host: Any) -> dict[str, Any]:
 
 
 async def list_groups() -> list[dict]:
-    """[{id, name}] for every live Hue entertainment area SPECTRA currently
-    drives — the group picker's data source (module docstring, "Hue
-    entertainment-area selection"), the direct analogue of legacy's
+    """[{id, name}] for every Hue entertainment area of the system that
+    holds the lights — the group picker's data source (module docstring,
+    "Hue entertainment-area selection"), the direct analogue of legacy's
     services/ambient_mode.resolve_groups(). No cache (unlike legacy, which
-    round-tripped an HTTP call to LedFX) — reading live_host.live.host.devices
-    is a free in-process dict lookup, not worth caching. Empty when SPECTRA
-    doesn't currently own the live stack or the room has no live Hue device
-    — a UI picker with nothing to show, not an error."""
+    round-tripped an HTTP call to LedFX).
+
+    Read from whoever has the lights' settings now
+    (spectra/services/light_system.py): the running room while SPECTRA
+    drives it, inside the take's scope; the stored config while the lights
+    are released or the room is starting, so the picker is not empty while
+    nothing is lit; the other engine's own list while the new system holds
+    them. Empty only when that system has no Hue device, or the other
+    engine does not answer — a UI picker with nothing to show, not an
+    error."""
+    from spectra.services import light_system
     from spectra.services.live_host import live
 
+    if light_system.new_holds():
+        return await _engine_hue_groups()
     if not live.active or live.host is None:
-        return []
+        return _stored_hue_groups()
     return [{"id": did, "name": getattr(dev, "name", None) or did}
             for did, dev in sorted(_hue_devices(live.host).items())]
+
+
+def _stored_hue_groups() -> list[dict]:
+    from spectra.services import house_fixtures
+    return sorted(({"id": d["id"], "name": d["name"] or d["id"]}
+                   for d in house_fixtures.stored_devices()
+                   if d["type"] == "hue"), key=lambda g: g["id"])
+
+
+async def _engine_hue_groups() -> list[dict]:
+    from spectra.engine_port import light_engine
+    from spectra.engine_port import messages as port
+    answer = await light_engine().get_lights(port.GetLights())
+    if not answer.ok:
+        logger.warning("Ambient: the new system's engine did not list its lights: %s",
+                       answer.refusal.detail if answer.refusal else "no reason given")
+        return []
+    return sorted(({"id": d["id"], "name": d.get("name") or d["id"]}
+                   for d in (answer.result or {}).get("devices") or []
+                   if d.get("id") and d.get("type") == "hue"), key=lambda g: g["id"])
 
 
 def _resolve_group_ids(available: set[str], group_ids: Optional[frozenset[str]]) -> set[str]:

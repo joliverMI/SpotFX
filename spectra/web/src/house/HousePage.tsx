@@ -34,6 +34,7 @@ import HelpLink from '../help/HelpLink';
 import PowerButton from '../components/PowerButton';
 import SonicChatPopover from '../components/SonicChatPopover';
 import { useToast } from '../components/Toast';
+import { HousePagePointer } from '../components/TwoSystems';
 import { useEngineStatus, useScenes, useSpotColorSets } from '../queries';
 import SeasonsTab from './SeasonsTab';
 import {
@@ -165,6 +166,8 @@ export default function HousePage() {
         <h2>House lighting <HelpLink topic="house" /></h2>
         <span className="muted">The room&apos;s resting look — music and the Light Show play on top of it. <HelpLink topic="house-page" title="How this page works" /></span>
       </div>
+
+      <HousePagePointer />
 
       <div className="tab-bar">
         <button className={tab === 'modes' ? 'active' : ''} onClick={() => setParams({})}>Modes</button>

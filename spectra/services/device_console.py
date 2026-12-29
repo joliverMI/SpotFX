@@ -414,6 +414,103 @@ def _catalogue() -> dict:
     }
 
 
+# ── the new system's lights ─────────────────────────────────────────────────
+#
+# While the new system holds the lights (spectra/services/light_system.py),
+# their settings are the other engine's, kept in its own settings: the
+# Devices page and the AV Sync page's per-light timing read and save them
+# there, through the engine port's reply face. This process's stores keep
+# today's system's settings untouched for when it takes the lights back.
+# The driver fields and the in-use rule are still this process's: the other
+# engine runs the same vendored drivers, and the scenes that decide what is
+# in use are kept here.
+
+def _engine_refused(what: str, answer: port.SettingsResult) -> DeviceOpError:
+    refusal = answer.refusal
+    detail = refusal.detail if refusal is not None else "no reason given"
+    return DeviceOpError(f"the new system's engine did not {what}: {detail}")
+
+
+async def engine_listing(engine) -> dict:
+    """list_devices' answer for the new system's lights, from the engine's
+    own GetLights entries."""
+    answer = await engine.get_lights(port.GetLights())
+    if not answer.ok:
+        raise _engine_refused("list its lights", answer)
+    result = answer.result or {}
+    entries = []
+    for device in result.get("devices") or []:
+        if not device.get("id"):
+            continue
+        entry = dict(device)
+        entry["name"] = entry.get("name") or (entry.get("config") or {}).get("name") or entry["id"]
+        entry["timing_offset_ms"] = int(entry.get("timing_offset_ms") or 0)
+        entry["categories"] = dict(entry.get("categories") or {})
+        entries.append(entry)
+    listing = _listing(str(result.get("source") or "live"),
+                       sorted(entries, key=lambda e: e["id"]))
+    try:
+        catalogue = await engine.get_catalogue(port.GetCatalogue())
+        listing["category_names"] = sorted(n for n in catalogue.categories if n)
+    except (OSError, port.MessageError):
+        # LinkDown is an OSError: the names each light carries still show.
+        listing["category_names"] = sorted(
+            {n for e in entries for names in e["categories"].values() for n in names})
+    try:
+        status = await engine.get_status(port.GetStatus())
+        listing["timing"]["applied_delay_ms"] = dict(status.light_delays_ms)
+    except (OSError, port.MessageError):
+        listing["timing"]["applied_delay_ms"] = {}
+    return listing
+
+
+def _offset_words(light: str, value: int) -> str:
+    direction = ("earlier than the rest of the room" if value < 0
+                 else "later than the rest of the room" if value > 0
+                 else "with the rest of the room")
+    return f"{light} now fires {abs(value)} ms {direction}" if value else f"{light} now fires {direction}"
+
+
+async def save_on_engine(engine, msg: port.Message) -> dict:
+    """One Devices-page save, made in the new system's engine. Refused the
+    same way today's stores refuse it, so the page shows either the same."""
+    if isinstance(msg, port.SaveLight):
+        what = "save the light"
+        answer = await engine.save_light(msg)
+    elif isinstance(msg, port.SetLightOffset):
+        value = _whole_ms(msg.timing_offset_ms)
+        if not -OFFSET_LIMIT_MS <= value <= OFFSET_LIMIT_MS:
+            raise DeviceOpError(f"timing_offset_ms must be between "
+                                f"-{OFFSET_LIMIT_MS} and {OFFSET_LIMIT_MS} ms")
+        what = "set the light's timing"
+        answer = await engine.set_light_offset(msg)
+    elif isinstance(msg, port.SetGroupCategories):
+        what = "set the groupings"
+        answer = await engine.set_group_categories(msg)
+    else:
+        raise DeviceOpError(f"{msg.KIND} is not a Devices-page save")
+    if not answer.ok:
+        raise _engine_refused(what, answer)
+    out = dict(answer.result or {})
+    out.update(status="applied", applied="live", system="new")
+    if isinstance(msg, port.SaveLight):
+        light = (out.get("light") or {}).get("id") or msg.light
+        out["device"] = out.get("light") or {"id": light}
+        out["summary"] = (f"created {light} ({msg.light_type}) on the new system"
+                          if msg.light is None else
+                          f"{light}: {', '.join(sorted(msg.config))} saved on the new system")
+    elif isinstance(msg, port.SetLightOffset):
+        value = int(out.get("timing_offset_ms", msg.timing_offset_ms))
+        out.update(device_id=msg.light, timing_offset_ms=value)
+        out["summary"] = f"{_offset_words(msg.light, value)}, on the new system"
+    else:
+        named = list(msg.categories)
+        out.update(virtual_id=msg.group, categories=named)
+        out["summary"] = (f"{msg.group} is now in {', '.join(named) if named else 'no category'}"
+                          f", on the new system")
+    return out
+
+
 # ── writing devices ─────────────────────────────────────────────────────────
 
 def _validated(device_type: str, config: dict) -> dict:
@@ -549,14 +646,10 @@ def set_timing_offset_ms(device_id: str, value: int) -> dict:
                             f"-{OFFSET_LIMIT_MS} and {OFFSET_LIMIT_MS} ms")
     device_settings.set_timing_offset_ms(device_id, value)
     from fx import device_timing
-    direction = ("earlier than the rest of the room" if value < 0
-                 else "later than the rest of the room" if value > 0
-                 else "with the rest of the room")
     return {"status": "applied", "device_id": device_id,
             "timing_offset_ms": value,
             "applied_delay_ms": device_timing.delays_ms(),
-            "summary": f"{device_id} now fires {abs(value)} ms {direction}"
-                       if value else f"{device_id} now fires {direction}"}
+            "summary": _offset_words(device_id, value)}
 
 
 # ── Sonic operations (the device domain) ────────────────────────────────────

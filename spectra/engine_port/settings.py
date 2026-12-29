@@ -3,7 +3,12 @@ the mirror is on, and where the house program beside it answers.
 
 One small file, config.ENGINE_LINK_FILE:
 
-    {"address": "127.0.0.1:8739", "mirror": false, "house": "127.0.0.1:8738"}
+    {"address": "127.0.0.1:8739", "mirror": false, "house": "127.0.0.1:8738",
+     "house_page": "https://example.lan:8738/"}
+
+`house_page` is the house program's page as a browser reaches it, for the
+House chip's tap and the Status page's link; without it a page opens the
+`house` port on the host the browser used.
 
 Every key is optional. `load()` is asked on every reach for the lights, so
 it reads the file again only when the file has changed; a switch of the
@@ -40,6 +45,10 @@ class EngineLink:
     #: Why the file's `house` could not be read, which leaves the default
     #: house address and every other setting as the file has it.
     house_problem: Optional[str] = None
+    house_page: Optional[str] = None
+    #: Why the file's `house_page` could not be read, which leaves a page
+    #: opening the house port on the host the browser used.
+    house_page_problem: Optional[str] = None
 
     @property
     def address(self) -> str:
@@ -79,8 +88,13 @@ def _parse(raw: object) -> EngineLink:
             # A typo in the house address must not cost the engine's own
             # address and the mirror, which this file also holds.
             house_problem = f"house {exc}"
+    house_page, house_page_problem = raw.get("house_page"), None
+    if house_page is not None and not (isinstance(house_page, str)
+                                       and house_page.startswith(("http://", "https://"))):
+        house_page, house_page_problem = None, f"house_page is a web address, not {house_page!r}"
     return EngineLink(host, port, mirror, house_host=house_host, house_port=house_port,
-                      house_problem=house_problem)
+                      house_problem=house_problem, house_page=house_page,
+                      house_page_problem=house_page_problem)
 
 
 _seen: object = None

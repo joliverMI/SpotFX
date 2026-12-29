@@ -323,3 +323,20 @@ export interface SetModeResponse {
   reason?: string;
   lighting: LightingStatus;
 }
+
+/** GET /api/house-program (spectra/api/house_program.py): which system
+ * holds the lights, where the house program and its page are, and the
+ * program's own status (the LightingStatus shape) when it answers. */
+export interface HouseProgram {
+  system: 'today' | 'new';
+  address: string;
+  port: number | null;
+  /** The page's address when one is set; otherwise it is the app's own
+   * host name at `port` (housePageUrl). */
+  page_url: string | null;
+  /** null while today's system holds the lights: the program is not asked
+   * then. */
+  reachable: boolean | null;
+  status: LightingStatus | null;
+  error: string | null;
+}

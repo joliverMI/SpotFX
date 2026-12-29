@@ -25,6 +25,12 @@ execFileSync('npx', ['esbuild', TS, '--format=esm', `--outfile=${js}`], {
   cwd: path.join(REPO, 'spectra/web'), stdio: ['ignore', 'ignore', 'inherit'],
 });
 const hs = await import(js);
+const pageJs = path.join(out, 'houseProgramPage.mjs');
+execFileSync('npx', ['esbuild', path.join(REPO, 'spectra/web/src/house/houseProgramPage.ts'),
+  '--format=esm', `--outfile=${pageJs}`], {
+  cwd: path.join(REPO, 'spectra/web'), stdio: ['ignore', 'ignore', 'inherit'],
+});
+const page = await import(pageJs);
 
 const base = {
   mode: { id: 'm1', name: 'Evening' }, source: 'ha', since_ms: 1, manual: false,
@@ -261,6 +267,41 @@ console.log('§7 house seasons: the chip and the Now line name the season only w
     'an emptied pool under add is the same no-op as unset');
   ok(hs.overlaySummary({ ...hs.blankOverlay(), color_sets: [], mix: 'add' }) === 'nothing set',
     'the same for an emptied colour pool under add');
+}
+
+console.log('§8 on the new system the chip is the house program\'s, and its page is one link away');
+{
+  // The goal for the two systems: the House chip shows the house program's
+  // mode, a tap opens its page, and the Status page links to its switch.
+  const program = { system: 'new', address: '127.0.0.1:8738', port: 8738, page_url: null,
+    reachable: true, status: base, error: null };
+  const c = hs.programChipLine(program);
+  ok(c.text === 'Mode: Evening · HA' && c.tone === 'on', `the program's own mode: "${c.text}"`);
+  ok(c.title.startsWith('House program: Evening, set by Home Assistant.'), `the title says whose: "${c.title}"`);
+  const idle = hs.programChipLine({ ...program,
+    status: { ...base, phase: 'inactive', active: false, reason: 'music is playing' } });
+  ok(idle.title.includes('Not applied — music is playing.')
+    && !idle.title.includes('Disco Lights holds the room'),
+    'not applied never says it waits for Disco Lights to hold the room');
+  const down = hs.programChipLine({ ...program, reachable: false, status: null,
+    error: 'connection refused' });
+  ok(down.text === 'Mode: …' && down.tone === 'off'
+    && down.title === 'The house program is not answering — connection refused.',
+    `not answering says so, never a guess: "${down.title}"`);
+  ok(hs.programChipLine(undefined).text === 'Mode: …', 'no answer yet: never a guess');
+
+  const here = { protocol: 'http:', hostname: '192.0.2.5' };
+  ok(page.housePageUrl(program, undefined, here) === 'http://192.0.2.5:8738/',
+    'with no page set, the program\'s port on the computer the app is served from');
+  ok(page.housePageUrl(program, 'switch', here) === 'http://192.0.2.5:8738/#switch',
+    'the switch is the page\'s #switch tab');
+  ok(page.housePageUrl(program, 'switch', { protocol: 'http:', hostname: 'fd00::5' })
+    === 'http://[fd00::5]:8738/#switch', 'an IPv6 host is bracketed');
+  ok(page.housePageUrl({ ...program, page_url: 'http://192.0.2.9:9000/#modes' }, 'switch', here)
+    === 'http://192.0.2.9:9000/#switch', 'a page set in the file wins, its own tab replaced');
+  ok(page.housePageUrl({ ...program, port: null }, 'switch', here) === null,
+    'no page and no port: no link, never a guessed address');
+  ok(page.housePageUrl(undefined, 'switch', here) === null, 'nothing read yet: no link');
 }
 
 if (failures) {

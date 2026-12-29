@@ -2,7 +2,7 @@
  * read the SAME sentences from here (no DOM, so
  * scripts/check_house_summary.mjs can drive it directly). */
 import type {
-  DateAnchor, HouseMode, LightingStatus, ModeOverlay, Season, SeamFixture,
+  DateAnchor, HouseMode, HouseProgram, LightingStatus, ModeOverlay, Season, SeamFixture,
 } from './types';
 
 export function sourceWord(source: string | null | undefined): string {
@@ -18,8 +18,15 @@ export function sourceWord(source: string | null | undefined): string {
 
 export type ChipTone = 'on' | 'music' | 'idle' | 'off';
 
+/** Whose house lighting a status is: today's (Disco Lights' own, which
+ * applies only while Disco Lights holds the room) or the house program's
+ * on the new system. */
+export type HouseRunner = 'today' | 'program';
+
 /** The Mode chip, first in the top bar on every page. */
-export function chipLine(l: LightingStatus | undefined): { text: string; tone: ChipTone; title: string } {
+export function chipLine(
+  l: LightingStatus | undefined, runner: HouseRunner = 'today',
+): { text: string; tone: ChipTone; title: string } {
   if (!l || l.error) {
     return { text: 'Mode: …', tone: 'off', title: 'House lighting status unavailable' };
   }
@@ -36,7 +43,7 @@ export function chipLine(l: LightingStatus | undefined): { text: string; tone: C
     ? ` · ${l.season.season.name}` : '';
   const base = `Mode: ${l.mode.name}${season}${who}`;
   const title = `${l.mode.name}, set by ${sourceWord(l.source)}.${
-    season ? ` ${l.season?.season?.name} is on.` : ''} ${phaseLine(l)}`;
+    season ? ` ${l.season?.season?.name} is on.` : ''} ${phaseLine(l, runner)}`;
   if (l.enabled === false) return { text: `${base} · off`, tone: 'off', title };
   switch (l.phase) {
     case 'resting': return { text: base, tone: 'on', title };
@@ -46,8 +53,19 @@ export function chipLine(l: LightingStatus | undefined): { text: string; tone: C
   }
 }
 
+/** The Mode chip on the new system: the house program's own status. */
+export function programChipLine(p: HouseProgram | undefined): { text: string; tone: ChipTone; title: string } {
+  if (!p) return chipLine(undefined);
+  if (!p.reachable || !p.status) {
+    return { text: 'Mode: …', tone: 'off',
+             title: `The house program is not answering${p.error ? ` — ${p.error}` : ''}.` };
+  }
+  const line = chipLine(p.status, 'program');
+  return { ...line, title: `House program: ${line.title}` };
+}
+
 /** One plain sentence: what the house layer is doing right now. */
-export function phaseLine(l: LightingStatus | undefined): string {
+export function phaseLine(l: LightingStatus | undefined, runner: HouseRunner = 'today'): string {
   if (!l) return '';
   if (l.enabled === false) {
     return l.mode
@@ -67,7 +85,9 @@ export function phaseLine(l: LightingStatus | undefined): string {
     case 'standby':
       return `Paused — ${l.reason}. ${l.mode.name} comes back when that ends.`;
     default:
-      return `Not applied — ${l.reason}. It applies when Disco Lights holds the room.`;
+      return runner === 'program'
+        ? `Not applied — ${l.reason}.`
+        : `Not applied — ${l.reason}. It applies when Disco Lights holds the room.`;
   }
 }
 

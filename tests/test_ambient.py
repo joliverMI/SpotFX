@@ -1050,10 +1050,14 @@ def test_resolve_group_ids_drops_unknown_ids_with_a_warning(caplog):
     assert any("stale-id" in r.getMessage() for r in caplog.records)
 
 
-def test_list_groups_dark_when_live_stack_not_active(monkeypatch):
+def test_list_groups_is_empty_with_the_stack_down_and_no_light_stored(monkeypatch):
+    """While the stack is down the list is the stored lights'
+    (tests/test_devices_two_systems.py); with none stored there is none."""
+    from spectra import config as scfg
     from spectra.services import ambient
     from spectra.services.live_host import live
     monkeypatch.setattr(live, "host", None)
+    assert not (scfg.FX_LIVE_CONFIG_DIR / "config.json").exists()
     assert _run(ambient.list_groups()) == []
 
 

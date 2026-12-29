@@ -38,6 +38,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import SonicChatPopover from '../components/SonicChatPopover';
 import { useToast } from '../components/Toast';
+import { EditingSystemLine } from '../components/TwoSystems';
 import HelpLink from '../help/HelpLink';
 import LiveView from '../live/LiveView';
 import {
@@ -377,6 +378,7 @@ export default function DevicesPage() {
         {error && <div className="empty-note">Could not read devices: {(error as Error).message}</div>}
         {data && (
           <>
+            <EditingSystemLine system={data.system} />
             <div style={{ marginBottom: 8 }}>
               {data.source === 'live' ? (
                 <span className="badge badge-gray">The room is RUNNING — edits reach the fixtures now.</span>
@@ -450,7 +452,8 @@ export default function DevicesPage() {
           preference. Same popover the Scenes page mounts, same endpoint. */}
       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
         You can also just tell Sonic (💬) — &ldquo;make the hue lights fire 80 ms
-        earlier&rdquo;, &ldquo;rename the back strip to Sofa&rdquo;.{' '}
+        earlier&rdquo;, &ldquo;rename the back strip to Sofa&rdquo;.
+        {data?.system === 'new' && ' Sonic still changes today\'s system\'s lights, not the new system\'s.'}{' '}
         <HelpLink topic="devices-sonic" />
       </div>
       <SonicChatPopover />

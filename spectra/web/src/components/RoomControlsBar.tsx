@@ -56,7 +56,7 @@ import HelpLink from '../help/HelpLink';
 import { useDebouncedApply } from '../lib/useDebouncedApply';
 import { useRecentChoices } from '../lib/useRecentChoices';
 import {
-  useAmbientHueGroups, useAmbientStatusPush, useEngineStatus, useRoomControls,
+  useAmbientHueGroups, useAmbientStatusPush, useEngineStatus, useLightSystem, useRoomControls,
   useRoomControlsForcePush, useSaveRoomControls, useScenes,
   useSpotColorSets,
 } from '../queries';
@@ -185,6 +185,7 @@ export default function RoomControlsBar() {
   const save = useSaveRoomControls();
   const { data: scenes } = useScenes();
   const { data: engineStatus } = useEngineStatus();
+  const system = useLightSystem();
   // Ambient's phase must be visible within a second of a press, which the
   // 3s poll above cannot promise — this folds the gate's own pushed
   // ambient_status straight into that same cache entry.
@@ -488,16 +489,26 @@ export default function RoomControlsBar() {
             </div>
             <div className="top-bar-group-field">
               <label>When music pauses</label>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <input
-                  type="checkbox"
-                  checked={local.ambient_on_music_pause}
-                  onChange={(e) => commit({ ...local, ambient_on_music_pause: e.target.checked })}
-                />
-                <span style={{ fontSize: '0.85em', opacity: 0.75 }}>
-                  turn Hue Hold on by itself
+              {/* On the new system the house program has the lights
+                * whenever the music show does not, so there is nothing for
+                * this switch to do; it keeps its value for today's. */}
+              {system === 'new' ? (
+                <span style={{ fontSize: '0.85em', opacity: 0.85 }} data-music-pauses-new>
+                  house lighting takes over on the new system{' '}
+                  <HelpLink topic="hue-hold-new-system" />
                 </span>
-              </label>
+              ) : (
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={local.ambient_on_music_pause}
+                    onChange={(e) => commit({ ...local, ambient_on_music_pause: e.target.checked })}
+                  />
+                  <span style={{ fontSize: '0.85em', opacity: 0.75 }}>
+                    turn Hue Hold on by itself
+                  </span>
+                </label>
+              )}
             </div>
             <div className="top-bar-group-field">
               <label>Colour</label>

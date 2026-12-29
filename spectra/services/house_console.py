@@ -48,10 +48,18 @@ carries a `summary` sentence saying plainly what changed.
 EVERY EDIT GOES THROUGH THE MODEL'S OWN VALIDATION (HouseMode(**...)) and
 house_store.put_mode — the same save the House page's POST makes — so a
 Sonic edit can never be a shape the page could not have saved.
+
+ON THE NEW SYSTEM every operation here goes to the house program instead
+(spectra/services/house_program_console.py, same names and arguments),
+because house lighting is then the program's: `_by_system` below picks
+the side on each call from the ownership record
+(spectra/services/light_system.py).
 """
 from __future__ import annotations
 
+import dataclasses
 import difflib
+import functools
 from typing import Any, Optional
 
 from pydantic import ValidationError
@@ -158,6 +166,46 @@ def _summary_of(m: HouseMode) -> dict:
             "music": m.music, "music_hue": m.music_hue}
 
 
+def _edit_hooks(hooks: list[dict], target: HouseTarget, remove: bool, **fields: Any):
+    """One target's fixture setting in `hooks`, changed in place: only the
+    fields given change, or `remove` drops it. (hooks, the setting's words)
+    — (None, None) when there is no setting to remove."""
+    key = target.model_dump()
+    idx = next((i for i, h in enumerate(hooks) if h["target"] == key), None)
+    if remove:
+        if idx is None:
+            return None, None
+        hooks.pop(idx)
+        return hooks, None
+    hook = hooks[idx] if idx is not None else FixtureHook(target=target).model_dump()
+    for field_name, v in fields.items():
+        if v is not None:
+            hook[field_name] = v
+    if idx is None:
+        hooks.append(hook)
+    else:
+        hooks[idx] = hook
+    bits = [f"{k} {hook[k]}" for k in ("level", "motion", "fps", "music_level")
+            if hook.get(k) is not None]
+    if hook.get("off"):
+        bits.append("off")
+    return hooks, ", ".join(bits) or "nothing set"
+
+
+def _picks(pool: str, items: list[tuple[str, str]], names: list[str],
+           weights: Optional[list[float]], what: str):
+    """A scene or colour pool from exact names: (picks, None) or (None, rejection)."""
+    picks = []
+    for i, n in enumerate(names or []):
+        hit, err = _by_name(items, n, what)
+        if err:
+            return None, err
+        w = float(weights[i]) if weights is not None else 1.0
+        picks.append(ScenePick(scene_id=hit, weight=w).model_dump() if pool == "scenes"
+                     else ColorPick(card_id=hit, weight=w).model_dump())
+    return picks, None
+
+
 # ── handlers ───────────────────────────────────────────────────────────────
 
 def _op_house_status() -> dict:
@@ -261,30 +309,14 @@ async def _op_set_house_fixture(mode: str, target_kind: str = "everything",
     target, err = _resolve_target(target_kind, target_name)
     if err:
         return err
-    hooks = [h.model_dump() for h in m.fixtures]
-    key = target.model_dump()
-    idx = next((i for i, h in enumerate(hooks) if h["target"] == key), None)
+    hooks, held = _edit_hooks([h.model_dump() for h in m.fixtures], target, remove,
+                              level=level, motion=motion, fps=fps, off=off,
+                              music_level=music_level)
     label = target.id or "everything"
-    if remove:
-        if idx is None:
-            return _reject(f"{m.name} has no fixture setting for {label}")
-        hooks.pop(idx)
-        summary = f"{m.name}: removed the fixture setting for {label}"
-    else:
-        hook = hooks[idx] if idx is not None else FixtureHook(target=target).model_dump()
-        for field_name, v in (("level", level), ("motion", motion), ("fps", fps),
-                              ("off", off), ("music_level", music_level)):
-            if v is not None:
-                hook[field_name] = v
-        if idx is None:
-            hooks.append(hook)
-        else:
-            hooks[idx] = hook
-        bits = [f"{k} {hook[k]}" for k in ("level", "motion", "fps", "music_level")
-                if hook.get(k) is not None]
-        if hook.get("off"):
-            bits.append("off")
-        summary = f"{m.name}: {label} — " + (", ".join(bits) or "nothing set")
+    if hooks is None:
+        return _reject(f"{m.name} has no fixture setting for {label}")
+    summary = (f"{m.name}: removed the fixture setting for {label}" if remove
+               else f"{m.name}: {label} — {held}")
     data = m.model_dump()
     data["fixtures"] = hooks
     saved, err = _save(m, data)
@@ -352,14 +384,9 @@ async def _op_set_house_mode_pool(mode: str, pool: str, names: list[str],
     else:
         items = [(c.id, c.name) for c in color_sets.list_all()]
         what = "colour set or group"
-    picks = []
-    for i, n in enumerate(names or []):
-        hit, err = _by_name(items, n, what)
-        if err:
-            return err
-        w = float(weights[i]) if weights is not None else 1.0
-        picks.append(ScenePick(scene_id=hit, weight=w).model_dump() if pool == "scenes"
-                     else ColorPick(card_id=hit, weight=w).model_dump())
+    picks, err = _picks(pool, items, names, weights, what)
+    if err:
+        return err
     data = m.model_dump()
     data[pool] = picks
     saved, err = _save(m, data)
@@ -496,14 +523,9 @@ async def _op_set_season_pool(season: str, mode: str, pool: str, names: list[str
     else:
         items = [(c.id, c.name) for c in color_sets.list_all()]
         what = "colour set or group"
-    picks = []
-    for i, nm in enumerate(names or []):
-        hit, err = _by_name(items, nm, what)
-        if err:
-            return err
-        w = float(weights[i]) if weights is not None else 1.0
-        picks.append(ScenePick(scene_id=hit, weight=w).model_dump() if pool == "scenes"
-                     else ColorPick(card_id=hit, weight=w).model_dump())
+    picks, err = _picks(pool, items, names, weights, what)
+    if err:
+        return err
     data = target.model_dump()
     key = _season_mode_key(data, m.name)
     overlay = data["modes"].get(key) or ModeOverlay().model_dump()
@@ -550,34 +572,16 @@ async def _op_set_season_fixture(season: str, mode: str,
     data = target.model_dump()
     mode_key = _season_mode_key(data, m.name)
     overlay = data["modes"].get(mode_key) or ModeOverlay().model_dump()
-    hooks = list(overlay.get("fixtures") or [])
-    key = hook_target.model_dump()
-    idx = next((i for i, h in enumerate(hooks) if h["target"] == key), None)
+    hooks, held = _edit_hooks(list(overlay.get("fixtures") or []), hook_target, remove,
+                              level=level, motion=motion, fps=fps, off=off,
+                              music_level=music_level)
     label = hook_target.id or "everything"
-    if remove:
-        if idx is None:
-            return _reject(f"{target.name} has no fixture setting for {label} "
-                           f"on {m.name}")
-        hooks.pop(idx)
-        summary = (f"{target.name} on {m.name}: removed the fixture setting for "
-                   f"{label} — it goes back to the mode's own")
-    else:
-        hook = hooks[idx] if idx is not None else \
-            FixtureHook(target=hook_target).model_dump()
-        for field_name, v in (("level", level), ("motion", motion), ("fps", fps),
-                              ("off", off), ("music_level", music_level)):
-            if v is not None:
-                hook[field_name] = v
-        if idx is None:
-            hooks.append(hook)
-        else:
-            hooks[idx] = hook
-        bits = [f"{k} {hook[k]}" for k in ("level", "motion", "fps", "music_level")
-                if hook.get(k) is not None]
-        if hook.get("off"):
-            bits.append("off")
-        summary = (f"{target.name} on {m.name}: {label} — "
-                   + (", ".join(bits) or "nothing set"))
+    if hooks is None:
+        return _reject(f"{target.name} has no fixture setting for {label} "
+                       f"on {m.name}")
+    summary = (f"{target.name} on {m.name}: removed the fixture setting for "
+               f"{label} — it goes back to the mode's own" if remove
+               else f"{target.name} on {m.name}: {label} — {held}")
     overlay["fixtures"] = hooks
     data["modes"][mode_key] = overlay
     saved, err = _save_season(target, data)
@@ -685,7 +689,11 @@ OPERATIONS: dict[str, SonicOperation] = {
                 "doing right now (resting, music, standby, or inactive and why).",
         instructions="Call this first for anything about the house modes. "
                     "`phase` inactive with a reason means nothing is applied — "
-                    "usually because Disco Lights does not hold the room yet.",
+                    "usually because Disco Lights does not hold the room yet. "
+                    "An answer with `system` \"new\" comes from the house "
+                    "program: the new system holds the lights, and every house "
+                    "operation then reads and changes the program's modes, "
+                    "seasons and switch.",
         input_schema=_EMPTY, handler=_op_house_status),
     "list_house_modes": SonicOperation(
         name="list_house_modes", domain="house", kind="read",
@@ -961,3 +969,25 @@ OPERATIONS: dict[str, SonicOperation] = {
                       "required": ["state"], "additionalProperties": False},
         handler=_op_set_house_voice_look),
 }
+
+
+def _by_system(today, name: str):
+    """Today's handler while today's system holds the lights, else the house
+    program's of the same name. Today's keeps its own signature and stays
+    sync where it was.
+
+    `run` itself is sync and returns a coroutine for an async handler, so
+    inspect.iscoroutinefunction(op.handler) is False for every operation
+    here: a caller awaits what a handler returns when it is awaitable, as
+    settings_agent._dispatch does, never by asking the handler's kind."""
+    @functools.wraps(today)
+    def run(*args, **kwargs):
+        from spectra.services import house_program_console, light_system
+        if light_system.new_holds():
+            return getattr(house_program_console, name)(*args, **kwargs)
+        return today(*args, **kwargs)
+    return run
+
+
+OPERATIONS = {name: dataclasses.replace(op, handler=_by_system(op.handler, name))
+              for name, op in OPERATIONS.items()}

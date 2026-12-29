@@ -27,6 +27,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiGet, apiPut } from '../api/client';
 import { useToast } from '../components/Toast';
+import { EditingSystemLine } from '../components/TwoSystems';
 import HelpLink from '../help/HelpLink';
 import type { DeviceListing } from '../types';
 
@@ -116,6 +117,7 @@ export default function DeviceEqualization({ canMeasure, measuring, onMeasure }:
         absolute number.
       </div>
 
+      <EditingSystemLine system={devices?.system} />
       {!devices && <div className="empty-note">Loading devices…</div>}
       {devices && allDevices.length === 0 && (
         <div className="empty-note">No devices to measure.</div>

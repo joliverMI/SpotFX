@@ -45,6 +45,7 @@ from spectra.api import night_run as night_run_api
 from spectra.api import timing as timing_api
 from spectra.api import light_show as light_show_api
 from spectra.api import house as house_api
+from spectra.api import house_program as house_program_api
 from spectra.api import house_looks as house_looks_api
 from spectra.api import house_audio as house_audio_api
 from spectra.api import second_account as second_account_api
@@ -167,6 +168,7 @@ def create_app() -> FastAPI:
     app.include_router(room_effects_api.router)
     app.include_router(light_show_api.router)
     app.include_router(house_api.router)
+    app.include_router(house_program_api.router)
     app.include_router(house_looks_api.router)
     app.include_router(house_audio_api.router)
     app.include_router(second_account_api.router)

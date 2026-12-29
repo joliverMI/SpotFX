@@ -29,14 +29,23 @@ asleep.
 The other engine is the recording stand-in (tests/engine_stand_in.py) on a
 stepped clock, the house program tests/house_program_stand_in.py, and
 today's house layer runs in test_house_lighting.py's world.
+
+THE PAGES AND SONIC, from the ask for Disco Lights' pages on the two
+systems: "the House chip shows the house program's mode, a tap opens its
+page, and its hold and double tap switch the house program on or off as
+they do the house lighting today", and "Sonic's house commands go to the
+house program." Those tests, at the end, ask the recording stand-in
+house program (HouseProgramStandIn) at the same address the music show
+follows, and nothing in this file reaches a real program, engine or light.
 """
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 from engine_stand_in import StandIn, run_stepped
-from house_program_stand_in import HouseStandIn, status_of
+from house_program_stand_in import HouseProgramStandIn, HouseStandIn, Request, status_of
 from test_house_lighting import _mode, _run, world  # noqa: F401 -- today's house layer
 
 from fx import light_ownership
@@ -662,3 +671,229 @@ def test_the_answer_is_read_over_http_and_kept_when_the_program_stops(world):
     assert stopped["problem"] == (
         f"the house program at 127.0.0.1:{port} is not answering; the music show keeps "
         "to the mode it last gave, 'Evening'")
+
+
+# ── the pages and Sonic ─────────────────────────────────────────────────────
+
+@pytest.fixture
+def program():
+    stand_in = HouseProgramStandIn().start()
+    settings.save(house=stand_in.address)
+    stand_in.modes = [
+        {"id": "mode-evening", "name": "Evening", "ha_aliases": ["Evening"],
+         "scenes": [{"scene_id": "scene-star", "weight": 1.0}], "color_sets": [],
+         "fixtures": [], "hue": [], "music": "show", "music_hue": "room",
+         "flow": {"intensity": 0.25}, "transitions": {"button_glide_s": 5.0}},
+        {"id": "mode-dim", "name": "Dim", "ha_aliases": [], "scenes": [], "color_sets": [],
+         "fixtures": [], "hue": [], "music": "calm", "music_hue": "hold"},
+    ]
+    stand_in.targets = {
+        "live": True,
+        "fixtures": [{"id": "crystal", "name": "Crystal", "type": "wled"}],
+        "categories": [{"name": "Matrix", "fixtures": ["crystal"]}],
+        "hue_areas": [{"id": "lamp-1", "name": "Lamp one"}],
+        "scenes": [{"id": "scene-star", "name": "House Star"},
+                   {"id": "scene-fish", "name": "House Fish"}],
+        "color_sets": [{"id": "calm", "name": "Calm"}],
+    }
+    yield stand_in
+    stand_in.stop()
+
+
+@pytest.fixture
+def new_system():
+    _engine_holds_the_lights()
+
+
+def _writes(stand_in) -> list[Request]:
+    return [r for r in stand_in.requests if r.method != "GET"]
+
+
+# ── where it is ─────────────────────────────────────────────────────────────
+
+def test_no_test_can_reach_an_installed_house_program():
+    """AGENTS.md: no live access from tests, ever. The default address is
+    where an installed house program listens on the machine that runs the
+    tests; neither the mode follower nor a page's request reaches it."""
+    link = settings.load()
+    assert link.house_address == "127.0.0.1:8738"
+    with pytest.raises(ConnectionRefusedError, match="only a stand-in house program"):
+        asyncio.run(house_program.fetch(link.house_host, link.house_port))
+    with pytest.raises(house_program.Unreachable, match="only a stand-in house program"):
+        asyncio.run(house_program.read_status())
+
+
+def test_the_page_address_comes_from_the_engine_link_settings(new_system):
+    """One place says where the house program is: the follower asks the
+    same `house` address the pages show, and `house_page` is the page's
+    own address when a browser reaches it elsewhere."""
+    from spectra import config as spectra_config
+    from spectra.api import house_program as api
+    settings.save(house="127.0.0.1:9200")
+    raw = json.loads(spectra_config.ENGINE_LINK_FILE.read_text())
+    spectra_config.ENGINE_LINK_FILE.write_text(json.dumps(
+        {**raw, "house_page": "https://house.example:9200/"}))
+    body = asyncio.run(api.get_house_program())
+    assert (body["address"], body["port"], body["page_url"]) == (
+        "127.0.0.1:9200", 9200, "https://house.example:9200/")
+    assert "the house program at 127.0.0.1:9200 did not answer" in body["error"]
+    spectra_config.ENGINE_LINK_FILE.write_text(json.dumps({**raw, "house_page": "house.example"}))
+    body = asyncio.run(api.get_house_program())
+    assert body["page_url"] is None
+    assert "house_page is a web address, not 'house.example'" in body["error"]
+
+
+# ── the House chip ──────────────────────────────────────────────────────────
+
+def test_the_chip_reads_the_programs_mode_and_which_system_holds_the_lights(
+        program, new_system):
+    from spectra.api import house_program as api
+    program.enabled, program.current_mode_id = True, "mode-evening"
+    body = asyncio.run(api.get_house_program())
+    assert body["system"] == "new" and body["reachable"] is True
+    assert body["status"]["mode"] == {"id": "mode-evening", "name": "Evening"}
+    assert body["status"]["phase"] == "resting"
+    assert body["port"] == program.port
+
+
+def test_on_todays_system_the_page_read_asks_the_program_nothing(program):
+    """DJ's review of the first version (B2): the Status page asked the
+    house program every few seconds on today's system too, where it need
+    not be installed yet."""
+    from spectra.api import house_program as api
+    program.enabled, program.current_mode_id = True, "mode-evening"
+    body = asyncio.run(api.get_house_program())
+    assert (body["system"], body["reachable"], body["status"]) == ("today", None, None)
+    assert program.requests == []
+
+
+def test_the_chip_says_so_when_the_program_does_not_answer(new_system):
+    from spectra.api import house_program as api
+    body = asyncio.run(api.get_house_program())
+    assert body["reachable"] is False and body["status"] is None
+    assert "did not answer" in body["error"]
+
+
+def test_the_chips_switch_flips_the_program_in_json_and_answers_as_today(
+        program, new_system):
+    from spectra.api import house_program as api
+    on = asyncio.run(api.put_house_program_settings(api.EnabledBody(enabled=True)))
+    off = asyncio.run(api.put_house_program_settings(api.EnabledBody(enabled=False)))
+    assert [(r.method, r.path, r.content_type, r.body) for r in _writes(program)] == [
+        ("POST", "/api/house/settings", "application/json", {"enabled": True}),
+        ("POST", "/api/house/settings", "application/json", {"enabled": False})]
+    assert on["settings"] == {"enabled": True} and on["lighting"]["enabled"] is True
+    assert off["settings"] == {"enabled": False} and program.enabled is False
+
+
+def test_a_switch_answer_without_a_status_is_not_passed_on_as_no_mode(program, new_system):
+    """DJ's review of the first version (B3): an empty `lighting` made the
+    House chip read "no house mode is set" until its next read. Without
+    `lighting` the chip reads the program again instead."""
+    from spectra.api import house_program as api
+    program.enabled, program.current_mode_id = False, "mode-evening"
+    program.settings_answer_has_status = False
+    answer = asyncio.run(api.put_house_program_settings(api.EnabledBody(enabled=True)))
+    assert answer == {"settings": {"enabled": True}}
+    assert program.enabled is True
+
+
+def test_the_chips_switch_does_not_reach_the_program_on_todays_system(program):
+    from spectra.api import house_program as api
+    answer = asyncio.run(api.put_house_program_settings(api.EnabledBody(enabled=True)))
+    assert answer.status_code == 409
+    assert program.requests == [] and program.enabled is False
+
+
+# ── Sonic's house commands ──────────────────────────────────────────────────
+
+def _op(op_name, **kw):
+    from spectra.services import house_console
+    out = house_console.OPERATIONS[op_name].handler(**kw)
+    return asyncio.run(out) if asyncio.iscoroutine(out) else out
+
+
+def test_a_mode_pick_goes_to_the_program_as_a_persons_pick(program, new_system):
+    out = _op("set_house_mode", mode="evening")
+    assert [(r.path, r.body) for r in _writes(program)] == [
+        ("/api/house/mode", {"mode": "mode-evening", "source": "sonic"})]
+    assert out["status"] == "applied"
+    assert out["lighting"]["mode"]["name"] == "Evening" and program.manual is True
+
+
+def test_an_unknown_mode_is_rejected_with_close_matches_and_nothing_sent(program, new_system):
+    out = _op("set_house_mode", mode="Evenin")
+    assert out["status"] == "rejected" and out["close_matches"] == ["Evening"]
+    assert _writes(program) == []
+
+
+def test_a_mode_setting_sends_only_the_value_it_changes(program, new_system):
+    out = _op("set_house_mode_setting", mode="Evening", key="intensity", value=0.6)
+    assert [(r.path, r.body) for r in _writes(program)] == [
+        ("/api/house/modes", {"id": "mode-evening", "flow": {"intensity": 0.6}})]
+    assert out["summary"] == "Evening: intensity 0.25 → 0.6"
+    stored = next(m for m in program.modes if m["id"] == "mode-evening")
+    assert stored["flow"]["intensity"] == 0.6 and stored["transitions"]["button_glide_s"] == 5.0
+
+
+def test_a_value_the_model_refuses_is_rejected_before_the_program_is_asked(
+        program, new_system):
+    out = _op("set_house_mode_setting", mode="Evening", key="music", value="loud")
+    assert out["status"] == "rejected" and "music" in out["reason"]
+    assert _writes(program) == []
+
+
+def test_a_fixture_setting_names_a_category_from_the_programs_own_list(program, new_system):
+    out = _op("set_house_fixture", mode="Evening", target_kind="category",
+              target_name="matrix", level=10)
+    body = _writes(program)[0].body
+    assert body["id"] == "mode-evening" and list(body) == ["id", "fixtures"]
+    assert body["fixtures"][0]["target"] == {"kind": "category", "id": "Matrix"}
+    assert body["fixtures"][0]["level"] == 10
+    assert out["summary"] == "Evening: Matrix — level 10"
+
+
+def test_a_scene_pool_resolves_the_programs_scene_names(program, new_system):
+    _op("set_house_mode_pool", mode="Dim", pool="scenes", names=["House Fish"])
+    assert _writes(program)[0].body == {
+        "id": "mode-dim", "scenes": [{"scene_id": "scene-fish", "weight": 1.0}]}
+
+
+def test_switching_house_lighting_from_sonic_flips_the_program(program, new_system):
+    out = _op("set_house_lighting_enabled", on=True)
+    assert [(r.path, r.body) for r in _writes(program)] == [
+        ("/api/house/settings", {"enabled": True})]
+    assert out["settings"] == {"enabled": True} and program.enabled is True
+
+
+def test_energy_and_voice_looks_are_refused_with_the_reason(program, new_system):
+    energy = _op("set_house_energy", key="keepalive_s", value=0.5)
+    voice = _op("set_house_voice_look", state="listening", color="#00ff00")
+    for out in (energy, voice):
+        assert out["status"] == "rejected"
+        assert "with each copy" in out["reason"]
+    assert program.requests == []
+
+
+def test_a_season_pick_and_its_dates_go_to_the_program(program, new_system):
+    program.seasons = [{"id": "season-winter", "name": "Winter", "notes": "", "auto": False,
+                        "windows": [], "priority": 0, "modes": {}}]
+    _op("set_season", season="winter")
+    _op("set_season_dates_enabled", on=False)
+    assert [(r.path, r.body) for r in _writes(program)] == [
+        ("/api/house/season", {"season": "season-winter", "source": "sonic"}),
+        ("/api/house/season", {"auto": False, "source": "sonic"})]
+    assert program.season_id == "season-winter" and program.auto_seasons is False
+
+
+def test_a_program_that_does_not_answer_is_a_rejection_saying_nothing_changed(new_system):
+    out = _op("set_house_mode", mode="Evening")
+    assert out["status"] == "rejected"
+    assert out["reason"].startswith("the house program did not answer, so nothing changed")
+
+
+def test_on_todays_system_sonic_never_asks_the_program(program):
+    from spectra.services import house_store
+    _op("create_house_mode", name="Evening")
+    assert house_store.find_mode("Evening") is not None
+    assert program.requests == []
