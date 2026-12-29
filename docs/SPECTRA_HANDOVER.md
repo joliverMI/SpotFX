@@ -322,6 +322,10 @@ switch or stated here as why it stays an operator note:
    exact old blocking shape used above and by the SPECTRA UI's own
    "Take back" button.
 
+   A caller that must know its own take again, even when the answer was
+   lost, adds `"request_id"` (letters, digits, `_` and `-`, at most 64). It
+   is kept on the record's `handover_begin` row, in `history`.
+
    What runs, in order (services/handover.py):
    0. **readiness gate** — SPECTRA's fx-live config is checked (present,
       readable, at least one virtual backed by a vendored driver type). A

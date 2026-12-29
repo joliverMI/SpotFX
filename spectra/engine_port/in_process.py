@@ -318,11 +318,11 @@ class _PreparedTake:
 
     async def run(self) -> m.Ownership:
         from spectra.services import handover
-        counter: dict = ({} if self._msg.switch is None
-                         else {"switch": self._msg.switch})
+        named = {name: value for name in ("switch", "request_id")
+                 if (value := getattr(self._msg, name)) is not None}
         with _ownership_errors():
             record = await handover.run_handover(self._msg.to_owner, self._sides,
-                                                 quiet=self._msg.quiet, **counter)
+                                                 quiet=self._msg.quiet, **named)
         return _ownership(record)
 
 

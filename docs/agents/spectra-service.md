@@ -386,17 +386,27 @@ looks every 15 seconds and once at start:
   back and taken again by somebody else is therefore never released at this
   service's deadline.
 - **A take that did not answer yes** stays this service's only when the record,
-  read right after, shows a handover that began with it, landed or still under
+  read right after, shows a handover that carries its id, landed or still under
   way. One that shows nothing, or a record that cannot be read, is let go and
   said (`nothing here releases it`): the next take is somebody else's. If the
-  record later shows a hold that began right with it, the NOTE on that hold
+  record later shows a hold that carries its id, the NOTE on that hold
   says that it may be this one. An attempt nobody settled and that came to
   nothing gets a NOTE (`was cut short`) after 3 minutes, and is forgotten.
-- **What a take can claim** is only a handover that began within 30 seconds
-  of the request (`take.BEGAN_WITHIN`; a real one needs about 22 at the
-  worst). The time the request goes out is written into the attempt just
-  before it does (`posted`). An attempt without it, left by a service that
-  died before it asked, claims nothing.
+- **What a take can claim** is only a handover that carries its own id. The
+  service makes the id with the attempt and sends it as `request_id`, and
+  Spectra writes it into the `handover_begin` row. The time is a second bound:
+  it began within 30 seconds of the request (`take.BEGAN_WITHIN`; a real one
+  needs about 22 at the worst). By the time alone, somebody else's take right
+  after a request that was lost would be released as this service's. The time
+  the request goes out is written into the attempt just before it does
+  (`posted`). An attempt without it, left by a service that died before it
+  asked, claims nothing.
+- **A yes** is judged by the record it carries, so a hold that began right
+  after it is never taken for this one. It needs no id: a take that a Spectra
+  from before the ids said yes to is released at its deadline too. A take
+  that such a Spectra gave no answer to is never claimed; it is reported and
+  held until `room release`. So Spectra is deployed with the ids before this
+  service is installed.
 - **At the deadline** the room is released, with a steps line and RELEASE,
   under the same one-run-at-a-time lock as every live call. While another run
   holds it, such as a deploy that restarts Spectra, the next look tries again.

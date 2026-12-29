@@ -52,14 +52,24 @@ class Spectra:
     def record(self):
         return 200, light_ownership.load().to_json()
 
-    def somebody_takes(self):
-        handover = light_ownership.begin_handover("spectra")
+    def somebody_takes(self, request_id=None):
+        handover = light_ownership.begin_handover("spectra", request_id=request_id)
         self.system.clock += 33
         light_ownership.mark_quiesced(handover.token)
         light_ownership.commit(handover.token)
 
+    @property
+    def asked_id(self):
+        """The id that the service's last request for the room carried."""
+        return [body["request_id"] for method, url, body in self.system.requests
+                if method == "POST" and url.endswith("/handover")][-1]
+
+    def our_take(self):
+        """Spectra serves the service's request."""
+        self.somebody_takes(self.asked_id)
+
     def handover(self):
-        self.somebody_takes()
+        self.our_take()
         return 200, {"result": "committed", "to": "spectra", "record": self.record()[1]}
 
     def release(self):
@@ -256,7 +266,7 @@ def test_a_take_that_changes_hands_during_the_last_look_is_left_alone(spectra):
 def test_a_take_whose_answer_was_lost_is_still_released(spectra):
     """The runbook: a client that stops waiting is not a take that failed."""
     def lost():
-        spectra.somebody_takes()
+        spectra.our_take()
         return 0, "TimeoutError"
     spectra.system.answer_with("POST", spectra.base + "/ownership/handover", lost)
     with pytest.raises(Failed, match="was not confirmed.*it is released at"):
@@ -271,7 +281,7 @@ def lost_half_way(spectra):
     begun = []
 
     def lost():
-        begun.append(light_ownership.begin_handover("spectra"))
+        begun.append(light_ownership.begin_handover("spectra", request_id=spectra.asked_id))
         return 0, "TimeoutError"
     spectra.system.answer_with("POST", spectra.base + "/ownership/handover", lost)
     with pytest.raises(Failed, match="was not confirmed"):
@@ -341,14 +351,17 @@ def killed_at(spectra, monkeypatch, moment):
     return spectra.start()
 
 
-@pytest.mark.parametrize("seconds,owner", [(25, "released"), (35, "spectra"), (170, "spectra")])
-def test_a_service_that_died_while_asking_claims_only_what_began_soon_after(spectra, monkeypatch, seconds, owner):
-    """Nothing settled this attempt, so only the time tells whose take it is.
-    A handover of ours begins within about 22 seconds; the review of the
-    deadline found a stranger's of three minutes later released as ours."""
+@pytest.mark.parametrize("whose,seconds,owner", [
+    ("ours", 25, "released"), ("ours", 35, "spectra"),
+    ("somebody's", 1, "spectra"), ("somebody's", 25, "spectra"), ("somebody's", 170, "spectra"),
+])
+def test_a_service_that_died_while_asking_claims_only_its_own_take(spectra, monkeypatch, whose, seconds, owner):
+    """Intent: the reviews of the deadline.  Nothing settled this attempt, so
+    its id tells whose take it is, and the time bounds that: one of ours
+    begins within about 22 seconds."""
     again = killed_at(spectra, monkeypatch, "request")
     spectra.system.clock += seconds
-    spectra.somebody_takes()
+    spectra.our_take() if whose == "ours" else spectra.somebody_takes()
     spectra.later(40, service=again)
     assert spectra.owner == owner
 
@@ -382,7 +395,7 @@ def test_a_hold_that_may_be_a_take_of_ours_is_not_called_somebody_elses(spectra)
     """Intent: the review of the deadline.  The take landed, its answer was
     lost and the record could not be read, so nothing was claimed."""
     def lost():
-        spectra.somebody_takes()
+        spectra.our_take()
         spectra.system.answer("GET", spectra.base + "/ownership", 0, "ConnectionRefusedError")
         return 0, "TimeoutError"
     spectra.system.answer_with("POST", spectra.base + "/ownership/handover", lost)
@@ -401,13 +414,16 @@ def test_a_hold_that_may_be_a_take_of_ours_is_not_called_somebody_elses(spectra)
     assert "did not make" not in note
 
 
-def test_a_take_that_got_no_answer_never_claims_one_that_began_meanwhile(spectra):
-    """Intent: the review of the deadline.  The request is lost, and somebody
-    else takes the room while the service still waits for its answer."""
+@pytest.mark.parametrize("seconds", [1, 29, 40])
+@pytest.mark.parametrize("answer", [(0, "TimeoutError"), (500, {"detail": "Internal Server Error"})])
+def test_a_take_that_got_no_answer_never_claims_one_that_began_meanwhile(spectra, answer, seconds):
+    """Intent: the reviews of the deadline.  The request leaves no trace, and
+    somebody else takes the room while the service still waits for its answer:
+    however soon that is, their hold does not carry the request's id."""
     def lost():
-        spectra.system.clock += 40
+        spectra.system.clock += seconds
         spectra.somebody_takes()
-        return 0, "TimeoutError"
+        return answer
     spectra.system.answer_with("POST", spectra.base + "/ownership/handover", lost)
     with pytest.raises(Failed, match="nothing here releases it"):
         spectra.take(minutes=30)
@@ -422,6 +438,33 @@ def test_a_take_that_was_slow_to_begin_and_answered_yes_is_released(spectra):
         spectra.system.clock += 45
         return spectra.handover()
     spectra.system.answer_with("POST", spectra.base + "/ownership/handover", slow)
+    spectra.take(minutes=5)
+    spectra.later(6)
+    assert spectra.owner == "released" and len(spectra.said("RELEASE")) == 1
+
+
+def test_a_yes_never_claims_a_hold_that_began_right_after_it(spectra):
+    """Intent: the review of the deadline.  Between Spectra's yes and the
+    service's next look at the record, the room can change hands."""
+    def answered():
+        yes = spectra.handover()
+        light_ownership.release("given back at once, from Spectra's own page")
+        spectra.somebody_takes()
+        return yes
+    spectra.system.answer_with("POST", spectra.base + "/ownership/handover", answered)
+    spectra.take(minutes=5)
+    spectra.later(30)
+    assert spectra.owner == "spectra" and spectra.releases == []
+
+
+def test_a_yes_from_a_spectra_that_keeps_no_ids_is_released_at_its_deadline(spectra):
+    """Intent, from the ask: a room take is released at its deadline.  Spectra
+    is deployed apart from this service and can be rolled back to a version
+    from before the ids."""
+    def older():
+        spectra.somebody_takes()
+        return 200, {"result": "committed", "to": "spectra", "record": spectra.record()[1]}
+    spectra.system.answer_with("POST", spectra.base + "/ownership/handover", older)
     spectra.take(minutes=5)
     spectra.later(6)
     assert spectra.owner == "released" and len(spectra.said("RELEASE")) == 1

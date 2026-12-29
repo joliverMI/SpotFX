@@ -14,7 +14,9 @@ from a thread of its own in `server.py`) keeps it:
 WHOSE TAKE IT IS comes from the ownership record's own history and nothing
 else.  A hold is named by the stamp of the `handover_commit` that began it,
 so a room that was given back and taken again by somebody else is never
-mistaken for this service's, however the deadline file reads.
+mistaken for this service's, however the deadline file reads.  Which hold a
+request became is told by the id the request carried: Spectra writes it into
+the `handover_begin` row.
 
 The deadline is this service closing its own loop, not a call from the crew:
 crew access, the testing switch and the sleeping switch gate the take, and
@@ -24,6 +26,7 @@ import contextlib
 import json
 import os
 import re
+import secrets
 import sys
 import threading
 
@@ -106,20 +109,20 @@ def began(ownership, attempt):
     """What came of `attempt`: the row it was committed in, the row it began
     in while it is still under way, or None.
 
-    One handover runs at a time, so the first one begun after the request
-    went out is ours, unless the request never arrived.  One that begins more
-    than `BEGAN_WITHIN` later answers somebody else, and an attempt that was
-    never `posted` asked for nothing.
+    Only a handover whose beginning carries the attempt's own id is ours, and
+    only one that began within `BEGAN_WITHIN` of the request: the time alone
+    cannot tell it from a stranger's that came right after a request that was
+    lost.  An attempt that was never `posted` asked for nothing.  One handover
+    runs at a time, so the next row that ends one ends ours.
     """
-    posted, begin = attempt.get("posted"), None
-    if posted is None:
+    posted, wanted, begin = attempt.get("posted"), attempt.get("request_id"), None
+    if posted is None or not wanted:
         return None
     for row in history(ownership):
         event = row.get("event")
         if begin is None:
-            if event == "handover_begin" and row["at"] >= posted:
-                if row["at"] > posted + BEGAN_WITHIN:
-                    return None
+            if (event == "handover_begin" and row.get("request_id") == wanted
+                    and posted <= row["at"] <= posted + BEGAN_WITHIN):
                 begin = row
         elif event == "handover_commit":
             return row
@@ -135,7 +138,7 @@ def arm(service, context, reason, minutes):
     `settle` needs.  A deadline that cannot be written means no take."""
     now = service.system.now()
     attempt = {"asked": now, "until": now + minutes * 60, "minutes": minutes, "reason": reason,
-               "task": context.task, "user": context.user}
+               "task": context.task, "user": context.user, "request_id": secrets.token_hex(8)}
     write_down(service, attempt)
     return attempt
 
@@ -170,7 +173,7 @@ def asking(service):
         service.asking_room = False
 
 
-def settle(service, attempt, code):
+def settle(service, attempt, code, body):
     """After the take's answer: the deadline it is held to, or None when the
     room was not taken.
 
@@ -181,10 +184,12 @@ def settle(service, attempt, code):
     because the next take could be anybody's and would be released as ours.
     It stays on file marked `let_go`, for `report_other` to know it by.
 
-    A yes is Spectra's word that the hold she is under now is ours, however
-    long she took to begin it.
+    A yes is Spectra's word that the hold in the record it carries is ours,
+    however long she took to begin it.  The record read a moment later could
+    show a hold that somebody else has begun since.
     """
-    ownership = service.ownership()
+    said = body.get("record") if code in (200, 202) and isinstance(body, dict) else None
+    ownership = said if isinstance(said, dict) else service.ownership()
     with LOCK:
         state = load(service)
         if code in (200, 202):

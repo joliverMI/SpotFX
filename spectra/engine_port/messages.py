@@ -710,11 +710,13 @@ class Take(Message):
     """Take the room. `groups` narrows which light groups the take brings
     up (None is the whole room); `quiet` brings them up dark. `to_owner` is
     one of the engine's take_targets(). `switch` is the ownership record's
-    counter, needed only while the record names OWNER_ENGINE."""
+    counter, needed only while the record names OWNER_ENGINE. `request_id`
+    is the asker's own name for this take, kept in the record's history."""
     groups: Optional[Names] = None
     quiet: bool = False
     to_owner: str = OWNER_SPECTRA
     switch: Optional[int] = None
+    request_id: Optional[str] = None
 
 
 @_kind("release")

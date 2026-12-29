@@ -539,9 +539,10 @@ def room(service, context, request):
                     raise
                 code, body = service.system.http(
                     "POST", service.app_url("spectra") + "/api/ownership/handover",
-                    {"to": "spectra", "reason": f"spectra service: {reason}", "wait": True},
+                    {"to": "spectra", "reason": f"spectra service: {reason}", "wait": True,
+                     "request_id": attempt["request_id"]},
                     timeout=service.config["restart_wait"])
-                until = take.settle(service, attempt, code)
+                until = take.settle(service, attempt, code, body)
             info["code"] = code
             if until is None and 400 <= code < 500:
                 service.records.announce(context, "END", f"the take FAILED: {service.clean(body)}")
