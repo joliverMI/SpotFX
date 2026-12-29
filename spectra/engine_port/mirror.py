@@ -25,7 +25,11 @@ showing what today's engine has moved on from:
     off, or the lights moved to the other engine) puts them there too,
     under the same count
 
-A flash and a planned write are of their moment: dropped, they are gone.
+A flash and a planned write that are dropped are gone: the other engine
+keeps a flash only for its moment, and a planned write only within the
+turn it was sent in. A planned write that was sent joins the state at its
+moment, and one still waiting when the sender's turn is over, or a new one
+starts, is let go (show_state.ShowState).
 
 The copy of MoveSettings and TellValues carries the values today's engine
 wrote, the room's brightness dimmer applied once.
@@ -121,7 +125,10 @@ class Sender:
                  clock: Callable[[], float] = time.monotonic,
                  queue_size: int = QUEUE_SIZE) -> None:
         self._connect = connect or _settings_connect
-        self.state = state if state is not None else ShowState()
+        if state is not None and state.clock is not clock:
+            raise ValueError("the show state must read the sender's own clock, "
+                             "or its planned writes land at other moments")
+        self.state = state if state is not None else ShowState(clock=clock)
         self._clock = clock
         self._link = Link(self._connect)
         self._queue: deque[m.Message] = deque()
@@ -162,7 +169,7 @@ class Sender:
             if len(self._queue) >= self._queue_size:
                 # The oldest, so the state takes the copies in the order
                 # they were made.
-                self.state.note(self._queue.popleft())
+                self.state.note(self._queue.popleft(), sent=False)
                 self.dropped_full += 1
                 self._behind = True
             self._queue.append(msg)
@@ -224,7 +231,7 @@ class Sender:
         answering, or the sender is closing) still move the state the
         engine is sent at its next turn start."""
         while self._queue:
-            self.state.note(self._queue.popleft())
+            self.state.note(self._queue.popleft(), sent=False)
             self.not_sent_down += 1
 
     async def _pause(self, seconds: float) -> None:
@@ -268,6 +275,10 @@ class Sender:
             refusal = getattr(reply, "refusal", None)
             raise LinkDown(f"{request.KIND} was not taken: "
                            f"{refusal.detail if refusal else reply.KIND}")
+        if not reply.yours or reply.turn != self._state_turn:
+            # The engine lets a turn's planned writes go when it ends, and
+            # starts the next from nothing the last holder left.
+            self.state.drop_planned()
         if reply.yours and reply.turn != self._state_turn:
             # The queue holds only copies younger than the state, so they
             # follow it as themselves.
@@ -394,6 +405,10 @@ class MirroringEngine:
         out = self._local.apply_now(msg)
         self.sender.copy(msg)
         return out
+
+    def send_steady_scale(self, msg: m.SetSteadyScale) -> None:
+        self._local.send_steady_scale(msg)
+        self.sender.copy(msg)
 
     async def keep_looks(self, msg: m.KeepLooks) -> m.LooksHeld:
         reply = await self._local.keep_looks(msg)

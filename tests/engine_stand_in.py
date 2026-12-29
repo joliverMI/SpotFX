@@ -1,7 +1,8 @@
 """A recording stand-in for the other lighting engine, for the tests of
 RemoteEngine and MirroringEngine and for the mirror's benchmark. It speaks
-the engine's socket and keeps its rule of one base show at a time; it draws
-nothing and reaches no light.
+the engine's socket and keeps its rule of one base show at a time; it
+reaches no light, and the only thing it draws is the colour of a light held
+on a steady colour (`steady_color`).
 
 What it keeps to, as the engine does:
 
@@ -20,6 +21,9 @@ What it keeps to, as the engine does:
   * every base write is refused `not-your-turn` unless the connection it
     came on holds the turn. now-playing is taken from anyone
   * a turn starts from nothing the last holder left
+  * a light held on a steady colour is drawn in that colour times the
+    steady scale SetSteadyScale last gave it (1 before any), each channel
+    unrounded
 
 `records` holds every message read, in order, with the stand-in's clock, the
 connection it came on and how it was answered.
@@ -131,6 +135,10 @@ class StandIn:
                                          "Singles": ["hues", "single-color-effect"]}
         #: what each group was last told in the turn that is on
         self.groups: dict[str, dict] = {}
+        #: each light's output state in the turn that is on
+        self.outputs: dict[str, m.SetOutputState] = {}
+        #: the steady scale in the turn that is on
+        self.steady: Optional[m.SetSteadyScale] = None
         self.looks: dict[str, m.Look] = {}
         self.whole_look_sets = 0
         #: The catalogue this engine answers with; None for one worked out
@@ -269,6 +277,16 @@ class StandIn:
             engine._tell(write)
         return engine.groups
 
+    def steady_color(self, light: str) -> Optional[tuple[float, ...]]:
+        """The colour `light` is drawn in while it is held on a steady
+        colour; None while it is not."""
+        held = self.outputs.get(light)
+        if held is None or held.state != "steady":
+            return None
+        scale = (1.0 if self.steady is None
+                 else self.steady.scales.get(light, self.steady.default))
+        return tuple(float(channel) * scale for channel in held.color)
+
     def watching(self, kind: type) -> int:
         return sum(1 for watched, _show, _queue in self._watchers if watched is kind)
 
@@ -367,6 +385,8 @@ class StandIn:
         self.turns.append((self.clock(), self.turn_number, show))
         if was != show:
             self.groups.clear()
+            self.outputs.clear()
+            self.steady = None
         for kind, watched, queue in self._watchers:
             if kind is m.WatchTurn and watched in (was, show):
                 queue.put_nowait(self._turn_message(watched, watched == show))
@@ -492,6 +512,21 @@ class StandIn:
             self._told(message.group, message.effect_type, message.params)
         elif isinstance(message, m.TellValues):
             self._told(message.group, message.effect_type, message.values)
+        elif isinstance(message, m.SetOutputState):
+            for light in message.lights:
+                self.outputs[light] = message
+        elif isinstance(message, m.ClearOutput):
+            if message.lights is not None:
+                for light in message.lights:
+                    self.outputs.pop(light, None)
+            elif message.settled_only:
+                # A light shown as the effect again changes no pixel.
+                for light in [k for k, v in self.outputs.items() if v.state == "show"]:
+                    del self.outputs[light]
+            else:
+                self.outputs.clear()
+        elif isinstance(message, m.SetSteadyScale):
+            self.steady = message
 
     def _told(self, group: str, effect_type: str, values: dict) -> None:
         held = self.groups.setdefault(group, {"id": group, "active": True, "config": {},

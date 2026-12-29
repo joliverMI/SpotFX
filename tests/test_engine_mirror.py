@@ -11,6 +11,9 @@ before sending, each value once ... prove it with a test at a room
 brightness other than full". Being able "to flip back and forth between old
 and new systems": the other engine starts from the look that is showing,
 whether the mirror was off in between or was closed with copies waiting.
+From the review of the change that keeps planned writes (finding 1, its
+option a): the other engine keeps a planned write only within the turn it
+was sent in, so the state the mirror sends never brings one back later.
 
 The writes are a whole song's, from the stored log of its dark run. Every
 test runs against the recording stand-in (tests/engine_stand_in.py); the
@@ -33,6 +36,7 @@ from spectra.engine_port import messages as m
 from spectra.engine_port.in_process import InProcessEngine
 from spectra.engine_port.mirror import MirroringEngine, Sender
 from spectra.engine_port.remote import RemoteEngine
+from spectra.engine_port.show_state import ShowState
 from spectra.services import room_controls
 
 SONG = [message for _at, message in song_writes("fina_analysed")]
@@ -195,6 +199,57 @@ def test_a_mirror_closed_with_copies_waiting_keeps_what_they_said():
     assert (closed["queue"], closed["not_sent_down"]) == (0, 100)
     assert StandIn.shown(room.sender.state.messages()) == StandIn.shown(SONG[:300])
     assert room.accounted() == (300, 300)
+
+
+def test_a_planned_copy_the_other_engine_lets_go_never_goes_out_again():
+    """One planned copy is sent, and the connection drops before its
+    moment, so the other engine lets it go with that turn; another is made
+    while the connection is down, so the other engine never had it, and
+    its moment passes before the sender is back. Neither goes out with the
+    state then, nor at a later reconnect after both moments, where a kept
+    copy would have landed."""
+    def planned(group, effect_type, phase, delay_ms):
+        return m.TellValues(group, effect_type, {"phase": phase},
+                            timing=m.Timing(song="spotify:track:4uLU6hMCjMI75M1A2tKUQC",
+                                            delay_ms=delay_ms))
+    sent = planned("crystal-mapper", "orbits", "drop", 3_000)
+    set_aside = planned("tv-mapper", "orbits1d", "lull", 200)
+
+    async def scenario(clock):
+        room = Room(clock)
+        await room.start()
+        room.sender.copy(sent)
+        await asyncio.sleep(0.5)
+        await room.engine.stop()
+        room.sender.copy(set_aside)
+        await asyncio.sleep(0.5)
+        room.engine.resume()
+        await asyncio.sleep(10.0)
+        await room.engine.stop()
+        room.engine.resume()
+        await asyncio.sleep(3.0)
+        return room, room.sender.status()
+
+    room, status = run_stepped(scenario)
+    assert room.engine.writes() == [sent]
+    assert status["connected"] is True
+    assert (status["connects"], status["state_sends"]) == (3, 3)
+    assert room.sender.state.messages() == []
+
+
+def test_a_kept_state_on_another_clock_than_its_owner_is_refused():
+    """From the same review (its fourth note): a state on another clock than
+    the engine or sender it is given to would land planned writes at other
+    moments than theirs."""
+    def stepped() -> float:
+        return 0.0
+
+    with pytest.raises(ValueError):
+        RemoteEngine(InProcessEngine(), state=ShowState(), clock=stepped)
+    with pytest.raises(ValueError):
+        Sender(state=ShowState(), clock=stepped)
+    same = ShowState(clock=stepped)
+    assert Sender(state=same, clock=stepped).state is same
 
 
 def test_no_write_waits_on_an_engine_that_takes_fifty_milliseconds_a_line():

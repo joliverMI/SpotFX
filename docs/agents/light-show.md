@@ -36,7 +36,10 @@ slots already in the schema). Six things:
 - **THE OUTPUT LAYER SITS AT THE DEVICE FLUSH and composes, never fights**:
   Level/Dark multiply a frame that already carries the dimmer and any
   room-effect gain; Steady is scaled by `show_output.steady_scale` (dimmer
-  × room-effect gain). The show keeps rendering underneath every hold, so
+  × room-effect gain). The supervisor also sends that scale as one
+  `SetSteadyScale` picture whenever it changes, also while the stack is
+  down, for an engine in another process (`docs/agents/engine-port.md`,
+  "Steady scale"). The show keeps rendering underneath every hold, so
   "back to Show" lands in step. Idle path is one dict check, byte-identical
   (`tests/test_device_output_landing.py`, real pipeline, neighbour-on-the-
   same-virtual untouched, red with the seam bypassed).

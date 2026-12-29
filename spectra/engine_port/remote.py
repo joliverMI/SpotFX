@@ -17,7 +17,12 @@ so this side is the music show's program:
     answer, is not shown: it is kept in that state and answered
     `not-your-turn` or `not-ready`, never dropped. The direct face returns
     as it does for an engine on paper, so the music program keeps its own
-    model moving.
+    model moving. A flash and a planned write are answered so too, but are
+    not kept: the engine keeps a flash only for its moment, and a planned
+    write only within the turn it was sent in.
+  * a planned write sent in the turn joins that state at its moment. One
+    still waiting when this side hears that the turn is over, or that a
+    new one has started, is let go, as the engine lets it go.
   * the direct face writes the line and returns without waiting for the
     engine's answer, so a burst of music writes leaves in the order and at
     the moment it was made, as it does in this process. An answer that
@@ -91,10 +96,15 @@ KEPT_CODES = ("not-your-turn", "not-ready")
 
 NO_TURN = ("not shown: the music show does not have the lights; kept and sent "
            "when its turn starts")
-NO_TURN_PLANNED = ("not shown: the music show does not have the lights, and a "
-                   "planned write is of its moment, so it is not kept")
 NO_ANSWER = ("not shown: the engine is not answering; kept and sent when the "
              "music show's turn starts")
+#: why a flash or a planned write was not shown, by refusal code, and why
+#: it is not kept either
+NOT_SHOWN = {"not-your-turn": "not shown: the music show does not have the lights",
+             "not-ready": "not shown: the engine is not answering"}
+FLASH_NOT_KEPT = "a flash is of its moment, so it is not kept"
+PLANNED_NOT_KEPT = ("a planned write the engine was not sent is not kept, as the "
+                    "engine keeps none past the turn it was sent in")
 
 
 def _song_plays() -> Optional[bool]:
@@ -124,7 +134,10 @@ class RemoteEngine:
         self._local = local
         self._connect = connect or _settings_connect
         self._playing = playing or _song_plays
-        self.state = state if state is not None else ShowState()
+        if state is not None and state.clock is not clock:
+            raise ValueError("the show state must read the engine's own clock, "
+                             "or its planned writes land at other moments")
+        self.state = state if state is not None else ShowState(clock=clock)
         self._clock = clock
         self._multiplier = multiplier
         self._writes = Link(self._connect)
@@ -296,6 +309,10 @@ class RemoteEngine:
         self._turn_seen = turn.turn
         self._holder = turn.holder
         yours = turn.yours and self._offered
+        if not yours or turn.turn != self._state_turn:
+            # The engine lets a turn's planned writes go when it ends, and
+            # starts the next from nothing the last holder left.
+            self.state.drop_planned()
         if not yours:
             if self._turn:
                 self._stale = True
@@ -429,9 +446,8 @@ class RemoteEngine:
                 self.state.note(msg)
                 self._moving(msg)
                 return reply
-        if getattr(msg, "timing", None) is None:
-            self.state.note(msg)
-            self._stale = True
+        self.state.note(msg, sent=False)
+        self._stale = True
         self.kept += 1
         self._nudge()
         return None
@@ -440,9 +456,13 @@ class RemoteEngine:
         up = self._writes.up
         reply = self._post(dimmer.final(msg, self._multiplier()))
         if reply is None:
-            planned = getattr(msg, "timing", None) is not None
-            code, detail = (("not-ready", NO_ANSWER) if not up else
-                            ("not-your-turn", NO_TURN_PLANNED if planned else NO_TURN))
+            code = "not-your-turn" if up else "not-ready"
+            if isinstance(msg, m.Flash):
+                detail = f"{NOT_SHOWN[code]}, and {FLASH_NOT_KEPT}"
+            elif getattr(msg, "timing", None) is not None:
+                detail = f"{NOT_SHOWN[code]}, and {PLANNED_NOT_KEPT}"
+            else:
+                detail = NO_TURN if up else NO_ANSWER
             return m.WriteResult(ok=False, refusal=m.Refusal(code, detail))
         return await self._settle(reply)
 
@@ -487,11 +507,13 @@ class RemoteEngine:
         return None
 
     def follow_steady_scale(self, scale: Callable[[str], float]) -> None:
-        # The engine in this process keeps the provider for when it holds
-        # the lights again. Nothing sends the other engine SetSteadyScale
-        # yet, so a held colour there is drawn without the room's dimmer
-        # or a room effect's gain.
+        # The engine in this process keeps the callable for when it holds
+        # the lights again; the other engine is sent the same scale as a
+        # picture (send_steady_scale).
         self._local.follow_steady_scale(scale)
+
+    def send_steady_scale(self, msg: m.SetSteadyScale) -> None:
+        self._post(msg)
 
     def prepare_take(self, msg: m.Take) -> Any:
         return self._local.prepare_take(msg)

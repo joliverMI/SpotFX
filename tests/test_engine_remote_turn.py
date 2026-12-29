@@ -11,7 +11,12 @@ The engine's reviewer's rules for a program that is not on the lights: a
 write that is not shown is kept and sent at the next turn, never dropped;
 not known is not stopped, and a pause counts only after half a second.
 "It keeps the engine's copy of the looks current", without that costing
-the music show its turn.
+the music show its turn. From the review of pull request 661 (finding 6): a
+planned write the engine has landed is part of the state a turn start
+sends, or that turn start takes it back. From the review of this change
+(finding 1, its option a): a planned write still waiting when its turn ends
+is dropped, as the engine drops it, and one made outside the turn is
+answered not kept and is not.
 
 Every test runs against the recording stand-in (tests/engine_stand_in.py) on
 a stepped clock; none opens a socket.
@@ -177,6 +182,85 @@ def test_the_whole_state_goes_out_again_when_the_turn_starts():
         "type": "orbits1d",
         "config": {"base_speed": 0.5, "blob_size": 2.0, "gradient": "#00ffac"}}
     assert room.engine.groups["crystal-mapper"]["effect"]["config"]["phase"] == "charge"
+
+
+def test_a_planned_write_goes_out_again_when_the_turn_starts_once_its_moment_came():
+    """A planned scene fire the engine landed goes out at the next turn
+    start, untimed; one planned for a scene that no longer shows at its
+    moment does not, as the engine refuses it then. A planned write made
+    while the house has the lights, and a flash, are answered not kept, and
+    neither goes out."""
+    def at(scene=None):
+        return m.Timing(song=SONG, delay_ms=500, scene=scene)
+
+    async def scenario(clock):
+        room = Room(clock)
+        await room.start()
+        await room.remote.now_playing(PLAYING)
+        fired = await room.remote.set_effects(
+            m.SetEffects(writes=FIRE.writes, cut=True, timing=at("Orbits V2")))
+        gone = await room.remote.move_settings(
+            m.MoveSettings("tv-mapper", "orbits1d", {"gradient": "#ff0000"}, timing=at("Fish")))
+        await asyncio.sleep(1.0)
+        room.song_plays = False
+        await asyncio.sleep(5.0)
+        assert room.engine.holder is None
+        outside = await room.remote.tell_values(
+            m.TellValues("crystal-mapper", "orbits", {"phase": "drop"}, timing=at()))
+        flashed = await room.remote.flash(m.Flash(["porch-rail"], [255, 255, 255],
+                                                  1.0, 0.05, 0.1, 0.4))
+        await asyncio.sleep(1.0)
+        before = len(room.engine.records)
+        room.song_plays = True
+        await asyncio.sleep(1.0)
+        return room, before, (fired, gone, outside, flashed)
+
+    room, before, (fired, gone, outside, flashed) = run_stepped(scenario)
+    assert fired.ok and gone.ok
+    assert (outside.ok, outside.refusal.code) == (False, "not-your-turn")
+    assert "planned write the engine was not sent is not kept" in outside.refusal.detail
+    assert (flashed.ok, flashed.refusal.code) == (False, "not-your-turn")
+    assert "flash is of its moment, so it is not kept" in flashed.refusal.detail
+    again = room.engine.records[before:]
+    sent = [r.message for r in again if r.taken or isinstance(r.message, m.NowPlaying)]
+    assert sent == [PLAYING, m.SetEffects(writes=FIRE.writes)]
+
+
+def test_a_planned_write_whose_turn_ends_before_its_moment_is_not_sent_again():
+    """The engine lets a planned write go when the turn it was sent in
+    ends. Kept here, it would join the state at its moment unseen by the
+    engine and go out, late, at whichever turn start came next."""
+    drop = m.TellValues("crystal-mapper", "orbits", {"phase": "drop"},
+                        timing=m.Timing(song=SONG, delay_ms=10_000))
+
+    async def scenario(clock):
+        room = Room(clock)
+        await room.start()
+        await room.remote.now_playing(PLAYING)
+        await room.remote.apply(FIRE)
+        planned = await room.remote.tell_values(drop)
+        due = planned.due_steady_s
+        starts = []
+        # The first turn start comes before the write's moment, the second
+        # after it.
+        for _ in range(2):
+            await asyncio.sleep(1.0)
+            room.song_plays = False
+            await asyncio.sleep(5.0)
+            assert room.engine.holder is None
+            before = len(room.engine.records)
+            room.song_plays = True
+            await asyncio.sleep(1.0)
+            starts.append((clock.seconds(), room.engine.records[before:]))
+        return room, planned, due, starts
+
+    room, planned, due, starts = run_stepped(scenario)
+    assert planned.ok
+    assert starts[0][0] < due < starts[1][0]
+    for _at, again in starts:
+        sent = [r.message for r in again if r.taken or isinstance(r.message, m.NowPlaying)]
+        assert sent == [PLAYING, m.SetEffects(writes=FIRE.writes)]
+    assert [w for w in room.engine.writes() if isinstance(w, m.TellValues)] == [drop]
 
 
 def test_both_halves_of_a_suspension_go_out_again_when_the_turn_starts():

@@ -75,7 +75,8 @@ and room-effect work.
   take's refusal and then runs it, so the ownership page can refuse before
   it starts the take in the background. `follow_steady_scale` hands the
   renderer the Light Show's own function, read each frame; `SetSteadyScale`
-  is its message form.
+  is its message form, and `send_steady_scale` is how the Light Show gives
+  it to whichever engine is in use (the table row "Steady scale" below).
 
 ### Time values
 
@@ -152,6 +153,22 @@ planned:
 Until something sends `NowPlaying`, the engine has not been told a song or
 scene and lands planned writes without those two checks.
 
+Once landed, a planned write is part of the look like any other: the state
+the other engine is sent at a turn start or a switch (`ShowState`, "The
+other engine" below) holds it, untimed, from its moment on, unless at its
+moment its song was no longer playing or its scene no longer showing, which
+the engine refuses then. Today's engine hands it to that state when it
+lands; `RemoteEngine` and the mirror keep one they sent beside the state
+until its moment. The other engine keeps a planned write only within the
+turn it was sent in, so the state does too: one still waiting when
+`RemoteEngine` or the mirror hears that the turn is over, or that a new
+one has started, is dropped (`ShowState.drop_planned`), and a planned
+write the other engine was not sent is not kept at all (`RemoteEngine`
+answers it so). A planned write the other engine refuses at its moment
+for a reason the state does not check, such as a repeated mark or a
+failed apply, still joins the state, as an untimed write noted before its
+answer does. A flash is of its moment and is never kept.
+
 ## Message map
 
 Each message, the call it lands on in `InProcessEngine`, and who sends or
@@ -165,19 +182,19 @@ asks for it. A dash means the engine keeps it for a later part.
 | `SetGroupConfig` | `fx_seam.set_virtual_config` | `dark_light.py:296` |
 | `SetGroupActive` | `fx_seam.set_virtual_active` (`persist` false: on live, stored off) | - (room effects and room mapping call `fx_seam` and stay on today's engine) |
 | `CreateEffect` | `fx_seam.set_virtual_effect` | - |
-| `SetOutputState`, `SetLevel`, `Flash` | `device_output.set_state`, `set_level`, `flash` | `show_output.py:506, 513, 767` |
-| `ClearOutput` | `device_output.clear`, `prune` (`settled_only`), `clear_all`; `clear_withheld` (`withheld`) | `show_output.py:518` |
-| `SetSuspension` | `device_output.suspend` (`outputs`) and `pulse_modulation.suspend` (`pulses`) | `show_output.py:919`; `show_mods.py:302, 377` |
-| `SetSteadyScale` | `device_output.set_scale_provider` with a lookup over the sent map | - (`show_output.py:987, 1012` use `follow_steady_scale`) |
+| `SetOutputState`, `SetLevel`, `Flash` | `device_output.set_state`, `set_level`, `flash` | `show_output.py:556, 563, 817` |
+| `ClearOutput` | `device_output.clear`, `prune` (`settled_only`), `clear_all`; `clear_withheld` (`withheld`) | `show_output.py:568` |
+| `SetSuspension` | `device_output.suspend` (`outputs`) and `pulse_modulation.suspend` (`pulses`) | `show_output.py:970`; `show_mods.py:302, 377` |
+| `SetSteadyScale` | `device_output.set_scale_provider` with a lookup over the sent map | `show_output.py:541` (`send_steady_scale`, on each pass of the Light Show's supervisor); today's engine keeps it and draws by the function `show_output.py:1037, 1063` hand it (`follow_steady_scale`) |
 | `SetPulseMod`, `ClearPulseMods` | `pulse_modulation.set_mod`, `clear`, `prune` | `show_mods.py:83, 89` |
 | `SetBackgroundFade` | `background_fade.set_default_s` | `room_controls.py:1616` |
 | `SetGainMasks` | `virtual_gain_mask.apply_masks` with fresh arrays | - (`room_effects.py:274, 924` call it and stay on today's engine) |
 | `NowPlaying` | kept by the engine for the planned-write checks | - |
 | `SetFrameCaps` | refused `invalid`: today's engine takes its frame caps from house lighting in its own process | - (the house show's program on the other engine) |
 | `OfferBase`, `RenewBase`, `DropBase` → `BaseTurn` | refused `invalid`: today's engine has no base shows, the ownership record says who holds its lights | `remote.py` and `mirror.py`, on the other engine's socket |
-| `Take` | `handover.run_handover(to_owner, production_sides(...))`, refused `not-armed` unless the handover latch is armed | `api/ownership.py:459, 481` (`prepare_take`) |
-| `Release` | `release.release_room` | `api/ownership.py:640` |
-| `RecoverHandover` | `light_ownership.recover_stale_handover` | `engine.py:1184`; `api/ownership.py:656` |
+| `Take` | `handover.run_handover(to_owner, production_sides(...))`, refused `not-armed` unless the handover latch is armed | `api/ownership.py:469, 491` (`prepare_take`) |
+| `Release` | `release.release_room` | `api/ownership.py:650` |
+| `RecoverHandover` | `light_ownership.recover_stale_handover` | `engine.py:1184`; `api/ownership.py:666` |
 | `GetLights` | `device_console.list_devices`, which also carries the light types and their fields (`device_schema`) and the applied delays | `api/devices.py`, `api/av_sync.py`, `api/rooms.py`, `av_sync_pattern.py` (the `lights` read) |
 | `SaveLight` | `device_console.create_device` (`light_type`) or `update_device` (`light`) | `api/devices.py:76, 103`; `device_console.py:601, 609, 615` (Sonic's operations) |
 | `SetLightOffset` | `device_console.set_timing_offset_ms` | `api/devices.py:94`; `device_console.py:621` |
@@ -185,7 +202,7 @@ asks for it. A dash means the engine keeps it for a later part.
 | `CreateCategory`, `RenameCategory`, `DeleteCategory` | `device_console.create_device_category`, `rename_device_category`, `delete_device_category` | `device_console.py:641, 648, 653` (Sonic's operations) |
 | `GetCatalogue` | `device_model.list_categories`, `category_effect_options`, `effect_types`, `effect_params`, `pre_drop_looks` and the `*_EFFECTS` sets; each category's groups | `api/registry.py`; the category reads are immediate reads (below) |
 | `GetGroups` | `fx_seam.get_virtuals` (each group's effect and config) | - (`room_preview.py`, `room_effects.py`, `commissioning.py` call `fx_seam`) |
-| `GetFreshness` | `live.render_stall`, `live.liveness`; `RemoteEngine` answers it from this process too (below, "Immediate reads") | `api/ownership.py:664` |
+| `GetFreshness` | `live.render_stall`, `live.liveness`; `RemoteEngine` answers it from this process too (below, "Immediate reads") | `api/ownership.py:674` |
 | `GetStatus` | `light_ownership.load`, `device_output.snapshot`/`withheld`/`suspended`, `pulse_modulation.snapshot`, `device_timing.delays_ms`, `background_fade.default_s`, `virtual_gain_mask.stats`, `fx_seam.stats`, `activation_report.status`, `live.audio_status` | - (the callers use the immediate reads) |
 | `WatchPreview` → `PreviewFrame` | a `VIRTUAL_UPDATE` listener on the live host, newest frame per group | - (`device_preview.py:563` listens itself) |
 | `WatchSound` → `SoundFrame` | `live.hub.subscribe`, drained every `PUMP_INTERVAL_S` | - (`av_sync_audio_ref.py:170` subscribes itself) |
@@ -249,10 +266,10 @@ sharing found, is written as a message. None is unsolved.
 | Pulse changes | `spectra/services/show_mods.py:83-103` (`_set_pulse`, `_clear_pulses`) and `302, 377` (`SetSuspension`) | `fx/pulse_modulation.py`'s map, which effects read every frame; SPECTRA writes plain numbers into it. | `SetPulseMod`, `ClearPulseMods` (`settled_only` prunes), `SetSuspension.groups`, `EngineStatus.pulse_mods`. | Solved, routed |
 | Gain masks | `spectra/services/room_effects.py:274, 924` (`apply_masks`), `989` (`stats`) | `virtual_gain_mask.apply_masks` keeps the numpy arrays it is handed (`np.asarray` copies nothing) and the renderer multiplies them into every frame. The room effect hands a fresh set each tick at `TICK_HZ` 15 (`room_effects.py:114`). | `SetGainMasks`: the whole set as plain floats, replacing the last set as today; the in-process engine builds fresh arrays nobody else holds. Room effects do not send it yet. `EngineStatus.gain_masks` gives `stats()`. A remote engine receives every mask 15 times a second while a room effect runs. | Solved, built |
 | Background fade | `spectra/services/dark_light.py:296, 329` (the writes); `room_controls.py:1616` (the default) | `fading()` sets a context variable that the effects' background change reads on the same call stack, so it works only while the write and the render share a process. | `SetEffects.background_fade_s` and `SetGroupConfig.background_fade_s`: the engine applies the write inside its own `fading()`. `SetBackgroundFade` sets the default. | Solved, routed |
-| Steady scale | `spectra/services/show_output.py:480` (`steady_scale`), `987, 1012` (`follow_steady_scale`) | A SPECTRA function the renderer calls per light per frame: the room dimmer times the room effect's gain. | `SetSteadyScale`: the whole map of light to scale, to be sent whenever it changes; an empty map at default 1.0 removes it. In this process `follow_steady_scale` hands over the function itself, as today. Nothing sends the message yet: `RemoteEngine` and the mirror pass the function to the engine in this process and send the other engine no map, so a held colour there is drawn without the room dimmer or a room effect's gain (see "MirroringEngine"). | Solved, built; not sent yet |
+| Steady scale | `spectra/services/show_output.py:507` (`steady_scale`), `1037, 1063` (`follow_steady_scale`), `522, 535` (`steady_scales`, `send_steady_scale`) | A SPECTRA function the renderer calls per light per frame: the room dimmer times the room effect's gain. | `SetSteadyScale`: the whole map of light to scale; an empty map at default 1.0 removes it. In this process `follow_steady_scale` hands over the function itself, as today. On each pass (`SUPERVISOR_TICK_S` 0.25 s, also while this process's stack is down) the Light Show's supervisor builds the same scale as one picture, the dimmer as the default and each light a room effect's gain moves apart from it, and sends it when it changed (`EnginePort.send_steady_scale`): `RemoteEngine` sends it, or keeps it until the music show's turn; the mirror copies it; today's engine only keeps it for a switch. It is in the kept state, so a turn start and a switch send it again. | Solved, sent |
 | Preview frames | `spectra/services/device_preview.py:563` (the `VIRTUAL_UPDATE` listener, its handler just above) | The listener receives each frame's numpy pixel array from the render thread. | `WatchPreview` → `PreviewFrame`: base64 RGB bytes, newest frame per group. | Solved, built |
 | AV Sync's sound reference | `spectra/services/av_sync_audio_ref.py:170` (`hub.subscribe`), `81` (`live.hub`) | A subscription on the live audio hub, drained in the SPECTRA process. | `WatchSound` → `SoundFrame`: the block's centre moment, its energy in dB and its sample count. | Solved, built |
-| The running effect | `spectra/services/param_watchdog.py:300, 308-309`; `show_actions.py:1053` | Each reads `virtual.active_effect` off the live host on demand. | `GetGroups`: each group's effect and config, as data. | Solved, built |
+| The running effect | `spectra/services/param_watchdog.py:300, 308-309`; `show_actions.py:1059` | The watchdog reads `virtual.active_effect` off the live host on demand; `show_actions.py` reads it through the port's `running_effects`, which today's engine answers that way. | `GetGroups`: each group's effect and config, as data. | Solved, built |
 | Freshness | `spectra/services/live_host.py:262-263` (listeners that stamp each group's last frame) | Engine-internal: the listeners stay with the engine. | `GetFreshness`: live, fresh, each group's age and any render stall. | Solved, built |
 
 ## House looks
@@ -331,7 +348,7 @@ shows a look must do them itself or leave them out:
 | A flow-clock fire with no colour named | `house.py:2410-2413`; `scene_compiler.py:313` (`room_active_set`, the Force Colour pin at 358) | Wears whatever set the room wears then; the look of that set by its own id matches only while no Force Colour pin is set. |
 | A colour-only change (the mode keeps its scene) | `house.py:2388` → `house.py:467` → `drift_conductor.py:817` (`apply_set_directly`) | Not a scene fire, so no look: it re-colours the writes the conductor already holds. |
 | Gates: a disabled scene, mode availability, dwell, Force Scene | `scene_sequencer.py:124` (`fire_scene_by_id`); `house.py:2337` (Force Scene) | Decided at fire time; the export leaves disabled scenes and cards out and builds the rest. |
-| A held colour: a light held on one colour by its fixture override | `house.py:2107` (`_apply_held_colours`); `show_output.py:713` (`set_base`, the "steady" state) | Part of the mode's own base layer, laid from the fixture overrides each time the mode is applied. It replaces the scene's picture on that light; the scene's writes do not know of it. |
+| A held colour: a light held on one colour by its fixture override | `house.py:2107` (`_apply_held_colours`); `show_output.py:763` (`set_base`, the "steady" state) | Part of the mode's own base layer, laid from the fixture overrides each time the mode is applied. It replaces the scene's picture on that light; the scene's writes do not know of it. |
 | A thematic transition program between two effects | `scene_compiler.py:378` (`transition_program_for`), `493-494` | Chosen at fire time from the effects showing, and only for a fire with no `transition_ms`; a house fire always passes one, and so does `Look.set_effects(glide_ms)`. |
 | House motion (a holiday look's speed) | `house.py:2561` (`_apply_motion`) | A glide sent after the fire from the mode's `motion` setting. |
 | What the engine does after a fire | `engine.py:1083` (`on_scene_fired`): the conductor's baseline, the Light Show's scene-change hooks | Side effects of a real fire; showing a look triggers none of them. |
@@ -393,8 +410,10 @@ and logs why.
   of their own, then the per-light and whole-room settings. A base write
   made outside the turn, or while the engine does not answer, is kept in
   that state and answered `not-your-turn` or `not-ready` ("not shown"),
-  never dropped. A flash and a planned write are of their moment and are
-  not kept.
+  never dropped. A planned write sent in the turn joins that state at its
+  moment, and one still waiting when the turn is over is dropped ("Writes
+  as they are made, and planned writes"); a planned write or a flash that
+  is not shown is answered so, and not kept.
 - **One kept state, whichever engine was last told.** `RemoteEngine`, the
   mirror's sender and today's engine with neither in use all keep the same
   `ShowState` (`engine_port._state()`): `light_engine()` points
@@ -455,16 +474,20 @@ engine fills the queue, never a write.
   what today's engine has moved on from. While the engine does not answer,
   every copy goes there (`not_sent_down`), and so do the copies still
   queued when the sender is closed (the mirror turned off, or the lights
-  moved to the other engine).
+  moved to the other engine). A dropped flash or planned write does not:
+  it is gone.
 - A write today's engine refused is not copied.
-- **A held colour is not dimmed on the other engine.** Today's engine
-  multiplies a held colour by the steady scale (the room dimmer times a
-  room effect's gain), which it reads through `follow_steady_scale`.
-  Nothing sends the other engine `SetSteadyScale` yet, so with the room
-  dimmer below full, or a room effect running, a light held on a colour is
-  brighter on the other engine than on today's. That difference in a
-  mirrored run is this side's missing message, not a fault of the other
-  engine. Effects are not touched by it ("Room brightness" above).
+- **A held colour is dimmed on the other engine as on today's.** Today's
+  engine multiplies a held colour by the steady scale (the room dimmer
+  times a room effect's gain), which it reads each frame through
+  `follow_steady_scale`; the other engine gets a copy of the
+  `SetSteadyScale` picture the Light Show's supervisor sends when it
+  changes, on its pass every 0.25 s. Today's engine reads the dimmer on
+  that same pass but a room effect's gain every frame, so a change of gain
+  reaches a held colour up to a pass later on the other engine. A room
+  effect's own writes and gain masks do not reach the other engine (they
+  do not go through the port), only its gain on a held colour does.
+  Effects are not touched by the steady scale ("Room brightness" above).
 - The looks today's engine is given to keep go to the other engine too, on
   a connection of their own, 16 a message.
 - The time the mirror adds to each write is recorded (`Sender.costs`), and
@@ -513,12 +536,26 @@ lives in that engine's repository.
   exits 1 over it.
 - **The turn** (`tests/test_engine_remote_turn.py`): a lapsed offer is
   followed by no further write; the whole state at every turn start; a
-  write outside the turn kept and answered not shown; looks the engine is
+  write outside the turn kept and answered not shown; a planned write the
+  engine landed sent again at the next turn start, and one whose scene had
+  gone at its moment not; a planned write whose turn ended before its
+  moment never sent again, at that turn start or a later one, and a planned
+  write or a flash outside the turn answered not kept; looks the engine is
   slow to keep cost the music show nothing.
 - **Switching back and forth** (`tests/test_engine_remote.py`,
   `tests/test_engine_mirror.py`): after a stretch on today's engine, and
   after the mirror was off or was closed with copies queued, the state the
-  other engine is sent is what today's engine was last told.
+  other engine is sent is what today's engine was last told; a planned
+  copy the other engine let go with its turn, or never had, does not go
+  out with a later state.
+- **The steady scale** (`tests/test_engine_remote.py`): with the mirror on
+  and the room dimmer at a half, then with a room effect's gain as well, a
+  held colour the stand-in draws is as bright as today's engine draws it;
+  after the lights went to the other engine, the dimmer changed there and a
+  game's turn started that engine from nothing, it still is once the lights
+  are back; and each time the other engine gets the lights its turn starts
+  with the dimmer today's engine was last given. The stand-in draws only
+  this: a held colour times the steady scale.
 - **The way back** (`tests/test_engine_way_back.py`,
   `tests/test_engine_remote_feeds.py`): after a stand-down and a come-back
   into another base, a light that was dimmed or dark before is neither and

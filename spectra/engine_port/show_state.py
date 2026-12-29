@@ -2,27 +2,45 @@
 
 An engine with base shows gives the lights to one show at a time and starts
 each turn from nothing the last holder left. So the music program sends its
-whole state when its turn starts, and a write made outside its turn is kept
-here and shown then (it is answered "not shown", never dropped).
+whole state when its turn starts, and an untimed write made outside its
+turn is kept here and shown then (it is answered "not shown", never
+dropped).
 
-`note()` takes every untimed base write, sent or kept. `messages()` is the
-whole state as writes, in the order a scene fire sends them: group configs,
-then effects, then the values told to those effects in a write of their
-own (an effect born holding a charge, lull or drop never starts it), then
-the per-light and whole-room settings. A flash and a planned write are of
-their moment and are not kept.
+`note()` takes every base write the engine was sent, and every untimed
+one it was not (`sent=False`): an untimed write moves the state at once.
+A planned write the engine was sent waits beside the state until its
+moment and then joins it as the untimed write it has become, unless the
+song it was planned for is no longer playing or the scene it names is no
+longer showing (the engine refuses it at its moment then); without that, a
+turn start after the engine landed a planned scene fire would send a state
+that takes it back. The engine keeps a planned write only within the turn
+it was sent in, so the state does too: `drop_planned()`, called when that
+turn is over or the next starts, lets go of those still waiting, and a
+planned write the engine was not sent is not kept at all. `messages()` is
+the whole state as writes, in the order a scene fire sends them: group
+configs, then effects, then the values told to those effects in a write of
+their own (an effect born holding a charge, lull or drop never starts it),
+then the per-light and whole-room settings. A flash is of its moment and
+is not kept.
 """
 from __future__ import annotations
 
 import copy
 import dataclasses
-from typing import Any, Optional
+import heapq
+import time
+from typing import Any, Callable, Optional
 
 from spectra.engine_port import messages as m
 
 
 class ShowState:
-    def __init__(self) -> None:
+    def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
+        #: the steady clock a planned write's moment is read on: its owner's
+        self.clock = clock
+        #: planned writes before their moment: (due, order made, write)
+        self._planned: list[tuple[float, int, m.Message]] = []
+        self._made = 0
         self.playing: Optional[m.NowPlaying] = None
         self._effects: dict[str, tuple[str, dict]] = {}
         self._told: dict[str, tuple[str, dict]] = {}
@@ -62,9 +80,43 @@ class ShowState:
             told = self._told[group] = (effect_type, {})
         told[1].update(copy.deepcopy(values))
 
-    def note(self, msg: m.Message) -> None:
-        if getattr(msg, "timing", None) is not None:
-            return
+    def note(self, msg: m.Message, *, sent: bool = True) -> None:
+        self._land()
+        timing = getattr(msg, "timing", None)
+        if timing is None:
+            self._take(msg)
+        elif sent and not isinstance(msg, m.Flash):
+            self._made += 1
+            heapq.heappush(self._planned,
+                           (timing.due_steady_s(self.clock()), self._made, msg))
+
+    def drop_planned(self) -> None:
+        """The turn the waiting planned writes were sent in is over, or
+        another has started: the engine lets them go then, and so does the
+        state. Those whose moment came first stay, as landed."""
+        self._land()
+        self._planned.clear()
+
+    def _land(self) -> None:
+        """Planned writes whose moment has come join the state, in the
+        order they land, each checked as the engine checks it then. Run
+        before every read and every write, so a write made after a planned
+        one's moment lands after it here too."""
+        now = self.clock()
+        while self._planned and self._planned[0][0] <= now:
+            _due, _made, msg = heapq.heappop(self._planned)
+            if self._still_showing(msg.timing):
+                self._take(dataclasses.replace(msg, timing=None))
+
+    def _still_showing(self, timing: m.Timing) -> bool:
+        # InProcessEngine._timing_refusal's rule: never told, nothing is checked.
+        if self.playing is None:
+            return True
+        if timing.song != self.playing.song:
+            return False
+        return timing.scene is None or timing.scene == self.playing.scene
+
+    def _take(self, msg: m.Message) -> None:
         if isinstance(msg, m.NowPlaying):
             self.playing = msg
         elif isinstance(msg, m.SetEffects):
@@ -117,6 +169,7 @@ class ShowState:
             self._masks = msg
 
     def messages(self) -> list[m.Message]:
+        self._land()
         out: list[Any] = []
         if self.playing is not None:
             out.append(self.playing)
@@ -149,6 +202,7 @@ class ShowState:
         return out
 
     def summary(self) -> dict:
+        self._land()
         return {"effects": {group: effect_type
                             for group, (effect_type, _) in self._effects.items()},
                 "lights_held": sorted(set(self._output) | set(self._level)),
