@@ -32,7 +32,8 @@ def test_each_changed_control_sends_its_request_to_the_system_holding_the_lights
     result = subprocess.run([sys.executable, str(SCRIPT)],
                             cwd=REPO, capture_output=True, text=True, timeout=300)
     if result.returncode == _skipped_status():
-        reason = result.stdout.strip().splitlines()[-1]
+        reason = next((line for line in result.stdout.splitlines()
+                       if line.startswith("SKIP:")), "SKIP: no reason printed")
         if os.environ.get("CI"):
             pytest.fail(f"the page check did not run: {reason}")
         pytest.skip(reason)

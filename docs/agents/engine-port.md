@@ -402,7 +402,8 @@ and the address at its default, and logs why. So one bad key also drops a
 non-default address. Its `house` key, default `127.0.0.1:8738`, is where the house
 program answers (docs/agents/house-lighting.md); a `house` value that cannot
 be read leaves the default house address and the file's other settings, and
-`house_problem` says why. Its `house_page` key, the house program's page as a
+`house_problem` says why. An IPv6 host written without brackets is given
+them; a host no request can be made to counts as unreadable. Its `house_page` key, the house program's page as a
 browser reaches it, is read the same way (`house_page_problem`).
 
 ### RemoteEngine

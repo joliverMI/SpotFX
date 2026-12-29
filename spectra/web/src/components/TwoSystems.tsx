@@ -61,7 +61,8 @@ export function HousePagePointer() {
       The new system holds the lights, so the house program runs house lighting, from its
       own page: <HousePageLink>open the house page</HousePageLink>. Changes made
       here are today&apos;s system&apos;s; the house program takes them only when it next
-      copies from Disco Lights. <HelpLink topic="two-systems" />
+      copies from Disco Lights. Sonic&apos;s house commands go to the house program directly.{' '}
+      <HelpLink topic="two-systems" />
     </div>
   );
 }

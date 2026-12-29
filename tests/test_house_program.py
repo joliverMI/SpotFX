@@ -7,8 +7,9 @@ layer today. While the other engine holds the lights that mode lives in the
 house program beside it, so the music engine reads them from the house
 program's status then, and from house.py as before otherwise. Under "keep
 this look (flares only)" the house keeps its look and the music sends
-nothing under it on the other engine; "follow the Hue Hold switch" acts as
-"join the show" there. A house program that cannot be reached leaves the
+nothing under it on the other engine; under "follow the Hue Hold switch"
+the house program holds the switch's Hue areas itself, and the status says
+so. A house program that cannot be reached leaves the
 last mode it gave in force, and the status says so. Its checks:
 
   * on today's system nothing changes: the house program is never asked
@@ -104,8 +105,9 @@ class Room:
         monkeypatch.setattr(show_output, "light_engine", lambda: self.remote)
         _engine_holds_the_lights()
 
-    async def start(self) -> None:
-        house_program.start()
+    async def start(self, *, reader: bool = True) -> None:
+        if reader:
+            self.reader = house_program.start()
         self.remote.start()
         await asyncio.sleep(2.0)
 
@@ -182,13 +184,13 @@ def test_each_choice_gives_the_music_show_todays_part(world, monkeypatch, policy
     async def scenario(clock):
         room = Room(clock, world, monkeypatch, status_of(evening, levels=LEVELS))
         await room.start()
-        return room, _part(room.music_has_lights(), room.levels_taken())
+        return _part(room.music_has_lights(), room.levels_taken()), house.response_deferral()
 
-    _room, other = run_stepped(scenario)
+    other, response = run_stepped(scenario)
     assert today == TODAY[policy]
     if policy == "calm":
         assert other == {**TODAY["calm"], "responses": False}
-        assert "the music sends nothing under it" in house.response_deferral()
+        assert "the music sends nothing under it" in response
     else:
         assert other == TODAY[policy]
 
@@ -208,9 +210,10 @@ def test_the_status_says_plainly_what_calm_and_room_do_on_the_other_engine(world
         "house mode 'Evening' (keep this look, flares only) keeps its look; on the "
         "engine that holds the lights now the music sends nothing under it, flares "
         "included",
-        'Hue during music "follow the Hue Hold switch" acts as "join the show" while '
-        'the other engine holds the lights: the house program does not follow the '
-        'switch yet']
+        'Hue during music "follow the Hue Hold switch": while the other engine holds '
+        'the lights, the house program holds the Hue areas the switch names at its '
+        'colour as long as music plays and Hue Hold is on, and they join the show '
+        'while it is off (an older house program lets them join either way)']
     assert status["problems"] == []
 
 
@@ -415,6 +418,91 @@ def test_a_house_program_that_answers_too_late_never_lets_the_music_in_first(wor
     assert program["waiting"] is True and program["mode"] is None
     assert offers == []
     assert response == "house mode 'TV' ignores music"
+
+
+def test_with_nothing_reading_the_house_program_the_music_show_offers_nothing(world,
+                                                                            monkeypatch):
+    """DJ's review of the merged follower (M1): the wait was skipped while no
+    reader ran, so the music show took the lights under any mode with no
+    problem said."""
+    tv = _mode(world, "TV", music="ignore")
+
+    async def scenario(clock):
+        world.state["playing"] = True
+        room = Room(clock, world, monkeypatch, status_of(tv))
+        await room.start(reader=False)
+        await asyncio.sleep(8.0)
+        return (room.offers_since(0.0), house.response_deferral(),
+                world.house.status_dict())
+
+    offers, response, status = run_stepped(scenario)
+    assert offers == []
+    assert response == house_program.WAITING_SAYS
+    said = ("nothing is reading the house program at 127.0.0.1:8738, so the music "
+            "show offers nothing")
+    assert status["house_program"]["problem"] == said and said in status["problems"]
+
+
+@pytest.mark.parametrize("switched_away_and_back", [False, True])
+def test_once_the_reader_stops_the_music_show_offers_nothing(world, monkeypatch,
+                                                             switched_away_and_back):
+    """DJ's review of the merged follower (M1): with the reader stopped, the
+    music show took the lights after a switch back though the mode ignored
+    music. A mode that had the music show goes too: nothing hears it change."""
+    standard = _mode(world, "Standard", transitions={"music_debounce_s": 0})
+
+    async def scenario(clock):
+        world.state["playing"] = True
+        room = Room(clock, world, monkeypatch, status_of(standard))
+        await room.start()
+        had = room.music_has_lights()
+        room.reader.cancel()
+        await asyncio.sleep(0)
+        if switched_away_and_back:
+            stopped = await room.lights_leave_and_come_back(lambda: None)
+        else:
+            stopped = clock.seconds()
+        await asyncio.sleep(LAPSE_S)
+        late = clock.seconds()
+        await asyncio.sleep(10.0)
+        return (had, room.offers_since(stopped if switched_away_and_back else late),
+                room.music_has_lights(), house.scene_deferral())
+
+    had, offers, has, scene = run_stepped(scenario)
+    assert had is True
+    assert (offers, has) == ([], False)
+    assert scene == house_program.WAITING_SAYS
+
+
+def test_an_answer_that_cannot_be_read_is_not_called_silence(world, monkeypatch):
+    """DJ's review of the merged follower (L2): a house program that answered
+    promptly with something unreadable was said to be not answering."""
+    tv = _mode(world, "TV", music="ignore")
+    good = status_of(tv)
+    bad = {key: value for key, value in good.items() if key != "music"}
+
+    async def scenario(clock):
+        room = Room(clock, world, monkeypatch, bad)
+        await room.start()
+        before = world.house.status_dict()["house_program"]["problem"]
+        room.house_side.status = good
+        await asyncio.sleep(house_program.EVERY_S + 1.0)
+        room.house_side.status = bad
+        await asyncio.sleep(house_program.EVERY_S + 1.0)
+        kept = world.house.status_dict()["house_program"]["problem"]
+        room.house_side.stopped = True
+        await asyncio.sleep(house_program.EVERY_S + 1.0)
+        return before, kept, world.house.status_dict()["house_program"]["problem"]
+
+    before, kept, silent = run_stepped(scenario)
+    assert before == ("the house program at 127.0.0.1:8738 is answering with something "
+                      "this engine cannot read, so the music show offers nothing until "
+                      "it can be read")
+    assert kept == ("the house program at 127.0.0.1:8738 is answering with something "
+                    "this engine cannot read; the music show keeps to the mode it last "
+                    "gave, 'TV'")
+    assert silent == ("the house program at 127.0.0.1:8738 is not answering; the music "
+                      "show keeps to the mode it last gave, 'TV'")
 
 
 @pytest.mark.parametrize("answer_after_the_switch", ["ignore", "show"])
@@ -741,6 +829,25 @@ def test_the_page_address_comes_from_the_engine_link_settings(new_system):
     body = asyncio.run(api.get_house_program())
     assert body["page_url"] is None
     assert "house_page is a web address, not 'house.example'" in body["error"]
+
+
+@pytest.mark.parametrize("house_setting, address", [
+    ("::1:8738", "[::1]:8738"),
+    ("[::1:8738", "127.0.0.1:8738"),
+])
+def test_an_ipv6_house_address_without_brackets_does_not_break_the_pages(
+        new_system, house_setting, address):
+    """DJ's review of the pages (L1): either of these answered HTTP 500."""
+    from spectra import config as spectra_config
+    from spectra.api import house_program as api
+    spectra_config.ENGINE_LINK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    spectra_config.ENGINE_LINK_FILE.write_text(json.dumps({"house": house_setting}))
+    body = asyncio.run(api.get_house_program())
+    assert (body["address"], body["reachable"]) == (address, False)
+    if house_setting != "::1:8738":
+        assert "house address is \"host:port\", not '[::1:8738'" in body["error"]
+    refused = asyncio.run(api.put_house_program_settings(api.EnabledBody(enabled=True)))
+    assert refused.status_code == 503
 
 
 # ── the House chip ──────────────────────────────────────────────────────────

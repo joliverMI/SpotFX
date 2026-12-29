@@ -21,7 +21,7 @@ import dataclasses
 import logging
 
 import pytest
-from engine_stand_in import HOST, StandIn, until
+from engine_stand_in import HOST, StandIn, alone_of_the_house_program, until
 
 from fx import light_ownership as lo
 from spectra import config, engine_port
@@ -51,6 +51,7 @@ def _a_fired_scene_in_a_half_bright_room(tmp_path, monkeypatch):
         GROUP: VirtualState("squiggles", "", "set", dict(RESTING))})
     monkeypatch.setattr(music.conductor, "mechanisms", [])
     monkeypatch.setattr(house.deps, "playing", lambda: True)
+    alone_of_the_house_program(monkeypatch.setattr)
     # The engine's groups are read every second; a test does not wait that long.
     monkeypatch.setattr(remote_engine, "COPIES_EVERY_S", 0.02)
     yield

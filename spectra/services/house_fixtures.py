@@ -419,6 +419,7 @@ def stored_devices() -> list[dict]:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except Exception:                                    # noqa: BLE001
+        logger.debug("house fixtures: the stored lights could not be read", exc_info=True)
         return []
     out = []
     for d in raw.get("devices") or []:

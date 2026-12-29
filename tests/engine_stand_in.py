@@ -31,6 +31,9 @@ connection it came on and how it was answered.
 `serve()` listens on a loopback port the system picks; `connect` is the same
 stand-in without a socket, for a test whose clock is stepped.
 
+`alone_of_the_house_program()` is for a test that drives the other engine
+with nothing reading the house program.
+
 `song_writes()` gives a whole song's writes as port messages, from the
 stored write logs of the music engine's dark runs.
 """
@@ -47,6 +50,7 @@ from fx.stepped import Clock, StepLoop
 from spectra.engine_port import link
 from spectra.engine_port import messages as m
 from spectra.engine_port.remote import BASE_WRITES
+from spectra.services import house_program
 
 HOST = "127.0.0.1"
 MIN_LEASE_S = 0.5
@@ -669,6 +673,14 @@ class StandIn:
 
 def _refused(code: str, sentence: str) -> m.WriteResult:
     return m.WriteResult(ok=False, refusal=m.Refusal(code, sentence))
+
+
+def alone_of_the_house_program(setattr: Callable[..., None] = setattr) -> None:
+    """While the record names the other engine, the app waits for the house
+    program's first answer before music does anything. A harness with no
+    house program ends that wait, which leaves music as after an answer with
+    no mode; a test passes its monkeypatch.setattr."""
+    setattr(house_program, "waiting", lambda: False)
 
 
 def song_writes(song: str = "fina_analysed") -> list[tuple[int, m.Message]]:

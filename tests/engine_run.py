@@ -463,7 +463,7 @@ def _other_engine(clock: Clock):
     """The recording stand-in, reached without a socket at the address the
     settings name."""
     sys.path.insert(0, str(ROOT / "tests"))
-    from engine_stand_in import StandIn
+    from engine_stand_in import StandIn, alone_of_the_house_program
     from spectra.engine_port import link
     stand_in = StandIn(clock=lambda: clock.ms() / 1000.0, categories=CATEGORIES)
 
@@ -471,6 +471,7 @@ def _other_engine(clock: Clock):
         return await stand_in.connect()
 
     link.open_tcp = connect
+    alone_of_the_house_program()
     return stand_in
 
 

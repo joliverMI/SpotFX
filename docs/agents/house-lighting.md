@@ -930,9 +930,15 @@ refused then (`gate()`), so its store's mode says nothing about the room.
   dropped when it answers after it. The remote engine forgets its offer
   when it goes down (`RemoteEngine._down()`). A mode that ignores music,
   or a house that sleeps under one, never sees the music show take the
-  lights first.
-- **After a first answer**, a house program that stops answering leaves
-  the last mode it gave in force, and `problems` says so.
+  lights first. The wait does not depend on the reader: with nothing
+  reading the house program it holds, and `problems` says so. A harness
+  that drives the remote engine with no house program hands it the house's
+  own players (`tests/engine_stand_in.py`'s `alone_of_the_house_program`).
+- **After a first answer**, a house program that stops answering, or
+  answers with something `parse()` does not take, leaves the last mode it
+  gave in force, and `problems` says which of the two it is. A reader
+  that stops does not: what it heard is forgotten and the wait begins
+  again.
 - **An answer with no mode** (the house program before its first switch
   sends `mode: null`, no `music`, `colour` or `scene` part, and its
   `asleep`) runs the music show as house.py does with no mode: it follows
@@ -965,9 +971,15 @@ refused then (`gate()`), so its store's mode says nothing about the room.
   decides it, and the status names it among its `notes`.
 - **Hue during music** asks nothing of the music show. The house program
   holds the Hue areas for `hold` (set-house-hold); `join` streams them.
-  `room` (follow the Hue Hold switch) acts as `join` until SPEC-180, "Let
-  the house program follow the Hue Hold switch during music", teaches the
-  house program the switch; the status names it among its `notes`.
+  For `room` (follow the Hue Hold switch) the house program reads Disco
+  Lights' switch every 2 s (`GET /api/room-controls`, at its `--export`
+  address) and, with the switch on, holds the Hue areas it names (all, if it
+  names none) at its colour, the dark colour in dark mode; with it off they
+  join the show. While Disco Lights does not answer, the last answer stands;
+  before a first one, the areas join. This is the house program from its
+  commit `789571d`; from `8f9336c` a mode with no Hue looks also follows the
+  switch, whatever its music choice and at rest. An older one treats `room`
+  as `join`. The status names the choice among its `notes`.
   `effective_music_hue()` stays house.py's: what reads it (the Hue
   directive, the take's frozen areas) is closed while the other engine
   holds the lights.
@@ -978,18 +990,17 @@ refused then (`gate()`), so its store's mode says nothing about the room.
   state.
 - **Problems and notes.** `status_dict()`'s `problems` carries what keeps
   the music from following a current answer (waiting, not answering, an
-  unreadable `house` address); its `notes` carries what the music does by
-  design on the other engine but not under the same mode here (calm,
-  `room`, a missing `debounce_s`). The House page lists notes under the
+  answer that cannot be read, no reader, an unreadable `house` address); its `notes` carries what the music does by
+  design on the other engine (calm, `room`, a missing `debounce_s`). The House page lists notes under the
   problems, unmarked.
 - **Deploy note.** The change is live once the `spectra` unit restarts;
   spot-effects needs no restart. Before the first switch, set the `house`
   key of `storage/spectra/engine_link.json` if the house program does not
-  listen at the default address. Do not turn the Hue Hold switch on while
-  the other engine holds the lights until SPEC-180, "Let the house program
-  follow the Hue Hold switch during music", lands: a mode whose "Hue during
-  music" is "follow the Hue Hold switch" acts as "join" there, so the music
-  show would stream the Hue areas the switch says to hold.
+  listen at the default address. The Hue Hold switch is followed there only
+  by a house program at commit `789571d` or later, started with `--export` at
+  Disco Lights' address. Under an older one, keep the switch off while the
+  other engine holds the lights: a mode that follows it acts as "join", so
+  the music show would stream the Hue areas the switch says to hold.
 - **Tests**: `tests/test_house_program.py`, against
   `tests/house_program_stand_in.py` and the recording engine stand-in.
   conftest's `_no_real_house_program` refuses every address but a

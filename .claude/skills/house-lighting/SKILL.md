@@ -337,10 +337,11 @@ worth knowing cold:
     (`spectra/services/house_program.py`); the remote engine offers the
     music show from `house_program.music_show_wanted()`, which keeps
     house.py's debounce. Calm sends nothing on that engine (`music_part()`
-    is the one place that decides it), `room` acts as `join` until SPEC-180,
+    is the one place that decides it), under `room` the house program
+    holds the Hue Hold switch's areas itself (from its commit `789571d`),
     and the mode's music levels are the music show's base levels. Until
-    the house program answers after a restart or a switch (`waiting()`,
-    keyed on the record's `switch` counter) the music show offers nothing
+    the house program answers after a restart or a switch, or while nothing
+    reads it (`waiting()`, keyed on the record's `switch` counter) the music show offers nothing
     and music changes nothing; an answer with no mode runs the music as
     with no mode, `asleep` or not. A new music-driven path that reads a
     mode needs the same `in_charge()` and `waiting()` questions.
