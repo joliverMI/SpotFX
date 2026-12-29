@@ -4159,3 +4159,9 @@ against that commit.
      blackout. `Devices.async_deactivate_devices` logs a device that fails to
      stop and goes on to the next, so one bad sender cannot leave the rest
      open.
+117. `devices/hue.py` (vendored): `_do_handshake_with_timeout` sends what the
+     DTLS buffer still holds before it waits for the bridge. mbedtls writes the
+     last flight again when an answer is over 1 s late, but python-mbedtls
+     sends from the buffer only after a handshake step that succeeds, so one
+     lost datagram failed the open. Pinned by
+     `tests/test_hue_dtls_handshake.py`.
