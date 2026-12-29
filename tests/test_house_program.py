@@ -775,6 +775,18 @@ def test_the_chips_switch_flips_the_program_in_json_and_answers_as_today(
     assert off["settings"] == {"enabled": False} and program.enabled is False
 
 
+def test_a_switch_answer_without_a_status_is_not_passed_on_as_no_mode(program, new_system):
+    """DJ's review of the first version (B3): an empty `lighting` made the
+    House chip read "no house mode is set" until its next read. Without
+    `lighting` the chip reads the program again instead."""
+    from spectra.api import house_program as api
+    program.enabled, program.current_mode_id = False, "mode-evening"
+    program.settings_answer_has_status = False
+    answer = asyncio.run(api.put_house_program_settings(api.EnabledBody(enabled=True)))
+    assert answer == {"settings": {"enabled": True}}
+    assert program.enabled is True
+
+
 def test_the_chips_switch_does_not_reach_the_program_on_todays_system(program):
     from spectra.api import house_program as api
     answer = asyncio.run(api.put_house_program_settings(api.EnabledBody(enabled=True)))

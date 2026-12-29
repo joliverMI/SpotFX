@@ -12,7 +12,9 @@ is the client and says what the program answers).
                                    holds the lights. Answers in the shape
                                    PUT /api/house/settings does,
                                    {settings: {enabled}, lighting}, so the
-                                   chip reads either the same way.
+                                   chip reads either the same way; without
+                                   `lighting` when the program's answer
+                                   carries no status.
 
 /api/house/* stays today's house lighting: Home Assistant calls it, and it
 is not this file's to move.
@@ -57,6 +59,10 @@ async def put_house_program_settings(body: EnabledBody):
         return JSONResponse(status_code=503, content={"detail": str(exc)})
     except house_program.Refused as exc:
         return JSONResponse(status_code=exc.status, content={"detail": exc.detail})
-    lighting = out.get("lighting") or {}
+    lighting = out.get("lighting")
+    if not (isinstance(lighting, dict) and "mode" in lighting):
+        # Without a status the chip would read an empty one as "no mode is
+        # set"; with no `lighting` it reads the program again instead.
+        return {"settings": {"enabled": body.enabled}}
     return {"settings": {"enabled": bool(lighting.get("enabled", body.enabled))},
             "lighting": lighting}

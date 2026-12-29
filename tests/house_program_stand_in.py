@@ -175,6 +175,9 @@ class HouseProgramStandIn:
         self.targets: dict[str, Any] = {"live": True, "fixtures": [], "categories": [],
                                         "hue_areas": [], "scenes": [], "color_sets": []}
         self.unreachable = False
+        #: False: POST settings answers {} with no status, as a house
+        #: program might that does not send one.
+        self.settings_answer_has_status = True
         self._made = 0
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
@@ -301,7 +304,7 @@ class HouseProgramStandIn:
             raise _Bad(422, "only enabled is changed here; the other settings come from "
                             "Disco Lights with each copy")
         self.enabled = body["enabled"]
-        return 200, {"lighting": self.status()}
+        return 200, ({"lighting": self.status()} if self.settings_answer_has_status else {})
 
     def _pick_mode(self, body: dict) -> tuple[int, dict]:
         self.source = body.get("source") or "spectra"
