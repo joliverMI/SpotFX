@@ -50,8 +50,9 @@ def _virtual(group: str, segments: list) -> dict:
             "config": {"name": group, "mapping": "span", "rows": 1}, "segments": segments}
 
 
-def _write_layout() -> None:
-    """The stored fx config the device list and the renderer read."""
+def _write_layout(hue_area: bool = False) -> None:
+    """The stored fx config the device list and the renderer read; with
+    `hue_area`, also a Hue area of three bulbs, one a pixel."""
     layout = {
         "devices": [_device("crystal-mapper", "wled", 4), _device("gap-crystal-mapper", "dummy", 2),
                     _device("tv-strip", "wled", 3), _device("porch-rail", "wled", 2)],
@@ -63,6 +64,9 @@ def _write_layout() -> None:
             _virtual("single-color-effect", [["porch-rail", 0, 1, False]]),
         ],
     }
+    if hue_area:
+        layout["devices"].append(_device("hue-area", "hue", 3))
+        layout["virtuals"].append(_virtual("hues", [["hue-area", 0, 2, False]]))
     config.FX_LIVE_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     (config.FX_LIVE_CONFIG_DIR / "config.json").write_text(json.dumps(layout))
 
@@ -82,9 +86,9 @@ def _quick_renewals(monkeypatch):
     preview_pause.clear()
 
 
-async def _the_other_engine_holds_the_lights(engine: StandIn) -> RemoteEngine:
+async def _the_other_engine_holds_the_lights(engine: StandIn, **layout) -> RemoteEngine:
     settings.save(address=f"{HOST}:{engine.port}")
-    _write_layout()
+    _write_layout(**layout)
     lo._save(lo.OwnershipRecord(owner=lo.ENGINE))
     remote = engine_port.light_engine()
     assert isinstance(remote, RemoteEngine)
@@ -251,7 +255,7 @@ def test_a_preview_leaves_out_the_lights_the_house_has_off_or_lent():
         await engine.serve()
         try:
             remote = await _the_other_engine_holds_the_lights(engine)
-            return await engine_hold.house_levels(remote, list(LIGHTS))
+            return await engine_hold.house_levels(remote, LIGHTS)
         finally:
             await _close(engine)
 
@@ -285,6 +289,56 @@ def test_a_preview_is_refused_until_the_engine_says_which_lights_the_house_leave
                     "preview cannot start: the engine did not answer get-status: the "
                     "engine is starting."] * 2
     assert _holds(engine, m.OpenHold) == [] and engine.hold_now is None
+
+
+def _a_hue_area_with_its_middle_bulb_off() -> StandIn:
+    """The engine's own light settings give each bulb of the area a place,
+    which the house holds under the place's name; the area is a gradient."""
+    engine = StandIn()
+    engine.pixels["hue-area"] = 3
+    engine.lights = {"hue-area": {
+        "id": "hue-area", "type": "hue", "config": {"name": "hue-area", "pixel_count": 3},
+        "virtuals": ["hues"],
+        "places": [{"spectra_id": f"hue-area/bulb-{n + 1}", "device": "hue-area", "channel": n}
+                   for n in range(3)]}}
+    engine.groups = {"hues": {"id": "hues", "active": True, "config": {},
+                              "effect": {"type": "gradient", "config": {"gradient": "#0000ff"}}}}
+    engine.output = {"hue-area/bulb-2": {"state": "dark", "level": 1.0}}
+    return engine
+
+
+def test_a_preview_keeps_a_bulb_the_house_has_off_dark():
+    """Rule 1.74 on the new engine, whose house show turns single bulbs of a
+    Hue area off: the bulb stays dark in a preview and in the AV Sync flash,
+    and its area's other bulbs are drawn."""
+    async def main():
+        engine = await _a_hue_area_with_its_middle_bulb_off().serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine, hue_area=True)
+            assert await until(lambda: remote.group_settings("hues") is not None)
+            levels = await engine_hold.house_levels(remote, {"hue-area": 3})
+            card = _colour_card()
+            card.entries[0].scope.virtual_ids = ["hues"]
+            await room_preview.start(card, hold=True)
+            drawn = await until(lambda: engine.hold_now is not None and engine.hold_now.pictures
+                                == {"hue-area": [[255, 0, 0], [0, 0, 0], [255, 0, 0]]},
+                                timeout_s=5.0)
+            pictures = engine.hold_now.pictures if engine.hold_now else None
+            await room_preview.release()
+            run = await av_sync_pattern.PatternDriver().start(duration_s=1.0, seed=7,
+                                                              device_id="hue-area")
+            assert await until(lambda: run.done, timeout_s=5.0)
+            return levels, drawn, pictures, run, engine
+        finally:
+            await _close(engine)
+
+    levels, drawn, pictures, run, engine = asyncio.run(main())
+    assert levels == {"hue-area": [1.0, 0.0, 1.0]}
+    assert drawn, pictures
+    flashed = [d.pictures for d in _holds(engine, m.DrawHold) if d.pictures][-1]
+    white = [217, 217, 217]
+    assert flashed == {"hue-area": [white, [0, 0, 0], white]}
+    assert not run.aborted
 
 
 # ── the flare, transition and drop previews ─────────────────────────────────

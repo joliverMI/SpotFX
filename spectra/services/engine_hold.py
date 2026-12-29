@@ -82,13 +82,15 @@ def refused(refusal: Optional[m.Refusal], doing: str) -> str:
     return _sentence(refusal.detail)
 
 
-async def house_levels(engine: RemoteEngine, lights: list[str]) -> dict[str, float]:
-    """Rule 1.74, a preview keeps the house levels: each of `lights` the
-    house leaves lit, with the level the house gives it. A light the house
-    has lent, or has off (dark, or at level 0), is left out; a light the
-    engine's status says nothing of is at full level. The engine draws a
-    held picture as it is given it, so a preview scales its pictures by
-    these.
+async def house_levels(engine: RemoteEngine, lights: dict[str, int]) -> dict[str, Any]:
+    """Rule 1.74, a preview keeps the house levels: of `lights`, {light:
+    pixel count}, each the house leaves lit, with the level the house gives
+    it. A light the house has lent, or has off (dark, or at level 0), is
+    left out; a light the engine's status says nothing of is at full level.
+    A place of a light the house holds on its own, such as one bulb of a Hue
+    area, keeps its own level on its own pixels: that light's level is then
+    a list, one a pixel. The engine draws a held picture as it is given it,
+    so a preview scales its pictures by these.
 
     The levels are asked of the engine for each preview, never read from
     RemoteEngine's copy of its status: before the first copy there is none,
@@ -101,21 +103,63 @@ async def house_levels(engine: RemoteEngine, lights: list[str]) -> dict[str, flo
         raise HoldRefused(_sentence(
             f"the engine has not said which lights the house leaves on, so the "
             f"preview cannot start: {exc}")) from None
-    output = status.output
+    # The status's output also carries counters that are not lights.
+    held = {name: state for name, state in status.output.items()
+            if isinstance(state, dict) and "state" in state}
     lent = set(status.withheld)
-    levels: dict[str, float] = {}
-    for light in lights:
+
+    def level_of(name: str, otherwise: float) -> float:
+        if name in lent:
+            return 0.0
+        state = held.get(name)
+        if state is None:
+            return otherwise
+        level = float(state.get("level", 1.0) if state.get("level") is not None else 1.0)
+        return 0.0 if state.get("state") == "dark" or level <= 0.0 else min(1.0, level)
+
+    places = (await _places(engine)
+              if any(name not in lights for name in [*held, *lent]) else {})
+    levels: dict[str, Any] = {}
+    for light, count in lights.items():
         if light in lent:
             continue
-        state = output.get(light)
-        if not isinstance(state, dict):
-            levels[light] = 1.0
+        whole = level_of(light, 1.0)
+        each = [whole] * count
+        for name, first, last in places.get(light, ()):
+            if name in held or name in lent:
+                own = level_of(name, whole)
+                for pixel in range(max(0, first), min(count, last + 1)):
+                    each[pixel] = own
+        if not any(each):
             continue
-        level = float(state.get("level", 1.0) if state.get("level") is not None else 1.0)
-        if state.get("state") == "dark" or level <= 0.0:
-            continue
-        levels[light] = min(1.0, level)
+        levels[light] = whole if all(level == whole for level in each) else each
     return levels
+
+
+async def _places(engine: RemoteEngine) -> dict[str, list[tuple[str, int, int]]]:
+    """{light: [(place, first pixel, last pixel)]} from the engine's own
+    light settings: the house holds a place, such as one bulb of a Hue area,
+    under its own name."""
+    answer = await engine.get_lights(m.GetLights())
+    if not answer.ok:
+        detail = answer.refusal.detail if answer.refusal is not None else "no reason given"
+        raise HoldRefused(_sentence(
+            f"the engine did not list its lights, so the preview cannot keep the house "
+            f"levels: {detail}"))
+    places: dict[str, list[tuple[str, int, int]]] = {}
+    for device in (answer.result or {}).get("devices") or []:
+        for place in device.get("places") or []:
+            name, light = place.get("spectra_id"), place.get("device") or device.get("id")
+            where = place.get("pixels")
+            first, last = where if where else (place.get("channel"),) * 2
+            if name and light and isinstance(first, int) and isinstance(last, int):
+                places.setdefault(light, []).append((name, first, last))
+    return places
+
+
+def pixel_levels(level: Any, count: int) -> list[float]:
+    """A light's level from house_levels, one a pixel."""
+    return [float(x) for x in level] if isinstance(level, list) else [float(level)] * count
 
 
 class PreviewHold:

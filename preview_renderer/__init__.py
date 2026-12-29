@@ -17,7 +17,8 @@ Disco Lights speaks to it one JSON object a line:
 
   stdin, first:  {"layout": the stored fx config's path,
                   "groups": {group: {"type", "config"}} what each runs now,
-                  "lights": {light: level}, "fps": frames a second}
+                  "lights": {light: level, or [level of each pixel]},
+                  "fps": frames a second}
   stdout:        {"ready": true} once those groups run here
   stdin:         {"hold": id, "engine": [host, port]}  drawing starts
   stdin:         {"writes": [...], "transition_ms", "cut", "program"}
@@ -79,9 +80,13 @@ def scratch_config(layout: dict, groups: dict[str, dict]) -> dict:
             "devices": devices, "virtuals": virtuals}
 
 
-def picture(frame: np.ndarray, level: float) -> list:
-    """One light's held picture: its frame at the house's level for it."""
-    scaled = np.clip(np.rint(np.asarray(frame, dtype=float) * level), 0, 255)
+def picture(frame: np.ndarray, level: Any) -> list:
+    """One light's held picture: its frame at the house's level for it, one
+    level for the light or one a pixel (engine_hold.house_levels)."""
+    scale = np.asarray(level, dtype=float)
+    if scale.ndim:
+        scale = scale.reshape(-1, 1)
+    scaled = np.clip(np.rint(np.asarray(frame, dtype=float) * scale), 0, 255)
     return scaled.astype(int).tolist()
 
 
@@ -89,7 +94,7 @@ class Renderer:
     def __init__(self, setup: dict, say: Callable[[dict], None]) -> None:
         self.layout_path = Path(setup["layout"])
         self.groups: dict[str, dict] = dict(setup.get("groups") or {})
-        self.levels: dict[str, float] = {k: float(v) for k, v in (setup.get("lights") or {}).items()}
+        self.levels: dict[str, Any] = dict(setup.get("lights") or {})
         self.period_s = 1.0 / max(1.0, float(setup.get("fps") or 30.0))
         self.say = say
         self.host = None

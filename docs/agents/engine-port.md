@@ -694,15 +694,20 @@ scale a held picture by the house levels; the holder does.
 - **The house levels.** A preview keeps them (rule 1.74): it leaves out a
   light the engine's status shows lent (`withheld`) or off (`dark`, or level
   0), and draws the rest at the level the status gives
-  (`engine_hold.house_levels`). It asks `GetStatus` for each preview and
-  never reads `RemoteEngine`'s copy of the status: before the first copy
-  there is none, and every light would read as fully on. An engine that
-  does not answer refuses the preview before any hold opens ("The engine
-  has not said which lights the house leaves on, so the preview cannot
-  start: ..."). The AV Sync flash leaves out the same
-  lights and draws the rest at full, since it measures the lights as
-  today's engine draws them. A dummy device reaches no light and is never
-  held.
+  (`engine_hold.house_levels`). A place the house holds under its own name,
+  such as one bulb of a Hue area (the status names it `area/bulb`), keeps
+  its own state on its own pixels, so that light's level is a list, one a
+  pixel; the place's pixels come from the engine's own light settings
+  (`GetLights`, each light's `places`), asked only when the status names
+  something that is not one of the preview's lights. It asks `GetStatus`
+  for each preview and never reads `RemoteEngine`'s copy of the status:
+  before the first copy there is none, and every light would read as fully
+  on. An engine that does not answer refuses the preview before any hold
+  opens ("The engine has not said which lights the house leaves on, so the
+  preview cannot start: ..."). The AV Sync flash leaves out the same lights
+  and draws every pixel the house leaves lit at full, since it measures the
+  lights as today's engine draws them. A dummy device reaches no light and
+  is never held.
 - **Nothing is written to the show,** so a session on the hold keeps no
   snapshot and stores nothing; after a restart there is nothing to land
   back, and the engine ends a hold nobody renews within its lease.

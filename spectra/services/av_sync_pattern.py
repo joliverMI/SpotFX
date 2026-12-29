@@ -263,7 +263,7 @@ class PatternDriver:
                     (f"device {device_id!r} has no virtual rendering onto it — "
                      f"nothing to flash") if device_id is not None else
                     "no light backs a virtual the room drives — nothing to flash")
-            lit = await engine_hold.house_levels(engine, list(pixels))
+            lit = await engine_hold.house_levels(engine, pixels)
             pixels = {light: count for light, count in pixels.items() if light in lit}
             if not pixels:
                 raise engine_hold.HoldRefused(
@@ -279,13 +279,17 @@ class PatternDriver:
             self._run = PatternRun(seed=seed, started_at=self._clock(), duration_s=duration_s,
                                    virtual_ids=[], device_id=device_id,
                                    lights=sorted(pixels))
-            self._task = asyncio.create_task(self._drive_on_hold(self._run, hold, pixels),
+            self._task = asyncio.create_task(self._drive_on_hold(self._run, hold, pixels, lit),
                                              name="spectra-av-sync-pattern")
             return self._run
 
     async def _drive_on_hold(self, run: PatternRun, hold: "engine_hold.PreviewHold",
-                             pixels: dict[str, int]) -> None:
-        white = {light: [HELD_WHITE] * count for light, count in pixels.items()}
+                             pixels: dict[str, int], levels: dict) -> None:
+        # The flash draws every pixel the house leaves lit at full, as today's
+        # engine flashes it; a bulb the house has off stays black.
+        white = {light: [HELD_WHITE if level > 0 else [0, 0, 0]
+                         for level in engine_hold.pixel_levels(levels[light], count)]
+                 for light, count in pixels.items()}
         schedule = random_edge_schedule(run.seed, run.duration_s)
 
         async def draw(state: int) -> float:
