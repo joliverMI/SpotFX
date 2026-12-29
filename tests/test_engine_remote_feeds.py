@@ -21,6 +21,7 @@ import httpx
 import pytest
 from engine_stand_in import HOST, StandIn, until
 
+from fx import device_model
 from fx import light_ownership as lo
 from spectra import config, engine_port
 from spectra.app import create_app
@@ -276,9 +277,12 @@ def test_the_health_answer_is_this_processs_own_while_the_other_engine_holds_the
     ("never reached", None),
 ])
 def test_the_registry_answers_whether_or_not_the_other_engine_does(
-        song, engine, categories):
+        song, engine, categories, monkeypatch, tmp_path):
     """`categories` is what the stand-in's catalogue names; None for this
     process's own registry, as it answers while it holds the lights."""
+    # This process's own categories are none, whatever a checkout keeps.
+    monkeypatch.setattr(device_model, "CATEGORIES_FILE", tmp_path / "device_categories.json")
+
     async def main():
         async with Room() as room:
             _record_names(lo.SPECTRA)
