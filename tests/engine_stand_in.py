@@ -25,7 +25,7 @@ What it keeps to, as the engine does:
     steady scale SetSteadyScale last gave it (1 before any), each channel
     unrounded
   * one hold at a time, as the engine's cover keeps it: open-hold names
-    lights from `lights` and replaces any hold that stands, except that a
+    lights from `pixels` and replaces any hold that stands, except that a
     preview's open is refused `not-your-turn`, with the detail below, while
     a camera run or a night run holds the lights; the hold ends at its end
     time, when not renewed within its lease,
@@ -201,7 +201,7 @@ class StandIn:
         #: refuses watch-sound
         self.hears = True
         #: {light: pixels} the lights a hold may name
-        self.lights: dict[str, int] = {"crystal-mapper": 4, "tv-strip": 3, "porch-rail": 2,
+        self.pixels: dict[str, int] = {"crystal-mapper": 4, "tv-strip": 3, "porch-rail": 2,
                                        "hue-area/bulb-1": 1}
         #: the hold that stands, and (at_s, hold id, why) for each that ended
         self.hold_now: Optional[Hold] = None
@@ -553,7 +553,7 @@ class StandIn:
     def _on_hold(self, message: m.Message) -> m.HoldResult:
         now = self.clock()
         if isinstance(message, m.OpenHold):
-            unknown = [light for light in message.lights if light not in self.lights]
+            unknown = [light for light in message.lights if light not in self.pixels]
             if unknown:
                 return m.HoldResult(ok=False, refusal=m.Refusal(
                     "invalid", f"the engine has no light {unknown[0]!r}"))
@@ -584,14 +584,14 @@ class StandIn:
             if refusal is not None:
                 return m.HoldResult(ok=False, refusal=refusal)
             hold = self.hold_now
-            pictures = {light: [[0, 0, 0]] * self.lights[light] for light in hold.lights}
+            pictures = {light: [[0, 0, 0]] * self.pixels[light] for light in hold.lights}
             for light, picture in message.pictures.items():
                 if light not in hold.lights:
                     return m.HoldResult(ok=False, refusal=m.Refusal(
                         "invalid", f"the hold does not name {light!r}"))
-                if len(picture) != self.lights[light]:
+                if len(picture) != self.pixels[light]:
                     return m.HoldResult(ok=False, refusal=m.Refusal(
-                        "invalid", f"{light} has {self.lights[light]} pixels, and its "
+                        "invalid", f"{light} has {self.pixels[light]} pixels, and its "
                                    f"picture {len(picture)}"))
                 pictures[light] = [list(pixel) for pixel in picture]
             hold.pictures = pictures
