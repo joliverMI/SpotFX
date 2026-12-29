@@ -21,7 +21,7 @@ import uuid
 
 import pytest
 
-from fx import light_ownership
+from fx import hue_scope, light_ownership
 from fx.consts import CONFIGURATION_VERSION
 from models.device_category import DeviceCategory
 from ops.spectra_service import config as conf
@@ -35,6 +35,9 @@ from tests.spectra_service_fakes import FakeHA, FakeSystem, FakeTap, build_servi
 
 STAND_DOWN = "/api/ownership/stand-down"
 COME_BACK = "/api/ownership/come-back"
+# Read at import, and only its end: `conftest.py` moves the storage folder,
+# and each test's own `SCOPE_FILE` again.
+HUE_SCOPE_IN_STORAGE = "/".join(hue_scope.SCOPE_FILE.parts[-2:])
 
 
 def ctx(dry=False):
@@ -763,7 +766,12 @@ def store_settings(repo):
         start=DateAnchor(month=12, day=1), end=DateAnchor(month=2, day=28))],
         modes={"Standard": ModeOverlay(scenes=[ScenePick(scene_id=scene)])})
     save("spectra/seasons.json", SeasonLibrary(seasons=[winter]).model_dump())
-    return planted, {"areas": areas, "scene": scene, "card": card,
+    bulbs = {str(uuid.uuid4()): "Table lamp", str(uuid.uuid4()): "Shelf strip"}
+    # As `scripts/seed_hue_scope.py` writes it, where `fx/hue_scope.py` reads it.
+    save(HUE_SCOPE_IN_STORAGE,
+         {"lights": bulbs, "excluded": {str(uuid.uuid4()): "Hall lamp"},
+          "written_at": "2026-12-01T10:00:00-0500", "source": "scripts/seed_hue_scope.py (read from the bridges)"})
+    return planted, {"bulbs": bulbs, "areas": areas, "scene": scene, "card": card,
                      "categories": {c.name: c.id for c in (lights, singles, strips)},
                      "mode": standard.id, "season": winter.id}
 
@@ -825,6 +833,9 @@ def test_the_export_keeps_what_the_copy_step_needs(tmp_path):
     season = export["seasons"]["data"]["seasons"][0]
     assert season["id"] == ids["season"]
     assert season["modes"]["Standard"]["scenes"][0]["scene_id"] == ids["scene"]
+    # Intent: the engine refuses every Hue area without the allowed bulbs.
+    assert export["hue_allowed"]["data"] == {"lights": ids["bulbs"]}
+    assert export["hue_allowed"]["hidden"] == []
 
 
 def test_the_export_answers_with_the_master_switch_off(tmp_path):
@@ -839,11 +850,12 @@ def test_a_source_that_is_missing_or_unreadable_is_named_never_empty(tmp_path):
     store_settings(service.config["repo"])
     storage = os.path.join(service.config["repo"], "storage")
     os.unlink(os.path.join(storage, "spectra", "device_settings.json"))
+    os.unlink(os.path.join(storage, "spectra", "hue_scope.json"))
     with open(os.path.join(storage, "spectra", "seasons.json"), "w") as file:
         file.write('{"seasons": [')
     answer = verbs.handle(service, ctx(), "switch_export", {})
     assert answer["complete"] is False
-    assert answer["absent"] == ["delays"] and answer["unreadable"] == ["seasons"]
+    assert answer["absent"] == ["delays", "hue_allowed"] and answer["unreadable"] == ["seasons"]
     assert answer["export"]["delays"]["present"] is False
     assert "cannot be read" in answer["export"]["seasons"]["error"]
 
