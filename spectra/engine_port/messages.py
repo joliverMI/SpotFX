@@ -1064,7 +1064,7 @@ class SetFrameCaps(Message):
 # engine does not scale a held picture by the house levels; the holder does.
 # house-lights keeps its own copy of these kinds, fields, limits and
 # sentences. tests/test_hold_messages_agree.py fails when the two copies
-# disagree, against the snapshot in tests/fixtures/house_lights/.
+# disagree, against the record in tests/fixtures/house_lights/.
 
 #: Who may hold the lights.
 HOLDERS = ("preview", "camera", "night")

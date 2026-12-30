@@ -1,0 +1,99 @@
+{
+ "ended": "that hold has ended: ",
+ "kinds": {
+  "draw-hold": {
+   "fields": [
+    {
+     "name": "hold"
+    },
+    {
+     "name": "pictures"
+    }
+   ],
+   "sentences": [
+    "one [r, g, b] of 0 to 255 for each pixel"
+   ]
+  },
+  "end-hold": {
+   "fields": [
+    {
+     "default": null,
+     "name": "hold"
+    }
+   ],
+   "sentences": []
+  },
+  "get-hold": {
+   "fields": [],
+   "sentences": []
+  },
+  "hold-result": {
+   "fields": [
+    {
+     "name": "ok"
+    },
+    {
+     "default": null,
+     "name": "refusal"
+    },
+    {
+     "default": null,
+     "name": "result"
+    }
+   ],
+   "sentences": []
+  },
+  "open-hold": {
+   "fields": [
+    {
+     "name": "holder"
+    },
+    {
+     "name": "lights"
+    },
+    {
+     "default": 180.0,
+     "name": "seconds"
+    },
+    {
+     "default": 15.0,
+     "name": "lease_s"
+    }
+   ],
+   "sentences": [
+    "a hold names at least one light",
+    "is not one of",
+    "a hold lasts up to"
+   ]
+  },
+  "renew-hold": {
+   "fields": [
+    {
+     "name": "hold"
+    }
+   ],
+   "sentences": []
+  }
+ },
+ "limits": {
+  "DEFAULT_S": 180.0,
+  "HELD_SAYS": "holds the lights",
+  "HOLDERS": [
+   "preview",
+   "camera",
+   "night"
+  ],
+  "MAX_LEASE_S": 15.0,
+  "MAX_S": 900.0,
+  "MIN_LEASE_S": 0.5
+ },
+ "made_from": {
+  "engine/cover.py": "c5bd5973b646a25bdc6df2ebd0ffca7604e034275a7d4dd978682820d9a51098",
+  "engine/hold_messages.py": "5f8485e1cc990d033c5f748361e797554d39037da54a06deffe4fe0cb6ad10bc"
+ },
+ "names": {
+  "camera": "a camera run",
+  "night": "a night run",
+  "preview": "a preview"
+ }
+}
