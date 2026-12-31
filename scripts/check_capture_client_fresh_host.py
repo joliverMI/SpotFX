@@ -88,8 +88,11 @@ SKIPPED: list[str] = []
 #: anything of his, and so a leftover is findable by name.
 UNIT_PREFIX = "spectra-capture-groupprobe"
 
-#: systemd's own words for a group directive the manager could not apply.
-GROUP_WORDS = "Changing group credentials failed"
+#: systemd's two lines for a group directive it could not apply. A unit's
+#: journal can hold the second without the first: a CI runner's first unit of
+#: a run has, past the settle time below.
+GROUP_LINES = ("Changing group credentials failed",
+               "Failed at step GROUP spawning")
 
 #: How long a unit's journal lines may trail its status. The manager sets
 #: ExecMainStatus as soon as the child exits, and journald writes the child's
@@ -111,6 +114,11 @@ def check(cond, label):
         return False
     print(f"ok: {label}")
     return True
+
+
+def _group_lines(journal):
+    return [line for line in journal.splitlines()
+            if any(words in line for words in GROUP_LINES)]
 
 
 def run(args, timeout=120, env=None):
@@ -160,7 +168,7 @@ def _transient(unit, env, props):
 
 def _settled_journal(unit, env, status):
     """The unit's journal once it holds the whole run: the manager's closing
-    line and, for a unit refused its group directive, the child's own reason.
+    line and, for a unit refused its group directive, a line giving the reason.
     At the deadline it returns whatever is there, so a line that never comes
     still fails the check that reads it."""
     deadline = time.monotonic() + JOURNAL_SETTLE_S
@@ -169,7 +177,7 @@ def _settled_journal(unit, env, status):
                             "--no-pager", "-o", "cat"], env=env)
         closed = ("Failed with result" in journal
                   or "Deactivated successfully" in journal)
-        whole = closed and (status != "216" or GROUP_WORDS in journal)
+        whole = closed and (status != "216" or _group_lines(journal))
         if whole or time.monotonic() > deadline:
             return journal
         time.sleep(0.25)
@@ -249,12 +257,13 @@ def rig_a() -> None:
                   f"{tag}: it FAILED with the real thing — "
                   f"ExecMainStatus={status!r} (216 = EXIT_GROUP), and the "
                   f"user IS {'' if tag == 'A1' else 'NOT '}a member")
-            if not check(GROUP_WORDS in journal,
+            refusal = _group_lines(journal)
+            if not check(refusal,
                          f"{tag}: systemd's own words are in the journal"):
                 print("        the journal held:")
                 for line in journal.splitlines() or ["(nothing)"]:
                     print(f"          {line}")
-            check("Operation not permitted" in journal,
+            check(any("Operation not permitted" in line for line in refusal),
                   f"{tag}: and the REASON is EPERM — the manager could not "
                   f"make the call at all, which is why membership changes "
                   f"nothing")
@@ -307,7 +316,7 @@ def rig_a() -> None:
               f"A3: it STARTS — ExecMainStatus={status!r}. The fix is the "
               f"absence of the directive, proven on the same manager that "
               f"just refused it twice")
-        check(GROUP_WORDS not in journal,
+        check(not _group_lines(journal),
               "A3: and nothing in its journal is about group credentials")
         check(doctor.read_216_cause(journal) is None,
               "A3: so the doctor reads no 216 cause at all — it does not "

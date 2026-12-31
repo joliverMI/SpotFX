@@ -363,6 +363,26 @@ MEMBERSHIP_JOURNAL = (
     "status=216/GROUP\n")
 
 
+#: A refused unit's whole journal on a CI runner (systemd on ubuntu-26.04,
+#: 2026-12-31): the "Changing group credentials failed" line is not in it.
+EPERM_STEP_ONLY_JOURNAL = (
+    "Started spectra-capture-groupprobe-4557-a1.service - "
+    "[systemd-run] /bin/true.\n"
+    "spectra-capture-groupprobe-4557-a1.service: Failed at step GROUP "
+    "spawning /bin/true: Operation not permitted\n"
+    "spectra-capture-groupprobe-4557-a1.service: Main process exited, "
+    "code=exited, status=216/GROUP\n"
+    "spectra-capture-groupprobe-4557-a1.service: Failed with result "
+    "'exit-code'.\n")
+
+
+def test_216_eperm_is_read_from_systemds_step_line_alone():
+    """The bug: the fresh-host rig failed by chance, and the doctor could not
+    name the cause, when a journal held only this line of systemd's two."""
+    assert (doctor.read_216_cause(EPERM_STEP_ONLY_JOURNAL)
+            == doctor.CAUSE_PRIVILEGE)
+
+
 def _failed_216(monkeypatch, journal):
     _systemctl(monkeypatch, {"LoadState": "loaded", "UnitFileState": "enabled",
                              "ActiveState": "failed", "SubState": "failed",
