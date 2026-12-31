@@ -1041,6 +1041,8 @@ def test_the_av_sync_flash_holds_the_lights_as_the_engine_settings_do():
 
 @pytest.mark.parametrize("segments", [
     [[]], [["tv-strip"]], [["tv-strip", 0, 4, False], [7, 0, 1, False]], {"tv-strip": 1},
+    # The review of #684: pixel places that are not numbers passed the check.
+    [["tv-strip", "0", 4, False]], [["tv-strip", 0, "4", False]],
 ])
 def test_a_segment_the_preview_cannot_read_refuses_it_before_any_hold(segments):
     """The review of #682, finding 1: a malformed segment in the engine's
@@ -1089,6 +1091,26 @@ def test_a_preview_of_a_group_the_new_engine_does_not_have_says_so():
     assert refusal == ("The new engine has no light group named tv-mapper, so this "
                        "preview cannot be drawn.")
     assert _holds(engine, m.OpenHold) == []
+
+
+def test_a_group_the_new_engine_lacks_among_others_is_logged(caplog):
+    """The review of #684, finding 3: a preview of several groups was drawn
+    without the one the engine did not have, and nothing said so."""
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            with caplog.at_level(logging.INFO, logger=held_preview.__name__):
+                held = await held_preview.start("the colour preview",
+                                                ["tv-mapper", "shelf"])
+            await held.end()
+        finally:
+            await _close(engine)
+
+    asyncio.run(main())
+    assert [r.getMessage() for r in caplog.records if r.name == held_preview.__name__] == [
+        "the colour preview is drawn without shelf: the new engine has no light group of that name"]
 
 
 # ── a first picture that fails ──────────────────────────────────────────────
@@ -1265,6 +1287,15 @@ def test_the_renderer_says_nothing_to_a_closed_stdout_without_raising(monkeypatc
     os.close(read)
     monkeypatch.setattr(preview_renderer.sys, "stdout", pipe)
     preview_renderer._say({"ended": "the preview renderer failed: no pixels"})
+
+
+def test_the_renderer_does_not_call_a_message_it_cannot_encode_unread():
+    """The review of #684, finding 2: a circular message was logged as
+    nothing reading it."""
+    message: dict = {}
+    message["ended"] = message
+    with pytest.raises(ValueError, match="Circular"):
+        preview_renderer._say(message)
 
 
 def test_the_renderer_only_draws_on_the_engine_this_process_holds_the_lights_on():

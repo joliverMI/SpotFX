@@ -169,6 +169,8 @@ def _transient(unit, env, props):
 def _settled_journal(unit, env, status):
     """The unit's journal once it holds the whole run: the manager's closing
     line and, for a unit refused its group directive, a line giving the reason.
+    Either of systemd's two reason lines ends the wait, so this rig may never
+    see the other; the unit tests pin each one.
     At the deadline it returns whatever is there, so a line that never comes
     still fails the check that reads it."""
     deadline = time.monotonic() + JOURNAL_SETTLE_S

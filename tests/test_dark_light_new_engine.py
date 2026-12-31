@@ -309,3 +309,14 @@ def test_a_shield_category_the_engine_does_not_know_is_named_and_still_spared(
     assert _locks(turn) == {"crystal-mapper": True, "tv-mapper": True,
                             "hues": False, "single-color-effect": False}
     assert named == (["Singles"], [])
+
+
+def test_the_status_key_reads_no_settings_file_on_todays_engine(monkeypatch):
+    """The review of #684, finding 4: every status poll read
+    room_controls.json for an answer that is always empty there."""
+    from spectra.services import room_controls
+    reads = []
+    monkeypatch.setattr(room_controls, "load_room_controls",
+                        lambda: reads.append(1) or RoomControlState(display_mode="dark"))
+    assert dark_light.unknown_shield_categories() == []
+    assert reads == []

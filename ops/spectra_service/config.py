@@ -33,7 +33,9 @@ DEFAULTS = {
     # refused until the installer is told his id.
     "owner_user_id": "",
     "notify_service": "mobile_app_javi_s_s25",
-    "ha_url": "http://192.168.40.16:8123",
+    # Home Assistant's address, set in config.json.  Unset, every switch
+    # reads as unreadable, which counts as off.
+    "ha_url": "",
     "key_file": "~/.config/spectra-service/ha_token",
     # The shared secret Disco Lights' stand-down and come-back routes check,
     # sent as a bearer and read at call time like the token above.
