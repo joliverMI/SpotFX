@@ -21,15 +21,16 @@ endpoint through each port, which shows an event-loop stall in either
 process as a latency spike independent of the preview stream.
 
 HIS REAL PATH (measured 2026-10-07): the browser reaches
-https://serenity.tailb5ca89.ts.net, which is `tailscale serve` proxying
-`/` to http://127.0.0.1:8000 — so his connections arrive as 127.0.0.1
+https://serenity.tail1234.ts.net (a placeholder tailnet name;
+`tailscale serve status` prints the real one), which is `tailscale serve`
+proxying `/` to http://127.0.0.1:8000 — so his connections arrive as 127.0.0.1
 sockets owned by tailscaled (`--loopback-peers`), never as 100.x peers,
 and the kernel sees only the loopback leg of his link. `--extra-url` adds
 a third viewer against any URL (e.g. the serve hostname itself) so a
 routing change can be verified from this host after it is applied:
 
   .venv/bin/python scripts/preview_perf/live_probe.py --out <dir> \
-      --duration 60 --extra-url serve=wss://serenity.tailb5ca89.ts.net/spectra/api/device-preview/ws
+      --duration 60 --extra-url serve=wss://serenity.tail1234.ts.net/spectra/api/device-preview/ws
 
 Usage (from the repo root, the live services up):
 

@@ -5,6 +5,9 @@ spectra/app.py's middleware sets it on every response; spectra/config.py's
 kiosk_frame_ancestors() is the one definition, overridable by env."""
 from __future__ import annotations
 
+import ipaddress
+from urllib.parse import urlsplit
+
 from fastapi.testclient import TestClient
 
 from spectra import config
@@ -16,8 +19,13 @@ def _client():
 
 
 def test_default_origins_are_rivers_two_home_assistant_addresses():
-    assert config.kiosk_frame_ancestors() == [
-        "http://homeassistant.local:8123", "http://192.168.40.16:8123"]
+    by_name, by_address = config.kiosk_frame_ancestors()
+    assert by_name == "http://homeassistant.local:8123"
+    url = urlsplit(by_address)
+    assert by_address == f"http://{url.hostname}:8123"
+    # A documentation address here would shut the wall kiosk out, and
+    # is_private is true for those too.
+    assert ipaddress.ip_address(url.hostname) in ipaddress.ip_network("192.168.0.0/16")
 
 
 def test_every_response_carries_the_header():
@@ -25,7 +33,7 @@ def test_every_response_carries_the_header():
     resp = _client().get("/api/status")
     assert body["app"] == "SPECTRA"
     assert resp.headers["content-security-policy"] == (
-        "frame-ancestors http://homeassistant.local:8123 http://192.168.40.16:8123")
+        "frame-ancestors " + " ".join(config.kiosk_frame_ancestors()))
 
 
 def test_env_override_replaces_the_default(monkeypatch):

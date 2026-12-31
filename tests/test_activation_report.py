@@ -129,21 +129,21 @@ def test_unresolved_device_is_described_by_its_configured_address(fake_live):
 
 def test_resolved_but_silent_device_is_unreachable_by_destination(fake_live):
     dark = _FakeDevice("sconce-kitchen-left", "Sconce, Kitchen, Left",
-                       "192.168.40.110", destination="192.168.40.110",
+                       "203.0.113.110", destination="203.0.113.110",
                        wled=_FakeWled(unreachable=True))
     _room(fake_live, dark)
     report = ar.record_from_live(
         ar.SOURCE_TAKE_BACK, {},
         {"sconce-kitchen-left": "could not confirm live state: "
-                                "ValueError('WLED 192.168.40.110: Failed to connect')"})
+                                "ValueError('WLED 203.0.113.110: Failed to connect')"})
     entry = report.skipped["sconce-kitchen-left"]
     assert entry.kind == ar.KIND_UNREACHABLE
-    assert "192.168.40.110" in entry.why and "no answer" in entry.why
+    assert "203.0.113.110" in entry.why and "no answer" in entry.why
 
 
 def test_device_reporting_live_false_is_not_receiving(fake_live):
-    dark = _FakeDevice("tv-backlight", "WLED", "192.168.40.236",
-                       destination="192.168.40.236", wled=_FakeWled())
+    dark = _FakeDevice("tv-backlight", "WLED", "203.0.113.236",
+                       destination="203.0.113.236", wled=_FakeWled())
     _room(fake_live, dark)
     report = ar.record_from_live(
         ar.SOURCE_RESUME, {},
@@ -228,7 +228,7 @@ def test_recheck_marks_recovery_and_activates_a_fixed_unresolved_light(fake_live
     entry = report.skipped["dining-table"]
 
     async def main():
-        dark.init_resolves_to = "192.168.40.99"   # the light was fixed
+        dark.init_resolves_to = "203.0.113.99"   # the light was fixed
         await ar.recheck(probe_timeout_s=0.2)
         assert not entry.still_dark and entry.recovered_wall is not None
         assert dark.init_calls == 1 and dark.activate_calls == 1
@@ -248,8 +248,8 @@ def test_recheck_marks_recovery_and_activates_a_fixed_unresolved_light(fake_live
 
 def test_recheck_on_a_resolved_device_only_reasks_and_recovers_on_live_true(fake_live):
     wled = _FakeWled(live_after=2)   # first probe live=false, second true
-    dark = _FakeDevice("sconce", "Sconce", "192.168.40.110",
-                       destination="192.168.40.110", wled=wled)
+    dark = _FakeDevice("sconce", "Sconce", "203.0.113.110",
+                       destination="203.0.113.110", wled=wled)
     _room(fake_live, dark)
     report = ar.record_from_live(ar.SOURCE_TAKE_BACK, {}, {"sconce": "device reports live=false — not receiving realtime data"})
     entry = report.skipped["sconce"]
@@ -277,13 +277,13 @@ def test_recheck_refreshes_why_when_a_name_resolves_but_the_light_stays_silent(f
         # resolve" to "no answer from <ip>" — never a stale sentence.
         async def init():
             dark.init_calls += 1
-            dark._destination = "192.168.40.77"
+            dark._destination = "203.0.113.77"
             dark.wled = _FakeWled(unreachable=True)
         dark.async_initialize = init
         await ar.recheck(probe_timeout_s=0.2)
         assert entry.still_dark
         assert entry.kind == ar.KIND_UNREACHABLE
-        assert "192.168.40.77" in entry.why
+        assert "203.0.113.77" in entry.why
 
     _run(main())
 
@@ -314,7 +314,7 @@ def test_recheck_never_searches_for_a_fixture_whose_mains_are_off(fake_live, mon
     Its mains coming back on puts it back in the search."""
     from spectra.services import device_relocation
     dark = _FakeDevice("sconce-kitchen-left", "Sconce, Kitchen, Left",
-                       "192.168.40.110", destination=None,
+                       "203.0.113.110", destination=None,
                        wled=_FakeWled(unreachable=True))
     _room(fake_live, dark)
     report = ar.record_from_live(ar.SOURCE_RESUME, {}, {

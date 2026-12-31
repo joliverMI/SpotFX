@@ -3129,7 +3129,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         keywords: 'secure context https http blocked getUserMedia mediaDevices undefined chrome flag unsafely treat insecure origin tailscale serve voice mic',
         body: [
           'Phone browsers only expose the camera and microphone to pages on a secure address — https, or localhost. Disco Lights today is reached over plain http (for example http://<host>:8000/spectra/), so the browser hides the camera/mic entirely — the same reason the Settings page\'s voice mic button does nothing on a phone. The page detects this and shows the exact address you are on.',
-          'Tonight, Chrome on Android: open a new tab and go to chrome://flags/#unsafely-treat-insecure-origin-as-secure — paste the EXACT address the page shows (scheme, host and port, e.g. http://serenity.tailb5ca89.ts.net:8000), set it to Enabled, tap Relaunch, then come back. This tells Chrome to treat that one origin as secure. iPhone Safari has no such switch.',
+          'Tonight, Chrome on Android: open a new tab and go to chrome://flags/#unsafely-treat-insecure-origin-as-secure — paste the EXACT address the page shows (scheme, host and port, e.g. http://serenity.tail1234.ts.net:8000), set it to Enabled, tap Relaunch, then come back. This tells Chrome to treat that one origin as secure. iPhone Safari has no such switch.',
           'The proper fix is HTTPS in front of Disco Lights — a deploy step for firstmate, not a phone step: on the tailnet, `tailscale serve` puts a real certificate in front of :8000 so every phone browser just works (and the voice mic with it). Nothing in this build turns that on.',
         ],
       },

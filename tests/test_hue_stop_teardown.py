@@ -52,7 +52,7 @@ class _FakeLedfx:
 def _make_hue_device(ledfx, stop_calls):
     config = {
         "name": "Dining Hues",
-        "ip_address": "192.168.40.28",
+        "ip_address": "203.0.113.28",
         "group_name": "Dining",
         "entertainment_id": "test-ent-id",
         "hue_application_id": "test-app-id",

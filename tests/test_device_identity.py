@@ -121,8 +121,8 @@ def test_the_mdns_name_is_derived_from_the_mac_not_stored_beside_it():
 
 def test_a_literal_ip_is_not_a_hostname_and_a_local_name_is():
     assert ident.looks_like_hostname("wled-000001.local")
-    assert not ident.looks_like_hostname("192.168.40.112")
-    assert not ident.looks_like_hostname("192.168.40.112:80")
+    assert not ident.looks_like_hostname("203.0.113.112")
+    assert not ident.looks_like_hostname("203.0.113.112:80")
     assert not ident.looks_like_hostname("")
 
 
@@ -130,11 +130,11 @@ def test_the_sweep_is_the_old_pins_own_slash_24_nearest_first():
     """A new lease usually lands close to the old one, so the common case is
     found in the first batch and the remaining ~250 reads never happen. His
     sconce moved .112 -> .110: third candidate."""
-    candidates = ident.subnet_candidates("192.168.40.112")
+    candidates = ident.subnet_candidates("203.0.113.112")
     assert len(candidates) == 253                 # the /24 minus itself
-    assert candidates[:4] == ["192.168.40.111", "192.168.40.113",
-                              "192.168.40.110", "192.168.40.114"]
-    assert candidates.index("192.168.40.110") == 2
+    assert candidates[:4] == ["203.0.113.111", "203.0.113.113",
+                              "203.0.113.110", "203.0.113.114"]
+    assert candidates.index("203.0.113.110") == 2
 
 
 def test_there_is_no_neighbourhood_to_sweep_for_a_name_or_an_ipv6():
@@ -173,23 +173,23 @@ def _locate(mac, pinned, macs, names=None, **kw):
 
 def test_a_healthy_pin_is_confirmed_and_nothing_moves():
     """The byte-identical path: one read, `via="pinned"`, `moved` False."""
-    found = _locate(LEFT_SCONCE_MAC, "192.168.40.110",
-                    {"192.168.40.110": LEFT_SCONCE_BARE})
+    found = _locate(LEFT_SCONCE_MAC, "203.0.113.110",
+                    {"203.0.113.110": LEFT_SCONCE_BARE})
     assert found is not None
     assert (found.address, found.via, found.moved) == \
-        ("192.168.40.110", "pinned", False)
+        ("203.0.113.110", "pinned", False)
 
 
 def test_his_own_failure_the_pin_is_dead_and_mdns_finds_it():
     """2026-09-04, reproduced: config says .112, nothing is there, the
     device is at .110, and `wled-000001.local` is what says so."""
     found = _locate(
-        LEFT_SCONCE_MAC, "192.168.40.112",
-        macs={"192.168.40.110": LEFT_SCONCE_BARE},
-        names={"wled-000001.local": "192.168.40.110"})
+        LEFT_SCONCE_MAC, "203.0.113.112",
+        macs={"203.0.113.110": LEFT_SCONCE_BARE},
+        names={"wled-000001.local": "203.0.113.110"})
     assert found is not None
     assert (found.address, found.via, found.moved) == \
-        ("192.168.40.110", "mdns", True)
+        ("203.0.113.110", "mdns", True)
 
 
 def test_a_name_that_resolves_to_the_wrong_host_is_refused():
@@ -198,18 +198,18 @@ def test_a_name_that_resolves_to_the_wrong_host_is_refused():
     stale cache points at a neighbour, and the sweep goes on to find the
     real device."""
     found = _locate(
-        LEFT_SCONCE_MAC, "192.168.40.112",
-        macs={"192.168.40.99": ident.normalize_mac(OTHER_MAC),   # stale
-              "192.168.40.113": LEFT_SCONCE_BARE},
-        names={"wled-000001.local": "192.168.40.99"})
+        LEFT_SCONCE_MAC, "203.0.113.112",
+        macs={"203.0.113.99": ident.normalize_mac(OTHER_MAC),   # stale
+              "203.0.113.113": LEFT_SCONCE_BARE},
+        names={"wled-000001.local": "203.0.113.99"})
     assert found is not None
-    assert (found.address, found.via) == ("192.168.40.113", "sweep")
+    assert (found.address, found.via) == ("203.0.113.113", "sweep")
 
 
 def test_a_reachable_sibling_can_name_the_one_that_moved():
     """Peers before a sweep: a handful of candidates instead of a subnet."""
     found = _locate(
-        LEFT_SCONCE_MAC, "192.168.40.112",
+        LEFT_SCONCE_MAC, "203.0.113.112",
         macs={"10.0.0.7": LEFT_SCONCE_BARE},          # off the pinned /24
         peer_addresses=["10.0.0.5", "10.0.0.7"])
     assert found is not None
@@ -217,10 +217,10 @@ def test_a_reachable_sibling_can_name_the_one_that_moved():
 
 
 def test_a_bounded_sweep_finds_a_lease_that_moved_next_door():
-    found = _locate(LEFT_SCONCE_MAC, "192.168.40.112",
-                    macs={"192.168.40.110": LEFT_SCONCE_BARE})
+    found = _locate(LEFT_SCONCE_MAC, "203.0.113.112",
+                    macs={"203.0.113.110": LEFT_SCONCE_BARE})
     assert found is not None
-    assert (found.address, found.via) == ("192.168.40.110", "sweep")
+    assert (found.address, found.via) == ("203.0.113.110", "sweep")
 
 
 def test_not_found_is_none_and_never_an_exception():
@@ -233,32 +233,32 @@ def test_not_found_is_none_and_never_an_exception():
         raise OSError("no resolver")
 
     found = asyncio.run(ident.locate(
-        LEFT_SCONCE_MAC, pinned_address="192.168.40.112",
+        LEFT_SCONCE_MAC, pinned_address="203.0.113.112",
         read_mac=explodes, resolve_host=resolve_boom, sweep_limit=8))
     assert found is None
 
 
 def test_no_identity_is_no_lookup():
-    assert _locate("nonsense", "192.168.40.112",
-                   {"192.168.40.112": LEFT_SCONCE_BARE}) is None
+    assert _locate("nonsense", "203.0.113.112",
+                   {"203.0.113.112": LEFT_SCONCE_BARE}) is None
 
 
 def test_a_pin_that_is_already_an_identity_handle_is_resolved_as_the_pin():
     """Two of his devices are pinned `wled-xxxxxx.local` already. Resolving
     that name IS the pinned check — it must not read as a move."""
     found = _locate(LEFT_SCONCE_MAC, "wled-000001.local",
-                    macs={"192.168.40.110": LEFT_SCONCE_BARE},
-                    names={"wled-000001.local": "192.168.40.110"})
+                    macs={"203.0.113.110": LEFT_SCONCE_BARE},
+                    names={"wled-000001.local": "203.0.113.110"})
     assert found is not None
     assert (found.address, found.via, found.moved) == \
-        ("192.168.40.110", "pinned", False)
+        ("203.0.113.110", "pinned", False)
 
 
 def test_the_sweep_can_be_refused_by_the_caller():
     """The rate-limited path (spectra/services/device_relocation.py) turns
     it off between cooldowns; the cheap rungs still run."""
-    found = _locate(LEFT_SCONCE_MAC, "192.168.40.112",
-                    macs={"192.168.40.110": LEFT_SCONCE_BARE}, sweep=False)
+    found = _locate(LEFT_SCONCE_MAC, "203.0.113.112",
+                    macs={"203.0.113.110": LEFT_SCONCE_BARE}, sweep=False)
     assert found is None
 
 
@@ -278,15 +278,15 @@ def test_the_probe_answers_none_for_a_dead_address_rather_than_raising():
 
 
 def test_a_reachable_sibling_lists_its_peers_off_the_real_wire():
-    with FakeWled(nodes=["192.168.40.110", "192.168.40.48"]) as server:
+    with FakeWled(nodes=["203.0.113.110", "203.0.113.48"]) as server:
         addresses = wled_module.read_node_addresses(server.address, 2.0)
-    assert addresses == ["192.168.40.110", "192.168.40.48"]
+    assert addresses == ["203.0.113.110", "203.0.113.48"]
     assert wled_module.read_node_addresses(DEAD_ADDRESS, 0.2) == []
 
 
 # ── the driver ─────────────────────────────────────────────────────────────
 
-#: TEST-NET-3 (RFC 5737), mirroring his real 192.168.40.112 -> .110 move.
+#: TEST-NET-3 (RFC 5737), for a light that moved from .112 to .110.
 #: The driver tests patch the probe, but `WLED.get_config`/`get_sync_settings`
 #: reach a real socket — so the addresses they are handed must be ones no
 #: fixture of his could possibly answer at.

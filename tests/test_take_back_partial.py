@@ -7,7 +7,7 @@ data — read-only): six take-backs from `released` in one night aborted on
 resolve ("could not confirm live state: ValueError('WLED None: Failed to
 connect')"), each abort tearing down the twenty devices that HAD come up;
 the morning before, the same abort on two kitchen sconces with VALID
-addresses that merely answered too slowly ("WLED 192.168.40.110: Failed to
+addresses that merely answered too slowly ("WLED 203.0.113.110: Failed to
 connect"). Aborting never saved the unreachable light; it only darkened the
 rest.
 
@@ -489,7 +489,7 @@ def test_real_unresolvable_wled_does_not_darken_the_room(tmp_path, monkeypatch, 
 
 def test_real_slow_wled_with_valid_address_is_skipped_not_fatal(tmp_path, monkeypatch):
     """The 2026-08-20 09:47 class: valid, resolvable addresses that merely
-    answered too slowly ('WLED 192.168.40.110: Failed to connect'). The
+    answered too slowly ('WLED 203.0.113.110: Failed to connect'). The
     address here is loopback (resolves, nothing leaves the host) and the
     WLED HTTP client is patched to behave as a non-answering device — a
     timeout surfacing as the vendored 'Failed to connect' — so this never

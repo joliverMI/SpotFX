@@ -166,7 +166,7 @@ def room(monkeypatch):
     return Room()
 
 
-LIVE_FOREIGN = {"live": True, "lip": "192.168.1.50"}
+LIVE_FOREIGN = {"live": True, "lip": "198.51.100.50"}
 LIVE_OURS = {"live": True, "lip": "10.0.0.5"}
 IDLE = {"live": False, "lip": ""}
 
@@ -215,8 +215,8 @@ def test_a_foreign_address_is_found_and_named_with_it(tmp_path, room):
     assert result.violated is True
     assert [f.device_id for f in result.findings] == ["tv-backlight"]
     finding = result.findings[0]
-    assert finding.lip == "192.168.1.50"
-    assert "192.168.1.50" in finding.why
+    assert finding.lip == "198.51.100.50"
+    assert "198.51.100.50" in finding.why
     assert "TV Backlight" in finding.why
     assert "crystal" not in result.reasons[0]
 
@@ -435,7 +435,7 @@ def test_a_foreign_address_ripens_into_a_warning(tmp_path, room, caplog):
     status = room.recon.status()
     assert status["warning_count"] == 1
     named = status["warnings"][0]
-    assert named["lip"] == "192.168.1.50"
+    assert named["lip"] == "198.51.100.50"
     assert "TV Backlight" in named["why"]
     assert "SECOND WRITER" in caplog.text
     assert "second_writers" in caplog.text
@@ -1000,7 +1000,7 @@ def test_no_http_write_reaches_a_real_socket(tmp_path, monkeypatch):
 
         def do_GET(self):
             requests_seen.append(("GET", self.path))
-            self._send({"live": True, "lip": "192.168.1.50"})
+            self._send({"live": True, "lip": "198.51.100.50"})
 
         def do_POST(self):
             requests_seen.append(("POST", self.path))
@@ -1040,8 +1040,8 @@ def _name_a_warning(device_id="tv-backlight", name="TV Backlight"):
     now = 1_000_000.0
     recon._suspects[device_id] = recon.Suspicion(
         device_id=device_id, name=name, address="10.0.0.9",
-        lip="192.168.1.50", why="%s is painted from 192.168.1.50" % name,
-        reason="live=true lip=192.168.1.50 on 3 of 3 read(s) of json/info",
+        lip="198.51.100.50", why="%s is painted from 198.51.100.50" % name,
+        reason="live=true lip=198.51.100.50 on 3 of 3 read(s) of json/info",
         first_bad_wall=now - 90, last_bad_wall=now, passes=3,
         warned_wall=now - 30)
     assert recon.status()["warning_count"] == 1
@@ -1123,7 +1123,7 @@ def test_a_named_warning_leaves_healthy_true_on_the_liveness_endpoint(
 
     assert body["healthy"] is True and response.status_code == 200
     assert body["second_writers"]["warning_count"] == 1
-    assert body["second_writers"]["warnings"][0]["lip"] == "192.168.1.50"
+    assert body["second_writers"]["warnings"][0]["lip"] == "198.51.100.50"
     # And the dead-man's OWN view is untouched by the warning: the one
     # predicate it withholds pings over still reads a healthy plane.
     assert body["render_stall"] is None

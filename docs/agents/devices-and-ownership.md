@@ -308,7 +308,7 @@ levels (`av_sync_correlate.signed_edges` docstring has the measured why);
 (numbers + statement, last 100) — keep it that way, the privacy statement
 in help topic `av-sync-privacy` promises it; (3) **camera/mic need a
 secure context** — since 2026-10 he reaches SPECTRA at
-`https://serenity.tailb5ca89.ts.net` (`tailscale serve` → :8000, see
+`https://serenity.tail1234.ts.net` (`tailscale serve` → :8000, see
 `docs/SPECTRA_PROCESS_SPLIT.md`'s "His remote path"), a secure context;
 the page still detects a plain-http origin and names the two fixes
 (Chrome's per-origin flag, or HTTPS in front of :8000 — which is what the

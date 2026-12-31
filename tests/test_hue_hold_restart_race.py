@@ -96,7 +96,7 @@ class _Ledfx:
 
 def _device(loop, bridge: Bridge, *, scope_read_s=0.0, handshake_s=0.0):
     dev = HueDevice(_Ledfx(loop), {
-        "name": "Dining Hues", "ip_address": "192.168.40.28",
+        "name": "Dining Hues", "ip_address": "203.0.113.28",
         "group_name": "Dining Music", "udp_port": 2100,
         "hue_application_id": APP_ID, "clientkey": "00" * 16,
         "username": "user", "entertainment_id": ENT,
@@ -106,7 +106,7 @@ def _device(loop, bridge: Bridge, *, scope_read_s=0.0, handshake_s=0.0):
     dev._type = "hue"
     dev._hue_request = bridge.request
     dev._dtls_client_context = _FakeDtls(handshake_s)
-    dev._destination = "192.168.40.28"
+    dev._destination = "203.0.113.28"
 
     def slow_scope_read():
         time.sleep(scope_read_s)          # the three bridge GETs, at bridge speed
@@ -440,7 +440,7 @@ def dining_live(monkeypatch):
 
     class Dev:
         type = "hue"
-        config = {"ip_address": "192.168.40.28", "username": "u",
+        config = {"ip_address": "203.0.113.28", "username": "u",
                   "entertainment_id": ENT, "hue_application_id": APP_ID}
         frozen = True
 

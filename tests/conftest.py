@@ -56,7 +56,7 @@ LIVE_DEVICES = {
     "hue-lights": {
         "type": "hue",
         "config": {
-            "name": "Hue Lights", "ip_address": "192.168.40.201",
+            "name": "Hue Lights", "ip_address": "203.0.113.201",
             "username": "test-app-key", "entertainment_id": "ent-1",
             "pixel_count": 10,
         },
@@ -64,14 +64,14 @@ LIVE_DEVICES = {
     "dining-hues": {
         "type": "hue",
         "config": {
-            "name": "Dining Hues", "ip_address": "192.168.40.202",
+            "name": "Dining Hues", "ip_address": "203.0.113.202",
             "username": "test-app-key", "entertainment_id": "ent-2",
             "pixel_count": 7,
         },
     },
     "tv-backlight": {
         "type": "wled",
-        "config": {"name": "TV Backlight", "ip_address": "192.168.40.203"},
+        "config": {"name": "TV Backlight", "ip_address": "203.0.113.203"},
     },
 }
 
