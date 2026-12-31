@@ -497,14 +497,14 @@ def engine_fields(device_type: str, devices: Iterable[dict]) -> list[dict]:
 
     It has no list of them to ask for, so beside the ones above they are
     learnt from its own `devices` of the type. Two kinds of name a light
-    may hold are left out: one only today's drivers use, which a light can
-    carry from a save made before this list was checked, and one holding a
-    list (a Hue area's bulbs), which pairing writes. For a type today's
-    drivers do not have, every name any of them uses is left out, so such a
-    save is refused rather than answered as applied."""
+    may hold are left out: one any of today's drivers uses, for this type
+    or another, which a light can carry from a save made before this list
+    was checked, and one holding a list (a Hue area's bulbs), which pairing
+    writes. A save of either is refused rather than answered as applied, so
+    a setting the engine does use under one of today's names has to be
+    written above."""
     fields = {f["name"]: f for f in (*_ENGINE_EVERY_LIGHT, *_ENGINE_WHERE.get(device_type, ()))}
-    types = device_schema.device_types()
-    todays = {f["name"] for t in ([device_type] if device_type in types else types)
+    todays = {f["name"] for t in device_schema.device_types()
               for f in device_schema.fields_for(t)}
     for device in devices:
         if device.get("type") != device_type:

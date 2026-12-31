@@ -793,12 +793,14 @@ async def _open_the_flare_preview(engine: StandIn) -> None:
     # The same level, set before, reaches the light once the music takes it.
     ({"policy": "ignore", "hue": "hold", "levels": {"tv-strip": 0.02}},
      {"policy": "show", "hue": "join", "levels": {"tv-strip": 0.02}},
-     "the house lowered the music level of tv-strip"),
+     "the house's music now takes tv-strip at a lower level"),
 ])
 def test_a_preview_ends_on_a_music_level_only_when_the_show_takes_it(monkeypatch, before,
                                                                     after, why):
     """#680 finding 3: the show takes a mode's music levels only under a
-    "show" policy (sync_levels), so only those end a preview."""
+    "show" policy (sync_levels), so only those end a preview. The review of
+    #681, finding 6: a policy turned to "show" moved no level, so its reason
+    does not say one was lowered."""
     said = _house_answer()
     said["music"] = before
     _following(monkeypatch, said)
@@ -837,6 +839,31 @@ def test_a_season_the_house_program_could_not_read_ends_no_preview(monkeypatch):
 
     ended, why, renewals = asyncio.run(main())
     assert not ended and why is None and renewals >= 2
+
+
+def test_a_season_that_starts_while_the_season_read_fails_still_ends_a_preview(monkeypatch):
+    """The review of #681, finding 4: a preview opened while the season could
+    not be read took the next season read as its own, so a season that had
+    just started went unseen."""
+    said = _house_answer()
+    _following(monkeypatch, said)
+    winter = {"season": {"id": "season-winter", "name": "Winter"}, "manual": False,
+              "auto_enabled": True, "clock_season": "season-winter", "count": 10}
+
+    async def main():
+        engine = await _showing_tv_mapper().serve()
+        try:
+            await _the_other_engine_holds_the_lights(engine)
+            # No season on, as read before the house's season read fails.
+            await house_program.step()
+            del said["season"]
+            return await _after_the_house_says(
+                engine, said, {"season": winter}, lambda: _open_the_flare_preview(engine))
+        finally:
+            await _close(engine)
+
+    ended, why, _renewals = asyncio.run(main())
+    assert ended and why == "the house season changed to Winter"
 
 
 @pytest.mark.parametrize("level, why", [
@@ -1012,6 +1039,58 @@ def test_the_av_sync_flash_holds_the_lights_as_the_engine_settings_do():
                        for pictures in lit)
 
 
+@pytest.mark.parametrize("segments", [
+    [[]], [["tv-strip"]], [["tv-strip", 0, 4, False], [7, 0, 1, False]], {"tv-strip": 1},
+])
+def test_a_segment_the_preview_cannot_read_refuses_it_before_any_hold(segments):
+    """The review of #682, finding 1: a malformed segment in the engine's
+    answer left the preview as an IndexError, a 500 on the page."""
+    async def main():
+        engine = _showing_tv_mapper("gradient", {"gradient": "#0000ff"})
+        engine.light_groups["tv-mapper"] = {"config": {"name": "tv-mapper"},
+                                            "segments": segments}
+        await engine.serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            refusals = []
+            for start in (lambda: room_preview.start(_colour_card(), hold=False),
+                          lambda: av_sync_pattern.PatternDriver().start(duration_s=1.0)):
+                with pytest.raises(engine_hold.HoldRefused) as refused:
+                    await start()
+                refusals.append(str(refused.value))
+            return refusals, engine
+        finally:
+            await _close(engine)
+
+    refusals, engine = asyncio.run(main())
+    assert refusals == ["The new engine gave its light group tv-mapper a segment that "
+                        "cannot be read, so this preview cannot be drawn."] * 2
+    assert _holds(engine, m.OpenHold) == []
+
+
+def test_a_preview_of_a_group_the_new_engine_does_not_have_says_so():
+    """The review of #682, finding 2: a group renamed on the new system was
+    refused with "The house has every light ... off or lent"."""
+    async def main():
+        engine = _showing_tv_mapper("gradient", {"gradient": "#0000ff"})
+        await engine.serve()
+        try:
+            remote = await _the_other_engine_holds_the_lights(engine)
+            assert await until(lambda: remote.group_settings("tv-mapper") is not None)
+            engine.light_groups["shelf"] = engine.light_groups.pop("tv-mapper")
+            with pytest.raises(engine_hold.HoldRefused) as refused:
+                await room_preview.start(_colour_card(), hold=False)
+            return str(refused.value), engine
+        finally:
+            await _close(engine)
+
+    refusal, engine = asyncio.run(main())
+    assert refusal == ("The new engine has no light group named tv-mapper, so this "
+                       "preview cannot be drawn.")
+    assert _holds(engine, m.OpenHold) == []
+
+
 # ── a first picture that fails ──────────────────────────────────────────────
 # The review of this change, finding 2: when the first picture of a preview
 # fails, its hold is released, in the colour preview and in every other.
@@ -1175,6 +1254,17 @@ def test_the_renderer_says_nothing_to_a_closed_pipe_without_raising(monkeypatch)
         monkeypatch.undo()
         with pytest.raises(BrokenPipeError):
             pipe.close()
+
+
+def test_the_renderer_says_nothing_to_a_closed_stdout_without_raising(monkeypatch):
+    """The review of #675, R4: a stdout already closed raises ValueError,
+    not OSError."""
+    read, write = os.pipe()
+    pipe = os.fdopen(write, "w")
+    pipe.close()
+    os.close(read)
+    monkeypatch.setattr(preview_renderer.sys, "stdout", pipe)
+    preview_renderer._say({"ended": "the preview renderer failed: no pixels"})
 
 
 def test_the_renderer_only_draws_on_the_engine_this_process_holds_the_lights_on():

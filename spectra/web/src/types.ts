@@ -1335,6 +1335,8 @@ export interface SurgeRecord {
 
 export interface EngineStatus {
   increment: string;
+  /** DarkLightResult's list, for the stored Dark or Light. */
+  unknown_shield_categories?: string[];
   dark: boolean;
   executor: {
     mode: string;

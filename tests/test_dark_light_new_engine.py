@@ -27,6 +27,7 @@ from spectra.engine_port import messages as m
 from spectra.engine_port.in_process import InProcessEngine
 from spectra.engine_port.remote import RemoteEngine
 from spectra.services import dark_light
+from spectra.services import engine as engine_service
 from spectra.services.room_controls import RoomControlState, save_room_controls
 
 SHIELDED_BY_DEFAULT = ["Singles"]
@@ -291,7 +292,11 @@ def test_a_shield_category_the_engine_does_not_know_is_named_and_still_spared(
         await room.fire()
         room.song_plays = True
         await asyncio.sleep(1.5)
-        return room.taken()
+        # The review of #678, F4: no Mode press reports it here, so the
+        # engine status the room bar polls does.
+        named = engine_service.status()["unknown_shield_categories"]
+        save_room_controls(RoomControlState(display_mode="default"))
+        return room.taken(), (named, engine_service.status()["unknown_shield_categories"])
 
     result, writes = run_stepped(pressed)
     assert result["unknown_shield_categories"] == ["Singles"]
@@ -300,5 +305,7 @@ def test_a_shield_category_the_engine_does_not_know_is_named_and_still_spared(
     assert _locks(writes) == {"crystal-mapper": True, "tv-mapper": True,
                               "hues": False, "single-color-effect": False}
     # A Dark stored before the turn starts spares them too.
-    assert _locks(run_stepped(stored)) == {"crystal-mapper": True, "tv-mapper": True,
-                                           "hues": False, "single-color-effect": False}
+    turn, named = run_stepped(stored)
+    assert _locks(turn) == {"crystal-mapper": True, "tv-mapper": True,
+                            "hues": False, "single-color-effect": False}
+    assert named == (["Singles"], [])

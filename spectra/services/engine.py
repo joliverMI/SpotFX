@@ -1233,7 +1233,7 @@ def is_live_now() -> bool:
 
 def status() -> dict:
     from spectra.services import (ambient_music_gate, dark_fixture_watch,
-                                   night_run, param_watchdog)
+                                   dark_light, night_run, param_watchdog)
     return {
         "increment": "S3",
         "dark": executor.mode == "recording",
@@ -1267,6 +1267,9 @@ def status() -> dict:
         # the last push — what to read while tuning it.
         "pulse_feed": pulse_feed.feed.status(),
         "ambient": ambient_music_gate.status(),
+        # The Mode panel's amber badge, for a Dark or Light applied at a
+        # turn start.
+        "unknown_shield_categories": dark_light.unknown_shield_categories(),
         # The param orphan watchdog (spectra/services/param_watchdog.py):
         # restores, suspicions, give-ups — loud by design, see its docstring.
         "param_watchdog": param_watchdog.status(),

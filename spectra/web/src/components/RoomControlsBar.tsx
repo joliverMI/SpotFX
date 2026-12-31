@@ -274,6 +274,9 @@ export default function RoomControlsBar() {
 
   if (!local) return null;
 
+  const unknownShield = darkLightResult?.unknown_shield_categories
+    ?? engineStatus?.unknown_shield_categories ?? [];
+
   // Scenes/Colour button faces (his ask, 2026-10-07: show the thing that's
   // actually playing, not the setting that governs it) — the setting
   // itself (scene-change mode) isn't dropped, just moved into the
@@ -436,12 +439,12 @@ export default function RoomControlsBar() {
                 waits for music
               </span>
             )}
-            {(darkLightResult?.unknown_shield_categories?.length ?? 0) > 0 && (
+            {unknownShield.length > 0 && (
               <span
                 className="badge badge-amber"
-                title={`The new engine has no category named ${(darkLightResult!.unknown_shield_categories ?? []).join(', ')}. Dark and Light still leave alone the lights Disco Lights lists under that name.`}
+                title={`The new engine has no category named ${unknownShield.join(', ')}. Dark and Light still leave alone the lights Disco Lights lists under that name.`}
               >
-                unknown shield — {(darkLightResult!.unknown_shield_categories ?? []).join(', ')}
+                unknown shield — {unknownShield.join(', ')}
               </span>
             )}
             {darkLightResult?.status === 'default' && darkLightResult.repaint_skipped === 'music_playing' && (

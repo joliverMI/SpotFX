@@ -593,11 +593,12 @@ request.
   list to ask for: the settings of every light and the ones that say where
   a WLED or a Hue area is are written there, so that the first light of a
   type can be given its address, and the rest are learnt from the lights
-  that hold them. A name only today's drivers use is never learnt, because
-  a light can carry one from a save made before the check, nor one that
-  holds a list (a Hue area's bulbs), which pairing writes. For a type
-  today's drivers do not have, no name any of them uses is learnt, so
-  today's `ip_address` on such a light is refused too.
+  that hold them. No name any of today's drivers uses is learnt, for the
+  light's own type or another, because a light can carry one from a save
+  made before the check: an `ip_address`, or a `universe` on a WLED, is
+  refused. Nor is one that holds a list (a Hue area's bulbs) learnt, which
+  pairing writes. So a setting the engine does use under a name today's
+  drivers also use has to be written into `device_console` by hand.
 - **A changed address waits.** The engine reads where a light is
   (`_ENGINE_WHERE`) when it starts on it and keeps that until its next
   start, so the summary of such a save says so (`_kept_until_start`).
@@ -730,9 +731,13 @@ scale a held picture by the house levels; the holder does.
   takes as its base: `music.levels` under a "show" policy, none under any
   other, and a light they do not name is at full. The AV Sync flash, which
   draws every light at full (`open_preview(at_full=True)`), ends on a
-  music level only when it reaches 0. A season part the house program left
-  out or this cannot read is unknown, not over (`Word.season_said`): it
-  ends nothing, and the first season read after it becomes the hold's. It
+  music level only when it reaches 0. When the policy just turned to
+  "show", the reason says the music now takes the light lower, since no
+  level changed. A season part the house program left out or this cannot
+  read is unknown, not over: `house_program` keeps the last one it read
+  (`Word.season_said`), so a season that starts meanwhile still ends the
+  preview. Before any has been read, it ends nothing, and the first one
+  read becomes the hold's. It
   ends the hold also while the latest read of the house program got no
   answer it could read ("the house program stopped answering"), since a
   change would then go unheard; the follower keeps the last mode it heard,

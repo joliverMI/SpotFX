@@ -457,6 +457,9 @@ async def _sonic_save(config, *, device_id=None, device_type=None):
     # from its lights, so a save naming one is not answered as applied (a
     # bug in #672).
     ({"device_id": "odd-1"}, {"ip_address": "192.0.2.77"}, "openrgb ip_address"),
+    # A known type, a name only another type's driver uses (the review of
+    # #682): a wled light has no universe.
+    ({"device_id": "strip-2"}, {"universe": 4}, "wled universe"),
 ])
 def test_the_page_and_sonic_refuse_a_setting_the_new_engine_does_not_use(light, config, refused):
     """The engine stores any setting name it is given and uses only its own,
@@ -464,7 +467,7 @@ def test_the_page_and_sonic_refuse_a_setting_the_new_engine_does_not_use(light, 
     saved before the names were checked stays on its light, and that must
     not let the next one through."""
     async def scenario(engine):
-        engine.lights["strip-2"]["config"]["ip_address"] = "192.0.2.9"
+        engine.lights["strip-2"]["config"].update(ip_address="192.0.2.9", universe=1)
         engine.lights["odd-1"] = {**json.loads(json.dumps(STRIP)), "id": "odd-1",
                                   "type": "openrgb", "virtuals": ["odd-1"],
                                   "config": {"name": "Odd", "pixel_count": 10,
