@@ -71,11 +71,12 @@ async def engine_layout(engine: RemoteEngine) -> dict:
                               f"cannot be drawn: {answer.refusal.detail}.")
     groups = [g for g in (stored.result or {}).get("groups") or [] if g.get("id")]
     for group in groups:
-        # [light, first pixel, last pixel, invert, offset?]: every reader
-        # takes the light's name from the first place.
+        # [light, first pixel, last pixel, invert, offset?]: a reader takes
+        # the light's name from the first place, and fx compares the pixels.
         segments = group.get("segments") or []
         if not (isinstance(segments, list) and all(
                 isinstance(seg, list) and len(seg) >= 4 and isinstance(seg[0], str)
+                and isinstance(seg[1], int) and isinstance(seg[2], int)
                 for seg in segments)):
             raise HoldRefused(f"The new engine gave its light group {group['id']} a segment "
                               f"that cannot be read, so this preview cannot be drawn.")
@@ -181,6 +182,10 @@ async def start(what: str, groups: list[str], *, seconds: float = engine_hold.PR
     if groups and listed.isdisjoint(groups):
         raise HoldRefused(f"The new engine has no light group named {', '.join(groups)}, "
                           f"so this preview cannot be drawn.")
+    missing = [group for group in groups if group not in listed]
+    if missing:
+        logger.info("%s is drawn without %s: the new engine has no light group of "
+                    "that name", what, ", ".join(missing))
     pixels = lights_for(layout, groups)
     levels = await engine_hold.house_levels(engine, pixels)
     if not levels:

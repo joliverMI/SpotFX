@@ -383,6 +383,13 @@ def test_216_eperm_is_read_from_systemds_step_line_alone():
             == doctor.CAUSE_PRIVILEGE)
 
 
+def test_216_another_reason_on_the_step_line_alone_is_membership():
+    """The review of #686, N1: this reading now comes from that line too."""
+    journal = EPERM_STEP_ONLY_JOURNAL.replace("Operation not permitted",
+                                              "No such process")
+    assert doctor.read_216_cause(journal) == doctor.CAUSE_MEMBERSHIP
+
+
 def _failed_216(monkeypatch, journal):
     _systemctl(monkeypatch, {"LoadState": "loaded", "UnitFileState": "enabled",
                              "ActiveState": "failed", "SubState": "failed",

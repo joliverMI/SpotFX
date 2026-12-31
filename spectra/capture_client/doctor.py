@@ -1015,8 +1015,8 @@ def _add_216_reading(report: Report, props: dict, *,
     if cause == CAUSE_PRIVILEGE:
         report.add(
             "exit status", FAILED,
-            f"216/GROUP, and the journal says why: 'Operation not "
-            f"permitted' at the group step. THE UNIT IS "
+            f"216/GROUP, and the journal says why: "
+            f"'Operation not permitted' at the group step. THE UNIT IS "
             f"CARRYING A GROUP DIRECTIVE AN UNPRIVILEGED MANAGER CANNOT "
             f"APPLY. `systemd --user` is not root, so `setgroups(2)` is "
             f"refused outright — this is NOT about membership and a user "

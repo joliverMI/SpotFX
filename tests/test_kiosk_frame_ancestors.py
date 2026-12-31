@@ -5,8 +5,7 @@ spectra/app.py's middleware sets it on every response; spectra/config.py's
 kiosk_frame_ancestors() is the one definition, overridable by env."""
 from __future__ import annotations
 
-import ipaddress
-from urllib.parse import urlsplit
+import hashlib
 
 from fastapi.testclient import TestClient
 
@@ -21,11 +20,9 @@ def _client():
 def test_default_origins_are_rivers_two_home_assistant_addresses():
     by_name, by_address = config.kiosk_frame_ancestors()
     assert by_name == "http://homeassistant.local:8123"
-    url = urlsplit(by_address)
-    assert by_address == f"http://{url.hostname}:8123"
-    # A documentation address here would shut the wall kiosk out, and
-    # is_private is true for those too.
-    assert ipaddress.ip_address(url.hostname) in ipaddress.ip_network("192.168.0.0/16")
+    # The review of #685, 4b: one wrong digit would shut the wall kiosk
+    # out. A digest of the origin pins it without repeating it here.
+    assert hashlib.sha256(by_address.encode()).hexdigest()[:16] == "cd3b0b4abf87909a"
 
 
 def test_every_response_carries_the_header():

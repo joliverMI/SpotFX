@@ -701,8 +701,11 @@ def unknown_shield_categories() -> list[str]:
     from spectra.engine_port import light_engine
     from spectra.services.room_controls import load_room_controls
     engine = light_engine()
+    # Before the file read: the status poll asks this on today's engine too.
+    if not _on_other_engine(engine):
+        return []
     controls = load_room_controls()
-    if not _on_other_engine(engine) or controls.display_mode not in ("dark", "light"):
+    if controls.display_mode not in ("dark", "light"):
         return []
     return _engine_shield(controls.dark_light_shield_categories,
                           controls.dark_light_shield_virtuals, engine)[1]

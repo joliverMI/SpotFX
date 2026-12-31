@@ -757,3 +757,7 @@ account, and what House must create are in the install runbook at the end of
 switch's shared secret file is one more thing it never writes: its
 "NOT DONE" list names it, and `stand_down` and `come_back` refuse until it
 is there.
+
+The starting config it writes names no Home Assistant address and no user id:
+put `ha_url` and `owner_user_id` in it before starting. Without the address
+every switch reads as unreadable, which counts as off.

@@ -216,8 +216,10 @@ class Renderer:
 
 
 def _say(message: dict) -> None:
+    # Encoded outside the try: its ValueError is a fault in the message.
+    line = json.dumps(message) + "\n"
     try:
-        sys.stdout.write(json.dumps(message) + "\n")
+        sys.stdout.write(line)
         sys.stdout.flush()
     except (OSError, ValueError):
         # Disco Lights closed the pipe, or stdout itself is closed (the

@@ -45,7 +45,7 @@ STARTING_CONFIG = {
     "owner": "javi",
     "owner_user_id": "PUT HIS HOME ASSISTANT USER ID HERE",
     "notify_service": "mobile_app_javi_s_s25",
-    "ha_url": "http://192.168.40.16:8123",
+    "ha_url": "PUT HIS HOME ASSISTANT ADDRESS HERE",
     "key_file": "~/.config/spectra-service/ha_token",
     "switch_token_file": "~/.config/spectra-service/switch_token",
     "repo": "/home/javi/SpotFX",
@@ -128,7 +128,7 @@ def main(argv=None):
     elif apply:
         with os.fdopen(os.open(config_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
             json.dump(STARTING_CONFIG, file, indent=2, sort_keys=True)
-        say(f"wrote {config_path} — PUT HIS HOME ASSISTANT USER ID IN IT before starting")
+        say(f"wrote {config_path} — PUT HIS HOME ASSISTANT ADDRESS AND USER ID IN IT before starting")
     else:
         say(f"would write {config_path} (a starting config, no secret in it)")
 
@@ -143,6 +143,7 @@ def main(argv=None):
     say("    uses neither otherwise, and says why (the switch's secret in its refusal, the Home")
     say("    Assistant token in its journal at start)")
     say("  * the helper input_boolean.spectra_crew_access — House creates it; leave it OFF")
+    say("  * ha_url in the config (Home Assistant's address; without it every switch is unreadable)")
     say("  * owner_user_id in the config (his Home Assistant user id; without it no tap is accepted)")
     say("  * starting the service")
     if args.enable_commands or not apply:

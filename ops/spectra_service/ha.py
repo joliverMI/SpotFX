@@ -49,8 +49,10 @@ class HA:
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
-        request = urllib.request.Request(self.url + path, data=data, headers=headers, method=method)
         try:
+            # Inside: an unset or half-written address is refused here.
+            request = urllib.request.Request(self.url + path, data=data, headers=headers,
+                                             method=method)
             with opener.open(request, timeout=timeout) as answer:
                 status, text = answer.status, answer.read().decode(errors="replace")
         except urllib.error.HTTPError as error:
@@ -140,6 +142,10 @@ class Socket:
     def __init__(self, url, token, timeout=60):
         target = urllib.parse.urlsplit(url)
         self.sent = 0
+        # With no host, create_connection dials this computer and would hand
+        # whatever listens there the token.
+        if not target.hostname:
+            raise HAError("Home Assistant has no address set")
         try:
             self.sock = socket.create_connection((target.hostname, target.port or 8123), timeout=timeout)
             if target.scheme == "https":

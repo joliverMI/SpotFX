@@ -1165,8 +1165,9 @@ past this subsystem:
   — only the journal's own reason line can: "Operation not permitted" is the
   privilege cause above (fix: remove the directive, `daemon-reload`,
   restart, NO reboot; systemd says it on "Changing group credentials failed"
-  and on "Failed at step GROUP", and a journal can hold the second alone); anything else is the membership-shaped one. The
-  doctor's `read_216_cause()` reads it and gives them separate verdicts.
+  and on "Failed at step GROUP", and a journal can hold the second alone);
+  anything else is the membership-shaped one. The doctor's
+  `read_216_cause()` reads it and gives them separate verdicts.
   **The general rule: an exit status is a CLASS, not a diagnosis.** Before
   translating one into advice, check whether the class has more than one
   cause — collapsing two into the more common one produces a confident wrong
