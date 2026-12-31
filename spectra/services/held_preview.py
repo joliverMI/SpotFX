@@ -62,18 +62,28 @@ async def engine_layout(engine: RemoteEngine) -> dict:
     shaped as an fx config's `devices` and `virtuals`: a light renamed,
     resized or regrouped on the new system's Devices page is previewed as
     it is now. Raises HoldRefused with the page's sentence when the engine
-    does not give them."""
+    does not give them, or gives a segment this cannot read."""
     lights = await engine.get_lights(m.GetLights())
     stored = await engine.get_settings(m.GetSettings())
     for what, answer in (("lights", lights), ("light groups", stored)):
         if not answer.ok:
             raise HoldRefused(f"The new engine did not list its {what}, so this preview "
                               f"cannot be drawn: {answer.refusal.detail}.")
+    groups = [g for g in (stored.result or {}).get("groups") or [] if g.get("id")]
+    for group in groups:
+        # [light, first pixel, last pixel, invert, offset?]: every reader
+        # takes the light's name from the first place.
+        segments = group.get("segments") or []
+        if not (isinstance(segments, list) and all(
+                isinstance(seg, list) and len(seg) >= 4 and isinstance(seg[0], str)
+                for seg in segments)):
+            raise HoldRefused(f"The new engine gave its light group {group['id']} a segment "
+                              f"that cannot be read, so this preview cannot be drawn.")
     return {
         "devices": [d for d in (lights.result or {}).get("devices") or [] if d.get("id")],
         "virtuals": [{"id": g["id"], "config": dict(g.get("config") or {}),
                       "segments": [list(seg) for seg in g.get("segments") or []]}
-                     for g in (stored.result or {}).get("groups") or [] if g.get("id")]}
+                     for g in groups]}
 
 
 async def _spawn() -> asyncio.subprocess.Process:
@@ -167,6 +177,10 @@ async def start(what: str, groups: list[str], *, seconds: float = engine_hold.PR
     await engine_hold.check_free(engine)
     house = engine_hold.house_now()
     layout = await engine_layout(engine)
+    listed = {virtual["id"] for virtual in layout["virtuals"]}
+    if groups and listed.isdisjoint(groups):
+        raise HoldRefused(f"The new engine has no light group named {', '.join(groups)}, "
+                          f"so this preview cannot be drawn.")
     pixels = lights_for(layout, groups)
     levels = await engine_hold.house_levels(engine, pixels)
     if not levels:

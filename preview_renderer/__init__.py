@@ -219,8 +219,8 @@ def _say(message: dict) -> None:
     try:
         sys.stdout.write(json.dumps(message) + "\n")
         sys.stdout.flush()
-    except OSError:
-        # Disco Lights closed the pipe; raising here would replace the
+    except (OSError, ValueError):
+        # A ValueError is stdout already closed. Disco Lights closed the pipe; raising here would replace the
         # failure being reported.
         logger.warning("preview renderer: nothing is reading, so this was not said: %s",
                        message)

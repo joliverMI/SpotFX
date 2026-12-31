@@ -345,6 +345,10 @@ class PreviewHold:
                    if now_levels.get(light, 1.0) < was_levels.get(light, 1.0)
                    and (not self.at_full or now_levels.get(light, 1.0) <= 0.0)]
         if lowered:
+            if house_program.music_part(was.policy) != "show":
+                # The policy turned to "show"; no level need have moved.
+                return (f"the house's music now takes {', '.join(lowered)} "
+                        f"at a lower level")
             return f"the house lowered the music level of {', '.join(lowered)}"
         return None
 

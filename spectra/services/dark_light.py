@@ -694,6 +694,20 @@ def _engine_shield(shield_categories: list[str], shield_virtuals: list[str],
     return shielded, unknown
 
 
+def unknown_shield_categories() -> list[str]:
+    """The shield categories the engine holding the lights does not know,
+    for the stored Dark or Light: what a turn start applies without a Mode
+    press to report it. Empty in Hybrid and on today's engine."""
+    from spectra.engine_port import light_engine
+    from spectra.services.room_controls import load_room_controls
+    engine = light_engine()
+    controls = load_room_controls()
+    if not _on_other_engine(engine) or controls.display_mode not in ("dark", "light"):
+        return []
+    return _engine_shield(controls.dark_light_shield_categories,
+                          controls.dark_light_shield_virtuals, engine)[1]
+
+
 def _lock_writes(engine, groups: list[str], want_locked: set[str],
                  background_fade_s: Optional[float],
                  only_changes: bool) -> tuple[list, list[str]]:

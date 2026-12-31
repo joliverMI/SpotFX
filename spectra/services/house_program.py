@@ -139,9 +139,10 @@ class Word:
     #: it; None when none is on or the answer does not say.
     season_id: Optional[str] = None
     season_name: Optional[str] = None
-    #: False when the answer had no season part this could read, which the
-    #: house program leaves out when its own season read fails: the season
-    #: is then unknown, not over.
+    #: False while no answer has had a season part this could read, which
+    #: the house program leaves out when its own season read fails: the
+    #: season is then unknown, not over. An answer without one, after one
+    #: with, keeps the last season read (step).
     season_said: bool = False
 
 
@@ -507,6 +508,12 @@ async def step() -> None:
         else:
             if _heard.reachable is False:
                 logger.info("house program at %s answering again", link.house_address)
+            last = _heard.word
+            if not word.season_said and last is not None and last.season_said:
+                # A preview opened now would otherwise have no season to
+                # compare a later one with (engine_hold).
+                word = dataclasses.replace(word, season_id=last.season_id,
+                                           season_name=last.season_name, season_said=True)
             _heard.word = word
             _heard.reachable = True
             _heard.error = None

@@ -1651,16 +1651,18 @@ state keeps each effect's own background; the engine's clamp never reaches
 it), Light's pre-Light record is the same file, and a house mode needs no
 check (the house show's turn is the override). `unconfirmed` is the engine's
 own refusal, not a read-back. The shield's categories are the engine's
-catalogue's names: one it does not know, Singles under another name say, is
-named in the result's `unknown_shield_categories` (an amber badge in the
-Mode panel; a log line at each turn start) and spares the groups this
-process's own device model lists under it (`_engine_shield`,
-`RemoteEngine.own_category_groups`), so two catalogues that disagree on a
-name never clamp the lights the shield was set to spare. One dependency outside this repository: the
-other engine must let go of a group's `dark_lock` when another show takes
-the lights — while it keeps it, a Dark music show leaves the house show's
-backgrounds black. Spec: `tests/test_dark_light_new_engine.py`; the engine
-side: docs/agents/engine-port.md's RemoteEngine section.
+catalogue's names: one it does not know, Singles under another name say,
+is named in the result's `unknown_shield_categories` (an amber badge in
+the Mode panel, which reads it from the engine status after a turn start;
+a log line at each turn start) and spares the groups
+this process's own device model lists under it (`_engine_shield`,
+`RemoteEngine.own_category_groups`), so two catalogues that disagree on
+a name never clamp the lights the shield was set to spare. One
+dependency outside this repository: the other engine must let go of a
+group's `dark_lock` when another show takes the lights — while it keeps
+it, a Dark music show leaves the house show's backgrounds black. Spec:
+`tests/test_dark_light_new_engine.py`; the engine side:
+docs/agents/engine-port.md's RemoteEngine section.
 
 **An authored black `bg_color` on a colour set is LOAD-BEARING in Hybrid
 mode — do not remove it as "redundant" next to a black effect colour.**

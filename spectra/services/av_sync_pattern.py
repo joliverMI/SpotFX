@@ -451,7 +451,11 @@ async def held_lights(engine: RemoteEngine, device_id: Optional[str] = None) -> 
     """{light: pixel count} the flash holds on the other engine, as that
     engine's own light settings name, size and group them: each light that
     backs a group the room drives, or only `device_id`. A dummy device
-    reaches no light, so it is never held."""
+    reaches no light, so it is never held. The groups and their segments are
+    that engine's; which of them the room drives is read from this
+    process's own categories and stored scenes
+    (room_topology.genuinely_driven_virtual_ids), so a group renamed on the
+    new system only counts once they name it."""
     layout = await held_preview.engine_layout(engine)
     backs: dict[str, list[str]] = {}
     for group in layout["virtuals"]:
