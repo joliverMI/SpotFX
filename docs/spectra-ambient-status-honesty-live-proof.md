@@ -28,13 +28,14 @@ that produced the bug." At proof time this was **not** the case:
 - Reading both of his real Hue bridges directly over CLIP v2
   (`GET /clip/v2/resource/light`, using the app keys stored in
   `/home/javi/SpotFX/storage/spectra/fx-live/config.json`, exactly the
-  instrument `services/ambient.py::verify_held` itself uses):
-  - `192.168.40.215` ("hue-lights"): 10 of 29 lights reporting `on: true,
+  instrument `services/ambient.py::verify_held` itself uses; the bridge
+  addresses below are placeholders):
+  - `203.0.113.215` ("hue-lights"): 10 of 29 lights reporting `on: true,
     brightness: 9.49` (the rest — Old Color 1–5, White Flood, Basement,
     Office Light 1–3, Kitchen Lamp, Hallway, Bedroom Hall — off, consistent
     with not being part of tonight's active scene, not with a stale
     ambient claim).
-  - `192.168.40.28` ("dining-hues"): all 7 lights `on: true, brightness:
+  - `203.0.113.28` ("dining-hues"): all 7 lights `on: true, brightness:
     9.49`.
 - `ambient` in engine status read `{"setting": "auto", "mode": "yielding",
   "held": false}` — no `verified_age_s`/`verify` key present, because

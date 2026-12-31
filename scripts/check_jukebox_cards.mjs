@@ -89,7 +89,7 @@ ok(Q.wifiProblem({ ssid: '', password: 'x', security: 'WPA', hidden: false }).in
    && Q.wifiProblem({ ssid: 'N', password: '', security: 'nopass', hidden: false }) === '',
    'what is missing, said before a card is drawn');
 const LINK = 'https://serenity.tail1234.ts.net:8443/?t=Tq3vR8mJx2LwP9sZk4YbN7cH1dFgE6aU0iOoKpQrSt';
-const LAN_LINK = 'http://192.168.40.145:8020/?t=Tq3vR8mJx2LwP9sZk4YbN7cH1dFgE6aU0iOoKpQrSt';
+const LAN_LINK = 'http://203.0.113.145:8020/?t=Tq3vR8mJx2LwP9sZk4YbN7cH1dFgE6aU0iOoKpQrSt';
 ok(Q.joinLink(LINK, 'ABCD-EFGH') === `${LINK}&b=ABCD-EFGH` && Q.joinLink(LINK, null) === LINK
    && Q.joinLink('https://h/', 'K7Q2-M9XD') === 'https://h/?b=K7Q2-M9XD', 'the join link carries the card\'s code (?b=)');
 ok(JSON.stringify(Q.cardCodes(['A', 'B'], 4, true)) === '["A","B",null,null]'

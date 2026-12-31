@@ -37,10 +37,10 @@ def test_parse_ss_info_without_retrans_or_rtt_is_empty_not_wrong():
 
 
 def test_tailscale_peer_matches_only_the_cgnat_range():
-    assert live_probe.TAILSCALE_RE.match("100.92.91.38")
+    assert live_probe.TAILSCALE_RE.match("100.64.0.1")
     assert live_probe.TAILSCALE_RE.match("100.127.0.1")
     assert not live_probe.TAILSCALE_RE.match("100.128.0.1")
-    assert not live_probe.TAILSCALE_RE.match("192.168.40.16")
+    assert not live_probe.TAILSCALE_RE.match("203.0.113.16")
     assert not live_probe.TAILSCALE_RE.match("127.0.0.1")
 
 

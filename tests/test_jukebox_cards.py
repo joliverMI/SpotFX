@@ -61,12 +61,12 @@ def test_the_card_carries_the_lan_link_whether_or_not_funnel_is_addressed(monkey
     """The home-Wi-Fi link (the Admiral's "wifi option") shows up on the
     printed-card read even with no Funnel public address saved at all —
     deterministic here via an injected `lan_ip`, not the real socket."""
-    link = guest_link.GuestLink(guest_link.GuestLinkDeps(lan_ip=lambda: "192.168.40.145"))
+    link = guest_link.GuestLink(guest_link.GuestLinkDeps(lan_ip=lambda: "203.0.113.145"))
     monkeypatch.setattr(guest_link, "controller", link)
     out = _client().get("/api/jukebox/card").json()
     _cfg, st = store.load_guest_link()
     assert out["link"] is None                                    # still no Funnel address
-    assert out["lan_link"] == f"http://192.168.40.145:8020/?t={st.token}"
+    assert out["lan_link"] == f"http://203.0.113.145:8020/?t={st.token}"
 
 
 def test_an_unreadable_codes_file_is_said_and_the_link_still_comes():

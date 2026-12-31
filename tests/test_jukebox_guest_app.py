@@ -189,7 +189,7 @@ def test_a_direct_connection_cant_choose_its_own_address(tmp_path, dist):
     """X-Forwarded-For counts only from tailscaled on loopback: a phone
     reaching the app directly can't dodge its limit by inventing one."""
     sp = SpotFX(status=403, body={"status": "refused", "reason": "needs_link", "detail": "x"})
-    with _client(tmp_path, dist, sp, peer="192.168.40.77") as c:
+    with _client(tmp_path, dist, sp, peer="203.0.113.77") as c:
         codes = [c.post("/g/hello", json={}, headers={"X-Forwarded-For": f"10.0.0.{i}"}).status_code
                  for i in range(8)]
         assert codes.count(429) == 2
@@ -205,8 +205,8 @@ def test_two_real_lan_phones_are_limited_independently(tmp_path, dist):
     sp = SpotFX(status=403, body={"status": "refused", "reason": "needs_link", "detail": "x"})
     app = guest_app.create_app(key_file=tmp_path / "key", dist_dir=dist,
                                transport=httpx.MockTransport(sp.handler))
-    phone_a = TestClient(app, client=("192.168.40.50", 50000))
-    phone_b = TestClient(app, client=("192.168.40.51", 50000))
+    phone_a = TestClient(app, client=("203.0.113.50", 50000))
+    phone_b = TestClient(app, client=("203.0.113.51", 50000))
     codes_a = [phone_a.post("/g/hello", json={}).status_code for _ in range(6)]
     assert codes_a == [403] * 6                          # A's own bucket (6 burst) isn't exhausted yet
     assert phone_a.post("/g/hello", json={}).status_code == 429   # the 7th taps it out
@@ -346,7 +346,7 @@ def test_a_wrong_token_is_still_refused_from_a_direct_lan_connection(tmp_path, d
         guest = guest_app.create_app(key_file=jukebox_guest_router.KEY_FILE, dist_dir=dist,
                                      transport=httpx.ASGITransport(app=spotfx))
         lan = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=guest, client=("192.168.40.50", 51000)),
+            transport=httpx.ASGITransport(app=guest, client=("203.0.113.50", 51000)),
             base_url="http://guest")
         wrong = await lan.post("/g/hello", json={"token": "wrong-guess"})
         assert wrong.status_code == 403 and wrong.json()["reason"] == "needs_link"

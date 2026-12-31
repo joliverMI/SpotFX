@@ -73,7 +73,9 @@ same origin — the UI's canonical address remains `:8000/spectra/`.
 
 ### His remote path, and the `/spectra` route straight to :8010
 
-He views over Tailscale in a browser at `https://serenity.tailb5ca89.ts.net`
+He views over Tailscale in a browser at `https://serenity.tail1234.ts.net`
+(a placeholder tailnet name, here and wherever these documents repeat it;
+`tailscale serve status` prints the real one)
 — `tailscale serve` proxying `/` to `http://127.0.0.1:8000`. Measured under
 a real show (2026-10-07, `data/preview-p4-live-check/report.md`, phase 4 of
 the preview plan): the hop through spot-effects' reverse proxy costs
@@ -99,7 +101,7 @@ viewer through the serve hostname beside the two local ones:
 
 ```bash
 .venv/bin/python scripts/preview_perf/live_probe.py --out /tmp/p4-verify --duration 60 \
-    --extra-url serve=wss://serenity.tailb5ca89.ts.net/spectra/api/device-preview/ws
+    --extra-url serve=wss://serenity.tail1234.ts.net/spectra/api/device-preview/ws
 ```
 
 The `serve` row's delay tail should now track the `direct :8010` row, not

@@ -229,7 +229,7 @@ class _Ledfx:
 
 def _device(loop, bridge: ModelBridge, did="hue-lights", name="Living Room Hues"):
     dev = HueDevice(_Ledfx(loop), {
-        "name": name, "ip_address": "192.168.40.215", "group_name": "Music Group",
+        "name": name, "ip_address": "203.0.113.215", "group_name": "Music Group",
         "udp_port": 2100, "hue_application_id": "app-id", "clientkey": "00" * 16,
         "username": "user", "entertainment_id": bridge.ent_id,
         "pixel_count": len(bridge.names), "refresh_rate": 30,
@@ -238,7 +238,7 @@ def _device(loop, bridge: ModelBridge, did="hue-lights", name="Living Room Hues"
     dev._type = "hue"
     dev._hue_request = bridge.request
     dev._dtls_client_context = _FakeDtls()
-    dev._destination = "192.168.40.215"
+    dev._destination = "203.0.113.215"
     return dev
 
 

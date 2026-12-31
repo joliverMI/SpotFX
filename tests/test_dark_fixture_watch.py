@@ -203,7 +203,7 @@ def deps_for(lights: LiveLights, clock: Clock, *, gate=lambda: None) -> dfw.Deps
     return dfw.Deps(
         streaming_device_ids=lights.streaming_device_ids,
         read_emission=lights.read_emission,
-        describe_device=lambda did: (did, "192.168.40.236"),
+        describe_device=lambda did: (did, "203.0.113.236"),
         gate=gate,
         clock=clock,
     )
@@ -313,7 +313,7 @@ def test_his_2026_08_15_state_every_old_signal_says_fine_and_the_watch_names_it(
                 assert fault.device_id == "tv-backlight"
                 assert fault.kind == dfw.KIND_SWITCHED_OFF
                 assert "switched OFF" in fault.why
-                assert "192.168.40.236" in fault.why
+                assert "203.0.113.236" in fault.why
                 assert fault.dark_for_s >= dfw.FAULT_AFTER_S
                 # and it is on the surfaces that lied
                 assert dfw.liveness_summary()["fault_count"] == 1

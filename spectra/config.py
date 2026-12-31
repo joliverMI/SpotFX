@@ -430,8 +430,8 @@ def pretake_url() -> str:
 
     DELIBERATELY NO DEFAULT, unlike `whisper_bridge_url()`. Her endpoint is
     on the house network at a DHCP-reachable address (it was confirmed live
-    at `http://192.168.40.145:8098/pretake` on 2026-09-06 — recorded here as
-    a fact about a deploy, never as a value this code falls back to). Baking
+    on port 8098 at `/pretake` on 2026-09-06 — recorded here as a fact
+    about a deploy, never as a value this code falls back to). Baking
     a host address into this repository is the pinned-by-location defect
     `fx/device_identity.py` exists to end one layer down: the day it moves,
     a default would keep announcing takes into an address that no longer

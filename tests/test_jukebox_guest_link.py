@@ -175,20 +175,20 @@ def test_the_token_and_the_link():
 # ═══ 2b. the home-Wi-Fi link (the Admiral's "wifi option") ══════════════════
 
 def test_the_lan_link_needs_no_tailscale_at_all():
-    assert gl.lan_link("192.168.40.145", 8020, "abc") == "http://192.168.40.145:8020/?t=abc"
-    assert gl.lan_link("192.168.40.145", 80, "abc") == "http://192.168.40.145/?t=abc"
+    assert gl.lan_link("203.0.113.145", 8020, "abc") == "http://203.0.113.145:8020/?t=abc"
+    assert gl.lan_link("203.0.113.145", 80, "abc") == "http://203.0.113.145/?t=abc"
     assert gl.lan_link("", 8020, "abc") is None               # no LAN address: nothing to show
-    assert gl.lan_link("192.168.40.145", 8020, "") is None    # no token yet
+    assert gl.lan_link("203.0.113.145", 8020, "") is None    # no token yet
 
 
 def test_the_status_carries_the_lan_link_whether_or_not_funnel_is_on():
     """`lan_link` reads regardless of `cfg.enabled`/Funnel's own state — the
     whole point of the Admiral's wifi option: it needs no Funnel at all."""
-    link = gl.GuestLink(gl.GuestLinkDeps(lan_ip=lambda: "192.168.40.145"))
+    link = gl.GuestLink(gl.GuestLinkDeps(lan_ip=lambda: "203.0.113.145"))
     link.ensure_token()
     token = store.load_guest_link()[1].token
     out = link.status()
-    assert out["state"] == "off" and out["lan_link"] == f"http://192.168.40.145:8020/?t={token}"
+    assert out["state"] == "off" and out["lan_link"] == f"http://203.0.113.145:8020/?t={token}"
     # a host with no readable LAN address shows no LAN link, said plainly
     link2 = gl.GuestLink(gl.GuestLinkDeps(lan_ip=lambda: ""))
     assert link2.status()["lan_link"] is None

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HOLIDAY AMBIENT PALETTES — his ask, 2026-11-30: "add http://192.168.40.129/
+"""HOLIDAY AMBIENT PALETTES — his ask, 2026-11-30: "add http://[address]/
 as a strip LED to spectra. It is 100 leds long. Also ... propose some
 christmas and other holiday themed color sets and make a color group for
 ambient lighting (not for music, the group should be turned off for music
@@ -18,8 +18,8 @@ bulbs (Hue), and last the 100-LED Holiday Strip by virtual id, exactly the
 gradient the proposal showed. Every colour in those entries is derived
 from that palette's own gradient; nothing was invented per fixture.
 
-The fixture itself is NOT seeded here: "Holiday Strip" (the WLED at
-192.168.40.129, 100 LEDs, pixels 0-99, DDP) was added through SPECTRA's own
+The fixture itself is NOT seeded here: "Holiday Strip" (a WLED, 100
+LEDs, pixels 0-99, DDP) was added through SPECTRA's own
 supported create path (POST /api/devices -> spectra/services/device_console.
 create_device), which wrote it into the running room and into
 storage/spectra/fx-live/config.json in one call. Nothing here touches that

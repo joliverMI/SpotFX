@@ -6,7 +6,8 @@ asks R1–R17). Phase 1 shipped `POST/PUT/GET /house/mode`; this document is
 everything phase 2 adds. **Nothing here should go live in Home Assistant
 until DJ confirms the matching Spectra build is deployed.**
 
-**Base URL:** `http://192.168.40.145:8010/spectra/api` — Spectra's own port
+**Base URL:** `http://203.0.113.145:8010/spectra/api` (a placeholder address:
+use the one Spectra's computer has on the house network) — Spectra's own port
 (R11), so a SpotFX restart never cuts Home Assistant off. Every route is open
 (no token), JSON in and out, and answers within milliseconds: none of them
 waits on a fixture.

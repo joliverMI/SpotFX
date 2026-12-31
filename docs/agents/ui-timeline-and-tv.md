@@ -234,11 +234,11 @@ menu, the one consolidated bar, Settings cards) built in the parallel
   kiosk_frame_ancestors()` (env override `SPECTRA_KIOSK_FRAME_ANCESTORS`)
   + `spectra/app.py`'s unconditional middleware set a
   `Content-Security-Policy: frame-ancestors` header on every response —
-  the default origins are `http://homeassistant.local:8123` and
-  `http://192.168.40.16:8123`. Noted, not addressed: an HTTPS Home
-  Assistant view (the phone app's remote access) refuses to embed a
-  plain-HTTP iframe as mixed content — the wall kiosk itself is
-  unaffected (both plain HTTP, same LAN).
+  the default origins are `http://homeassistant.local:8123` and Home
+  Assistant's own address on the house network, same port. Noted, not
+  addressed: an HTTPS Home Assistant view (the phone app's remote access)
+  refuses to embed a plain-HTTP iframe as mixed content — the wall kiosk
+  itself is unaffected (both plain HTTP, same LAN).
 - **`components/IconToggle.tsx`**: the shared 30px icon-toggle component
   (report §9 idea 6) was built independently on both the `ui-build-home`
   and `ui-build-bar` sides of this plan; reconciled on the latter's own

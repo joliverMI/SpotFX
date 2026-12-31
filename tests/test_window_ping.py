@@ -196,13 +196,13 @@ def _fx_config(tmp_path, devices=None):
     there is no live host to ask before the room is taken."""
     devices = devices if devices is not None else [
         {"id": "sconce-kitchen-left", "type": "wled",
-         "config": {"name": "Sconce Left", "ip_address": "192.168.40.110",
+         "config": {"name": "Sconce Left", "ip_address": "203.0.113.110",
                     "hardware_id": LEFT_MAC}},
         {"id": "sconce-kitchen-right", "type": "wled",
-         "config": {"name": "Sconce Right", "ip_address": "192.168.40.111",
+         "config": {"name": "Sconce Right", "ip_address": "203.0.113.111",
                     "hardware_id": RIGHT_MAC}},
         {"id": "hues", "type": "hue",
-         "config": {"name": "Hues", "ip_address": "192.168.40.2"}},
+         "config": {"name": "Hues", "ip_address": "203.0.113.2"}},
     ]
     d = tmp_path / "fx-live"
     d.mkdir(exist_ok=True)
@@ -303,8 +303,8 @@ def test_the_wait_resolves_once_every_fixture_answers(tmp_path):
     polls until they answer and reports how long it took."""
     clock = _Clock()
     net = _Net(clock)
-    net.at("192.168.40.110", LEFT_MAC, after=4.0)
-    net.at("192.168.40.111", RIGHT_MAC, after=6.0)
+    net.at("203.0.113.110", LEFT_MAC, after=4.0)
+    net.at("203.0.113.111", RIGHT_MAC, after=6.0)
 
     result = _run(sconce_wait.wait_for_fixtures(
         config_dir=_fx_config(tmp_path), budget_ms=30_000,
@@ -328,7 +328,7 @@ def test_a_fixture_that_never_answers_is_named_and_the_verdict_is_false(
     it was asked at — never "something did not work"."""
     clock = _Clock()
     net = _Net(clock)
-    net.at("192.168.40.110", LEFT_MAC)          # left comes up
+    net.at("203.0.113.110", LEFT_MAC)          # left comes up
     # right never answers anywhere
 
     result = _run(sconce_wait.wait_for_fixtures(
@@ -337,7 +337,7 @@ def test_a_fixture_that_never_answers_is_named_and_the_verdict_is_false(
 
     assert result.resolved is False
     assert [m["id"] for m in result.missing] == ["sconce-kitchen-right"]
-    assert result.missing[0]["pinned"] == "192.168.40.111"
+    assert result.missing[0]["pinned"] == "203.0.113.111"
     assert "Sconce Right" in result.detail
     assert result.waited_s <= 10.0 + sconce_wait.POLL_INTERVAL_S
 
@@ -350,10 +350,10 @@ def test_a_relocated_fixture_is_found_by_identity_not_by_its_old_address(
     one door this feature opens."""
     clock = _Clock()
     net = _Net(clock)
-    net.at("192.168.40.110", LEFT_MAC)
+    net.at("203.0.113.110", LEFT_MAC)
     # right moved: its pin is dead, its mDNS name resolves to the new place
-    net.at("192.168.40.117", RIGHT_MAC)
-    net.hosts["wled-000002.local"] = "192.168.40.117"
+    net.at("203.0.113.117", RIGHT_MAC)
+    net.hosts["wled-000002.local"] = "203.0.113.117"
 
     result = _run(sconce_wait.wait_for_fixtures(
         config_dir=_fx_config(tmp_path), budget_ms=10_000,
@@ -363,8 +363,8 @@ def test_a_relocated_fixture_is_found_by_identity_not_by_its_old_address(
         "a relocated sconce read as a dead one and would have aborted a night"
     assert result.relocated == [{"id": "sconce-kitchen-right",
                                  "name": "Sconce Right",
-                                 "from": "192.168.40.111",
-                                 "to": "192.168.40.117", "via": "mdns"}]
+                                 "from": "203.0.113.111",
+                                 "to": "203.0.113.117", "via": "mdns"}]
 
 
 def test_a_neighbour_answering_at_the_old_address_is_never_mistaken_for_ours(
@@ -374,8 +374,8 @@ def test_a_neighbour_answering_at_the_old_address_is_never_mistaken_for_ours(
     fixture is still missing rather than confidently found."""
     clock = _Clock()
     net = _Net(clock)
-    net.at("192.168.40.110", LEFT_MAC)
-    net.at("192.168.40.111", "aabbccddeeff")   # a stranger at the old pin
+    net.at("203.0.113.110", LEFT_MAC)
+    net.at("203.0.113.111", "aabbccddeeff")   # a stranger at the old pin
 
     result = _run(sconce_wait.wait_for_fixtures(
         config_dir=_fx_config(tmp_path), budget_ms=4_000,
@@ -393,10 +393,10 @@ def test_a_fixture_with_no_stored_identity_is_asked_at_its_pin_and_learns_one(
     (`WLEDDevice.learn_identity`'s own lazy discipline)."""
     clock = _Clock()
     net = _Net(clock)
-    net.at("192.168.40.110", LEFT_MAC)
+    net.at("203.0.113.110", LEFT_MAC)
     config_dir = _fx_config(tmp_path, [
         {"id": "sconce-kitchen-left", "type": "wled",
-         "config": {"name": "Sconce Left", "ip_address": "192.168.40.110"}}])
+         "config": {"name": "Sconce Left", "ip_address": "203.0.113.110"}}])
 
     result = _run(sconce_wait.wait_for_fixtures(
         config_dir=config_dir, budget_ms=4_000, probes=net.probes(),
@@ -408,15 +408,15 @@ def test_a_fixture_with_no_stored_identity_is_asked_at_its_pin_and_learns_one(
     stored = json.loads((config_dir / "config.json").read_text())
     assert stored["devices"][0]["config"]["hardware_id"] == LEFT_MAC
     # AND NOTHING ELSE ABOUT HIS CONFIG MOVED.
-    assert stored["devices"][0]["config"]["ip_address"] == "192.168.40.110"
+    assert stored["devices"][0]["config"]["ip_address"] == "203.0.113.110"
 
 
 def test_a_new_address_is_written_back_so_the_next_restart_finds_it(tmp_path):
     clock = _Clock()
     net = _Net(clock)
-    net.at("192.168.40.110", LEFT_MAC)
-    net.at("192.168.40.117", RIGHT_MAC)
-    net.hosts["wled-000002.local"] = "192.168.40.117"
+    net.at("203.0.113.110", LEFT_MAC)
+    net.at("203.0.113.117", RIGHT_MAC)
+    net.hosts["wled-000002.local"] = "203.0.113.117"
     config_dir = _fx_config(tmp_path)
 
     result = _run(sconce_wait.wait_for_fixtures(
@@ -427,9 +427,9 @@ def test_a_new_address_is_written_back_so_the_next_restart_finds_it(tmp_path):
     stored = json.loads((config_dir / "config.json").read_text())
     by_id = {d["id"]: d for d in stored["devices"]}
     assert by_id["sconce-kitchen-right"]["config"]["ip_address"] == \
-        "192.168.40.117"
+        "203.0.113.117"
     assert by_id["sconce-kitchen-left"]["config"]["ip_address"] == \
-        "192.168.40.110", "a fixture that never moved was rewritten"
+        "203.0.113.110", "a fixture that never moved was rewritten"
 
 
 def test_a_hostname_pin_is_never_replaced_with_a_literal_address(tmp_path):
@@ -439,8 +439,8 @@ def test_a_hostname_pin_is_never_replaced_with_a_literal_address(tmp_path):
     location pin `fx/device_identity.py` exists to end."""
     clock = _Clock()
     net = _Net(clock)
-    net.at("192.168.40.117", LEFT_MAC)
-    net.hosts["sconce-left.local"] = "192.168.40.117"
+    net.at("203.0.113.117", LEFT_MAC)
+    net.hosts["sconce-left.local"] = "203.0.113.117"
     config_dir = _fx_config(tmp_path, [
         {"id": "sconce-kitchen-left", "type": "wled",
          "config": {"name": "Sconce Left", "ip_address": "sconce-left.local",
@@ -463,7 +463,7 @@ def test_the_scope_narrows_which_fixtures_are_waited_for(tmp_path):
     wait for a fixture it will never drive."""
     clock = _Clock()
     net = _Net(clock)
-    net.at("192.168.40.110", LEFT_MAC)
+    net.at("203.0.113.110", LEFT_MAC)
 
     result = _run(sconce_wait.wait_for_fixtures(
         device_ids=["sconce-kitchen-left"], config_dir=_fx_config(tmp_path),
@@ -519,8 +519,8 @@ def test_the_sweep_runs_once_at_the_end_and_never_every_poll(tmp_path):
     only the sweep can find is still found before the night is refused."""
     clock = _Clock()
     net = _Net(clock)
-    net.at("192.168.40.110", LEFT_MAC)
-    net.at("192.168.40.119", RIGHT_MAC)          # only a sweep finds this
+    net.at("203.0.113.110", LEFT_MAC)
+    net.at("203.0.113.119", RIGHT_MAC)          # only a sweep finds this
 
     result = _run(sconce_wait.wait_for_fixtures(
         config_dir=_fx_config(tmp_path), budget_ms=6_000,
@@ -531,7 +531,7 @@ def test_the_sweep_runs_once_at_the_end_and_never_every_poll(tmp_path):
     assert result.relocated[0]["via"] == "sweep"
     # AND THE SWEEP HAPPENED ONCE. A /24 is 253 other hosts; four rounds of
     # sweeping would be four times that many reads.
-    assert net.reads.count("192.168.40.1") <= 1, \
+    assert net.reads.count("203.0.113.1") <= 1, \
         f"the subnet was swept more than once: {len(net.reads)} reads"
 
 
@@ -877,7 +877,7 @@ def test_sconces_that_never_come_up_abort_the_night_and_hold_nothing(
         resolved=False, budget_s=45.0,
         watched=["sconce-kitchen-left", "sconce-kitchen-right"],
         missing=[{"id": "sconce-kitchen-right", "name": "Sconce Right",
-                  "pinned": "192.168.40.111", "hardware_id": RIGHT_MAC}])
+                  "pinned": "203.0.113.111", "hardware_id": RIGHT_MAC}])
     dark.detail = sconce_wait.describe(dark)
     run, log, seen = _night(monkeypatch, tmp_path, wait_result=dark)
 

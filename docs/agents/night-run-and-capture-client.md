@@ -1329,7 +1329,7 @@ pins, probes or gives up on a networked device. Five things:
 
 - **A RELOCATED DEVICE IS INDISTINGUISHABLE FROM A DEAD ONE WHEN IT IS
   PINNED BY LOCATION** — twice in one evening, 2026-09-04. His kitchen
-  sconce took a new DHCP lease (`192.168.40.110` -> `.112`), the probe
+  sconce took a new DHCP lease (`203.0.113.110` -> `.112`), the probe
   reported it dark, the take-back reported "Failed to connect", and both
   were true statements about an address that no longer meant anything.
   `fx/utils.py::resolve_destination` cannot catch this: handed a literal IP

@@ -1361,7 +1361,7 @@ two-preset switch, and identical per-fixture box shapes between the two).
 **HIS PREVIEW REACHES SPECTRA THROUGH TWO PROXIES, AND THE SECOND ONE IS
 THE SPOT-EFFECTS EVENT LOOP (2026-10-07, phase 4 of the same plan,
 `data/preview-p4-live-check/report.md`).** `tailscale serve` on
-`https://serenity.tailb5ca89.ts.net` sends `/` to :8000, whose
+`https://serenity.tail1234.ts.net` sends `/` to :8000, whose
 `services/spectra_proxy.py` relays the WebSocket to :8010 — so his
 connections arrive as 127.0.0.1 sockets owned by tailscaled, never as
 100.x peers, and a probe keyed on Tailscale addresses sees nothing.
