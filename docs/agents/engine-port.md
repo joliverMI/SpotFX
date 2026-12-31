@@ -598,7 +598,7 @@ request.
   made before the check: an `ip_address`, or a `universe` on a WLED, is
   refused. Nor is one that holds a list (a Hue area's bulbs) learnt, which
   pairing writes. So a setting the engine does use under a name today's
-  drivers also use has to be written there by hand.
+  drivers also use has to be written into `device_console` by hand.
 - **A changed address waits.** The engine reads where a light is
   (`_ENGINE_WHERE`) when it starts on it and keeps that until its next
   start, so the summary of such a save says so (`_kept_until_start`).
