@@ -85,7 +85,7 @@ from typing import Callable, Optional
 
 from spectra import config, engine_port
 from spectra.engine_port.remote import RemoteEngine
-from spectra.services import engine_hold
+from spectra.services import device_usage, engine_hold, held_preview
 from spectra.services.av_sync_correlate import random_edge_schedule
 
 logger = logging.getLogger(__name__)
@@ -448,18 +448,23 @@ class _HoldLost(RuntimeError):
 
 
 async def held_lights(engine: RemoteEngine, device_id: Optional[str] = None) -> dict[str, int]:
-    """{light: pixel count} the flash holds on the other engine: each device
-    that backs a virtual the room drives, or only `device_id`. A dummy
-    device reaches no light, so it is never held."""
-    listing = await engine.lights()
+    """{light: pixel count} the flash holds on the other engine, as that
+    engine's own light settings name, size and group them: each light that
+    backs a group the room drives, or only `device_id`. A dummy device
+    reaches no light, so it is never held."""
+    layout = await held_preview.engine_layout(engine)
+    backs: dict[str, list[str]] = {}
+    for group in layout["virtuals"]:
+        for segment in group["segments"]:
+            backs.setdefault(segment[0], []).append(group["id"])
+    entries = [{**entry, "virtuals": backs[entry["id"]]} for entry in layout["devices"]
+               if entry.get("type") != "dummy" and entry["id"] in backs]
     pixels: dict[str, int] = {}
-    for entry in listing.get("devices") or []:
-        light = entry.get("id")
-        if not light or entry.get("type") == "dummy" or not entry.get("virtuals"):
-            continue
+    for entry in device_usage.annotate(entries):
+        light = entry["id"]
         if device_id is not None and light != device_id:
             continue
-        if device_id is None and entry.get("in_use") is False:
+        if device_id is None and not entry["in_use"]:
             continue
         count = int((entry.get("config") or {}).get("pixel_count") or 0)
         if count > 0:

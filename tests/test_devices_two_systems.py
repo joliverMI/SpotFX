@@ -453,6 +453,10 @@ async def _sonic_save(config, *, device_id=None, device_type=None):
     ({"device_id": "lamp-1"}, {"group_name": "Porch"}, "hue group_name"),
     ({"device_id": "lamp-1"}, {"channels": []}, "hue channels"),
     ({"device_type": "wled"}, {"name": "Shelf", "ip_address": "192.0.2.22"}, "wled ip_address"),
+    # A type today's drivers do not have: none of their names is learnt
+    # from its lights, so a save naming one is not answered as applied (a
+    # bug in #672).
+    ({"device_id": "odd-1"}, {"ip_address": "192.0.2.77"}, "openrgb ip_address"),
 ])
 def test_the_page_and_sonic_refuse_a_setting_the_new_engine_does_not_use(light, config, refused):
     """The engine stores any setting name it is given and uses only its own,
@@ -461,12 +465,17 @@ def test_the_page_and_sonic_refuse_a_setting_the_new_engine_does_not_use(light, 
     not let the next one through."""
     async def scenario(engine):
         engine.lights["strip-2"]["config"]["ip_address"] = "192.0.2.9"
+        engine.lights["odd-1"] = {**json.loads(json.dumps(STRIP)), "id": "odd-1",
+                                  "type": "openrgb", "virtuals": ["odd-1"],
+                                  "config": {"name": "Odd", "pixel_count": 10,
+                                             "ip_address": "192.0.2.9"}}
         return await _page_save(config, **light), await _sonic_save(config, **light), _saves(engine)
 
     (status, page), sonic, sent = _on_new_system(scenario)
     kind, name = refused.split()
     known = {"wled": ["address", "hardware_id", "name", "pixel_count", "refresh_rate"],
-             "hue": ["area", "bridge", "name", "pixel_count", "refresh_rate"]}[kind]
+             "hue": ["area", "bridge", "name", "pixel_count", "refresh_rate"],
+             "openrgb": ["name", "pixel_count", "refresh_rate"]}[kind]
     said = f"the new system's {kind} lights have no setting named {name}, so nothing was saved"
     assert sent == []
     assert (status, page) == (400, {"detail": said, "known_settings": known})

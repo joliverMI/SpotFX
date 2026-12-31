@@ -688,6 +688,9 @@ class RemoteEngine:
     async def get_lights(self, msg: m.GetLights) -> m.SettingsResult:
         return await self._settings(msg)
 
+    async def get_settings(self, msg: m.GetSettings) -> m.SettingsResult:
+        return await self._settings(msg)
+
     async def save_light(self, msg: m.SaveLight) -> m.SettingsResult:
         return await self._settings(msg)
 

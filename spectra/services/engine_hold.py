@@ -211,6 +211,15 @@ def house_now() -> Optional[house_program.Word]:
     return house_program.heard_word()
 
 
+def check_heard() -> None:
+    """Raises HoldRefused while the house program is not answering, under
+    which a hold would open and end at its first renewal
+    (PreviewHold._house_moved). Asked after house_levels, whose own refusal
+    names the house program when no show's look is on the lights."""
+    if house_program.unanswered():
+        raise HoldRefused(HOUSE_SILENT_SAYS)
+
+
 def pixel_levels(level: Any, count: int) -> list[float]:
     """A light's level from house_levels, one a pixel."""
     return [float(x) for x in level] if isinstance(level, list) else [float(level)] * count
@@ -411,12 +420,7 @@ async def open_preview(what: str, lights: list[str], *, house: Optional[house_pr
         _opening = asyncio.Lock()
     async with _opening:
         await check_free(engine)
-        if house_program.unanswered():
-            # After house_levels, whose refusal names the house program too
-            # when no show's look is on the lights; this one is for a look
-            # left on, under which a hold would open and end at its first
-            # renewal (PreviewHold._house_moved).
-            raise HoldRefused(HOUSE_SILENT_SAYS)
+        check_heard()
         reply = await engine.open_hold(m.OpenHold("preview", lights, seconds=seconds,
                                                   lease_s=LEASE_S))
         if not reply.ok:

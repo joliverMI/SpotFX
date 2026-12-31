@@ -81,6 +81,7 @@ EXAMPLES: dict[str, m.Message] = {
                                     problems=["strip-2: this device may still be lit"],
                                     release_ping={"status": "sent"}),
     "get-lights": m.GetLights(),
+    "get-settings": m.GetSettings(),
     "save-light": m.SaveLight({"name": "Strip two", "pixel_count": 150}, light="strip-2"),
     "set-light-offset": m.SetLightOffset("lamp-1", -120),
     "set-group-categories": m.SetGroupCategories("strip-2", ["Strips"]),
