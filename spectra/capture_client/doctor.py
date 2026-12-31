@@ -64,7 +64,8 @@ THE THIRD PREDICATE, AND IT COST A SECOND REBOOT (2026-09-03). `216/GROUP`
 HAS TWO CAUSES AND THE STATUS CODE CANNOT TELL THEM APART — only the
 journal's own reason line can:
 
-  * `Changing group credentials failed: **Operation not permitted**` — the
+  * `Changing group credentials failed: **Operation not permitted**` (or
+    `Failed at step GROUP spawning …` with the same reason) — the
     unit is carrying a `SupplementaryGroups=` line and an UNPRIVILEGED
     manager cannot apply one AT ALL. `setgroups(2)` is refused outright, so
     MEMBERSHIP IS IRRELEVANT: a user who IS in the group fails identically.
@@ -941,8 +942,10 @@ CAUSE_MEMBERSHIP = "membership"   # systemd could not resolve/apply the group
 #: whether or not the user is a member of anything.
 _EPERM_WORDS = "operation not permitted"
 
-#: systemd's line for the whole family, whichever cause produced it.
-_GROUP_CRED_WORDS = "changing group credentials failed"
+#: systemd's two lines for the whole family, each ending in the cause's own
+#: reason. A unit's journal can hold the second without the first.
+_GROUP_LINE_WORDS = ("changing group credentials failed",
+                     "failed at step group spawning")
 
 
 def read_216_cause(journal_text: str) -> Optional[str]:
@@ -968,14 +971,11 @@ def read_216_cause(journal_text: str) -> Optional[str]:
     group credentials — an UNKNOWN, never a guess. Inventing the privilege
     reading from a bare status code would be the same class of confident
     wrong answer this whole module exists to end."""
-    text = (journal_text or "").lower()
-    if _GROUP_CRED_WORDS not in text and "216" not in text:
-        return None
     # Only judge the line that actually names the failure, so an unrelated
     # "operation not permitted" elsewhere in 60 lines of journal cannot
     # promote a membership fault into a privilege one.
-    for line in text.splitlines():
-        if _GROUP_CRED_WORDS in line:
+    for line in (journal_text or "").lower().splitlines():
+        if any(words in line for words in _GROUP_LINE_WORDS):
             return (CAUSE_PRIVILEGE if _EPERM_WORDS in line
                     else CAUSE_MEMBERSHIP)
     return None
@@ -1015,8 +1015,8 @@ def _add_216_reading(report: Report, props: dict, *,
     if cause == CAUSE_PRIVILEGE:
         report.add(
             "exit status", FAILED,
-            f"216/GROUP, and the journal says why: 'Changing group "
-            f"credentials failed: Operation not permitted'. THE UNIT IS "
+            f"216/GROUP, and the journal says why: 'Operation not "
+            f"permitted' at the group step. THE UNIT IS "
             f"CARRYING A GROUP DIRECTIVE AN UNPRIVILEGED MANAGER CANNOT "
             f"APPLY. `systemd --user` is not root, so `setgroups(2)` is "
             f"refused outright — this is NOT about membership and a user "
